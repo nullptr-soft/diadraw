@@ -68,6 +68,111 @@ TEST(ResolveView, DropsExcludedElementsAndTheirRelationships)
     EXPECT_TRUE((relationship_ids(r) == Ids { "r1" }));
 }
 
+TEST(ResolveView, AnExcludedContainerTakesWhatIsInsideIt)
+{
+    Model m = shop_model();
+    m.elements.set("shop.web.ui", make_element("shop.web.ui", "component", { }, "shop.web"));
+    m.relationships.set("r3", make_relationship("r3", { "customer" }, { "shop.web.ui" }));
+    auto without = [&](std::vector<Selector> include, std::vector<Selector> exclude) {
+        View v = make_view("v");
+        v.include = std::move(include);
+        v.exclude = std::move(exclude);
+        m.views.set("v", v);
+        return resolve(m, "v");
+    };
+    EXPECT_EQ(element_ids(without({ "*" }, { "shop" })), (Ids { "customer" }));
+    // Picked by its kind, too, and at any depth: the line of the part inside goes to the shop.
+    auto r = without({ "*" }, { "kind:container" });
+    EXPECT_EQ(element_ids(r), (Ids { "customer", "shop", "shop.db" }));
+    ASSERT_EQ(relationship_ids(r), (Ids { "r1" }));
+    EXPECT_EQ(r.relationships[0].target.element, "shop");
+    // `exclude` wins over a part `include` names, whether or not the view would draw the container.
+    EXPECT_EQ(
+        element_ids(without({ "customer", "shop.web.ui" }, { "shop" })), (Ids { "customer" }));
+    EXPECT_EQ(
+        element_ids(without({ "customer", "shop.db" }, { "kind:system" })), (Ids { "customer" }));
+    // Only the part.
+    EXPECT_EQ(element_ids(without({ "*" }, { "shop.web.ui" })),
+        (Ids { "customer", "shop", "shop.web", "shop.db" }));
+}
+
+TEST(ResolveView, AnExcludedContainerTakesNothingBesideItByName)
+{
+    // An imported model sets parents without dotted ids, so what is inside is told by the parent.
+    Model m;
+    m.elements.set("box", make_element("box", "container"));
+    m.elements.set("inner", make_element("inner", "component", { }, "box"));
+    m.elements.set("box.like", make_element("box.like", "component"));
+    View v = make_view("v");
+    v.exclude = { "box" };
+    m.views.set("v", v);
+    EXPECT_EQ(element_ids(resolve(m, "v")), (Ids { "box.like" }));
+}
+
+// Many elements whose parents form cycles, as only a model read from JSON has: each is walked once.
+TEST(Cost, ExcludingInAModelOfParentCyclesTakesLinearTime)
+{
+    auto seconds = [](int n) {
+        Model m;
+        m.elements.set("z", make_element("z", "container"));
+        for (int i = 0; i < n; ++i) {
+            const std::string a = "a" + std::to_string(i), b = "b" + std::to_string(i);
+            m.elements.set(a, make_element(a, "container", { }, b));
+            m.elements.set(b, make_element(b, "container", { }, a));
+        }
+        // Something is inside `z`, so the view looks round every element.
+        m.elements.set("in", make_element("in", "component", { }, "z"));
+        View v = make_view("v");
+        v.exclude = { "z" };
+        m.views.set("v", v);
+        return dd::test::fastest_seconds(
+            [&] { EXPECT_EQ(resolve(m, "v").elements.size(), 2u * static_cast<unsigned>(n)); });
+    };
+    const double small = seconds(250), large = seconds(2000);
+    // Eight times the elements: linear is about 8 times, quadratic about 64.
+    EXPECT_LT(large, 24 * small + 0.01) << small << " s for 250, " << large << " s for 2000";
+}
+
+TEST(ResolveView, AnExcludeInAModelWhoseParentsFormACycleEnds)
+{
+    Model m;
+    m.elements.set("a", make_element("a", "container", { }, "b"));
+    m.elements.set("b", make_element("b", "container", { }, "a"));
+    m.elements.set("c", make_element("c", "container"));
+    View v = make_view("v");
+    v.exclude = { "a" };
+    m.views.set("v", v);
+    View scoped = make_view("scoped", "a");
+    scoped.include = { "**" };
+    scoped.exclude = { "c" };
+    m.views.set("scoped", scoped);
+    EXPECT_EQ(element_ids(resolve(m, "v")), (Ids { "c" }));
+    // What hangs from a cycle goes with any element of it, whichever is looked at first: a view's
+    // elements are looked at in the order of a hash set, hence several lists.
+    Model ring;
+    ring.elements.set("b", make_element("b", "container", { }, "c"));
+    ring.elements.set("c", make_element("c", "container", { }, "d"));
+    ring.elements.set("d", make_element("d", "container", { }, "b"));
+    ring.elements.set("inB", make_element("inB", "component", { }, "b"));
+    ring.elements.set("inD", make_element("inD", "component", { }, "d"));
+    for (const auto& include : { Ids { "inB" }, Ids { "inD" }, Ids { "inB", "inD" },
+             Ids { "inD", "inB" }, Ids { "b", "inD", "d", "inB" } }) {
+        View all = make_view("v");
+        all.include = include;
+        all.exclude = { "c" };
+        ring.views.set("v", all);
+        EXPECT_EQ(element_ids(resolve(ring, "v")), Ids { });
+    }
+    // Naming what is inside one that goes, in a cycle or below a parent the model lacks.
+    m.elements.set("lost", make_element("lost", "container", { }, "gone"));
+    v.include = { "a", "b", "c", "lost" };
+    const auto covered = ViewResolver(m, v).covered_includes();
+    ASSERT_EQ(covered.size(), 1u);
+    EXPECT_EQ(covered.at("b")->id, "a");
+    m.elements.erase("lost");
+    EXPECT_EQ(element_ids(resolve(m, "scoped")), (Ids { "a", "b" }));
+}
+
 TEST(ResolveView, ReportsAnUnknownView)
 {
     auto r = resolve_view(shop_model(), "missing");
@@ -127,6 +232,32 @@ TEST(ImpliedRelationships, LiftsRelationshipsOfHiddenChildrenToTheirVisibleAnces
     EXPECT_TRUE(r.relationships[0].source.element == "customer");
     EXPECT_TRUE(r.relationships[0].target.element == "shop");
     EXPECT_TRUE(r.relationships[0].implied);
+}
+
+TEST(ImpliedRelationships, DrawsDirectLinesFirstAndOneLiftedLineForEachPairOfBoxes)
+{
+    Model m;
+    for (const char* id : { "a", "b", "c" }) {
+        m.elements.set(id, make_element(id, "container"));
+        const std::string inner = std::string(id) + ".x";
+        m.elements.set(inner, make_element(inner, "component", { }, id));
+    }
+    m.relationships.set("lifted1", make_relationship("lifted1", { "a.x" }, { "c.x" }));
+    m.relationships.set("lifted2", make_relationship("lifted2", { "a" }, { "c.x" }));
+    m.relationships.set("behind-direct", make_relationship("behind-direct", { "a.x" }, { "b" }));
+    m.relationships.set("own-box", make_relationship("own-box", { "a.x" }, { "a" }));
+    m.relationships.set("direct1", make_relationship("direct1", { "a" }, { "b" }));
+    m.relationships.set("direct2", make_relationship("direct2", { "a" }, { "b" }));
+    View v = make_view("v");
+    v.include = { "a", "b", "c" };
+    m.views.set("v", v);
+    auto r = resolve(m, "v");
+    Ids ids;
+    for (const auto& line : r.relationships) {
+        ids.push_back(line.id + (line.implied ? " lifted " : " ") + line.source.element + "->"
+            + line.target.element);
+    }
+    EXPECT_EQ(ids, (Ids { "direct1 a->b", "direct2 a->b", "lifted1 lifted a->c" }));
 }
 
 TEST(ImpliedRelationships, DropsRelationshipsThatCollapseIntoOneElement)

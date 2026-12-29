@@ -72,10 +72,5 @@ The C++ build fetches pinned dependencies (miniz, lunasvg, and googletest) from 
 and `codeload.github.com`. The WASM preset requires emsdk; build the WASM module before the
 web app.
 
-The gtkmm app builds in the cloud too, when the environment also allows the Ubuntu package
-mirrors: after `sudo apt-get install -y libgtkmm-4.0-dev libcurl4-openssl-dev xvfb`,
-`xvfb-run -a cmake --workflow --preset dev` builds it and runs its gesture tests under a virtual
-display.
-
-The owner checks the macOS AppKit app, the WinUI app, and signed-in workflows on their
+The owner checks the desktop app on macOS and Windows and signed-in workflows on their
 machines. If a change touches one of these, say exactly what needs checking before merge.

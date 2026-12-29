@@ -44,3 +44,16 @@ its side a style key, `style a.http { side north }`.
   `p = port`, still draws its identifier: making it draw none was rejected, because the model
   cannot tell `p = port` from `p = port "p"`, so the same model would draw two ways (principles 3
   and 5) and the printer would drop a label written as the port's own identifier.
+- **A shape does not size a port** (December 2026). A port the document gave another `shape` (a
+  style block's, or a declared kind's built on `port`) was measured as that shape with its name
+  in it, so `shape rhombus` turned a 14 px port into a diamond as wide as its name, over its
+  owner. A look line changed how large the port was and moved what was around it (principle 5),
+  and one word gave a port two ways to draw its name (principle 4). Now a port keeps the size its
+  kind gives it (the built-in `port`'s 14 px, a library kind's `width` and `height`) whatever shape
+  draws it, a stick figure, a frame and a library drawing included, and its name goes beside it.
+  A view's `size a.p W, H` makes one larger. The keys that place a shape's label therefore move
+  the name of no port drawn with its name beside it, and warn on every port; before, they moved
+  the name of a port with another shape, and a kind's block said nothing while any port had one.
+  A library kind built on `port` without a size, and on another shape than `port`, still holds its
+  name, with or without a shape, as [libraries](../libraries.md) say; the warning on its label
+  keys is a false one, as it was before.

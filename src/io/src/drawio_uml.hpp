@@ -53,6 +53,10 @@ struct Kind {
 /// The uml kind a vertex draws on a UML page, if any.
 [[nodiscard]] std::optional<Kind> vertex_kind(const Vertex& v, const Page& page);
 
+/// Whether a uml kind is a port (one the library builds on `port`), drawn on the edge of the
+/// element it belongs to: a pin of an action, or a state's entry or exit point.
+[[nodiscard]] bool is_port(std::string_view kind);
+
 /// One row of a stacked class box: a text cell, or a divider line.
 struct Row {
     std::string text;

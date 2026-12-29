@@ -69,6 +69,7 @@ void Lowering::view_block(const Node& node)
     if (scenario) {
         view.scenario = scenario->id;
     }
+    view.layout.algorithm = view.default_algorithm();
     view.include.clear();
     ViewSource src;
     bool saw_include = false;
@@ -81,6 +82,7 @@ void Lowering::view_block(const Node& node)
     const Node* notation_clause = nullptr;
     HintsSaid said_once; // see check_repeated_hint
     const Node* autonumber = nullptr;
+    std::vector<std::pair<std::size_t, const Node*>> arrows; // each by its index in decorations
 
     for (const auto& item : body->children) {
         switch (item.type) {
@@ -91,7 +93,20 @@ void Lowering::view_block(const Node& node)
                 saw_include = true;
             }
             auto& into = include ? view.include : view.exclude;
+            const Node* stray = stray_statement_in(item);
             for (const auto& s : item.children) {
+                if (s.type == NodeType::Keyword) {
+                    continue;
+                }
+                // `include api layout layered`: a second statement on the list's line, whose words
+                // the list takes as names. One error says so, for the rest of the line.
+                if (&s == stray) {
+                    report(Severity::Error, { s.from, item.to },
+                        "Unknown element \"" + std::string(text(s))
+                            + "\"; a line holds one statement: start " + std::string(text(s))
+                            + " on a line of its own");
+                    break;
+                }
                 std::optional<std::string> selector;
                 if (s.type == NodeType::Wildcard) {
                     selector = "*";
@@ -107,7 +122,7 @@ void Lowering::view_block(const Node& node)
                 } else if (s.type == NodeType::QualifiedName) {
                     selector = element_or_kind(s, scope);
                 } else if (s.type == NodeType::ViewSelector) {
-                    selector = kind_selector(s, scope);
+                    selector = kind_selector(s, scope, include);
                 }
                 if (!selector) {
                     continue;
@@ -128,18 +143,40 @@ void Lowering::view_block(const Node& node)
             }
             // Written twice, the last `layout` wins, unless its algorithm is unknown and the one
             // above is known: the last valid one wins, as for every clause that holds one value.
+            // `layout direction right` names no algorithm: the view's default.
             LayoutOptions layout;
+            layout.algorithm = view.default_algorithm();
             bool known = true;
             if (const Node* algorithm = item.child(NodeType::Algorithm)) {
-                layout.algorithm = std::string(text(*algorithm));
-                known = is_layout_algorithm(layout.algorithm);
-                if (!known) {
+                const std::string word(text(*algorithm));
+                known = is_layout_algorithm(word);
+                const bool cut_short = word == "direction" || word == "spacing";
+                if (cut_short) {
+                    // `layout direction` or `layout spacing` cut short: the parser reads the word
+                    // as an algorithm until its value is there (syntax.cpp). It sets nothing.
+                    report(Severity::Error, span(*algorithm),
+                        word == "direction"
+                            ? "Say which way after `direction`: right, left, down or up"
+                            : "Say how much room after `spacing`, as `spacing 60`");
+                } else {
+                    layout.algorithm = word;
+                }
+                if (!known && !cut_short) {
                     std::string names;
                     for (std::string_view a : kLayoutAlgorithms) {
                         names += (names.empty() ? "" : ", ") + std::string(a);
                     }
+                    // Any other name runs the layered engine (resolve_view), in a scenario's view
+                    // too, so the message names it.
                     report(Severity::Warning, span(*algorithm),
-                        "Unknown layout \"" + layout.algorithm + "\"; using "
+                        "Unknown layout \"" + word + "\"; "
+                            + (direction_named(word)
+                                    ? std::string(
+                                          "a direction follows the word direction, as `layout ")
+                                        + (view.scenario ? "layered " : "") + "direction " + word
+                                        + "`; "
+                                    : std::string())
+                            + "using "
                             + (layout_known ? "the `layout` above" : std::string("layered"))
                             + " (known: " + names + ")");
                 }
@@ -168,12 +205,36 @@ void Lowering::view_block(const Node& node)
             }
             if (direction) {
                 if (const Node* dir = direction->child(NodeType::Direction)) {
-                    layout.direction = direction_named(text(*dir)).value_or(Direction::Down);
+                    const auto d = direction_named(text(*dir));
+                    if (!d) {
+                        // Read only in a `layout` without an algorithm (syntax.cpp).
+                        report(Severity::Error, span(*dir),
+                            "Unknown direction \"" + std::string(text(*dir))
+                                + "\"; write right, left, down or up");
+                    }
+                    layout.direction = d.value_or(Direction::Down);
                 }
             }
             if (spacing) {
                 if (const Node* n = spacing->child(NodeType::Number)) {
                     layout.spacing = to_number(text(*n));
+                }
+            }
+            // The sequence engine reads neither: the messages run down, a step apart.
+            if (layout.algorithm == "sequence") {
+                const std::string boxes = view.scenario
+                    ? "; `layout layered` draws the scenario on the boxes"
+                    : std::string();
+                // `direction down` is the sequence's own way: a written default says nothing.
+                if (direction && layout.direction != Direction::Down) {
+                    report(Severity::Warning, span(*direction),
+                        "A sequence has no direction: its messages always run down" + boxes);
+                }
+                if (spacing) {
+                    report(Severity::Warning, span(*spacing),
+                        "A sequence takes no `spacing`: its lifelines and messages are spaced "
+                        "by their labels"
+                            + boxes);
                 }
             }
             if (known || !layout_known) {
@@ -242,11 +303,7 @@ void Lowering::view_block(const Node& node)
         case NodeType::ViewLegend: {
             if (auto d = decoration(item, scope)) {
                 if (d->name) {
-                    bool taken = false;
-                    for (const auto& other : view.decorations) {
-                        taken = taken || other.name == d->name;
-                    }
-                    if (taken) {
+                    if (decoration_named(view, *d->name)) {
                         report(Severity::Error, span(*item.child(NodeType::Name)),
                             "Duplicate decoration \"" + *d->name + "\" in view \"" + id + "\"");
                         break;
@@ -257,6 +314,26 @@ void Lowering::view_block(const Node& node)
                 if (const Node* look = item.child(NodeType::StyleBody)) {
                     src.decoration_looks.push_back(span(*look));
                 }
+            }
+            break;
+        }
+        case NodeType::ViewArrow: {
+            // Its ends may name decorations written below it, so they are read once the view's
+            // decorations all are (below).
+            Decoration d = view_arrow(item);
+            if (d.name && decoration_named(view, *d.name)) {
+                report(Severity::Error, span(*item.child(NodeType::Name)),
+                    "Duplicate decoration \"" + *d.name + "\" in view \"" + id + "\"");
+                break;
+            }
+            if (d.name) {
+                named_after_element(item, d, scope);
+            }
+            arrows.emplace_back(view.decorations.size(), &item);
+            view.decorations.push_back(std::move(d));
+            src.decorations.push_back(span(item));
+            if (const Node* look = item.child(NodeType::StyleBody)) {
+                src.decoration_looks.push_back(span(*look));
             }
             break;
         }
@@ -312,6 +389,41 @@ void Lowering::view_block(const Node& node)
             break;
         }
     }
+    // An arrow that cannot be drawn is left out, in one pass over the lists.
+    if (!arrows.empty()) {
+        // The view's decorations by name, the first of each, for the ends to name (an arrow is
+        // never an end; arrow_end says so when one is named). The names point into the view's
+        // list, which does not change while the ends are read.
+        decoration_names_.clear();
+        for (std::size_t i = 0; i < view.decorations.size(); ++i) {
+            const auto& d = view.decorations[i];
+            if (d.name && d.kind != DecorationKind::Arrow) {
+                decoration_names_.try_emplace(*d.name, i);
+            }
+        }
+        std::vector<bool> keep(view.decorations.size(), true);
+        std::vector<Span> gone;
+        for (const auto& [index, item] : arrows) {
+            if (!arrow_ends(*item, view.decorations[index], view, scope)) {
+                keep[index] = false;
+                gone.push_back(src.decorations[index]);
+            }
+        }
+        decoration_names_.clear();
+        if (!gone.empty()) {
+            auto kept = [&](auto& list) {
+                std::size_t i = 0;
+                std::erase_if(list, [&](const auto&) { return !keep[i++]; });
+            };
+            kept(view.decorations);
+            kept(src.decorations);
+            std::erase_if(src.decoration_looks, [&](const Span& look) {
+                return std::any_of(gone.begin(), gone.end(),
+                    [&](const Span& g) { return look.from >= g.from && look.to <= g.to; });
+            });
+        }
+    }
+    check_arrows_said(view, src);
     // A view without `include` draws everything in scope, a scenario's every participant.
     if (!saw_include && !scenario) {
         view.include = { "*" };
@@ -326,12 +438,10 @@ void Lowering::view_block(const Node& node)
     }
     std::optional<Span> on_boxes; // where the view names the scenario it draws on the boxes
     if (scenario) {
-        // A scenario's view with no `layout` is a sequence diagram; with a box layout it draws the
-        // messages as numbered lines between the participants' boxes, always numbered.
+        // A scenario's view with no algorithm is a sequence diagram (View::default_algorithm);
+        // with a box layout it draws the messages as numbered lines between the participants'
+        // boxes, always numbered.
         const Node* of = node.child(NodeType::QualifiedName);
-        if (!src.layout) {
-            view.layout.algorithm = "sequence";
-        }
         if (view.layout.algorithm == "sequence") {
             check_sequence_lists(view, *scenario, src, *of);
         } else {
@@ -346,6 +456,7 @@ void Lowering::view_block(const Node& node)
         check_scope_has_children(view, *node.child(NodeType::QualifiedName));
     }
     check_idle_selectors(view, src);
+    check_covered_includes(view, src);
     if (!on_boxes) {
         check_routes_of_connectors(view, src);
     }
@@ -358,10 +469,23 @@ void Lowering::view_block(const Node& node)
         } else {
             check_connectors_drawn(id, src);
         }
+        check_arrows_drawn(id, src);
         check_container_layouts(id, src);
         result_.source_map.views[id] = std::move(src);
     }
     connector_labels_.clear();
+    view_members_.reset();
+}
+
+const ViewMembers& Lowering::view_members(const View& view)
+{
+    if (!view_members_) {
+        if (!kind_bases_) {
+            kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
+        }
+        view_members_ = ViewResolver(model(), view, *kind_bases_).members();
+    }
+    return *view_members_;
 }
 
 void Lowering::check_repeated_hint(const LayoutHint& hint, const Node& item, HintsSaid& said)
@@ -471,6 +595,110 @@ void Lowering::check_routes_of_connectors(const View& view, const ViewSource& sr
     }
 }
 
+void Lowering::check_arrows_said(const View& view, const ViewSource& src)
+{
+    const auto& ds = view.decorations;
+    if (std::none_of(ds.begin(), ds.end(),
+            [](const Decoration& d) { return d.kind == DecorationKind::Arrow; })) {
+        return;
+    }
+    // The decorations by name (the first of each), and the arrows' ends said so far.
+    std::unordered_map<std::string_view, const Decoration*> named;
+    for (const auto& d : ds) {
+        if (d.name) {
+            named.try_emplace(*d.name, &d);
+        }
+    }
+    auto named_as = [&](const std::string& name) {
+        auto it = named.find(name);
+        return it != named.end() ? it->second : nullptr;
+    };
+    std::set<std::pair<std::pair<std::string_view, bool>, std::pair<std::string_view, bool>>> said;
+    auto key = [](const DecorationEnd& e) {
+        return std::pair<std::string_view, bool>(e.id, e.decoration);
+    };
+    for (std::size_t i = 0; i < ds.size() && i < src.decorations.size(); ++i) {
+        const Decoration& d = ds[i];
+        if (d.kind != DecorationKind::Arrow || !d.from || !d.to) {
+            continue;
+        }
+        const bool again = !said.emplace(key(*d.from), key(*d.to)).second;
+        if (again) {
+            report(Severity::Warning, src.decorations[i],
+                "The same arrow is written above, so this one draws over it");
+            continue;
+        }
+        if (said.contains({ key(*d.to), key(*d.from) })) {
+            report(Severity::Warning, src.decorations[i],
+                "The arrow the other way is written above, so this one draws over it: for a head "
+                "at each end, give that one { startArrow classic }");
+            continue;
+        }
+        // A note placed beside an element draws its dashed line to it already.
+        using Ends = std::pair<const DecorationEnd*, const DecorationEnd*>;
+        for (const auto& [note, element] :
+            { Ends { &*d.from, &*d.to }, Ends { &*d.to, &*d.from } }) {
+            if (!note->decoration || element->decoration) {
+                continue;
+            }
+            const Decoration* it = named_as(note->id);
+            if (it && it->kind == DecorationKind::Note && it->placement
+                && it->reference == element->id && !it->at) {
+                report(Severity::Warning, src.decorations[i],
+                    "Note \"" + note->id + "\" is placed beside \"" + element->id
+                        + "\", which draws its line to it already: delete this arrow, or the "
+                          "note's place to keep the arrow alone");
+                break;
+            }
+        }
+        // A box drawn around the other end, or around an element that holds it, leaves the arrow
+        // no room: their middles meet or nearly do.
+        for (const auto& [box, inner] : { Ends { &*d.from, &*d.to }, Ends { &*d.to, &*d.from } }) {
+            if (!box->decoration || inner->decoration) {
+                continue;
+            }
+            const Decoration* it = named_as(box->id);
+            if (!it || it->around.empty()) {
+                continue;
+            }
+            if (std::any_of(it->around.begin(), it->around.end(), [&](const ElementId& e) {
+                    return inner->id == e || inner->id.starts_with(e + ".");
+                })) {
+                report(Severity::Warning, src.decorations[i],
+                    "Box \"" + box->id + "\" is drawn around \"" + inner->id
+                        + "\", so an arrow between them has no room to be drawn");
+                break;
+            }
+        }
+    }
+}
+
+void Lowering::check_arrows_drawn(const std::string& view_id, const ViewSource& src)
+{
+    const View* view = model().views.find(view_id);
+    if (!view
+        || std::none_of(view->decorations.begin(), view->decorations.end(), [](const auto& d) {
+               return d.kind == DecorationKind::Arrow && d.from && d.to
+                   && (!d.from->decoration || !d.to->decoration);
+           })) {
+        return;
+    }
+    const ViewMembers& members = view_members(*view);
+    for (std::size_t i = 0; i < view->decorations.size() && i < src.decorations.size(); ++i) {
+        const Decoration& d = view->decorations[i];
+        if (d.kind != DecorationKind::Arrow || !d.from || !d.to) {
+            continue;
+        }
+        for (const auto* end : { &*d.from, &*d.to }) {
+            if (!end->decoration && !members.shown.contains(end->id)) {
+                report(Severity::Warning, src.decorations[i],
+                    "The view does not draw \"" + end->id + "\", so this arrow draws nothing");
+                break;
+            }
+        }
+    }
+}
+
 void Lowering::check_connectors_drawn(const std::string& view_id, const ViewSource& src)
 {
     const View* view = model().views.find(view_id);
@@ -493,12 +721,9 @@ void Lowering::check_connectors_drawn(const std::string& view_id, const ViewSour
         }
         return;
     }
-    if (!kind_bases_) {
-        kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
-    }
     // Which elements the view draws decides most cases, as resolve_view does: an end is drawn at
     // its nearest drawn ancestor, and not at all where that is only an outline (`include **`).
-    const ViewMembers members = ViewResolver(model(), *view, *kind_bases_).members();
+    const ViewMembers& members = view_members(*view);
     auto visible_ancestor = [&](const ElementId& id) { return dd::drawn_at(model(), members, id); };
     // The connector that wins for each line (the last one), and where it is drawn.
     struct Cut {
@@ -604,8 +829,7 @@ std::optional<std::string> Lowering::element_or_kind(
             return resolve_element(node, scope); // reports it
         }
         // A library's kind, as in a style block: its library is not used.
-        report(Severity::Warning, span(node),
-            "No library is used as \"" + kind.substr(0, kind.find(':')) + "\"; add `use` for it");
+        report(Severity::Warning, span(node), unimported_alias(kind.substr(0, kind.find(':'))));
         return KindSelector { kind, std::nullopt }.text();
     }
     return resolve_element(node, scope); // reports it
@@ -623,9 +847,14 @@ bool Lowering::known_kind(const std::string& kind)
 }
 
 std::optional<std::string> Lowering::kind_selector(
-    const Node& node, const std::vector<std::string>& scope)
+    const Node& node, const std::vector<std::string>& scope, bool include)
 {
     KindSelector selector;
+    if (const Node* tag = node.child(NodeType::Tag)) {
+        if (const Node* value = tag->child(NodeType::String)) {
+            selector.tag = unquote(text(*value));
+        }
+    }
     const Node* kind_node = node.child(NodeType::QualifiedName);
     if (auto path = qualified(kind_node); path && !path->empty()) {
         selector.kind = written(*kind_node);
@@ -633,7 +862,10 @@ std::optional<std::string> Lowering::kind_selector(
             std::string message;
             if (auto found = resolve(*path, scope); found) {
                 message = "\"" + *selector.kind
-                    + "\" is an element; before `tag` a selector takes a kind, such as container";
+                    + "\" is an element; before `tag` a selector takes a kind, such as container; "
+                      "a tag of its own after a name goes on a line of its own: `"
+                    + (include ? "include" : "exclude") + " tag " + quote(selector.tag.value_or(""))
+                    + "`";
             } else if (auto near = closest(*selector.kind, builtin_kinds())) {
                 message = "No element has the kind \"" + *selector.kind
                     + "\", so this selects nothing; did you mean " + *near + "?";
@@ -642,11 +874,6 @@ std::optional<std::string> Lowering::kind_selector(
                     = "No element has the kind \"" + *selector.kind + "\", so this selects nothing";
             }
             report(Severity::Warning, span(*kind_node), message);
-        }
-    }
-    if (const Node* tag = node.child(NodeType::Tag)) {
-        if (const Node* value = tag->child(NodeType::String)) {
-            selector.tag = unquote(text(*value));
         }
     }
     if (!selector.kind && !selector.tag) {
@@ -690,12 +917,13 @@ void Lowering::check_sequence_lists(
         kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
     }
     const ViewMembers members = ViewResolver(result_.model, view, *kind_bases_).members();
-    // What `include` picks before `exclude` takes any: with no `exclude`, what the view draws.
-    std::optional<ViewMembers> picked;
+    // What `exclude` leaves of every participant, which a view without `include` shows: one it
+    // takes is not drawn whatever `include` says.
+    std::optional<ViewMembers> left;
     if (!view.exclude.empty() && !view.include.empty()) {
-        View unexcluded = view;
-        unexcluded.exclude.clear();
-        picked = ViewResolver(result_.model, unexcluded, *kind_bases_).members();
+        View everyone = view;
+        everyone.include.clear();
+        left = ViewResolver(result_.model, everyone, *kind_bases_).members();
     }
     // At the first `include`, which a fix changes or removes.
     const auto first = std::ranges::find_if(src.selectors, &SelectorSource::include);
@@ -705,7 +933,7 @@ void Lowering::check_sequence_lists(
             continue;
         }
         const bool excluded
-            = !view.exclude.empty() && (view.include.empty() || picked->shown.contains(id));
+            = !view.exclude.empty() && (view.include.empty() || !left->shown.contains(id));
         if (excluded) {
             report(Severity::Warning, span(at),
                 "\"" + id + "\" is excluded from view \"" + view.id
@@ -906,8 +1134,11 @@ void Lowering::check_idle_selectors(const View& view, const ViewSource& src)
     if (!kind_bases_) {
         kind_bases_ = library::builtin_kind_bases(uses);
     }
-    const auto idle = ViewResolver(result_.model, view, *kind_bases_)
-                          .idle_selectors(&scope_children(view.scope));
+    const ViewResolver resolver(result_.model, view, *kind_bases_);
+    if (!ports_) {
+        ports_ = resolver.ports_by_owner();
+    }
+    const auto idle = resolver.idle_selectors(&scope_children(view.scope), &*ports_);
     if (idle.empty()) {
         return;
     }
@@ -975,6 +1206,50 @@ void Lowering::check_idle_selectors(const View& view, const ViewSource& src)
                        : "No element" + where + " has the tag \"" + *by->tag + "\"";
         report(Severity::Warning, sel.span,
             message + (sel.include ? ", so this adds nothing" : ", so this removes nothing"));
+    }
+}
+
+void Lowering::check_covered_includes(const View& view, const ViewSource& src)
+{
+    if (view.exclude.empty()) {
+        return;
+    }
+    if (!kind_bases_) {
+        kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
+    }
+    const auto covered = ViewResolver(result_.model, view, *kind_bases_)
+                             .covered_includes(&scope_children(view.scope));
+    if (covered.empty()) {
+        return;
+    }
+    // A sequence's participants are reported with their steps (check_sequence_lists).
+    std::set<ElementId, std::less<>> participants;
+    if (const Scenario* scenario = view.scenario && view.layout.algorithm == "sequence"
+            ? result_.model.scenarios.find(*view.scenario)
+            : nullptr) {
+        const auto ids = sequence_participants(scenario->steps);
+        participants.insert(ids.begin(), ids.end());
+    }
+    for (const auto& sel : src.selectors) {
+        const auto it = sel.include ? covered.find(sel.selector) : covered.end();
+        if (it == covered.end() || participants.contains(sel.selector)) {
+            continue;
+        }
+        const std::string& round = it->second->id;
+        const auto by = result_.model.elements.contains(sel.selector)
+            ? std::nullopt
+            : parse_kind_selector(sel.selector);
+        if (!by) {
+            report(Severity::Warning, sel.span,
+                "\"" + sel.selector + "\" is inside \"" + round
+                    + "\", which this view excludes, so it is not drawn");
+            continue;
+        }
+        report(Severity::Warning, sel.span,
+            "Every " + by->kind.value_or("element") + " in view \"" + view.id + "\""
+                + (by->tag ? " with the tag \"" + *by->tag + "\"" : "")
+                + " is excluded, or inside an element that is, such as \"" + round
+                + "\", so this adds nothing");
     }
 }
 
@@ -1047,7 +1322,7 @@ void Lowering::named_after_element(
         || item.child(NodeType::Coord);
     if (!anchored && d.kind == DecorationKind::Legend) {
         message += ": to place the legend by the element, write legend below " + *d.name;
-    } else if (!anchored && d.kind != DecorationKind::Box) {
+    } else if (!anchored && d.kind != DecorationKind::Box && d.kind != DecorationKind::Arrow) {
         message += ": to attach the " + what + " to the element, write " + what + " "
             + quote(*d.text) + " below " + *d.name;
     } else {
@@ -1124,9 +1399,16 @@ std::optional<Decoration> Lowering::decoration(
     if (d.kind == DecorationKind::Box && d.around.empty() && !(d.at && d.width)) {
         return std::nullopt;
     }
+    decoration_look(item, d);
+    return d;
+}
+
+void Lowering::decoration_look(const Node& item, Decoration& d)
+{
     const Node* body = item.child(NodeType::StyleBody);
-    const auto& keys
-        = d.kind == DecorationKind::Legend ? legend_style_keys() : decoration_style_keys();
+    const auto& keys = d.kind == DecorationKind::Legend ? legend_style_keys()
+        : d.kind == DecorationKind::Arrow               ? arrow_style_keys()
+                                                        : decoration_style_keys();
     if (const Node* st = item.child(NodeType::StyleProp)) {
         if (body) {
             report(Severity::Error, span(*st),
@@ -1147,11 +1429,13 @@ std::optional<Decoration> Lowering::decoration(
                 continue;
             }
             std::string k(text(*key));
-            // Unlike a style block's, a decoration's keys come from no import: one it does not draw
-            // is a mistake, and is left out.
+            // Unlike a style block's, a decoration's keys are only those it draws (an importer
+            // writes no others): one it does not draw is a mistake, and is left out.
             if (std::find(keys.begin(), keys.end(), k) == keys.end()) {
                 const std::string what
-                    = (d.kind == DecorationKind::Legend ? "A legend" : "A note, text or box")
+                    = (d.kind == DecorationKind::Legend         ? "A legend"
+                              : d.kind == DecorationKind::Arrow ? "An arrow"
+                                                                : "A note, text or box")
                     + std::string(" does not draw \"") + k + "\"";
                 if (ascii_iequals(k, "text")) {
                     report(Severity::Warning, span(*key), what + ": the key is fontColor");
@@ -1237,7 +1521,111 @@ std::optional<Decoration> Lowering::decoration(
             d.style = std::move(look);
         }
     }
+}
+
+Decoration Lowering::view_arrow(const Node& item)
+{
+    Decoration d { .kind = DecorationKind::Arrow };
+    if (const Node* n = item.child(NodeType::Name)) {
+        d.name = std::string(text(*n));
+    }
+    decoration_look(item, d);
     return d;
+}
+
+std::optional<DecorationEnd> Lowering::arrow_end(
+    const Node& end, const View& view, const std::vector<std::string>& scope)
+{
+    auto path = qualified(&end);
+    if (!path || path->empty()) {
+        return std::nullopt;
+    }
+    // A decoration's name first: one that is an element's id too was warned about where the
+    // decoration is written. An arrow is never an end, so its name does not hide an element.
+    if (path->size() == 1 && decoration_names_.contains(path->front())) {
+        return DecorationEnd { path->front(), true };
+    }
+    auto found = resolve(*path, scope);
+    // Only on the way to an error: whether the name is an arrow's.
+    const bool arrow = !found && path->size() == 1
+        && std::any_of(view.decorations.begin(), view.decorations.end(), [&](const auto& d) {
+               return d.kind == DecorationKind::Arrow && d.name == path->front();
+           });
+    if (!found && arrow) {
+        report(Severity::Error, span(end),
+            "\"" + path->front()
+                + "\" is an arrow: an arrow ends at a note, text, box, legend or element");
+        return std::nullopt;
+    }
+    if (!found && model().relationships.contains(written(end))) {
+        report(Severity::Error, span(end),
+            "\"" + written(end)
+                + "\" is a line: an arrow ends at a note, text, box, legend or element");
+        return std::nullopt;
+    }
+    if (!found && path->size() == 2 && path->front().empty()
+        && decoration_names_.contains(path->back())) {
+        report(Severity::Error, span(end),
+            "\"" + written(end)
+                + "\" names no element; write the decoration's name without the dot: `"
+                + path->back() + "`");
+        return std::nullopt;
+    }
+    if (!found) {
+        report(Severity::Error, span(end),
+            "\"" + written(end)
+                + "\" names no note, text, box or legend of this view, and no element: an arrow "
+                  "ends at one of those, and a decoration needs a name to be an end");
+        return std::nullopt;
+    }
+    auto id = resolve_element(end, scope);
+    if (!id) {
+        return std::nullopt;
+    }
+    return DecorationEnd { *id, false };
+}
+
+bool Lowering::arrow_ends(
+    const Node& item, Decoration& d, const View& view, const std::vector<std::string>& scope)
+{
+    const Node* arrow = item.child(NodeType::Arrow);
+    auto ends = item.all(NodeType::QualifiedName);
+    if (!arrow || ends.size() < 2) {
+        return false;
+    }
+    // `->` alone: its look sets its heads, so `<->` would be a second way to write
+    // `{ startArrow classic }`; the kind in `-[kind]->` names a relationship's kind, and `->>` an
+    // asynchronous one, neither of which an arrow has.
+    const auto word = text(*arrow);
+    if (word == "<->") {
+        report(Severity::Error, span(*arrow),
+            "An arrow is written ->: for a head at its start too, write { startArrow classic }");
+        return false;
+    }
+    if (word != "->") {
+        report(Severity::Error, span(*arrow),
+            "An arrow is written ->: its look sets its heads and dashes, as in { endArrow open }");
+        return false;
+    }
+    auto from = arrow_end(*ends[0], view, scope);
+    auto to = arrow_end(*ends[1], view, scope);
+    if (!from || !to) {
+        return false;
+    }
+    if (!from->decoration && !to->decoration) {
+        report(Severity::Error, span(item),
+            "An arrow ends at a note, text, box or legend: between two elements, write the "
+            "relationship in the model, as "
+                + from->id + " -> " + to->id);
+        return false;
+    }
+    if (*from == *to) {
+        report(Severity::Error, span(item), "An arrow joins two different things");
+        return false;
+    }
+    d.from = std::move(from);
+    d.to = std::move(to);
+    return true;
 }
 
 std::string Lowering::participants_text(const Node& item) const
@@ -1358,7 +1746,7 @@ std::optional<RelationshipId> Lowering::route_target(const Node& item,
             found = std::move(line);
         }
         if (!found) {
-            report(Severity::Error, span(*end), unknown_element(written(*end)));
+            report(Severity::Error, span(*end), unknown_element(written(*end), scope));
             return std::nullopt;
         }
         referenced(*end, *found);
@@ -1535,7 +1923,7 @@ void Lowering::check_container_layouts(const std::string& view_id, const ViewSou
                 "The view draws \"" + h.element + "\"'s children, not \"" + h.element
                     + "\": its direction is the view's, "
                     + (src.layout ? "`direction " + word + "` in the view's `layout`"
-                                  : "`layout layered direction " + word + "`"));
+                                  : "`layout direction " + word + "`"));
         } else if (!drawn.contains(h.element)) {
             report(Severity::Warning, src.hints[i],
                 "View \"" + view_id + "\" does not draw \"" + h.element

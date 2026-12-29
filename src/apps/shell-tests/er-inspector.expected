@@ -6,7 +6,7 @@ ok   set source-multiplicity 1
 ok   set target-multiplicity 0..*
 ok   set target-multiplicity 2..5
 --- text
-use "er@^1"
+import "er"
 
 // a comment that must survive
 model {

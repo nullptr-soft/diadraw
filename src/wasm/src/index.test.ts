@@ -35,6 +35,7 @@ describe('@diadraw/wasm', () => {
     const parsed = dd.parse(source);
     expect(parsed.diagnostics).toEqual([]);
     expect(Object.keys(parsed.model.elements).length).toBeGreaterThan(5);
+    expect(parsed.operations.length).toBeGreaterThan(5);
     const printed = dd.print(parsed.model);
     expect(dd.parse(printed).model).toEqual(parsed.model);
     expect(dd.print(dd.parse(printed).model)).toBe(printed);
@@ -70,6 +71,14 @@ describe('@diadraw/wasm', () => {
       [1, 2],
     ]);
     expect(source.slice(folds[1]!.from, folds[1]!.to)).toBe('\n    a = process');
+  });
+
+  it("lists the web's named colours with their hex, in name order", () => {
+    const names = Object.keys(dd.namedColors);
+    expect(names).toHaveLength(148);
+    expect(names[0]).toBe('aliceblue');
+    expect(dd.namedColors.forestgreen).toBe('#228b22');
+    expect(Object.isFrozen(dd.namedColors)).toBe(true);
   });
 
   it('patches text minimally, in UTF-16 offsets', () => {
@@ -340,7 +349,7 @@ describe('Session', () => {
 
   it('offers the elements a fact of an element names', () => {
     const s = dd.createSession(
-      'use "c4@^1"\n\nmodel {\n  user = person "Customer"\n  bank = system "Bank" {\n    api = container "API"\n  }\n  i = c4:instance\n}\n',
+      'import "c4"\n\nmodel {\n  user = person "Customer"\n  bank = system "Bank" {\n    api = container "API"\n  }\n  i = c4:instance\n}\n',
     );
     const [of, ...rest] = s.elementFactPickers('i');
     expect(rest).toEqual([]);
@@ -358,7 +367,7 @@ describe('Session', () => {
 
   it("writes a picked element fact as the element's shortest name", () => {
     const s = dd.createSession(
-      'use "c4@^1"\n\nmodel {\n  bank = system "Bank" {\n    api = container "API"\n    i = c4:instance\n  }\n}\n',
+      'import "c4"\n\nmodel {\n  bank = system "Bank" {\n    api = container "API"\n    i = c4:instance\n  }\n}\n',
     );
     const i = s.state().model.elements['bank.i']!;
     const element = s.markElementFacts({ ...i, facts: [{ name: 'of', values: ['bank.api'] }] });
@@ -470,7 +479,7 @@ describe('Session', () => {
 
 describe('completion', () => {
   it('says where the list is open per key, and gives the items when asked', () => {
-    const text = 'use "c4"\nmodel {\n  \n}\n';
+    const text = 'import "c4"\nmodel {\n  \n}\n';
     const s = dd.createSession(text);
     const at = text.indexOf('  \n') + 2;
     s.setSource(text.slice(0, at) + 'c' + text.slice(at));
@@ -512,6 +521,25 @@ describe('import, export and libraries', () => {
     expect(() => dd.importDiagram('hello', 'x.txt')).toThrow(DiaDrawError);
   });
 
+  it('imports a PNG whose chunk is longer than the file', () => {
+    // In 32 bits, a position plus one of the first two lengths is the same chunk, or the one before.
+    const chunk = (length: number, type: string, data: string) => {
+      const head = Buffer.alloc(4);
+      head.writeUInt32BE(length);
+      return Buffer.concat([head, Buffer.from(type + data, 'latin1')]);
+    };
+    const start = Buffer.concat([
+      Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'),
+      chunk(0, 'IHDR', 'CRC!'),
+    ]);
+    for (const length of [0xfffffff4, 0xffffffe8, 0xffffffff, 0x7fffffff]) {
+      const png = Buffer.concat([start, chunk(length, 'IDAT', '\0'.repeat(20))]);
+      expect(dd.importDiagram(png, 'x.drawio.png').report.dropped).toEqual([
+        expect.objectContaining({ message: 'PNG has no embedded draw.io diagram' }),
+      ]);
+    }
+  });
+
   it('exports draw.io and BPMN, and round-trips BPMN geometry', () => {
     const bpmn = dd.importDiagram(
       corpus('bpmn/bpmn-miwg_bpmn-miwg-test-suite/Reference/A.1.0.bpmn'),
@@ -524,19 +552,31 @@ describe('import, export and libraries', () => {
     expect(dd.exportDrawio(bpmn.model, pages)).toContain('<mxfile');
   });
 
+  it("writes a view's notes to draw.io from the session's export page", () => {
+    const source =
+      'model {\n  api = container "API"\n}\nview main {\n  include *\n  note "Cached" right of api\n}\n';
+    const s = dd.createSession(source);
+    const page = s.exportPage('main');
+    expect(page.decorations?.[0]?.index).toBe(0);
+    const xml = dd.exportDrawio(dd.parse(source).model, [page]);
+    expect(xml).toContain('id="dd-decoration-0" value="Cached"');
+    expect(xml).toContain('source="dd-decoration-0" target="api"');
+    s.dispose();
+  });
+
   it('offers the palette of the libraries a model uses and draws their shapes', () => {
-    const { model } = dd.parse('use "bpmn@^1" as bpmn\nmodel {\n  t = bpmn:usertask\n}\n');
+    const { model } = dd.parse('import "bpmn" as bpmn\nmodel {\n  t = bpmn:usertask\n}\n');
     const palette = dd.palette(model);
     expect(palette.unresolved).toEqual([]);
     const task = palette.items.find((i) => i.ref === 'bpmn:usertask');
     expect(task?.art?.body).toBeTruthy();
     expect(dd.renderSvg(model, 'default')).toBeTruthy();
-    const missing = dd.palette(dd.parse('use "nope@^1" as n\nmodel {\n}\n').model);
+    const missing = dd.palette(dd.parse('import "nope@^1" as n\nmodel {\n}\n').model);
     expect(missing.unresolved[0]?.message).toMatch(/not installed/);
   });
 
   it('offers the multiplicities a line kind draws, and puts a new attribute in its entity', () => {
-    const text = 'use "er@^1"\nmodel {\n  customer = er:entity "Customer"\n  note = process\n}\n';
+    const text = 'import "er"\nmodel {\n  customer = er:entity "Customer"\n  note = process\n}\n';
     const relates = dd
       .palette(dd.parse(text).model)
       .relationshipKinds.find((k) => k.ref === 'er:relates');
@@ -559,6 +599,23 @@ describe('import, export and libraries', () => {
     s.dispose();
   });
 
+  it('adds a note, a box, a text and a legend where the palette puts them', () => {
+    const s = dd.createSession('model {\n  a = process\n  b = process\n}\n');
+    expect(s.addDecoration('default', 'note', ['a']).source).toContain(
+      'view default {\n  include *\n  note "Note" right of a\n}',
+    );
+    expect(s.addDecoration('default', 'box', ['a', 'b']).source).toContain(
+      '  box "Box" around a b\n',
+    );
+    expect(s.addDecoration('default', 'note', [], { x: 12.4, y: 30 }).source).toContain(
+      '  note "Note" at 12, 30\n',
+    );
+    expect(s.addDecoration('default', 'legend', []).source).toContain('  legend\n');
+    expect(s.state().model.views.default?.decorations?.length).toBe(4);
+    expect(() => s.addDecoration('nope', 'text', [])).toThrow(DiaDrawError);
+    s.dispose();
+  });
+
   it('builds libraries and makes added ones available', () => {
     const built = dd.buildLibrary(
       {
@@ -574,7 +631,7 @@ describe('import, export and libraries', () => {
     );
     expect(built.issues).toEqual([]);
     dd.addLibrary(built.text!);
-    const { model } = dd.parse('use "demo-shapes@^1" as demo\nmodel {\n}\n');
+    const { model } = dd.parse('import "demo-shapes@^1" as demo\nmodel {\n}\n');
     expect(dd.palette(model).items.map((i) => i.ref)).toEqual(['demo:box']);
   });
 });
@@ -657,7 +714,7 @@ describe('events', () => {
       );
       dd.setFileSystem(nodeFileSystem({ DIADRAW_CACHE: join(dir, 'cache') }));
       const text =
-        'use "acme@^1" as acme\nmodel {\n  a = component\n}\nstyle a { shape acme:box }\n';
+        'import "acme@^1" as acme\nmodel {\n  a = component\n}\nstyle a { shape acme:box }\n';
       const session = dd.createSession(text, { path: join(dir, 'project/a.draw') });
       expect(session.render('default').content).toContain('<rect width="10" height="10"/>');
       session.dispose();
@@ -673,6 +730,52 @@ describe('events', () => {
       });
       expect(JSON.stringify(out[0])).toContain('No shape \\"acme:nope\\"');
       server.dispose();
+    } finally {
+      dd.setFileSystem(undefined);
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('imports', () => {
+  const main = 'import "people.draw"\nmodel {\n  shop = system "Shop"\n  customer -> shop\n}\n';
+
+  it('reads them through the host’s reader, again when asked, and names their file', () => {
+    const files: Record<string, string> = {
+      '/work/people.draw': 'model {\n  customer = person "Customer"\n}\n',
+    };
+    const session = dd.createSession(main);
+    // No file yet: the import says to save it first.
+    expect(session.state().diagnostics.map((d) => d.message)).toContain(
+      'Save this file first: an import is read from the folder the file is in',
+    );
+    const asked: string[] = [];
+    session.setImports('/work/main.draw', (path) => {
+      asked.push(path);
+      return files[path];
+    });
+    expect(asked).toEqual(['/work/people.draw']);
+    expect(session.state().diagnostics).toEqual([]);
+    expect(session.state().importedFiles).toEqual(['/work/people.draw']);
+    expect(session.render('default').content).toContain('Customer');
+
+    files['/work/people.draw'] = 'model {\n  customer = person "Client"\n}\n';
+    session.reloadImports();
+    expect(session.render('default').content).toContain('Client');
+    expect(() => session.renameElement('customer', 'customer2')).toThrow(
+      'Element "customer" is declared in people.draw: open that file to change it',
+    );
+    session.dispose();
+  });
+
+  it('reads them from the host’s file system for a session of a saved file', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'diadraw-imports-'));
+    try {
+      writeFileSync(join(dir, 'people.draw'), 'model {\n  customer = person "Customer"\n}\n');
+      dd.setFileSystem(nodeFileSystem({}));
+      const session = dd.createSession(main, { path: join(dir, 'main.draw') });
+      expect(session.state().diagnostics).toEqual([]);
+      session.dispose();
     } finally {
       dd.setFileSystem(undefined);
       rmSync(dir, { recursive: true, force: true });

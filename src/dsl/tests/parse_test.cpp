@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "diadraw/dsl/json.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "helpers.hpp"
 
@@ -205,6 +206,77 @@ TEST(Parse, AnEdgeStyleALineCannotHaveIsAWarning)
     }
 }
 
+TEST(Parse, LabelAtTakesTheWordsOfWhatItPlaces)
+{
+    const std::string model = "kind socket = port {}\nmodel {\n  a = component { p = port\n "
+                              "s = socket }\n  b = component\n  ab = a -> b\n}\n";
+    // A line takes start, middle and end; a port, a kind of port and every port inside and
+    // outside; `*` and a tag may pick ports.
+    EXPECT_TRUE(messages(parse(model
+                             + "style ab { labelAt end }\nstyle relationship { labelAt start }\n"
+                               "style a.p { labelAt inside }\nstyle socket { labelAt outside }\n"
+                               "style port { labelAt inside }\nstyle * { labelAt inside }"))
+            .empty());
+    EXPECT_EQ(messages(parse(model + "style ab { labelAt inside }")),
+        (std::vector<std::string> {
+            "labelAt inside places a port's name: a line's label goes at start, middle or end" }));
+    EXPECT_EQ(messages(parse(model + "style relationship { labelAt outside }")),
+        (std::vector<std::string> {
+            "labelAt outside places a port's name: a line's label goes at start, middle or end" }));
+    EXPECT_EQ(messages(parse(model + "style a.p { labelAt end }")),
+        (std::vector<std::string> {
+            "\"a.p\" is a port, not a line: a port's name goes inside or outside" }));
+    EXPECT_EQ(messages(parse(model + "style b { labelAt inside }")),
+        (std::vector<std::string> { "\"b\" is not a port, so labelAt inside does nothing here" }));
+    EXPECT_EQ(messages(parse(model + "style component { labelAt start }")),
+        (std::vector<std::string> {
+            "\"component\" is not a line, so labelAt start does nothing here" }));
+    EXPECT_EQ(messages(parse(model + "style * { labelAt middle }")),
+        (std::vector<std::string> {
+            "This block styles elements, not lines, so labelAt middle does nothing here: write "
+            "it in `style relationship { … }` or a line's own block" }));
+    // draw.io's numbers are one line's: only a block that names a line takes them.
+    EXPECT_TRUE(messages(parse(model + "style ab { labelAt -0.5 }")).empty());
+    EXPECT_TRUE(messages(parse(model + "style ab { labelAt -0.5, 10 }")).empty());
+    EXPECT_EQ(messages(parse(model + "style b { labelAt -0.5 }")),
+        (std::vector<std::string> { "\"b\" is not a line, so labelAt -0.5 does nothing here" }));
+    for (const std::string block : { "style relationship { labelAt -0.5 }",
+             "style relationship tag \"x\" { labelAt -0.5 }" }) {
+        const auto said = messages(parse(model + block));
+        EXPECT_TRUE(std::ranges::count(said,
+            std::string(
+                "labelAt is start, middle or end on a line, and inside or outside on a "
+                "port, not \"-0.5\"; draw.io's numbers go in the block that names the line")))
+            << block;
+    }
+    EXPECT_EQ(messages(parse(model + "style ab { labelAt \"-0.5,x\" }")),
+        (std::vector<std::string> { "labelAt is start, middle or end on a line, and inside or "
+                                    "outside on a port, not \"-0.5,x\"" }));
+}
+
+TEST(Parse, LabelAtInAKindOrAThemeIsReadOnlyWhereItPlacesSomething)
+{
+    // A kind of port carries where its ports' names go.
+    EXPECT_TRUE(messages(parse("kind socket = port { labelAt inside }\nmodel { a = component { s = "
+                               "socket } }\n"))
+            .empty());
+    EXPECT_EQ(messages(parse("kind socket = port { labelAt end }\nmodel {}\n")),
+        (std::vector<std::string> {
+            "\"socket\" is a kind of port, not a line: a port's name goes inside or outside" }));
+    EXPECT_EQ(messages(parse("kind step = process { labelAt inside }\nmodel {}\n")),
+        (std::vector<std::string> {
+            "\"step\" is not a kind of port, so labelAt inside does nothing "
+            "here" }));
+    EXPECT_EQ(messages(parse("kind calls = relationship { labelAt end }\nmodel {}\n")),
+        (std::vector<std::string> { "A line kind's look does not place its label: write `style "
+                                    "relationship calls { labelAt end }`" }));
+    const auto themed = messages(parse("theme mine { style port { labelAt inside } }\nmodel {}\n"));
+    ASSERT_EQ(themed.size(), 1U);
+    EXPECT_EQ(themed[0],
+        "A theme colours what the document draws and does not place labels: write labelAt in the "
+        "document's style block");
+}
+
 TEST(Parse, ASideOnWhatIsNotAPortIsAWarning)
 {
     const std::string model
@@ -261,7 +333,9 @@ TEST(Parse, RecoversFromSyntaxErrorsAndKeepsWhatItCouldRead)
     }
     EXPECT_TRUE(error_on_line_4);
     EXPECT_TRUE(r.model.elements.contains("a"));
-    EXPECT_TRUE(r.model.elements.find("b")->kind == "c");
+    // `b =` ends with its line: the next line is a statement of its own, not b's kind.
+    EXPECT_FALSE(r.model.elements.contains("b"));
+    EXPECT_TRUE(r.model.elements.contains("c"));
 }
 
 TEST(Parse, NeverFailsOnArbitraryInput)
@@ -278,13 +352,13 @@ TEST(Parse, NeverFailsOnArbitraryInput)
 
 TEST(Parse, ColumnsCountUTF16Units)
 {
-    // "😀" is 4 bytes but 2 UTF-16 units, so `widget` sits at column 30, not 32.
-    auto r = parse("model { a = process \"\xF0\x9F\x98\x80\" b = widget }");
+    // "😀" is 4 bytes but 2 UTF-16 units, so `zz` sits at column 20, not 22.
+    auto r = parse("model {\n  a = process \"\xF0\x9F\x98\x80\" zz\n}");
     ASSERT_TRUE(r.diagnostics.size() == 1);
-    EXPECT_TRUE(r.diagnostics[0].column == 30);
+    EXPECT_EQ(r.diagnostics[0].column, 20);
     // A statement cut short is reported where the next token starts, as Lezer does.
     EXPECT_TRUE((summary(parse("model {\n  x -> \n}"))
-        == Ids { "3:1 error Expected an element after the arrow, found \"}\"" }));
+        == Ids { "3:1 error Expected the element at its other end, found \"}\"" }));
     // A word after a declaration's head is a clause cut short, at the word.
     EXPECT_TRUE((summary(parse("model {\n  x = process zz\n}"))
         == Ids { "2:15 error \"zz\" is no clause of this declaration: a label is a text in quotes "
@@ -297,7 +371,11 @@ TEST(Parse, ContextualKeywordsAreNamesWhereAnIdentifierIsExpected)
     const char* source = R"(model {
   layout = container "Layout"
   order = process
-  view = system { left = container  right = container  left -> right }
+  view = system {
+    left = container
+    right = container
+    left -> right
+  }
   layout -> order "uses"
   group "g" { model = process }
 }
@@ -324,10 +402,11 @@ view pin of view {
 
 TEST(Parse, FreeformSyntaxStylesPropertiesSizedPinsAndRoutes)
 {
-    const char* source = R"(model {
-  a = process "A" style "fill=#dae8fc;stroke=#6c8ebf;rounded=1" prop "drawio.id" "x1" prop "owner" "Ann"
+    const char* source = R"(theme drawio
+model {
+  a = process "A" prop "drawio.id" "x1" prop "owner" "Ann"
   b = process "B"
-  a -> b "go" style "endArrow=open;dashed=1" prop "drawio.id" "x2" prop "tooltip" "hi"
+  a -> b "go" prop "drawio.id" "x2" prop "tooltip" "hi"
 }
 
 view page1 {
@@ -337,15 +416,18 @@ view page1 {
   pin b at 200, 20.5 size 80, 40
   route a -> b via 150, 50 150, 40 from 1, 0.5 to 0, 0.5
 }
+style a { fill "#dae8fc" stroke "#6c8ebf" rounded true }
+style relationship { endArrow open dashed true }
 )";
     auto r = parse(source);
     EXPECT_TRUE(summary(r).empty());
     const Element* a = r.model.elements.find("a");
-    EXPECT_TRUE((
-        *a->style == Style { { "fill", "#dae8fc" }, { "stroke", "#6c8ebf" }, { "rounded", "1" } }));
+    EXPECT_TRUE((r.model.styles.at(0).style
+        == Style { { "fill", "#dae8fc" }, { "stroke", "#6c8ebf" }, { "rounded", "1" } }));
     EXPECT_TRUE((a->properties == Properties { { "drawio.id", "x1" }, { "owner", "Ann" } }));
     const Relationship* ab = r.model.relationships.find("a->b");
-    EXPECT_TRUE((*ab->style == Style { { "endArrow", "open" }, { "dashed", "1" } }));
+    EXPECT_TRUE(
+        (r.model.styles.at(1).style == Style { { "endArrow", "open" }, { "dashed", "1" } }));
     EXPECT_TRUE((ab->properties == Properties { { "drawio.id", "x2" }, { "tooltip", "hi" } }));
     const View* v = r.model.views.find("page1");
     EXPECT_TRUE(v->layout.algorithm == "fixed");
@@ -371,7 +453,11 @@ TEST(Parse, ExplicitRelationshipIdsKeepTheirIdentity)
   pay = a -> b "pays"
   a -> b
   call = a ->> b.http
-  shop = system { web = container  db = container  writes = web -> db }
+  shop = system {
+    web = container
+    db = container
+    writes = web -> db
+  }
 }
 
 view v {
@@ -380,7 +466,7 @@ view v {
 }
 )";
     auto r = parse(source);
-    EXPECT_EQ(summary(r), (Ids { "14:9 error No relationship goes from b to c" }));
+    EXPECT_EQ(summary(r), (Ids { "18:9 error No relationship goes from b to c" }));
     // Naming one edge does not shift the derived ids of its siblings.
     EXPECT_TRUE(
         (r.model.relationships.keys() == Ids { "a->b", "pay", "a->b#2", "call", "writes" }));
@@ -406,7 +492,7 @@ view v {
     moved.erase(moved.find("  a -> b\n"), 9);
     auto r2 = parse(moved);
     EXPECT_EQ(summary(r2),
-        (Ids { "13:9 error No relationship goes from b to c; there is one from c to b" }));
+        (Ids { "17:9 error No relationship goes from b to c; there is one from c to b" }));
     EXPECT_TRUE(r2.model.relationships.find("pay")->source.element == "c");
     EXPECT_TRUE(std::get<RouteHint>(r2.model.views.find("v")->hints[0]).relationship == "pay");
 }
@@ -463,7 +549,7 @@ TEST(Parse, ScenariosMessagesActivationsFramesNotesAndMarkers)
 
 view login of login {
   include user web api
-  layout sequence direction right
+  layout sequence
   autonumber
 }
 )";
@@ -502,8 +588,8 @@ view login of login {
 }
 
 const char* const kSrc = R"(// Libraries first.
-use "c4@^1"
-use "aws-icons@^2.1" as aws
+import "c4"
+import "aws-icons@^2.1" as aws
 
 style u { shape c4:person }
 style fn { shape aws:lambda }
@@ -514,34 +600,35 @@ model {
 }
 )";
 
-TEST(UseStatements, RecordsLibrariesAndQualifiedShapes)
+TEST(LibraryImports, RecordsLibrariesAndQualifiedShapes)
 {
     auto r = parse(kSrc);
     EXPECT_TRUE(r.diagnostics.empty());
     EXPECT_TRUE((*r.model.libraries
-        == std::vector<LibraryUse> { { "c4", "^1", "c4" }, { "aws-icons", "^2.1", "aws" } }));
+        == std::vector<LibraryUse> { { "c4", "*", "c4" }, { "aws-icons", "^2.1", "aws" } }));
     EXPECT_EQ(*r.model.styles[1].style.find("shape"), "aws:lambda");
 }
 
-TEST(UseStatements, DefaultsTheRangeAndTheAlias)
+TEST(LibraryImports, DefaultsTheRangeAndTheAlias)
 {
-    auto r = parse("use \"@acme/cloud-shapes\"\nmodel {}\n");
+    auto r = parse("import \"@acme/cloud-shapes\"\nmodel {}\n");
     EXPECT_TRUE((*r.model.libraries
         == std::vector<LibraryUse> { { "@acme/cloud-shapes", "*", "cloud_shapes" } }));
 }
 
-TEST(UseStatements, ReportsBadNamesAndDuplicateAliases)
+TEST(LibraryImports, ReportsBadNamesAndDuplicateAliases)
 {
-    auto r = parse("use \"Not A Name\"\nuse \"a@1\" as x\nuse \"b@1\" as x\nmodel {}\n");
+    auto r = parse("import \"Not A Name\"\nimport \"a@1\" as x\nimport \"b@1\" as x\nmodel {}\n");
     EXPECT_TRUE((summary(r)
-        == Ids { "1:5 error \"Not A Name\" is not a library name",
-            "3:14 error Library alias \"x\" is already used" }));
+        == Ids { "1:8 error \"Not A Name\" is not a library name; a file's path ends in .draw, "
+                 "such as \"people.draw\"",
+            "3:17 error Library alias \"x\" is already used" }));
 }
 
-TEST(UseStatements, PrintsUsesFirstWithAsOnlyWhenTheAliasIsNotTheDefault)
+TEST(LibraryImports, PrintsUsesFirstWithAsOnlyWhenTheAliasIsNotTheDefault)
 {
     std::string text = print(parse(kSrc).model);
-    EXPECT_TRUE(text.rfind("use \"c4@^1\"\nuse \"aws-icons@^2.1\" as aws\n\n", 0) == 0);
+    EXPECT_TRUE(text.rfind("import \"c4\"\nimport \"aws-icons@^2.1\" as aws\n\n", 0) == 0);
     EXPECT_TRUE(print(parse(text).model) == text);
 }
 
@@ -850,6 +937,34 @@ view v {
     auto named = parse(
         "model {\n  a = process\n  b = process\n  pay = a -> b\n}\nview v { route \"pay\" }\n");
     EXPECT_TRUE((messages(named) == Ids { "A route names its line, not its id: write route pay" }));
+}
+
+TEST(Parse, KeepsTheOperationsOfItsModelOnlyWhenAsked)
+{
+    const std::string source
+        = "import \"bpmn\"\nmodel {\n  a = process\n  b = process\n  a -> b\n}\n";
+    EXPECT_TRUE(parse(source).operations.empty());
+    EXPECT_FALSE(to_json(parse(source), source).get("operations"));
+    ParseOptions options;
+    options.keep_operations = true;
+    auto kept = parse(source, options);
+    Model built;
+    for (const auto& op : kept.operations) {
+        ASSERT_TRUE(apply_in_place(built, op, Inverse::Discarded).ok());
+    }
+    EXPECT_EQ(built.elements.keys(), (Ids { "a", "b" }));
+    EXPECT_EQ(built.relationships.keys(), (Ids { "a->b" }));
+    // Options for the text's libraries take the place of the others, not of this one.
+    int asked = 0;
+    auto with_libraries = parse(
+        source,
+        [&](const std::vector<LibraryUse>&) {
+            ++asked;
+            return std::optional<ParseOptions>(ParseOptions { });
+        },
+        options);
+    EXPECT_EQ(asked, 1);
+    EXPECT_EQ(with_libraries.operations.size(), kept.operations.size());
 }
 
 } // namespace parse_test

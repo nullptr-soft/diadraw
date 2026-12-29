@@ -2,8 +2,8 @@ import type { Element, Model, Operation, Relationship, StyleRule, ThemeDef } fro
 import { parseStyleText, printStyleText } from './element-fields';
 import { isName } from './relationship-fields';
 
-// `style` blocks and themes as inspector fields, and the operations that write them back; the
-// same rules as the native apps' host/styles.cpp. A block is one `selector: key=value;…` line:
+// `style` blocks and themes as inspector fields, and the operations that write them back. A block
+// is one `selector: key=value;…` line:
 // `container: fill=#438dd5`, `tag "external": dashed=1`, `relationship tag "async": dashed=1`.
 
 type Style = Readonly<Record<string, string>>;
@@ -27,6 +27,7 @@ export const BUILT_IN_THEMES = [
   'aurora',
   'ember',
   'terminal',
+  'drawio',
 ] as const;
 
 const quote = (text: string): string =>
@@ -307,13 +308,6 @@ export function styleApplies(rule: StyleRule, element: Element): boolean {
   );
 }
 
-/**
- * Whether an item writes its look on its declaration (`shape`, `style "…"`): only one imported
- * from draw.io, whose style string is the drawing. Everywhere else a look is a style block.
- */
-export const keepsInlineLook = (item: { readonly properties: Readonly<Record<string, string>> }) =>
-  'drawio.id' in item.properties;
-
 /** Whether a name is a kind something uses, so a block of that name styles the kind. */
 function kindInUse(model: Model, name: string): boolean {
   return (
@@ -325,7 +319,7 @@ function kindInUse(model: Model, name: string): boolean {
 
 /**
  * The block that names an element or a named relationship by its id and nothing else
- * (`style shop.db { … }`), whose keys the Shape and Style fields edit; as host/styles.cpp.
+ * (`style shop.db { … }`), whose keys the Shape and Style fields edit.
  */
 export function ownStyle(model: Model, id: string): number | undefined {
   if (kindInUse(model, id)) {
@@ -337,12 +331,32 @@ export function ownStyle(model: Model, id: string): number | undefined {
   return i < 0 ? undefined : i;
 }
 
-/** The item as the inspector shows it: its own block's `shape` and other keys as its own. */
-export function withOwnLook<T extends Element | Relationship>(model: Model, item: T): T {
-  if (keepsInlineLook(item)) {
-    return item;
+/**
+ * ownStyle for many items: the kinds in use and the blocks that name one item are read once, so a
+ * copy of a whole diagram does not read them again for each item.
+ */
+export function ownStyles(model: Model): (id: string) => number | undefined {
+  const blocks = new Map<string, number>();
+  (model.styles ?? []).forEach((r, i) => {
+    if (r.kind && r.tag === undefined && r.target === 'elements' && !blocks.has(r.kind)) {
+      blocks.set(r.kind, i);
+    }
+  });
+  const items = [...Object.values(model.elements), ...Object.values(model.relationships)];
+  for (const kind of [...(model.kinds ?? []).map((k) => k.name), ...items.map((i) => i.kind)]) {
+    if (kind) {
+      blocks.delete(kind);
+    }
   }
-  const own = ownStyle(model, item.id);
+  return (id) => blocks.get(id);
+}
+
+/** The item as the inspector shows it: its own block's `shape` and other keys as its own. */
+export function withOwnLook<T extends Element | Relationship>(
+  model: Model,
+  item: T,
+  own = ownStyle(model, item.id),
+): T {
   const style: Record<string, string> = { ...(own === undefined ? {} : model.styles![own]!.style) };
   const shape = style.shape;
   delete style.shape;
@@ -364,8 +378,7 @@ export function wantedLook(shape: string | undefined, style: Style | undefined):
 }
 
 /**
- * The operation that makes `id`'s own block say `wanted` (none when it does), as the native apps
- * do. Throws when `id` is also a kind in use, since a block of that name styles the kind.
+ * The operation that makes `id`'s own block say `wanted` (none when it does). Throws when `id` is also a kind in use, since a block of that name styles the kind.
  */
 export function ownStyleOperation(model: Model, id: string, wanted: Style): Operation | undefined {
   const own = ownStyle(model, id);
@@ -658,4 +671,64 @@ export function documentOperation(
     }
   }
   return ops.length ? one(ops) : undefined;
+}
+
+/** Whether a rule is a `*` block: every element, with no kind or tag. */
+function everyElement(rule: StyleRule): boolean {
+  return rule.target === 'elements' && rule.kind === undefined && rule.tag === undefined;
+}
+
+/**
+ * Whether the document shows a kind's text beside its elements' names: not when its `*` blocks
+ * say `kindText false` (the last one that sets it wins). A more specific block can still turn it
+ * back on for some elements.
+ */
+export function showsKindText(model: Model): boolean {
+  let shown = true;
+  for (const rule of model.styles ?? []) {
+    if (everyElement(rule) && rule.style.kindText !== undefined) {
+      shown = rule.style.kindText !== '0';
+    }
+  }
+  return shown;
+}
+
+/**
+ * The operation that shows or hides the kind's text for the whole document: `kindText false` in
+ * its last `*` block (a new one when it has none), and the key taken out of every other `*` block.
+ * Undefined when the document already does as asked.
+ */
+export function kindTextOperation(model: Model, show: boolean): Operation | undefined {
+  if (showsKindText(model) === show) {
+    return undefined;
+  }
+  const rules = model.styles ?? [];
+  let last = -1;
+  rules.forEach((rule, i) => {
+    if (everyElement(rule)) {
+      last = i;
+    }
+  });
+  const wanted: StyleRule[] = [];
+  rules.forEach((rule, i) => {
+    if (!everyElement(rule)) {
+      wanted.push(rule);
+      return;
+    }
+    const { kindText: _, ...style } = rule.style;
+    if (!show && i === last) {
+      wanted.push({ ...rule, style: { ...style, kindText: '0' } });
+    } else if (Object.keys(style).length > 0 || rule.style.kindText === undefined) {
+      // A block that only said kindText goes with it.
+      wanted.push({ ...rule, style });
+    }
+  });
+  if (!show && last < 0) {
+    wanted.push({ target: 'elements', style: { kindText: '0' } });
+  }
+  return styleOperation(
+    rules,
+    rules.map((_, i) => i),
+    wanted,
+  );
 }

@@ -15,6 +15,7 @@
 #include "diadraw/base/text.hpp"
 
 #include "diadraw/model/json.hpp"
+#include "library_json.hpp"
 
 namespace dd::library {
 
@@ -47,6 +48,8 @@ namespace {
         std::atomic<bool> parsed { false };
         std::once_flag ids_once;
         Ids kinds, relationships, shapes, closed;
+        /// The kinds that say `canContain`, and what they say.
+        std::map<std::string, bool, std::less<>> can_contain;
         ShapeKinds shape_kinds;
         /// Read from kBuiltinKinds, not from the JSON.
         std::once_flag kind_infos_once;
@@ -121,6 +124,9 @@ namespace {
                     if (closed_kind(k)) {
                         p.closed.insert(id);
                     }
+                    if (const auto said = said_can_contain(k)) {
+                        p.can_contain.emplace(id, *said);
+                    }
                 }
             }
             if (const Json* relationships = json->get("relationships");
@@ -179,6 +185,14 @@ namespace {
 } // namespace
 
 std::span<const BuiltinLibraryInfo> builtin_libraries() { return kBuiltinInfos; }
+
+bool is_builtin_library(std::string_view name) { return builtin_index(name).has_value(); }
+
+std::string new_import_range(std::string_view name, std::string_view version)
+{
+    const std::string_view major = version.substr(0, version.find('.'));
+    return is_builtin_library(name) || major.empty() ? "*" : "^" + std::string(major);
+}
 
 std::span<const BuiltinKindInfo> builtin_kind_infos(std::string_view name)
 {
@@ -356,51 +370,64 @@ std::optional<MemberCompartments> builtin_member_compartments(
     return out;
 }
 
+namespace {
+
+    /// The library a ref's alias names among `uses`, and the kind's id in it (`uml:actor`).
+    std::optional<std::pair<const LibraryUse*, std::string_view>> use_of(
+        const std::vector<LibraryUse>& uses, std::string_view ref)
+    {
+        const auto colon = ref.find(':');
+        if (colon == std::string_view::npos) {
+            return std::nullopt;
+        }
+        const auto use = std::ranges::find(uses, ref.substr(0, colon), &LibraryUse::alias);
+        if (use == uses.end()) {
+            return std::nullopt;
+        }
+        return std::pair { &*use, ref.substr(colon + 1) };
+    }
+
+} // namespace
+
 KindBaseResolver builtin_kind_bases(const std::optional<std::vector<LibraryUse>>& uses)
 {
     if (!uses || uses->empty()) {
         return { };
     }
+    // The three questions share one copy of the document's libraries.
+    const auto shared = std::make_shared<const std::vector<LibraryUse>>(*uses);
+    auto base = [shared](const std::string& ref) -> std::optional<std::string> {
+        const auto at = use_of(*shared, ref);
+        if (!at) {
+            return std::nullopt;
+        }
+        const auto& [use, id] = *at;
+        const auto& shapes = builtin_shape_kinds(use->name);
+        const auto it = shapes.find(id);
+        if (it == shapes.end()) {
+            return std::nullopt;
+        }
+        return it->second.own ? use->alias + ':' + it->second.kind : it->second.kind;
+    };
     // Only when some library used has a closed kind, so views of the others skip the walk.
-    const bool any_closed = std::any_of(uses->begin(), uses->end(),
-        [](const LibraryUse& u) { return !builtin_closed_kinds(u.name).empty(); });
     KindBaseResolver::Closed closed;
-    if (any_closed) {
-        closed = [uses = *uses](const std::string& ref) {
-            auto dot = ref.find(':');
-            if (dot == std::string::npos) {
-                return false;
-            }
-            std::string_view alias(ref.data(), dot);
-            for (const auto& use : uses) {
-                if (use.alias == alias) {
-                    return builtin_closed_kinds(use.name).contains(
-                        std::string_view(ref).substr(dot + 1));
-                }
-            }
-            return false;
+    if (std::ranges::any_of(
+            *shared, [](const LibraryUse& u) { return !builtin_closed_kinds(u.name).empty(); })) {
+        closed = [shared](const std::string& ref) {
+            const auto at = use_of(*shared, ref);
+            return at && builtin_closed_kinds(at->first->name).contains(at->second);
         };
     }
-    return { [uses = *uses](const std::string& ref) -> std::optional<std::string> {
-                auto dot = ref.find(':');
-                if (dot == std::string::npos) {
-                    return std::nullopt;
-                }
-                std::string_view alias(ref.data(), dot);
-                for (const auto& use : uses) {
-                    if (use.alias != alias) {
-                        continue;
-                    }
-                    const auto& shapes = builtin_shape_kinds(use.name);
-                    auto it = shapes.find(std::string_view(ref).substr(dot + 1));
-                    if (it == shapes.end()) {
-                        return std::nullopt;
-                    }
-                    return it->second.own ? use.alias + ':' + it->second.kind : it->second.kind;
-                }
-                return std::nullopt;
-            },
-        std::move(closed) };
+    auto can_contain = [shared](const std::string& ref) -> std::optional<bool> {
+        const auto at = use_of(*shared, ref);
+        const Parsed* library = at ? builtin_ids(at->first->name) : nullptr;
+        if (!library) {
+            return std::nullopt;
+        }
+        const auto it = library->can_contain.find(at->second);
+        return it == library->can_contain.end() ? std::nullopt : std::optional(it->second);
+    };
+    return { std::move(base), std::move(closed), std::move(can_contain) };
 }
 
 namespace {
@@ -735,7 +762,7 @@ std::string_view bpmn_type_for_generic_kind(std::string_view k)
     if (k == "database") {
         return "dataStoreReference";
     }
-    if (k == "annotation" || k == "note") {
+    if (k == "annotation" || k == kNoteBase) {
         return "textAnnotation";
     }
     if (k == "group") {
@@ -899,13 +926,9 @@ LibraryUse new_library_use(
     for (int n = 2; taken(alias); ++n) {
         alias = base + std::to_string(n);
     }
-    std::string range = "*";
-    // From the table of built-in libraries, so writing `use "aws@^1"` parses no library.
-    if (const auto i = builtin_index(name)) {
-        const std::string_view v = kBuiltinInfos[*i].version;
-        range = "^" + std::string(v.substr(0, v.find('.')));
-    }
-    return LibraryUse { std::string(name), std::move(range), std::move(alias) };
+    // No range: `import "aws"`. A built-in library comes with the app, so a range would only
+    // repeat its version; one on disk is pinned by the lockfile, which `diadraw lib add` writes.
+    return LibraryUse { std::string(name), "*", std::move(alias) };
 }
 
 } // namespace dd::library

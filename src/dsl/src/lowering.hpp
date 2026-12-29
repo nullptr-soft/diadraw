@@ -11,6 +11,7 @@
 #include <functional>
 #include <initializer_list>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -60,6 +61,19 @@ using NodeTypeSet = std::bitset<std::size_t { 1 } << (8 * sizeof(NodeType))>;
     return value;
 }
 
+/// When the lines at `a` and `b` are indented one with tabs and one with spaces: a note that the
+/// parser counts a tab as one column, which an editor draws wider.
+[[nodiscard]] DD_HIDDEN inline std::string tab_note(
+    std::string_view source, std::size_t a, std::size_t b)
+{
+    const std::string_view x = line_blanks(source, a), y = line_blanks(source, b);
+    const bool tabs
+        = x.find('\t') != std::string_view::npos || y.find('\t') != std::string_view::npos;
+    const bool spaces
+        = x.find(' ') != std::string_view::npos || y.find(' ') != std::string_view::npos;
+    return tabs && spaces ? " (a tab counts as one column, as a space does)" : "";
+}
+
 [[nodiscard]] DD_HIDDEN inline double to_number(std::string_view s)
 {
     double d = 0;
@@ -86,7 +100,8 @@ public:
         result_.options = options;
     }
 
-    /// Asks `options_for` for the options of the text's libraries once its `use` lines are read.
+    /// Asks `options_for` for the options of the text's libraries once its library imports are
+    /// read.
     void ask_options(OptionsForUses options_for) { options_for_ = std::move(options_for); }
 
     ParseResult run();
@@ -150,7 +165,12 @@ private:
     /// `look_owner` is the id a look written here belongs to, empty for the model's own body, or
     /// nothing where a look belongs to no element (a group's body).
     std::string missing_message(const Node& parent, std::size_t index, const Node* outer,
-        const Node* top, const Lexeme* found, const std::optional<std::string>& look_owner);
+        const Node* top, const Lexeme* found, const std::optional<std::string>& look_owner,
+        const Node* preceding);
+
+    /// The kind written at `t`, a built-in's, a declared one's or a library's (`alias:name`), or
+    /// nothing when the word there names no kind.
+    [[nodiscard]] std::optional<std::string> kind_at(const Lexeme* t);
 
     /// The names elements and kinds are declared with, read from the tree once, at the first list
     /// hint: syntax errors come before the model is lowered.
@@ -165,11 +185,27 @@ private:
     /// The keyword of the list statement (`include`, `align`, …) on the line before `found`, when
     /// `found` is what the list takes, written on as if the list went on: an element's name, or
     /// for include and exclude a kind, `*`, `**` or `tag`. A misspelled statement (`pinn a below
-    /// b`) is not. Only on the error path.
-    [[nodiscard]] std::optional<std::string> list_before(const Node& parent, const Lexeme* found);
+    /// b`) is not. `before` is the statement before `found` in its block. Only on the error path.
+    [[nodiscard]] std::optional<std::string> list_before(const Node* before, const Lexeme* found);
 
-    /// The message for skipped input inside `parent`.
-    std::string unexpected_message(const Node& parent, const Lexeme* found);
+    /// In `include api layout layered`, the name that starts a second statement on the list's line:
+    /// a view keyword after the first name, which names no element or kind. Nothing when none does.
+    [[nodiscard]] const Node* stray_statement_in(const Node& list);
+
+    /// When two lines are indented one with tabs and one with spaces: a note that says how the
+    /// parser counts a tab.
+    [[nodiscard]] std::string tab_note(std::size_t a, std::size_t b) const
+    {
+        return lowering::tab_note(src_, a, b);
+    }
+
+    /// For input skipped after the statement `before`, which breaks a line rule: a second statement
+    /// on the statement's line, or a line indented under it, which goes on with it, though it does
+    /// not read as more of it.
+    [[nodiscard]] std::string line_rule_hint(const Node* before, const Lexeme* found) const;
+
+    /// The message for skipped input inside `parent`; `before` is the statement before it.
+    std::string unexpected_message(const Node& parent, const Lexeme* found, const Node* before);
 
     /// Reports every error node: one message per line (the first mistake on it), saying what the
     /// parser expected and what it found instead.
@@ -281,11 +317,16 @@ private:
     /// recorded. Nothing, with the error, when it has an error of its own.
     std::optional<RelationshipId> on_line_target(const Node& value);
 
-    /// The error for a reference to no element: with the element it likely misspells, or else (for
-    /// a relationship in the model) how to declare one.
-    /// `lines`: where a named line may be written too (a line's end, an `on`).
-    [[nodiscard]] std::string unknown_element(
-        const std::string& name, bool in_model = false, bool lines = false);
+    /// Why `name`, written in `scope`, or what holds it, is not in the model when its element was
+    /// left out (left_out_), with the line of its error.
+    [[nodiscard]] std::optional<std::string> left_out(
+        std::string_view name, const std::vector<std::string>& scope) const;
+
+    /// The error for a reference in `scope` to no element: with the element it likely misspells, or
+    /// else (for a relationship in the model) how to declare one. `lines`: where a named line may
+    /// be written too (a line's end, an `on`).
+    [[nodiscard]] std::string unknown_element(const std::string& name,
+        const std::vector<std::string>& scope, bool in_model = false, bool lines = false);
 
     /// Notes where a resolved reference is written, for renames.
     void referenced(const Node& node, const Endpoint& target);
@@ -377,7 +418,77 @@ private:
 
     // ── Libraries (lower.cpp) ──
 
+    /// Whether an `import` names a library rather than a file (names_file).
+    [[nodiscard]] bool imports_library(const Node& node) const;
+
+    /// `use "uml"`: the old spelling, an error that shows the `import` to write. The library is
+    /// still read.
     void use_decl(const Node& node);
+
+    /// `import "uml@^1" as u`: adds the library under its alias.
+    void library_import(const Node& node);
+
+    /// The warning for `alias:name` when no library is imported as `alias`: with the line to
+    /// write when the alias is a built-in library's own (`import "uml"`, `import "flowchart" as
+    /// fc`).
+    [[nodiscard]] static std::string unimported_alias(std::string_view alias);
+
+    // ── Imports (lower_imports.cpp) ──
+
+    /// What every lowering of one parse shares: the files being read, innermost last, for a
+    /// cycle, and each file read so far, so a file imported through several others is read
+    /// once.
+    struct ImportContext {
+        std::vector<std::string> reading;
+        std::map<std::string, std::shared_ptr<const ParseResult>, std::less<>> read;
+        /// Files read whose own imports were not all read: whoever imports them is not kept
+        /// either.
+        std::set<std::string, std::less<>> incomplete;
+    };
+
+    /// `path` as this file writes it, for a message.
+    [[nodiscard]] std::string shown(std::string_view path) const;
+
+    /// Why `written` cannot name an imported file, or nothing when it can. `written` is never
+    /// empty: an empty string names no file (names_file).
+    static std::optional<std::string> import_problem(std::string_view written);
+
+    /// Marks what a file declares itself with its path, once, so that merging shares its items.
+    /// (An item is replaced by `set`, which may not happen while the map is walked: hence the
+    /// keys.)
+    static void mark_imported(Model& m, const std::string& path);
+
+    /// The file at `path` as an earlier parse lowered it (ParseOptions::import_cache), or
+    /// nullptr.
+    [[nodiscard]] std::shared_ptr<const ParseResult> kept_import(const std::string& path) const;
+
+    /// `import "people.draw"`: reads the file, lowers it, and adds what it declares to this
+    /// model.
+    void import_decl(const Node& node);
+
+    /// Adds what an imported file declares, and what its own imports brought, to this model:
+    /// each item marked with the file it is written in. A file already merged through another
+    /// import is left out, as is anything this model has under the same name (an error).
+    void merge_import(const ParseResult& parsed, const std::string& path, Span at);
+
+    /// What an import brought under a name: an element, a scenario or a named line, which share
+    /// one name space, and the file that declares it.
+    struct Taken {
+        std::string_view what; // "Element", "Scenario" or "Line"
+        const std::string* file;
+    };
+
+    [[nodiscard]] std::optional<Taken> imported_name(std::string_view id) const;
+
+    static std::string_view a_what(std::string_view what);
+
+    /// The message for `what` declared here under a name an import brought already.
+    [[nodiscard]] std::string declared_in_import(
+        std::string_view what, std::string_view name, const Taken& had) const;
+
+    /// The message for a declaration of a name an import brought already.
+    [[nodiscard]] std::string declared_in_import(
+        std::string_view what, std::string_view name, const std::string& file) const;
 
     // ── Styles and themes (lower_styles.cpp) ──
 
@@ -404,8 +515,8 @@ private:
 
     /// The notation a `notation …` statement names: `alias:name` of a library the document uses
     /// (whether the library has it is checked where libraries resolve). `known` is false for an
-    /// alias no `use` declares, which it reports, and for a name a library lowering knows does not
-    /// have, which it leaves to the caller (report_not_in_library) or the host.
+    /// alias no `import` declares, which it reports, and for a name a library lowering knows does
+    /// not have, which it leaves to the caller (report_not_in_library) or the host.
     std::optional<std::string> notation_name(const Node& node, bool& known);
 
     /// `key value` lines of a block, checked against the keys it takes, but for the `reported`
@@ -420,21 +531,26 @@ private:
 
     /// Warns about a style key that is unknown but close to a known one (other unknown keys pass
     /// through, as draw.io's do), and about a value a key cannot take: a word where it takes a
-    /// number, or anything but true and false where it is on or off. False when the value is one
-    /// the key does not take: a value written again then does not replace a good one.
+    /// number, anything but true and false where it is on or off, or what is no colour where it
+    /// takes a colour, or a colour name not in lower case. False when the value is one the key does
+    /// not take: a value written again then does not replace a good one.
     bool check_style_entry(const std::string& key, const std::string& value, Span at);
 
-    /// check_style_entry for a key written in a block (a style's or a kind's). `text` is the key a
-    /// theme's node used for fontColor. It is checked here, not in the synonyms: draw.io styles
-    /// have a bare `text` token (`text;html=1`), which an inline style reads as the key `text` with
-    /// no value, and imported text cells must not warn. An on-off key written as anything but the
-    /// words true and false (`decl` is the entry: `1`, `"0"`, `2`) gets the word to write.
-    bool check_block_entry(
-        const std::string& key, const std::string& value, Span at, const Node& decl);
+    /// Checks a key that says where one item's label or box is (is_place_key, and `labelAt` with
+    /// anything but a word): it goes in a block that names the item (`names_item`), as numbers.
+    bool check_place(const std::string& key, const std::string& value, Span at, bool names_item);
 
-    /// An inline `style "k=v;…"` (`parse_style_text` reads `true` and `false` as `1` and `0`, as a
-    /// block does), its keys checked as a style block's are.
-    Style inline_style(const Node& literal);
+    /// Whether a key of numbers (is_number_list_key) has them in quotes, so they are not read: an
+    /// error that shows how to write them, when check_block_entry would take them (`taken`).
+    bool quoted_numbers(
+        const std::string& key, const std::string& value, Span at, const Node& decl, bool taken);
+
+    /// check_style_entry for a key written in a block (a style's or a kind's). `text` is the key a
+    /// theme's node used for fontColor. An on-off key written as anything but the words true and
+    /// false (`decl` is the entry: `1`, `"0"`, `2`) gets the word to write. `names_item`: the block
+    /// names one item, so it may say where the item is (check_place).
+    bool check_block_entry(const std::string& key, const std::string& value, Span at,
+        const Node& decl, bool names_item = false);
 
     /// Sets a fontStyle's bold and italic bits as `bold` and `italic` in `look`, and the bits left
     /// (underline, strike-through) as `fontStyle`; false when `value` is no fontStyle number, which
@@ -462,6 +578,11 @@ private:
     /// instead (`style shop.db { shape cylinder fill "#ff0000" }`).
     void looks_on_declaration(const Node& first, const std::string& id,
         const std::optional<std::string>& shape, const Node* style);
+    /// For a look on the declaration of an item with `prop "drawio.id"` (a draw.io import from
+    /// before its looks went into style blocks, which has one on nearly every item): one error for
+    /// the document, on the first such look. Whether the item has the property, so the caller
+    /// reports nothing more for it.
+    bool old_drawio_import(const Node& look, const Properties& properties);
 
     /// Warns when a clause that holds one value is written again: the last one wins.
     void check_repeated(const Node& clause, NodeTypeSet& seen)
@@ -511,10 +632,23 @@ private:
     /// The kind an ElementKind node names: `process`, or `alias:kind` for a library's.
     std::string kind_text(const Node& kind_node) const { return written(kind_node); }
 
+    /// The `import` of the library with this alias, its own or an import's; nullptr for none.
+    [[nodiscard]] const LibraryUse* library_use(std::string_view alias) const
+    {
+        if (!result_.model.libraries) {
+            return nullptr;
+        }
+        auto u = std::ranges::find(*result_.model.libraries, alias, &LibraryUse::alias);
+        return u == result_.model.libraries->end() ? nullptr : &*u;
+    }
+
     /// Whether `alias` is the alias of a library the document uses.
     [[nodiscard]] bool used_alias(std::string_view alias) const
     {
-        return result_.source_map.libraries.find(alias) != result_.source_map.libraries.end();
+        // Its own library imports, and those its imports bring.
+        return result_.model.libraries
+            && std::ranges::any_of(
+                *result_.model.libraries, [&](const LibraryUse& u) { return u.alias == alias; });
     }
 
     /// A name as written, without spaces: an element's `a.b.c`, or a library's `alias:name`. A
@@ -585,7 +719,7 @@ private:
         kind_ends_;
 
     /// The built-in library that a library's name's alias stands for (`uml` for `uml:inherits`
-    /// after `use uml`), or empty when the alias is not used or names a library on disk, whose
+    /// after `import "uml"`), or empty when the alias is not used or names a library on disk, whose
     /// kinds only the host knows.
     [[nodiscard]] std::string builtin_library_of(std::string_view dotted) const;
 
@@ -615,8 +749,9 @@ private:
     /// The title and description a `model` block's head gives (`model "Shop" description "…"`).
     /// Each `model` block may give them; the last one written wins, with a warning.
     void model_head(const Node& block);
-    void model_body(const Node& body, const std::vector<std::string>& scope,
-        const std::optional<GroupId>& group);
+    /// Reads the statements of the model's body `top`, and of every body nested in it, in source
+    /// order.
+    void model_body(const Node& top);
 
     void pending_scenario(const Node& node, const std::vector<std::string>& scope);
 
@@ -628,7 +763,9 @@ private:
     /// declaration, in source order.
     std::vector<ClauseSource> clauses(const Node& node);
 
-    void element(const Node& node, const std::vector<std::string>& scope,
+    /// Declares an element, without what is in its braces. Returns its body when model_body is to
+    /// read that, or null: it has none, or the element is left out or holds nothing.
+    [[nodiscard]] const Node* element(const Node& node, const std::vector<std::string>& scope,
         const std::optional<GroupId>& group);
 
     /// Warns when a uml element's or line's classifier is a keyword a uml kind draws: `uml:class …
@@ -735,12 +872,19 @@ private:
     /// Whether an element of `kind` is a port: of the built-in kind, or of a kind built on it.
     bool is_port(const std::string& kind);
 
+    /// Whether an element of `kind` can contain other elements (dd::can_contain).
+    bool can_contain(const std::string& kind);
+    /// fact_kind_bases(), made once.
+    const KindBaseResolver& all_kind_bases();
+
     /// The `port http north` clause, which a child of kind port replaced: an error that shows the
     /// child, and the style block that gives it its side.
     void removed_port_clause(const Node& node, const std::vector<std::string>& scope);
 
-    void group_decl(const Node& node, const std::vector<std::string>& scope,
-        const std::optional<GroupId>& parent);
+    /// Declares a group, without what is in its braces, and returns its id; nothing when it is left
+    /// out.
+    [[nodiscard]] std::optional<GroupId> group_decl(const Node& node,
+        const std::vector<std::string>& scope, const std::optional<GroupId>& parent);
 
     /// Whether a text reads as a multiplicity (`1`, `0..*`, `1, 3..5`), not a name.
     static bool reads_as_multiplicity(std::string_view t);
@@ -763,11 +907,11 @@ private:
     void check_against_preset(const Relationship& r, const EndClauses& source_clause,
         const EndClauses& target_clause, Span at);
 
-    /// A line's own style (a draw.io import's `style "…"`) that sets the arrowhead, or the fill
-    /// that tells composite from shared, at an end saying its aggregation or navigability: the
-    /// style wins, so the end's fact would not be drawn. A style that sets exactly what the line's
-    /// ends draw (put_end_arrows) is fine; a synonym (`diamond` for `diamondThin`) or a kind's
-    /// preset end is not compared, and is warned like any other.
+    /// A line drawn with the drawio theme whose style blocks (ImportedLooks) set the arrowhead, or
+    /// the fill that tells composite from shared, at an end saying its aggregation or navigability:
+    /// the look wins, so the end's fact would not be drawn. A look that sets exactly what the
+    /// line's ends draw (put_end_arrows) is fine; a synonym (`diamond` for `diamondThin`) or a
+    /// kind's preset end is not compared, and is warned like any other.
     void check_style_over_ends(
         const Relationship& r, const EndClauses& source_clause, const EndClauses& target_clause);
 
@@ -843,7 +987,8 @@ private:
     [[nodiscard]] bool compartment_word(std::string_view word);
 
     /// A kind from a library lowering does not know may declare any name: its facts are the host's.
-    /// An alias no `use` names is not such a library: nothing declares its kinds (lowering warns).
+    /// An alias no `import` names is not such a library: nothing declares its kinds (lowering
+    /// warns).
     [[nodiscard]] bool unknown_library(std::span<const std::string> lineage) const;
 
     /// What lowering knows of the facts of an element of `kind` (as written), remembered per kind:
@@ -859,8 +1004,8 @@ private:
         return [this](std::string_view alias) { return known_manifest(alias); };
     }
 
-    /// What the library kinds are built on: the options' for libraries on disk, else the built-in
-    /// libraries'.
+    /// What the library kinds are built on, and whether they can contain elements: the options' for
+    /// libraries on disk, else the built-in libraries'.
     [[nodiscard]] KindBaseResolver fact_kind_bases() const;
 
     /// A fact clause's value, added to the fact of its name (a fact written again takes one more
@@ -970,6 +1115,11 @@ private:
     /// needs one end of the line in the view, and for a pair a line of its own between the ends),
     /// and about one label on lines that carry on at different elements.
     void check_connectors_drawn(const std::string& view_id, const ViewSource& src);
+    /// Warns about an arrow written twice, and about one that draws again the line a note placed
+    /// beside an element has to it.
+    void check_arrows_said(const View& view, const ViewSource& src);
+    /// Warns about each arrow that ends at an element the view does not draw.
+    void check_arrows_drawn(const std::string& view_id, const ViewSource& src);
 
     /// A name in `include` or `exclude`: an element when one resolves, else a kind (built in, a
     /// used library's, or one an element has), as in a style block.
@@ -979,10 +1129,10 @@ private:
     /// Whether a selector's kind can pick anything: built in, a used library's, or some element's.
     [[nodiscard]] bool known_kind(const std::string& kind);
 
-    /// `container tag "x"` or `tag "x"` in `include` or `exclude`. A kind nothing has is a warning,
-    /// as in a style block, since the selector picks nothing.
+    /// `container tag "x"` or `tag "x"` in an `include`, or else an `exclude`. A kind nothing has
+    /// is a warning, as in a style block, since the selector picks nothing.
     std::optional<std::string> kind_selector(
-        const Node& node, const std::vector<std::string>& scope);
+        const Node& node, const std::vector<std::string>& scope, bool include);
 
     /// Whether the view's own selectors pick `e` (a kind or tag selector, or its id). A kind picks
     /// the kinds built on it, through the declared kinds and the built-in libraries (`bases`): the
@@ -1016,11 +1166,16 @@ private:
     /// body to the end limit is drawn already, so the line is drawn besides it.
     void check_lines_into_loops();
 
-    /// Warns about each kind or tag in `include` or `exclude` that picks nothing in the view
+    /// Warns about each kind or tag in `include` that picks nothing in the view, or in `exclude`
+    /// that takes nothing out of it
     /// (ViewResolver::idle_selectors). A kind nothing has is reported where it is read
     /// (kind_selector), and one of a library on disk may be built on another of its kinds, which
     /// only the library knows.
     void check_idle_selectors(const View& view, const ViewSource& src);
+
+    /// Warns about each name, kind or tag in `include` that does nothing because of what `exclude`
+    /// takes round what it picks (ViewResolver::covered_includes).
+    void check_covered_includes(const View& view, const ViewSource& src);
 
     /// The elements a view of `scope` picks its selectors from (ViewResolver::selector_candidates):
     /// the scope's children, or for a view of everything every element not inside a closed one.
@@ -1061,6 +1216,23 @@ private:
         const Node& item, const Decoration& d, const std::vector<std::string>& scope);
 
     std::optional<Decoration> decoration(const Node& item, const std::vector<std::string>& scope);
+    /// A decoration's look, its `{ … }` checked against the keys its kind draws.
+    void decoration_look(const Node& item, Decoration& d);
+    /// `[name =] a -> b [{ look }]` in a view: the arrow, its ends read later by arrow_ends.
+    Decoration view_arrow(const Node& item);
+    /// Reads an arrow's ends into `d` once `view` holds every decoration the ends may name; false,
+    /// with an error, when the arrow cannot be drawn.
+    bool arrow_ends(
+        const Node& item, Decoration& d, const View& view, const std::vector<std::string>& scope);
+    /// One end of an arrow: a decoration of `view` by its name, else an element.
+    std::optional<DecorationEnd> arrow_end(
+        const Node& end, const View& view, const std::vector<std::string>& scope);
+    /// Whether a decoration of `view` has the name `name`.
+    static bool decoration_named(const View& view, std::string_view name)
+    {
+        return std::any_of(view.decorations.begin(), view.decorations.end(),
+            [&](const Decoration& d) { return d.name == name; });
+    }
 
     /// The participants a note or a ref names, as written, one blank between them.
     std::string participants_text(const Node& item) const;
@@ -1120,6 +1292,15 @@ private:
     std::vector<PendingOn> pending_on_;
     ParseOptions options_; // a copy: `Lowering(source, {}).run()` passes a temporary
     OptionsForUses options_for_;
+    /// Shared by the lowerings of one parse, made at the first import.
+    std::shared_ptr<ImportContext> imports_;
+    /// The files this text imports itself, and every file whose items are in the model.
+    std::set<std::string, std::less<>> imported_here_;
+    std::set<std::string, std::less<>> merged_;
+    /// The `import` that brought each file in, for what is said about its items.
+    std::map<std::string, Span, std::less<>> import_at_;
+    /// An import here, or in a file it imports, could not be read or comes back round.
+    bool unread_ = false;
     std::vector<PendingFacts> pending_facts_;
     /// What element_known and line_known found, by kind as written (a plain line's by its
     /// source's).
@@ -1147,6 +1328,8 @@ private:
     std::optional<NameSet> kinds_in_use_;
     /// Whether a library the document uses declares facts (known_libraries_declare_facts).
     bool props_may_be_facts_ = false;
+    /// Whether old_drawio_import has reported its error.
+    bool old_import_reported_ = false;
     const NameSet& kinds_in_use();
     std::vector<PendingIn> pending_in_;
     std::vector<PendingCutShort> pending_cut_short_;
@@ -1176,19 +1359,38 @@ private:
         std::unordered_set<std::string_view> kinds; // kinds some element has
     };
     ModelIndex index_;
-    /// For check_idle_selectors: each element's children, every element, and the built-in
-    /// libraries' kind bases, gathered once the views are read (the model no longer changes).
+    /// For check_idle_selectors: each element's children, its ports, every element, and the
+    /// built-in libraries' kind bases, gathered once the views are read (the model no longer
+    /// changes).
     std::optional<std::unordered_map<std::string_view, std::vector<const Element*>>> children_;
+    std::optional<PortsByOwner> ports_;
     std::vector<const Element*> all_elements_;
     std::optional<KindBaseResolver> kind_bases_;
+    /// The document's style blocks folded per line, made for the first check_style_over_ends that
+    /// needs them: every block is lowered before the lines.
+    std::optional<ImportedLooks> imported_looks_;
     /// Where a name that can only be a library's is written with a dot (`-[nolib.x]->`), the old
     /// spelling: dotted_library_names reported it, and written reads it with a colon.
     std::set<std::uint32_t> dotted_library_names_;
     /// is_port's answers, for as many declared kinds as there were.
     std::unordered_map<std::string, bool, StringHash, std::equal_to<>> port_kinds_;
     std::size_t port_kinds_for_ = 0;
+    /// can_contain's answers, the same way.
+    std::unordered_map<std::string, bool, StringHash, std::equal_to<>> container_kinds_;
+    std::size_t container_kinds_for_ = 0;
+    std::optional<KindBaseResolver> all_kind_bases_;
+    /// The elements left out as their parent can't contain them, by id, each with the 0-based line
+    /// of its error: a reference to one, or into one, says so rather than that it is unknown.
+    std::map<ElementId, std::size_t, std::less<>> left_out_;
     /// The label of each `connector` in the view being lowered, by its hint's index.
     std::map<std::size_t, Span> connector_labels_;
+    /// What the view being lowered draws, worked out by the first check that needs it and reset
+    /// once the view is done, so `view` is read only on that first call.
+    std::optional<ViewMembers> view_members_;
+    /// While a view's arrows' ends are read: its decorations other than arrows, by name (the first
+    /// of each), pointing into the view's list.
+    std::unordered_map<std::string_view, std::size_t> decoration_names_;
+    [[nodiscard]] const ViewMembers& view_members(const View& view);
     const ModelIndex& index();
     bool theme_known_ = false; // the document's `theme` that counts is one lowering knows
     const Node* theme_clause_ = nullptr; // and the clause that says it
@@ -1206,6 +1408,15 @@ private:
     std::map<std::string, std::optional<library::KindMiss>, std::less<>> library_kinds_;
     /// Unknown kinds, where they are written, reported after the model is lowered.
     std::vector<std::pair<Span, std::string>> unknown_kinds_;
+    /// An element written `x = note`: where its kind is, its id, and its words when it has a label.
+    /// Reported once what it is `on` is resolved, so the line it shows names the element by its id.
+    struct RetiredNote {
+        Span at;
+        std::string id;
+        std::optional<std::string> words;
+    };
+    std::vector<RetiredNote> retired_notes_;
+    void report_retired_notes();
     /// Every element's id, and a nested element's own name, for `unknown_element`'s suggestions.
     std::vector<std::string> element_names_;
     std::size_t element_names_for_ = static_cast<std::size_t>(-1);
@@ -1216,7 +1427,7 @@ private:
     /// The kinds the rules of declared themes name, and what each rule styles.
     std::vector<std::pair<const Node*, StyleTarget>> theme_selector_kinds_;
     struct RuleShape {
-        std::size_t rule; // index into model.styles
+        std::size_t rule; // index into model.styles, or model.kinds for kind_label_ats_
         std::string shape;
         Span at;
     };
@@ -1228,6 +1439,32 @@ private:
     };
     /// The `side` keys of rules that name an element or a kind.
     std::vector<RuleSide> rule_sides_;
+    /// A key that places a shape's label (is_label_position) in a look of `name`, an element or a
+    /// kind: the document's rules', its kinds' and its themes'. It does nothing on a port.
+    struct LabelPosition {
+        std::string name;
+        std::string key;
+        Span at;
+    };
+    std::vector<LabelPosition> label_positions_;
+    static bool is_label_position(std::string_view key)
+    {
+        return std::ranges::find(kLabelPositionKeys, key) != kLabelPositionKeys.end();
+    }
+    /// Warns about label_positions_ on ports, whose name is drawn beside them whatever their
+    /// shape, once the model is read. `in_use` is the kinds elements are written with.
+    void check_port_label_positions(const NameSet& in_use);
+    /// The `labelAt` keys of the document's rules, checked against what each rule picks (a line
+    /// takes start, middle or end, a port inside or outside) once the model is read.
+    std::vector<RuleSide> rule_label_ats_;
+    /// The `labelOffset`, `anchor` and `anchorOffset` keys (`value`) of the document's rules,
+    /// checked against the item each rule names once the model is read.
+    std::vector<RuleSide> rule_places_;
+    /// The `labelAt` words of the document's kinds (`rule` indexes model.kinds), checked once every
+    /// kind is declared, so a kind built on one declared after it is judged by its whole lineage.
+    std::vector<RuleSide> kind_label_ats_;
+    /// The `align` and `verticalAlign` keys (`value`) of the document's kinds, checked then too.
+    std::vector<RuleSide> kind_aligns_;
 };
 
 } // namespace dd::dsl::lowering

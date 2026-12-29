@@ -1,13 +1,12 @@
 import type { Model } from '@diadraw/wasm';
 
 /**
- * The libraries whose kinds the Add panel adds as the native apps' Add panel does
- * (`kAddLibraries` in src/host/src/add_choices.cpp): into the selected table when drawn as a row, and
- * under the alias the core gives a new `use` of the library (`Session.newLibraryAlias`).
+ * The libraries whose kinds the Add panel adds: into the selected table when drawn as a row, and
+ * under the alias the core gives a new `import` of the library (`Session.newLibraryAlias`).
  */
 export const ADD_LIBRARIES: readonly string[] = ['flowchart', 'uml', 'er', 'c4', 'gcp', 'aws'];
 
-/** The built-in kinds the Add panel shows first, under Basic, as the native apps' Add does. */
+/** The built-in kinds the Add panel shows first, under Basic. */
 export const BASIC_KINDS: readonly string[] = [
   'process',
   'decision',
@@ -19,8 +18,51 @@ export const BASIC_KINDS: readonly string[] = [
   'component',
   'database',
   'queue',
-  'note',
 ];
+
+/**
+ * The Annotate group of the Add panel: a view's note, text, box and legend, which belong to the view
+ * shown, not to the model.
+ */
+export const ANNOTATE_KINDS = ['note', 'text', 'box', 'legend'] as const;
+
+export type AnnotateKind = (typeof ANNOTATE_KINDS)[number];
+
+/** What each Annotate entry says, under its picture and as its tooltip. */
+export const ANNOTATE_LABELS: Readonly<Record<AnnotateKind, { label: string; title: string }>> = {
+  note: { label: 'Note', title: 'A note beside the selected element, in this view only' },
+  text: { label: 'Text', title: 'A line of text, such as a title, in this view only' },
+  box: { label: 'Box', title: 'A dashed box around the selected elements, in this view only' },
+  legend: { label: 'Legend', title: 'A legend of what the view draws, in this view only' },
+};
+
+/**
+ * An Annotate icon's document: the decoration in a view of its own, a legend with one element to
+ * list (left out of the picture, which shows the decoration alone).
+ */
+export const annotateSource = (kind: AnnotateKind): string =>
+  kind === 'legend'
+    ? `model {\n  a = process "A"\n}\nview icon {\n  include a\n  legend\n}\n`
+    : `view icon {\n  ${kind} "${ANNOTATE_LABELS[kind].label}" at 0, 0${kind === 'box' ? ' size 72, 44' : ''}\n}\n`;
+
+/**
+ * An Annotate icon from its document's rendered view: the first decoration alone, cropped to its
+ * box, without the page's background. Nothing when no decoration was drawn.
+ */
+export function annotateIconSvg(view: {
+  readonly content: string;
+  readonly decorations?: readonly {
+    readonly box: { x: number; y: number; width: number; height: number };
+  }[];
+}): string | undefined {
+  const box = view.decorations?.[0]?.box;
+  if (!box) {
+    return undefined;
+  }
+  const room = 2;
+  const content = view.content.replace(/<rect class="dd-background"[^>]*\/>/, '');
+  return `<svg class="palette-icon" viewBox="${box.x - room} ${box.y - room} ${box.width + 2 * room} ${box.height + 2 * room}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${content}</svg>`;
+}
 
 /** The id of the one element an Add icon's document declares. */
 const ICON_ELEMENT = 'icon';

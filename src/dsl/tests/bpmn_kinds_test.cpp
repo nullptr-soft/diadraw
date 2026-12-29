@@ -131,7 +131,7 @@ TEST(BpmnKinds, AnExclusiveGatewaysXIsALook)
 
 TEST(BpmnKinds, OldNamesAreErrorsThatShowTheNewSpelling)
 {
-    auto unknown = unknown_in(R"(use "bpmn@^1" as b
+    auto unknown = unknown_in(R"(import "bpmn" as b
 model {
   check = b:user_task "Check"
   late = b:intermediate_catch_event_timer "2 days"
@@ -152,7 +152,7 @@ model {
 
 TEST(BpmnKinds, WhereNoFactsCanBeWrittenAnOldNameShowsTheKindAlone)
 {
-    auto unknown = unknown_in(R"(use "bpmn@^1" as b
+    auto unknown = unknown_in(R"(import "bpmn" as b
 kind step = b:user_task {}
 style b:start_event_timer { fill "#ff0000" }
 style b:exclusive_gateway_plain { fill "#ff0000" }
@@ -173,7 +173,7 @@ style b:exclusive_gateway_plain { fill "#ff0000" }
 
 TEST(BpmnKinds, AKindDeclarationOrAShapeWithAnOldNameSaysWhatItsElementsAreWrittenAs)
 {
-    auto unknown = unknown_in(R"(use "bpmn@^1" as b
+    auto unknown = unknown_in(R"(import "bpmn" as b
 kind late = b:start_event_timer {}
 style process { shape b:start_event_timer }
 )");
@@ -195,7 +195,7 @@ style process { shape b:start_event_timer }
 
 TEST(BpmnKinds, AViewSelectorWithAnOldNameIsAnError)
 {
-    auto r = dsl::parse(R"(use "bpmn@^1" as b
+    auto r = dsl::parse(R"(import "bpmn" as b
 model {
   t = b:task "T"
 }
@@ -207,7 +207,7 @@ view v {
     EXPECT_EQ(r.diagnostics[0].severity, dsl::Severity::Error);
     EXPECT_EQ(r.diagnostics[0].message, "\"b:user_task\" was renamed: write b:usertask");
 
-    auto timer = dsl::parse("use \"bpmn@^1\" as b\nmodel {\n  s = b:start \"S\"\n}\nview v {\n  "
+    auto timer = dsl::parse("import \"bpmn\" as b\nmodel {\n  s = b:start \"S\"\n}\nview v {\n  "
                             "include b:start_event_timer\n}\n");
     ASSERT_EQ(timer.diagnostics.size(), 1u);
     EXPECT_EQ(timer.diagnostics[0].message,
@@ -217,7 +217,7 @@ view v {
 
 TEST(BpmnKinds, AShapeThatIsAKindNowSaysSo)
 {
-    auto unknown = unknown_in(R"(use "bpmn@^1" as b
+    auto unknown = unknown_in(R"(import "bpmn" as b
 style x { shape b:task }
 model {
   x = process "X"
@@ -231,7 +231,7 @@ model {
 TEST(BpmnKinds, AnElementsShapeThatIsAKindNowSaysSo)
 {
     // An element's own shape, as model JSON or an import gives it.
-    auto r = dsl::parse("use \"bpmn@^1\" as b\nmodel {\n  x = process \"X\"\n}\n");
+    auto r = dsl::parse("import \"bpmn\" as b\nmodel {\n  x = process \"X\"\n}\n");
     ASSERT_NE(r.model.elements.find("x"), nullptr);
     Element x = *r.model.elements.find("x");
     x.shape = "b:task";
@@ -244,7 +244,7 @@ TEST(BpmnKinds, AnElementsShapeThatIsAKindNowSaysSo)
 
 TEST(BpmnKinds, AnAssociationsDirectionIsAFactNotATwoWayArrow)
 {
-    auto unknown = unknown_in(R"(use "bpmn@^1" as b
+    auto unknown = unknown_in(R"(import "bpmn" as b
 model {
   t = b:task "T"
   a = b:annotation "A"
@@ -262,7 +262,7 @@ model {
 
 TEST(BpmnKinds, AnAssociationToBothEndsIsDrawnSoHoweverItIsWritten)
 {
-    auto r = dsl::parse(R"(use "bpmn@^1" as b
+    auto r = dsl::parse(R"(import "bpmn" as b
 model {
   t = b:task "T"
   a = b:annotation "A"
@@ -286,7 +286,7 @@ model {
 
 TEST(BpmnKinds, AnAbstractKindIsOnlyBuiltOn)
 {
-    auto unknown = unknown_in(R"(use "bpmn@^1" as b
+    auto unknown = unknown_in(R"(import "bpmn" as b
 model {
   e = b:event "Something"
   g = b:gateway "Which?"
@@ -300,12 +300,12 @@ style b:event { fill "#ffeeee" }
         "b:throw, b:boundary or b:end");
     EXPECT_EQ(unknown[1].element, "g");
     // A kind built on it is no error.
-    EXPECT_TRUE(unknown_in("use \"bpmn@^1\" as b\nmodel {\n  s = b:start \"Go\"\n}\n").empty());
+    EXPECT_TRUE(unknown_in("import \"bpmn\" as b\nmodel {\n  s = b:start \"Go\"\n}\n").empty());
 }
 
 TEST(BpmnKinds, ABoundaryEventSitsOnItsActivity)
 {
-    auto unknown = unknown_in(R"(use "bpmn@^1" as b
+    auto unknown = unknown_in(R"(import "bpmn" as b
 model {
   ship = b:task "Ship"
   late = b:boundary "2 days" on ship trigger timer
@@ -326,7 +326,7 @@ model {
 
 TEST(BpmnKinds, ASequenceFlowsFactsDrawItsStart)
 {
-    auto r = dsl::parse(R"(use "bpmn@^1" as b
+    auto r = dsl::parse(R"(import "bpmn" as b
 model {
   t = b:task "Check"
   u = b:usertask "Approve"
@@ -359,7 +359,7 @@ model {
 
 TEST(BpmnKinds, ADataObjectsStateIsDrawnUnderItsName)
 {
-    auto r = dsl::parse(R"(use "bpmn@^1" as b
+    auto r = dsl::parse(R"(import "bpmn" as b
 model {
   order = b:dataobject "Order" state "approved"
 }
@@ -370,7 +370,7 @@ model {
 
 TEST(BpmnKinds, AChoreographysBandsNameItsParticipants)
 {
-    auto r = dsl::parse(R"(use "bpmn@^1" as b
+    auto r = dsl::parse(R"(import "bpmn" as b
 model {
   buyer = b:pool "Buyer"
   seller = b:pool "Seller"
@@ -391,7 +391,7 @@ model {
 // are not pools) still names them in its bands.
 TEST(BpmnKinds, ABandNamesAParticipantTheViewDoesNotDraw)
 {
-    auto r = dsl::parse(R"(use "bpmn@^1" as b
+    auto r = dsl::parse(R"(import "bpmn" as b
 model {
   buyer = b:pool "Big Buyer"
   seller = b:pool "Seller Co"
@@ -413,7 +413,7 @@ view only {
 // write.
 TEST(BpmnKinds, OnlyAnAssociationEndsOnALine)
 {
-    auto r = dsl::parse(R"(use "bpmn@^1" as b
+    auto r = dsl::parse(R"(import "bpmn" as b
 model {
   s = b:start
   e = b:end
@@ -453,7 +453,7 @@ TEST(BpmnKinds, AKindIsBuiltOnceAndSharedByTheRenderer)
 TEST(BpmnKinds, AnImportedEventSubProcessWithItsStartEventIsDottedAndWrapsItsName)
 {
     // An import keeps each element's draw.io style, so the sub-process is drawn as its own box.
-    auto r = dsl::parse(R"(use "bpmn@^1" as b
+    auto r = dsl::parse(R"(import "bpmn" as b
 model {
   e = b:eventsubprocess "Message-Event Sub-Process, Non-interrupting, Expanded" {
     s = b:start trigger message interrupting false

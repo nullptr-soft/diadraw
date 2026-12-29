@@ -132,11 +132,13 @@ view v { include * }
 
 TEST(StyleSwatches, AnItemThatKeepsADrawioLookOffersNone)
 {
-    Session session(R"(model {
-  a = process "A" tag "blue rect" style "fill=#dae8fc" prop "drawio.id" "2"
+    Session session(R"(theme drawio
+model {
+  a = process "A" tag "blue rect" prop "drawio.id" "2"
 }
 style tag "blue rect" { fill "#dae8fc" }
 view v { include * }
+style a { fill "#dae8fc" }
 )");
     EXPECT_TRUE(style_swatches(session.model(), { { "a" }, { } }, session.tag_looks("v")).empty());
     EXPECT_FALSE(session.set_tag_look("v", { { "a" }, { } }, "blue").ok());
@@ -145,7 +147,8 @@ view v { include * }
 // What the draw.io importer writes most: no inline style, a tag block for the look.
 TEST(StyleSwatches, AnImportDrawnByItsTagBlockOffersNone)
 {
-    Session session(R"(model {
+    Session session(R"(theme drawio
+model {
   a = process "A" tag "blue ellipse" prop "drawio.id" "2"
   b = process "B" prop "drawio.id" "3"
 }
@@ -160,18 +163,20 @@ view v { include * }
 // The swatches and the click judge a selection the same way: an import in it is left as it is.
 TEST(StyleSwatches, AMixedSelectionTagsOnlyWhatTheThemeDraws)
 {
-    Session session(R"(model {
+    Session session(R"(theme drawio
+model {
   a = process "A" tag "blue"
-  i = process "I" style "fill=#dae8fc" prop "drawio.id" "2"
+  i = process "I" tag "box" prop "drawio.id" "2"
 }
 view v { include * }
+style tag "box" { fill "#dae8fc" }
 )");
     const auto swatches
         = style_swatches(session.model(), { { "a", "i" }, { } }, session.tag_looks("v"));
     EXPECT_TRUE(swatch(swatches, "blue")->on);
     ASSERT_TRUE(test::ok(session.set_tag_look("v", { { "a", "i" }, { } }, "blue")));
     EXPECT_TRUE(test::contains(session.source(), "a = process \"A\"\n")) << session.source();
-    EXPECT_FALSE(test::contains(session.source(), "\"I\" tag")) << session.source();
+    EXPECT_TRUE(test::contains(session.source(), "\"I\" tag \"box\" prop")) << session.source();
 }
 
 TEST(StyleSwatches, ATagTheThemeDoesNotStyleOrAnItemNotThereIsRefused)

@@ -9,16 +9,15 @@
 
 namespace dd {
 
-bool add_kind_label(Element& element, const KindArt* kind)
+bool add_kind_label(Element& element, const KindArt* kind, bool line)
 {
     if (!kind || !kind->kind_label || kind->label.empty()) {
         return false;
     }
-    // An imported item that keeps the look it had where it came from is drawn as it was drawn
-    // there: its label already says what it is. One the importer read as the kind, its look dropped
-    // (a cloud icon), is drawn as the kind is.
-    if (keeps_inline_look(element.properties)
-        && (element.properties.find("drawio.style") || element.properties.find("drawio.label"))) {
+    // An item with a look of its own (only a document drawn with the drawio theme has one) is drawn
+    // as draw.io drew it: its label already says what it is. One the importer read as the kind,
+    // its look dropped (a cloud icon), is drawn as the kind is.
+    if (element.style) {
         return true;
     }
     // A name that is not written (empty, or the last part of the id, the DSL's default) is the
@@ -29,14 +28,14 @@ bool add_kind_label(Element& element, const KindArt* kind)
         }
         return true;
     }
-    if (element.name == kind->label) {
+    if (!line || element.name == kind->label) {
         return true;
     }
-    std::string line = kind->label;
+    std::string type = kind->label;
     if (!element.classifiers.empty()) {
-        line += ": " + join(element.classifiers, ", ");
+        type += ": " + join(element.classifiers, ", ");
     }
-    element.classifiers.assign(1, std::move(line));
+    element.classifiers.assign(1, std::move(type));
     return true;
 }
 

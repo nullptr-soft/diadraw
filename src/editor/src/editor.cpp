@@ -361,6 +361,8 @@ std::vector<FieldProblem> element_problems(std::string_view source, const dsl::P
     }
     if (auto why = membership_problem(parsed.model, edited.id, edited.member_of, Member::Element)) {
         out.push_back({ "in", std::move(*why) });
+    } else if (auto closed = group_problem(parsed.model, edited, kind_bases(kinds))) {
+        out.push_back({ "in", std::move(*closed) });
     }
     return out;
 }
@@ -433,49 +435,79 @@ Result<std::optional<Operation>> IdRename::reconnect(
     return std::optional<Operation> { std::move(op) };
 }
 
+namespace detail {
+
+    SelectedElements selected_elements(const Model& model, const Selection& selection)
+    {
+        // The selected groups with every group inside them.
+        std::set<std::string, std::less<>> chosen;
+        for (const auto& id : selection.groups) {
+            if (model.groups.contains(id)) {
+                chosen.insert(id);
+            }
+        }
+        SelectedElements out;
+        if (!chosen.empty()) {
+            auto within = [&](const std::optional<GroupId>& group) {
+                // Bounded: groups from JSON may be parents in a cycle.
+                std::size_t steps = 0;
+                for (auto g = group; g && steps <= model.groups.size(); ++steps) {
+                    if (chosen.contains(*g)) {
+                        return true;
+                    }
+                    const Group* found = model.groups.find(*g);
+                    g = found ? found->parent : std::nullopt;
+                }
+                return false;
+            };
+            for (const auto& g : model.groups) {
+                if (within(g.id)) {
+                    out.groups.push_back(g.id);
+                }
+            }
+            chosen.insert(out.groups.begin(), out.groups.end());
+        }
+        out.elements.assign(selection.elements.begin(), selection.elements.end());
+        if (!chosen.empty()) {
+            for (const auto& e : model.elements) {
+                if (e.group && chosen.contains(*e.group)) {
+                    out.elements.push_back(e.id);
+                }
+            }
+        }
+        return out;
+    }
+
+    std::vector<Operation> remove_decorations(
+        const View& view, const std::vector<std::size_t>& going)
+    {
+        std::vector<Operation> out;
+        std::vector<std::size_t> arrows;
+        std::vector<std::size_t> others;
+        for (auto it = going.rbegin(); it != going.rend(); ++it) {
+            (view.decorations[*it].kind == DecorationKind::Arrow ? arrows : others).push_back(*it);
+        }
+        for (std::size_t i : arrows) {
+            out.emplace_back(op::RemoveDecoration { view.id, i });
+        }
+        for (std::size_t i : others) {
+            // Each arrow removed below `i` moved it up by one.
+            const auto below = static_cast<std::size_t>(
+                std::count_if(arrows.begin(), arrows.end(), [&](std::size_t a) { return a < i; }));
+            out.emplace_back(op::RemoveDecoration { view.id, i - below });
+        }
+        return out;
+    }
+
+} // namespace detail
+
 std::optional<Operation> delete_operation(
     const Model& model, const Selection& selection, std::string_view view)
 {
-    // The selected groups with every group inside them.
-    std::set<std::string, std::less<>> doomed_groups;
-    for (const auto& id : selection.groups) {
-        if (model.groups.contains(id)) {
-            doomed_groups.insert(id);
-        }
-    }
-    std::vector<GroupId> removed_groups;
-    if (!doomed_groups.empty()) {
-        auto within = [&](const std::optional<GroupId>& group) {
-            // Bounded: groups from JSON may be parents in a cycle.
-            std::size_t steps = 0;
-            for (auto g = group; g && steps <= model.groups.size(); ++steps) {
-                if (doomed_groups.count(*g)) {
-                    return true;
-                }
-                const Group* found = model.groups.find(*g);
-                g = found ? found->parent : std::nullopt;
-            }
-            return false;
-        };
-        for (const auto& g : model.groups) {
-            if (within(g.id)) {
-                removed_groups.push_back(g.id);
-            }
-        }
-        doomed_groups.insert(removed_groups.begin(), removed_groups.end());
-    }
-    std::vector<ElementId> elements; // the selected elements, then the selected groups' elements
-    elements.reserve(selection.elements.size());
-    for (const auto& id : selection.elements) {
-        elements.push_back(id);
-    }
-    if (!doomed_groups.empty()) {
-        for (const auto& e : model.elements) {
-            if (e.group && doomed_groups.count(*e.group)) {
-                elements.push_back(e.id);
-            }
-        }
-    }
+    // The selected elements, then the selected groups' elements, and those groups.
+    const detail::SelectedElements chosen = detail::selected_elements(model, selection);
+    const std::vector<ElementId>& elements = chosen.elements;
+    const std::vector<GroupId>& removed_groups = chosen.groups;
     std::set<std::string, std::less<>> selected;
     for (const auto& id : elements) {
         if (model.elements.contains(id)) {
@@ -515,20 +547,17 @@ std::optional<Operation> delete_operation(
         }
     }
     op::Batch batch;
-    // The decorations first, the last one first, so that each index still names its decoration.
+    // The decorations first: an element's removal takes those attached to it, which would renumber
+    // them.
     if (const View* v = selection.decorations.empty() ? nullptr : model.views.find(view)) {
-        std::vector<std::size_t> indices;
-        indices.reserve(selection.decorations.size());
-        for (std::size_t i : selection.decorations) {
-            if (i < v->decorations.size()) {
-                indices.push_back(i);
-            }
-        }
-        std::sort(indices.begin(), indices.end(), std::greater<>());
-        indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
-        for (std::size_t i : indices) {
-            batch.operations.emplace_back(op::RemoveDecoration { v->id, i });
-        }
+        batch.operations = detail::remove_decorations(*v,
+            decorations_going(
+                *v,
+                [&](std::size_t i, const Decoration&) {
+                    return std::ranges::find(selection.decorations, i)
+                        != selection.decorations.end();
+                },
+                [](std::string_view) { return false; }));
     }
     // A line on another selected line goes with that one, so it is not removed again.
     auto taken = [&](const Relationship& r) {

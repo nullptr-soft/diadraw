@@ -1,6 +1,6 @@
 # Drawing UML diagrams on the canvas
 
-The uml library (`use "uml@^1"`) has UML's element kinds, from classes and components to states,
+The uml library (`import "uml"`) has UML's element kinds, from classes and components to states,
 activities and deployment nodes (see [libraries](../libraries.md) for the full list), and its
 line kinds. Every app lets you add them without typing.
 
@@ -22,10 +22,10 @@ library does:
 | Activities    | activity, action, call behavior, send signal, accept event and time event, object and parameter nodes, pins, … |
 
 Clicking one adds an element of that kind to the view on the canvas. If the document does not
-use the uml library yet, its `use` line is written at the same time:
+use the uml library yet, its `import` is written at the same time:
 
 ```
-use "uml@^1"
+import "uml"
 
 model {
   enumeration1 = uml:enumeration "New enumeration"
@@ -36,8 +36,11 @@ A new element is named after its kind ("New accept event action"). A kind whose 
 name, such as an initial or final node, a fork or a join, gets none: `initial1 = uml:initial`
 draws only its dot.
 
-On macOS, Windows and Linux one Undo takes both lines away; in the web app it takes two. A
-document that already uses the library keeps its own alias, so with `use "uml@^1" as u` a new
+A pin and an entry or exit point go on the edge of an element, so select the action or the state
+first: Add puts them on it. Inside a state opened with **Open Inside**, its own entry and exit points
+are on the edge you are inside of, so that view does not draw them.
+
+Undo takes the two lines away in two steps. A document that already uses the library keeps its own alias, so with `import "uml" as u` a new
 class is `u:class`. To put an element inside another (a state in a region, an action in an
 activity), select the owner and choose **Open Inside**, then **Add** there, as for a
 [flowchart's loop](flowcharts.md#steps-inside-a-loop-or-a-predefined-process).

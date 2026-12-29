@@ -39,7 +39,13 @@ interface. Confirmed by the owner in December 2026, against the alternative belo
   the dragged interface goes too, unless something else still names it or it says more than its
   name (for example a description, tags, a style block, a note or hint by it, a line of another kind, or another view that includes it by name).
   Dragging a joined symbol apart is refused by having no gesture for it, so an interface is never
-  copied; a line's end can still be dragged to another interface.
+  copied; a line's end can still be dragged to another interface. Two that the view draws only
+  provided (two balls), or only required (two sockets), do not join: the canvas does not offer it
+  and the drop just moves the interface, and the editor refuses the join. UML lets several elements
+  provide one interface (2.5.1, 11.2.4, the "channeled" ball), but a join is a connection, and
+  this one would put nothing on the other side, so it is far more likely a slip than a model. The
+  owner chose this in December 2026 over also warning in lowering about an interface that only has
+  providers: that text is valid UML, so the language keeps it and only the gesture changes.
 - **Import and export:** draw.io's `lollipop`, `requiredInterface` and
   `providedRequiredInterface` shapes import as interfaces, their plain lines as `provides` or
   `requires` (by the shape, and for a ball in a socket by the side the line comes from), and an

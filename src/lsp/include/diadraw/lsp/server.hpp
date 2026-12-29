@@ -47,7 +47,10 @@ class Server {
 public:
     using Send = std::function<void(const Json& message)>;
 
-    explicit Server(Send send, LibraryResolver libraries = memory_resolver());
+    /// `imports` reads the files the documents' `import` lines name; without one, an import is an
+    /// error.
+    explicit Server(
+        Send send, LibraryResolver libraries = memory_resolver(), dsl::ImportReader imports = { });
 
     /// Handles one JSON-RPC request or notification.
     void handle(const Json& message);
@@ -60,15 +63,23 @@ public:
     [[nodiscard]] std::optional<int> exit_code() const { return exit_code_; }
 
 private:
+    /// A set of library imports, resolved.
+    struct Libraries {
+        LibraryContext context;
+        std::vector<library::UnresolvedLibrary> unresolved;
+        /// What the text is parsed with for its libraries on disk (library::parse_options).
+        std::optional<dsl::ParseOptions> options;
+    };
     struct Document {
         std::string text;
         int version = 0;
         dsl::ParseResult parsed;
+        /// The libraries of the text's library imports and its imports' (library_uses_key).
         std::string library_key;
-        std::optional<LibraryContext> libraries;
-        std::vector<library::UnresolvedLibrary> unresolved;
-        /// What the text is parsed with for its libraries on disk (library::parse_options).
-        std::optional<dsl::ParseOptions> options;
+        std::shared_ptr<const Libraries> libraries;
+        /// The libraries of each set of library imports the last parse asked for: the text's own
+        /// and each imported file's, resolved once and not again at every edit.
+        std::map<std::string, std::shared_ptr<const Libraries>, std::less<>> by_uses;
     };
 
     void respond(const Json& id, Json result);
@@ -83,6 +94,7 @@ private:
 
     Send send_;
     LibraryResolver libraries_;
+    dsl::ImportReader imports_;
     std::map<std::string, Document, std::less<>> documents_;
     bool shutdown_ = false;
     /// The client takes a completion list's `itemDefaults.editRange` (LSP 3.17): the range every

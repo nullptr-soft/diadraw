@@ -66,8 +66,9 @@ int run_lsp()
     // The host's libraries live as long as the process; the resolver only borrows them.
     std::shared_ptr<const library::DiskLibraries> disk(
         &host::disk(), [](const library::DiskLibraries*) { });
-    lsp::Server server(
-        write_message, lsp::disk_resolver(disk, { }, std::filesystem::current_path(ec).string()));
+    lsp::Server server(write_message,
+        lsp::disk_resolver(disk, { }, std::filesystem::current_path(ec).string()),
+        host::import_reader());
     for (;;) {
         auto message = read_message(std::cin);
         if (!message) {

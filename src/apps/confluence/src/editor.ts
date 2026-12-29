@@ -110,7 +110,7 @@ function replaceText(source: string): void {
 
 /**
  * Wires the text pane to the core: Format, folding, diagnostics, and completion through a session
- * that follows the text (it knows the libraries a `use` names, as the web app's does).
+ * that follows the text (it knows the libraries an `import` names, as the web app's does).
  */
 function connectText(dd: DiaDraw, session: Session): void {
   let synced = '';

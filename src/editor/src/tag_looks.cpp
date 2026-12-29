@@ -54,8 +54,9 @@ namespace {
         });
     }
 
-    /// The selected items the theme draws, so that a swatch can style them. An import keeps
-    /// draw.io's look (ImportedLooks): its own `style "…"`, or the tag blocks the importer wrote.
+    /// The selected items the theme draws, so that a swatch can style them. In a document drawn
+    /// with the drawio theme an item with a look keeps draw.io's (ImportedLooks): the
+    /// blocks of its tags, which the importer wrote.
     struct StyledItems {
         std::vector<const Element*> elements;
         std::vector<const Relationship*> lines;
@@ -68,8 +69,9 @@ namespace {
     {
         StyledItems out;
         std::optional<ImportedLooks> imported;
+        const bool drawio_looks = is_drawio_theme(model.theme, model.themes);
         auto keeps_import = [&](const auto& item) {
-            if (!keeps_inline_look(item.properties)) {
+            if (!drawio_looks) {
                 return false;
             }
             if (!imported) {

@@ -51,14 +51,6 @@ namespace {
         }
     }
 
-    inline bool crosses_box(Point a, Point b, const Box& box)
-    {
-        double x0 = std::min(a.x, b.x), x1 = std::max(a.x, b.x);
-        double y0 = std::min(a.y, b.y), y1 = std::max(a.y, b.y);
-        return x1 > box.x + 0.5 && x0 < box.x + box.width - 0.5 && y1 > box.y + 0.5
-            && y0 < box.y + box.height - 0.5;
-    }
-
     /// The binary heap of route.ts, reproduced exactly: ties pop in the same order as in
     /// TypeScript.
     template <class T> class MinHeap {
@@ -174,12 +166,83 @@ namespace {
     };
 
     /// The block a search may not cross to keep `clearance` from `b`: one pixel short of the grid
-    /// line it runs on, and the bare box for no clearance (crosses_box allows running along its
-    /// outline).
+    /// line it runs on, and the bare box for no clearance (BlockedSteps allows running along
+    /// its outline).
     Box block_of(const Box& b, double clearance)
     {
         return clearance >= 1 ? b.inflated(clearance - 1) : b;
     }
+
+    /// Which steps between neighbouring points of a search's grid cross a block, which is
+    /// reaching more than half a pixel into it. Worked out for a whole grid line when the search
+    /// first asks about it, so that a search that stays on a few lines pays for those lines only; a
+    /// bit a step, since a search round thousands of shapes may ask about most of its grid.
+    class BlockedSteps {
+    public:
+        BlockedSteps(const std::vector<Box>& blocks, const std::vector<double>& xs,
+            const std::vector<double>& ys)
+            : blocks_(blocks)
+            , xs_(xs)
+            , ys_(ys)
+            , rows_(ys.size())
+            , columns_(xs.size())
+        {
+        }
+
+        /// The step from (xs[i], ys[j]) to (xs[i + 1], ys[j]).
+        [[nodiscard]] bool along_x(std::size_t i, std::size_t j)
+        {
+            Line& row = rows_[j];
+            if (row.empty()) {
+                row.assign(xs_.size(), false);
+                for (const Box& b : blocks_) {
+                    if (ys_[j] > b.y + 0.5 && ys_[j] < b.y + b.height - 0.5) {
+                        mark(row, xs_, b.x + 0.5, b.x + b.width - 0.5);
+                    }
+                }
+            }
+            return row[i];
+        }
+
+        /// The step from (xs[i], ys[j]) to (xs[i], ys[j + 1]).
+        [[nodiscard]] bool along_y(std::size_t i, std::size_t j)
+        {
+            Line& column = columns_[i];
+            if (column.empty()) {
+                column.assign(ys_.size(), false);
+                for (const Box& b : blocks_) {
+                    if (xs_[i] > b.x + 0.5 && xs_[i] < b.x + b.width - 0.5) {
+                        mark(column, ys_, b.y + 0.5, b.y + b.height - 0.5);
+                    }
+                }
+            }
+            return column[j];
+        }
+
+    private:
+        /// Whether each step of a grid line is blocked; empty until it is worked out (a grid line
+        /// has a point at least: the search's ends are on the grid).
+        using Line = std::vector<bool>;
+
+        /// Marks the steps of a line that reach into the open interval from `low` to `high`: step k
+        /// runs from at[k] to at[k + 1].
+        static void mark(Line& line, const std::vector<double>& at, double low, double high)
+        {
+            // From the first step that ends past `low` to the last that starts before `high`.
+            const auto past = std::upper_bound(at.begin(), at.end(), low) - at.begin();
+            const auto first = std::max<std::ptrdiff_t>(past - 1, 0);
+            const auto last = std::lower_bound(at.begin(), at.end(), high) - at.begin();
+            if (first < last) {
+                std::fill(line.begin() + first, line.begin() + last, true);
+            }
+        }
+
+        const std::vector<Box>& blocks_;
+        const std::vector<double>& xs_;
+        const std::vector<double>& ys_;
+        std::vector<Line> rows_;
+        std::vector<Line> columns_;
+    };
 
     /// shortest_orthogonal, keeping `margin` clear of the obstacles and each of `ends` its own
     /// clearance.
@@ -226,10 +289,7 @@ namespace {
         auto index_of = [](const std::vector<double>& v, double value) {
             return static_cast<long>(std::lower_bound(v.begin(), v.end(), value) - v.begin());
         };
-        auto is_free = [&](Point a, Point b) {
-            return std::none_of(
-                blocks.begin(), blocks.end(), [&](const Box& o) { return crosses_box(a, b, o); });
-        };
+        BlockedSteps blocked(blocks, X, Y);
 
         // State: grid cell plus the direction we arrived in (0 = none, 1 = horizontal, 2 =
         // vertical).
@@ -237,8 +297,12 @@ namespace {
         auto key = [&](long i, long j, long d) { return (i * ny + j) * 3 + d; };
         long start = key(index_of(X, from.x), index_of(Y, from.y), 0);
         long goal_i = index_of(X, to.x), goal_j = index_of(Y, to.y);
-        std::unordered_map<long, double> dist { { start, 0 } };
-        std::unordered_map<long, long> prev;
+        // The states reached: the cost of the best way to each and the state it comes from.
+        struct Reached {
+            double cost = kInf;
+            long previous = -1;
+        };
+        std::unordered_map<long, Reached> reached { { start, { 0, -1 } } };
         MinHeap<long> heap;
         auto h = [&](long i, long j) { return std::fabs(X[i] - to.x) + std::fabs(Y[j] - to.y); };
         heap.push(h(goal_i, goal_j), start);
@@ -251,18 +315,13 @@ namespace {
             long cell = (s - d) / 3;
             long j = cell % ny;
             long i = (cell - j) / ny;
-            double cost = dist.at(s);
+            const double cost = reached.at(s).cost;
             if (i == goal_i && j == goal_j) {
                 std::vector<Point> path;
-                for (long cur = s;;) {
+                for (long cur = s; cur >= 0; cur = reached.at(cur).previous) {
                     long c = (cur - cur % 3) / 3;
                     long cj = c % ny;
                     path.push_back({ X[(c - cj) / ny], Y[cj] });
-                    auto it = prev.find(cur);
-                    if (it == prev.end()) {
-                        break;
-                    }
-                    cur = it->second;
                 }
                 std::reverse(path.begin(), path.end());
                 return simplify(path);
@@ -274,17 +333,18 @@ namespace {
                     continue;
                 }
                 Point there { X[ni], Y[nj] };
-                if (!is_free(here, there)) {
+                const auto low_i = static_cast<std::size_t>(std::min(i, ni));
+                const auto low_j = static_cast<std::size_t>(std::min(j, nj));
+                if (dir == 1 ? blocked.along_x(low_i, low_j) : blocked.along_y(low_i, low_j)) {
                     continue;
                 }
                 double step = std::fabs(there.x - here.x) + std::fabs(there.y - here.y)
                     + (d != 0 && d != dir ? kBendCost : 0);
                 long next = key(ni, nj, dir);
                 double nc = cost + step;
-                auto known = dist.find(next);
-                if (nc < (known == dist.end() ? kInf : known->second)) {
-                    dist[next] = nc;
-                    prev[next] = s;
+                Reached& best = reached[next];
+                if (nc < best.cost) {
+                    best = { nc, s };
                     heap.push(nc + h(ni, nj), next);
                 }
             }

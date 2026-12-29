@@ -14,7 +14,7 @@ export interface ElementFields {
   readonly description: string;
   /** Comma-separated. */
   readonly tags: string;
-  /** `key=value;key=value`, as inline `style "…"` takes it. */
+  /** `key=value;key=value`, the keys of its style block as the Style field shows them. */
   readonly style: string;
   /** One `key=value` per line. */
   readonly props: string;
@@ -113,7 +113,7 @@ function statedFact(line: string): [name: string, rest: string] | undefined {
 
 /**
  * The value the Facts field gives `fact` (`api` for the line `of api`), trimmed; `''` when no line
- * says it. As the native apps' pickers read it (`fact_value` in src/host/src/field_editors.cpp).
+ * says it.
  */
 export function factValue(text: string, fact: string): string {
   for (const line of text.split('\n')) {
@@ -128,7 +128,7 @@ export function factValue(text: string, fact: string): string {
 /**
  * The Facts field with `fact` set to `value`: its first line replaced in place, or a line added at
  * the end; with an empty `value` its lines are removed. Other lines stay as written; blank lines
- * go (`with_fact` in src/host/src/field_editors.cpp).
+ * go.
  */
 export function withFact(text: string, fact: string, value: string): string {
   const out: string[] = [];
@@ -167,7 +167,7 @@ export function applyFacts(
   }
 }
 
-/** `k=v;k` → { k: 'v', k: '' }, as the core reads inline styles. */
+/** `k=v;k` → { k: 'v', k: '' }, as the Style field writes a look. */
 export function parseStyleText(text: string): Record<string, string> {
   const style: Record<string, string> = {};
   for (const part of text.split(';')) {

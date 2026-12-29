@@ -251,7 +251,7 @@ TEST(Members, TheOldBpmnKeysShowTheFact)
         "\"bpmn.type\" is the line's kind now, and a plain -> is a sequence flow: remove it");
     // On a bpmn kind without the fact, the attribute is kept as written, as the importer keeps it.
     auto bpmn = [](std::string_view decl) {
-        return first_error("use \"bpmn@^1\" as bpmn\nmodel {\n  " + std::string(decl) + "\n}\n");
+        return first_error("import \"bpmn\" as bpmn\nmodel {\n  " + std::string(decl) + "\n}\n");
     };
     EXPECT_EQ(bpmn("ah = bpmn:adhocsubprocess prop \"bpmn.triggeredByEvent\" \"true\""),
         "\"bpmn.triggeredByEvent\" is the kind of a sub-process now, and a bpmn:adhocsubprocess is "
@@ -406,7 +406,7 @@ TEST(Members, TheOldBpmnKeysShowTheFact)
         "\"bpmn.attr.sourceRef\" is what the BPMN export writes itself: remove it");
     EXPECT_EQ(bpmn("a = bpmn:task\n  b = bpmn:task\n  a -> b prop \"bpmn.attr.targetRef\" \"zz\""),
         "\"bpmn.attr.targetRef\" is what the BPMN export writes itself: remove it");
-    EXPECT_EQ(first_error("use \"bpmn@^1\" as flow\nmodel {\n  s = flow:subprocess prop "
+    EXPECT_EQ(first_error("import \"bpmn\" as flow\nmodel {\n  s = flow:subprocess prop "
                           "\"bpmn.triggeredByEvent\" "
                           "\"true\"\n}\n"),
         "\"bpmn.triggeredByEvent\" is the kind now: write the sub-process as a "
@@ -414,7 +414,7 @@ TEST(Members, TheOldBpmnKeysShowTheFact)
     // The messages name the kind as the document's alias does, through a declared kind too.
     EXPECT_EQ(
         first_error(
-            "use \"bpmn@^1\" as flow\nkind gate = flow:exclusive { }\nmodel {\n  g = gate prop "
+            "import \"bpmn\" as flow\nkind gate = flow:exclusive { }\nmodel {\n  g = gate prop "
             "\"bpmn.instantiate\" \"true\"\n}\n"),
         "\"bpmn.instantiate\" is the instantiate fact now, and a flow:exclusive has none: remove "
         "it");
@@ -456,7 +456,7 @@ TEST(Members, EveryRetiredBpmnKeyIsAnError)
 TEST(Members, ABpmnElementTheKindCannotBeIsAWarning)
 {
     auto r = parse(
-        "use \"bpmn@^1\" as bpmn\nmodel {\n  t = bpmn:throw prop \"bpmn.element\" \"userTask\"\n"
+        "import \"bpmn\" as bpmn\nmodel {\n  t = bpmn:throw prop \"bpmn.element\" \"userTask\"\n"
         "  i = bpmn:throw prop \"bpmn.element\" \"implicitThrowEvent\"\n"
         "  e = bpmn:throw prop \"bpmn.element\" \"\"\n"
         "  s = process prop \"bpmn.element\" \"userTask\"\n}\n");

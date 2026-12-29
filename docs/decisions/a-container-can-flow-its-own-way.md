@@ -23,7 +23,7 @@
   different ways is reported rather than re-slotted. The other algorithms have one direction for
   the view, and `FlowDirections` ignores `layout of` there.
 - **Warned when it moves nothing.** In a view laid out by another algorithm; for the view's own
-  scope, whose children are the view's top level (the warning names `layout layered direction …`,
+  scope, whose children are the view's top level (the warning names `layout direction …`,
   the one way to say that); and for an element the view does not draw or draws nothing inside,
   as `resolve_view` decides.
 - **The cost.** A view where every level flows one way draws as before, in the same time. Nested

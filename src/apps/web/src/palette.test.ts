@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DiaDraw, PaletteItem, ShapeArt } from '@diadraw/wasm';
-import type { AddDetail, InsertDetail, ShapePalette } from './palette';
+import type { AddDetail, AnnotateDetail, InsertDetail, ShapePalette } from './palette';
 import { matchesQuery } from './palette';
 import './palette';
 
@@ -56,6 +56,9 @@ async function palette() {
   const el = document.createElement('dd-palette');
   const events: [string, unknown][] = [];
   el.addEventListener('dd-add', (e) => events.push(['add', (e as CustomEvent<AddDetail>).detail]));
+  el.addEventListener('dd-annotate', (e) =>
+    events.push(['annotate', (e as CustomEvent<AnnotateDetail>).detail]),
+  );
   el.addEventListener('dd-insert', (e) => {
     const { item, library } = (e as CustomEvent<InsertDetail>).detail;
     events.push(['insert', { ref: item.ref, library: library.name }]);
@@ -116,6 +119,33 @@ describe('<dd-palette>', () => {
     expect(events).toEqual([
       ['insert', { ref: 'uml:class', library: 'uml' }],
       ['add', { kind: 'process' }],
+    ]);
+  });
+
+  it("lists Annotate after Common shapes, and fires dd-annotate for the view's note, text, box or legend", async () => {
+    const { el, events } = await palette();
+    el.open();
+    const headings = [...gallery(el).querySelectorAll('h2')].map((h) => h.textContent);
+    expect(headings).toEqual([expect.stringContaining('Common shapes'), 'Annotate 4']);
+    const entries = [...gallery(el).querySelectorAll<HTMLElement>('[data-annotate]')];
+    expect(entries.map((b) => b.querySelector('span:last-child')!.textContent)).toEqual([
+      'Note',
+      'Text',
+      'Box',
+      'Legend',
+    ]);
+    expect(entries[0]!.title).toContain('in this view only');
+    entries[2]!.click();
+    expect(el.querySelector('dialog')!.open).toBe(false);
+    expect(events).toEqual([['annotate', { kind: 'box' }]]);
+    // Search finds them too.
+    el.open();
+    const search = el.querySelector<HTMLInputElement>('#add-search')!;
+    search.value = 'note';
+    search.dispatchEvent(new Event('input'));
+    await settle(el);
+    expect([...gallery(el).querySelectorAll('h2')].map((h) => h.textContent)).toEqual([
+      'Annotate 1',
     ]);
   });
 

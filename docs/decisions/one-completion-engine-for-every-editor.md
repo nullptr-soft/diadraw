@@ -1,5 +1,10 @@
 # One completion engine for every editor
 
+(Note, December 2026: the native apps are retired for the desktop app ([the desktop app
+decision](the-desktop-app-is-the-web-app-in-tauri.md)). The engine and its controller,
+`complete::Completer`, now serve the language server and the web app, which the desktop app runs,
+through the WebAssembly module.)
+
 Only VS Code completed DiaDraw text, through the language server; the web app's, the macOS app's,
 the Linux app's and the Windows app's text panes had no completion. The server's completion read the
 text before the cursor on its line with some thirty regular expressions and returned labels for the

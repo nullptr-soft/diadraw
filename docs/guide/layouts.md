@@ -11,8 +11,28 @@ view checkout of shop {
 }
 ```
 
-`direction` (`down`, `right`, `up`, `left`) and `spacing` (pixels between boxes) are optional.
-Without a `layout` line a view uses `layered`, flowing down.
+`direction` (`down`, `right`, `up`, `left`) and `spacing` (pixels between boxes) are optional,
+and so is the algorithm: `layout direction right` is a layered view flowing right. Without a
+`layout` line a view uses `layered`, flowing down (a view of a scenario uses `sequence`). DiaDraw
+writes none of these defaults when it changes a file.
+
+## Setting the layout from the canvas
+
+Click an empty part of the canvas. The properties panel starts with **View**, which writes the
+`layout` line of the view you are looking at:
+
+- **Layout** picks the algorithm, and says in a line what it does. **Sequence** is there for a view
+  of a scenario.
+- **Direction** is there for the layouts that have one: Layered, Tree and Grid.
+- **Spacing** is a number of pixels, for every layout but Fixed and Sequence. Empty, it says
+  **Automatic**: the layout's own spacing.
+
+Trying another layout keeps the direction and the spacing for the next one, except in a sequence,
+which takes neither. **Fixed** places only what has a `pin … at`: the boxes without one line up in
+a row, so pick it for a view you mean to [draw by hand](fixed-views.md). Undo brings the last
+layout back.
+
+A container's own direction is in its properties: see [Containers](#containers).
 
 ## Choosing an algorithm
 
@@ -74,20 +94,23 @@ not apply.
 
 ## Containers
 
-All the automatic algorithms lay out the inside of each container (a system's containers, a
-group's members) first, with the same algorithm, then place the container as one box among its
-neighbours. Lines between elements in different containers are routed around the boxes in
-between.
+All the automatic algorithms lay out the inside of each [container](../dsl/containers.md) (a
+system's containers, a group's members) first, with the same algorithm, then place the container
+as one box among its neighbours. Lines between elements in different containers are routed
+around the boxes in between.
 
 In a `layered` view a container can flow its own way: `layout of` names it and gives its
 direction, and the containers inside it flow that way too, unless they say otherwise.
 
 ```
 view pipeline {
-  layout layered direction down
   layout of build direction right     // build's steps in a row, the rest of the view top to bottom
 }
 ```
+
+On the canvas, select the container and pick **Direction** in the **Layout** section of its
+properties. **Inherited** takes the line out again, and names the direction the container then
+follows: that of the container around it, else the view's.
 
 `layout of` takes only `direction`: the algorithm and the spacing are the view's. Only `layered`
 reads it. It is a warning in a view with another algorithm, for the view's own scope (whose

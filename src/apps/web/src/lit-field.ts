@@ -1,5 +1,18 @@
 import type { PropertyDeclarations } from 'lit';
 import { LitElement } from 'lit';
+import { ref } from 'lit/directives/ref.js';
+
+/** Set individual CSS properties even in hosts that disallow inline style attributes.
+ * Each caller sets a fixed set of keys on every render. */
+export function cssValues(values: Record<string, string>) {
+  return ref((element) => {
+    if (element instanceof HTMLElement) {
+      for (const [key, value] of Object.entries(values)) {
+        element.style.setProperty(key, value);
+      }
+    }
+  });
+}
 
 // The base classes of the elements written with Lit (https://lit.dev). The web app is moving to
 // Lit one element at a time; the rest are still plain custom elements. New Lit elements follow

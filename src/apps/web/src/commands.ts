@@ -1,8 +1,7 @@
 import text from '../../../host/data/commands.txt?raw';
 
-// The commands of the app's menus, described once for every app (host/data/commands.txt, read by
-// the native apps through host/commands.hpp): what each is called, where it goes, its shortcut and
-// when it can run. This reads the file by the same rules as the C++ reader
+// The commands of the app's menus, described once (src/host/data/commands.txt): what each is
+// called, where it goes, its shortcut and when it can run
 // (docs/decisions/menus-and-commands-are-described-once.md).
 
 /** What choosing the command does: runs it, turns something on or off, opens a submenu, or puts a list's entries in the menu. */
@@ -19,7 +18,7 @@ export interface Command {
   /** `add-port`: the app's action for it, and its control's automation id (`action.<id>`). */
   readonly id: string;
   readonly kind: CommandKind;
-  /** `Add Port`, in Title Case as the native apps show it. */
+  /** `Add Port`, in Title Case. */
   readonly label: string;
   /** `Primary+Shift+Z`, or empty for none. */
   readonly shortcut: string;

@@ -1,7 +1,8 @@
 import { WEBSITE_URL } from './help-pages.ts';
 
 /** Shareable links keep the whole document in the URL hash, deflated and base64url-encoded. */
-const PREFIX = 'v1:';
+export const PREFIX = 'v1:';
+export const PUBLIC_EDITOR = new URL('app/', WEBSITE_URL).href;
 
 /**
  * The most a share link may decompress to (8 MiB, far more than any document's source). A link is
@@ -11,7 +12,7 @@ const PREFIX = 'v1:';
 export const MAX_SHARED_SOURCE_BYTES = 8 << 20;
 
 /** Reads a stream to its end, failing once it has given more than `limit` bytes. */
-async function readAtMost(
+export async function readAtMost(
   stream: ReadableStream<Uint8Array>,
   limit: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
@@ -54,7 +55,7 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {
 
 /** Desktop webviews use a private origin. A link must open in the public web editor. */
 export async function shareUrl(source: string, current: string, desktop: boolean): Promise<string> {
-  const url = desktop ? new URL('app/', WEBSITE_URL) : new URL(current);
+  const url = desktop ? new URL(PUBLIC_EDITOR) : new URL(current);
   const data = new Blob([source]);
   if (data.size > MAX_SHARED_SOURCE_BYTES) {
     throw new Error('The diagram exceeds the 8 MiB share limit. Share the .draw file instead.');

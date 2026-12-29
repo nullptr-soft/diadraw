@@ -6,9 +6,13 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <gtest/gtest.h>
+#include <iterator>
 #include <map>
+#include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <tuple>
 
@@ -53,10 +57,12 @@ namespace {
         return true;
     }
 
-    Geometry lay_out(const std::string& source, const std::string& view_id)
+    /// `warnings` is how many the source has.
+    Geometry lay_out(
+        const std::string& source, const std::string& view_id, std::size_t warnings = 0)
     {
         auto parsed = dsl::parse(source);
-        EXPECT_TRUE(parsed.diagnostics.empty());
+        EXPECT_EQ(parsed.diagnostics.size(), warnings);
         auto view = dd::test::ok(resolve_view(parsed.model, view_id));
         return dd::test::ok(layout(view, create_measure()));
     }
@@ -125,7 +131,8 @@ namespace {
         g.nodes.set("d", box(400, 75, 100, 50));
         for (const auto& [id, points] : lines) {
             auto arrow = id.find("->");
-            graph.edges.push_back({ id, id.substr(0, arrow), id.substr(arrow + 2) });
+            graph.edges.push_back({ id, id.substr(0, arrow), id.substr(arrow + 2), std::nullopt,
+                std::nullopt, std::nullopt });
             g.edges.set(id, EdgeRoute { points, std::nullopt });
         }
         return g;
@@ -450,8 +457,8 @@ TEST(ParallelLines, MovesTheStubsOfAPerpendicularLineSquareToItsTrackWithIt)
     g.nodes.set("b", box(250, 0, 100, 50));
     g.nodes.set("c", box(0, 41, 20, 50));
     g.nodes.set("d", box(400, 41, 20, 50));
-    graph.edges.push_back({ "a->b", "a", "b" });
-    graph.edges.push_back({ "c->d", "c", "d" });
+    graph.edges.push_back({ "a->b", "a", "b", std::nullopt, std::nullopt, std::nullopt });
+    graph.edges.push_back({ "c->d", "c", "d", std::nullopt, std::nullopt, std::nullopt });
     g.edges.set("a->b",
         EdgeRoute { { { 100, 50 }, { 100, 66 }, { 300, 66 }, { 300, 50 } }, std::nullopt, true });
     g.edges.set("c->d", EdgeRoute { { { 20, 66 }, { 400, 66 } }, std::nullopt });
@@ -617,6 +624,40 @@ TEST(ParallelLines, TurnsLinesOutOfOnePortInTheOrderTheyReachOut)
     Geometry five = lay_out(port_fan({ 20, 50, 100, 132, -20 }, { 1, 4 }), "v");
     EXPECT_EQ(crossings(five), 0);
     EXPECT_FALSE(any_shared_track(five));
+}
+
+TEST(ParallelLines, SpreadsLinesAtAPortOfAnyShapeAlongItsBox)
+{
+    // Lines end on a port's bounding box, so a diamond or round port spreads them as a square one
+    // does; only an element that is not a port holds its lines on its outline.
+    std::string text = port_fan({ -40, 0, 160, 200 }, { });
+    // The size is written because a port's own size depends on its shape.
+    text.insert(text.rfind('}'), "  size c.p 14, 14\n");
+    const Geometry square = lay_out(text, "v");
+    ASSERT_FALSE(any_shared_track(square));
+    const Box* square_port = square.nodes.find("c.p");
+    ASSERT_NE(square_port, nullptr);
+    for (const std::string shape : { "rhombus", "circle", "ellipse" }) {
+        const Geometry g = lay_out("style c.p {\n  shape " + shape + "\n}\n" + text, "v");
+        const Box* port = g.nodes.find("c.p");
+        ASSERT_NE(port, nullptr) << shape;
+        EXPECT_EQ(*port, *square_port) << shape;
+        for (const auto& id : square.edges.keys()) {
+            EXPECT_EQ(points_of(g, id), points_of(square, id)) << shape << " " << id;
+        }
+    }
+}
+
+TEST(ParallelLines, SpreadsLinesIntoADiamondPortInALayeredView)
+{
+    Geometry g = lay_out("model {\n  a = process \"A\"\n  b = process \"B\"\n"
+                         "  c = process \"C\" {\n    p = port \"\"\n  }\n"
+                         "  a -> c.p\n  b -> c.p\n}\n"
+                         "style c.p {\n  shape rhombus\n}\n"
+                         "view v {\n  include *\n  size c.p 20, 20\n}\n",
+        "v");
+    ASSERT_EQ(g.edges.keys().size(), 2u);
+    EXPECT_FALSE(any_shared_track(g));
 }
 
 TEST(ParallelLines, WidensAPortForMoreLinesThanItHoldsSqueezed)
@@ -809,6 +850,238 @@ TEST(LabelAnchor, PlacesTheLabelAlongTheRouteByLength)
     EXPECT_EQ(label_at({ { 7, 8 } }, { 40, 10 }, LabelAnchor { }), (Box { -13, 3, 40, 10 }));
 }
 
+TEST(LabelSpot, PutsTheLabelHalfwayOrPastAnEnd)
+{
+    auto close_to = [](const Box& got, const Box& want) {
+        return std::fabs(got.x - want.x) < 1e-9 && std::fabs(got.y - want.y) < 1e-9
+            && got.width == want.width && got.height == want.height;
+    };
+    const std::vector<Point> line { { 0, 0 }, { 200, 0 } };
+    EXPECT_TRUE(close_to(label_at_spot(line, { 40, 10 }, LabelSpot::Middle), { 80, -5, 40, 10 }));
+    // 24 px past the end, and half the label's length along the line.
+    EXPECT_TRUE(close_to(label_at_spot(line, { 40, 10 }, LabelSpot::Start), { 24, -5, 40, 10 }));
+    EXPECT_TRUE(close_to(label_at_spot(line, { 40, 10 }, LabelSpot::End), { 136, -5, 40, 10 }));
+    // Down a vertical end segment the label's height is its length along the line.
+    const std::vector<Point> bent { { 0, 0 }, { 0, 100 }, { 100, 100 } };
+    EXPECT_TRUE(close_to(label_at_spot(bent, { 40, 10 }, LabelSpot::Start), { -20, 24, 40, 10 }));
+    // Halfway along a line too short to clear its end.
+    const std::vector<Point> shorter { { 0, 0 }, { 60, 0 } };
+    EXPECT_TRUE(close_to(label_at_spot(shorter, { 40, 10 }, LabelSpot::End), { 10, -5, 40, 10 }));
+}
+
+TEST(LabelSpot, EveryLayoutPutsTheLabelWhereLabelAtSays)
+{
+    // The line from a to b runs past m, so it is long enough to clear its end.
+    const std::string model = R"(model {
+  a = process "A"
+  m = process "M"
+  b = process "B"
+  a -> m
+  m -> b
+  ab = a -> b "goes"
+}
+style ab { labelAt end }
+)";
+    for (const char* view : { "view v {\n  include *\n}\n",
+             "view v {\n  include *\n  layout fixed\n  pin a at 0, 0\n  pin m at 200, 200\n"
+             "  pin b at 0, 400\n}\n" }) {
+        const Geometry g = lay_out(model + view, "v");
+        const EdgeRoute* route = g.edges.find("ab");
+        ASSERT_TRUE(route && route->label) << view;
+        const Box& label = *route->label;
+        // Placed on the route as it is drawn, after every other step.
+        EXPECT_EQ(
+            label, label_at_spot(route->points, { label.width, label.height }, LabelSpot::End))
+            << view;
+        // And not halfway: near the target.
+        const Point end = route->points.back();
+        EXPECT_LT(
+            std::hypot(label.x + label.width / 2 - end.x, label.y + label.height / 2 - end.y), 60)
+            << view;
+    }
+}
+
+TEST(LabelSpot, AWordIsNoDrawioAnchorAndTheLaterBlockWins)
+{
+    Style word;
+    word.set("labelAt", "end");
+    EXPECT_EQ(label_anchor_of(word), std::nullopt);
+    word.set("align", "left");
+    const auto aligned = label_anchor_of(word);
+    ASSERT_TRUE(aligned);
+    EXPECT_EQ(aligned->along, 0);
+    EXPECT_EQ(aligned->side.x, 0);
+    // Of two blocks that name the line, the later says where the label goes.
+    const Geometry g = lay_out(R"(theme drawio
+model {
+  a = process "A"
+  b = process "B"
+  ab = a -> b "goes" prop "drawio.id" "e"
+}
+style ab { labelAt end }
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0
+  pin b at 0, 400
+}
+style ab { labelAt -0.5 }
+)",
+        "v");
+    const EdgeRoute* route = g.edges.find("ab");
+    ASSERT_TRUE(route && route->label);
+    const Box& label = *route->label;
+    EXPECT_EQ(label,
+        label_at(route->points, { label.width, label.height },
+            LabelAnchor { -0.5, 0, { 0, 0 }, { 0.5, 0.5 } }));
+}
+
+TEST(LabelSpot, ALinesAlignSaysTheSideOfItsSpotUnderAnyTheme)
+{
+    const std::string rest = R"(model {
+  a = process "A"
+  b = process "B"
+  ab = a -> b "goes" tag "line"
+}
+style relationship tag "line" { align left verticalAlign bottom }
+style ab { labelAt -0.5 }
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0
+  pin b at 0, 400
+}
+)";
+    for (const char* theme : { "", "theme mono\n", "theme drawio\n" }) {
+        const Geometry g = lay_out(theme + rest, "v");
+        const EdgeRoute* route = g.edges.find("ab");
+        ASSERT_TRUE(route && route->label) << theme;
+        EXPECT_EQ(*route->label,
+            label_at(route->points, { route->label->width, route->label->height },
+                LabelAnchor { -0.5, 0, { 0, 0 }, { 0, 1 } }))
+            << theme;
+    }
+}
+
+TEST(LabelSpot, AnAlignAloneGivesNoSpotAndAnOffsetMovesTheLabelFromAWordsSpot)
+{
+    const std::string rest = R"(model {
+  a = process "A"
+  b = process "B"
+  ab = a -> b "goes"
+}
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0
+  pin b at 700, 200
+  route ab via 600, 50
+}
+)";
+    const auto label = [&](const std::string& blocks, int warnings = 0) {
+        const Geometry g = lay_out(rest + blocks, "v", warnings);
+        const EdgeRoute* route = g.edges.find("ab");
+        return route && route->label ? *route->label : Box { };
+    };
+    EXPECT_EQ(label("style relationship { align left verticalAlign middle }"), label(""));
+    // A word that places no line's label gives no spot either.
+    EXPECT_EQ(label("style relationship { labelAt inside align left }", 1), label(""));
+    Box moved = label("style relationship { labelAt end }");
+    EXPECT_NE(moved, label(""));
+    moved.x += 5;
+    moved.y += 30;
+    EXPECT_EQ(label("style relationship { labelAt end }\nstyle ab { labelOffset 5, 30 }"), moved);
+    EXPECT_EQ(label("style ab { labelAt end labelOffset 5, 30 }"), moved);
+    // Its left side at the spot instead of its middle, 2 px off.
+    moved.x += moved.width / 2 + 2;
+    EXPECT_EQ(label("style ab { labelAt end labelOffset 5, 30 align left }"), moved);
+    moved.x -= 5;
+    moved.y -= 30;
+    EXPECT_EQ(label("style relationship { labelAt end align left }"), moved);
+}
+
+TEST(LabelSpot, AWideBlocksAlignReachesALineWithADrawioLook)
+{
+    const auto label = [](const std::string& blocks) {
+        const Geometry g = lay_out("theme drawio\n" + blocks + R"(model {
+  a = process "A"
+  b = process "B"
+  ab = a -> b "goes" tag "t"
+}
+style relationship tag "t" { stroke red edgeStyle none }
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0
+  pin b at 700, 0
+}
+)",
+            "v");
+        const EdgeRoute* route = g.edges.find("ab");
+        return route && route->label ? *route->label : Box { };
+    };
+    Box moved = label("style relationship { labelAt end }\n");
+    moved.x -= moved.width / 2 + 2;
+    EXPECT_EQ(label("style relationship { labelAt end align right }\n"), moved);
+    // It is drawn as draw.io draws it: with no spot, beside the line's middle.
+    moved = label("");
+    moved.x -= moved.width / 2 + 2;
+    EXPECT_EQ(label("style relationship { align right }\n"), moved);
+}
+
+TEST(LabelSpot, ABlocksWordWinsOverDrawioNumbersOutsideAFixedView)
+{
+    const Geometry g = lay_out(R"(theme drawio
+model {
+  a = process "A"
+  m = process "M"
+  b = process "B"
+  a -> m
+  m -> b
+  ab = a -> b "goes" prop "drawio.id" "e"
+}
+style ab { labelAt end }
+view v {
+  include *
+}
+style ab { labelAt -0.5 }
+)",
+        "v");
+    const EdgeRoute* route = g.edges.find("ab");
+    ASSERT_TRUE(route && route->label);
+    const Box& label = *route->label;
+    EXPECT_EQ(label, label_at_spot(route->points, { label.width, label.height }, LabelSpot::End));
+}
+
+TEST(PortNames, InsideNamesMakeRoomInTheOwner)
+{
+    const std::string model = R"(model {
+  a = component "A" {
+    w = port "Westerly"
+    n = port "North"
+  }
+}
+view v {
+  include *
+}
+style a.w { side west }
+style a.n { side north }
+)";
+    const Geometry outside = lay_out(model, "v");
+    const Geometry inside
+        = lay_out(model + "style a.w { labelAt inside }\nstyle a.n { labelAt inside }\n", "v");
+    const Box* before = outside.nodes.find("a");
+    const Box* after = inside.nodes.find("a");
+    ASSERT_TRUE(before && after);
+    EXPECT_GT(after->width, before->width + 100); // the name on both sides of the middle
+    EXPECT_GT(after->height, before->height + 20); // a line under the north port
+    // A written size stays as written.
+    const Geometry sized = lay_out(
+        model + "style a.w { labelAt inside }\nview s {\n  include *\n  size a 300, 100\n}\n", "s");
+    ASSERT_TRUE(sized.nodes.find("a"));
+    EXPECT_EQ(sized.nodes.find("a")->width, 300);
+}
+
 TEST(FixedLayout, KeepsPinsWrapsContainersAndReportsUnmetHints)
 {
     auto g = lay_out(R"(model {
@@ -886,26 +1159,27 @@ view v {
 namespace {
 
     /// Two 40×40 boxes and one line from `a` to `b` at right angles, with `route` as its route
-    /// hint. `imported` gives the line a draw.io style of its own.
+    /// hint. `imported` draws it with the drawio theme.
     Geometry right_angled(const std::string& route, bool imported)
     {
-        const std::string line = imported
-            ? R"(  a -> b style "edgeStyle=orthogonalEdgeStyle" prop "drawio.id" "e")"
-            : "  a -> b";
-        return lay_out(R"(model {
+        const std::string line
+            = imported ? R"(  a_b = a -> b tag "bent" prop "drawio.id" "e")" : "  a_b = a -> b";
+        return lay_out(std::string(imported ? "theme drawio\n" : "") + R"(model {
   a = process "A"
   b = process "B"
 )" + line + R"(
 }
-)" + (imported ? "" : "style relationship { edgeStyle orthogonalEdgeStyle }\n")
+)"
+                + (imported ? "style relationship tag \"bent\" { edgeStyle orthogonalEdgeStyle }\n"
+                            : "style relationship { edgeStyle orthogonalEdgeStyle }\n")
                 +
                 R"(view v {
   include *
   layout fixed
   pin a at 0, 0 size 40, 40
   pin b at 300, 200 size 40, 40
-  route a -> b )"
-                + route + R"(
+  route a_b )" + route
+                + R"(
 }
 )",
             "v");
@@ -916,7 +1190,7 @@ namespace {
 TEST(FixedLayout, BendsAnImportedLineThroughItsWaypointsAsDrawioDoes)
 {
     auto points_of = [](const Geometry& g) {
-        const EdgeRoute* route = g.edges.find("a->b");
+        const EdgeRoute* route = g.edges.find("a_b");
         return route ? route->points : std::vector<Point> { };
     };
     // Each waypoint sets one segment, and the segments alternate: the first waypoint is level with
@@ -944,7 +1218,7 @@ TEST(FixedLayout, ANativeLineAtRightAnglesPassesThroughEachWaypoint)
 {
     // As the canvas writes a dragged bend: the line goes through it.
     Geometry g = right_angled("via 100, 20 200, 220", false);
-    const EdgeRoute* route = g.edges.find("a->b");
+    const EdgeRoute* route = g.edges.find("a_b");
     ASSERT_NE(route, nullptr);
     EXPECT_NE(std::find(route->points.begin(), route->points.end(), Point { 200, 220 }),
         route->points.end());
@@ -953,7 +1227,7 @@ TEST(FixedLayout, ANativeLineAtRightAnglesPassesThroughEachWaypoint)
 TEST(FixedLayout, MeetsASideALineIsFixedToSquareToIt)
 {
     auto points_of = [](const Geometry& g) {
-        const EdgeRoute* route = g.edges.find("a->b");
+        const EdgeRoute* route = g.edges.find("a_b");
         return route ? route->points : std::vector<Point> { };
     };
     // The last waypoint is above the target's right side: the line would come down along it. It
@@ -983,7 +1257,7 @@ TEST(FixedLayout, MeetsASideALineIsFixedToSquareToIt)
 TEST(FixedLayout, BendsAnImportedLineBetweenFacingBoxesHalfwayAsDrawioDoes)
 {
     auto points_of = [](const Geometry& g) {
-        const EdgeRoute* route = g.edges.find("a->b");
+        const EdgeRoute* route = g.edges.find("a_b");
         return route ? route->points : std::vector<Point> { };
     };
     // `a` (0..40) faces `b`'s left side (300): out of a's middle, across to halfway, down, in.
@@ -1010,23 +1284,25 @@ TEST(FixedLayout, BendsAnImportedLineBetweenFacingBoxesHalfwayAsDrawioDoes)
     ASSERT_GE(own.size(), 2u);
     EXPECT_EQ(own[own.size() - 2], (Point { 280, 220 }));
     // The target left of or above the source: into its right side or its bottom.
-    auto backward = [&](const std::string& route) {
-        return points_of(lay_out(R"(model {
+    auto backward
+        = [&](const std::string& route) {
+              return points_of(lay_out(R"(theme drawio
+model {
   a = process "A"
   b = process "B"
-  a -> b style "edgeStyle=orthogonalEdgeStyle" prop "drawio.id" "e"
+  a_b = a -> b tag "bent" prop "drawio.id" "e"
 }
 view v {
   include *
   layout fixed
   pin a at 300, 200 size 40, 40
   pin b at 0, 0 size 40, 40
-  route a -> b )"
-                + route + R"(
+  route a_b )" + route + R"(
 }
+style relationship tag "bent" { edgeStyle orthogonalEdgeStyle }
 )",
-            "v"));
-    };
+                  "v"));
+          };
     EXPECT_EQ(backward("to 1, 0.5"),
         (std::vector<Point> { { 300, 220 }, { 170, 220 }, { 170, 20 }, { 40, 20 } }));
     EXPECT_EQ(backward("to 0.5, 1"),
@@ -1035,29 +1311,30 @@ view v {
 
 TEST(FixedLayout, PlacesAdornmentsOnTheirParentsBoxes)
 {
-    auto g = lay_out(R"(model {
+    auto g = lay_out(R"(theme drawio
+model {
   box = process "Box" {
-    icon = process "" style "anchor=1,0;anchorOffset=-27,7" prop "drawio.id" "d1" {
-      dot = process "" style "anchor=0.5,1;anchorOffset=-2,-4" prop "drawio.id" "d2"
+    icon = process "" prop "drawio.id" "d1" {
+      dot = process "" prop "drawio.id" "d2"
     }
-    loose = process "" style "anchor=0,1" prop "drawio.id" "d3"
+    loose = process "" prop "drawio.id" "d3"
     inner = process "Inner"
   }
   wrapper = system "Wrapper" {
-    label = process "" style "anchor=0,0;anchorOffset=4,4" prop "drawio.id" "d4"
+    label = process "" prop "drawio.id" "d4"
     member = process "Member"
   }
   odd = system "Odd" {
-    a = process "" style "anchor=1" prop "drawio.id" "d5"
-    b = process "" style "anchor=a,b" prop "drawio.id" "d6"
-    c = process "" style "anchor=1,0,5" prop "drawio.id" "d7"
-    d = process "" style "anchor=," prop "drawio.id" "d8"
-    e = process "" style "anchor=1e308,0" prop "drawio.id" "d9"
-    far = process "" style "anchor=1,1;anchorOffset=1e8,0" prop "drawio.id" "d10"
+    a = process "" prop "drawio.id" "d5"
+    b = process "" prop "drawio.id" "d6"
+    c = process "" prop "drawio.id" "d7"
+    d = process "" prop "drawio.id" "d8"
+    e = process "" prop "drawio.id" "d9"
+    far = process "" prop "drawio.id" "d10"
   }
   grouped = system "Grouped" {
     group "G" {
-      g = process "" style "anchor=1,0" prop "drawio.id" "d11"
+      g = process "" prop "drawio.id" "d11"
     }
   }
 }
@@ -1079,16 +1356,32 @@ view v {
   pin odd.e at 680, 300 size 10, 10
   size odd.far 10, 10
 }
+style box.icon { anchor 1, 0 anchorOffset -27, 7 }
+style box.icon.dot { anchor 0.5, 1 anchorOffset -2, -4 }
+style box.loose { anchor 0, 1 }
+style wrapper.label { anchor 0, 0 anchorOffset 4, 4 }
+style odd.a { anchor 1 }
+style odd.b { anchor "a,b" }
+style odd.c { anchor 1, 0, 5 }
+style odd.d { anchor "," }
+style odd.e { anchor "1e308,0" }
+style odd.far { anchor 1, 1 anchorOffset 100000000, 0 }
+style grouped.g { anchor 1, 0 }
 )",
-        "v");
+        "v", 7); // the five bad anchors, the offset out of bounds, and the one in a group
     EXPECT_EQ(*g.nodes.find("box.icon"), (Box { 253, 107, 20, 20 }));
     // An adornment can carry one; a pin does not move one off its parent (its size is `size`'s).
     EXPECT_EQ(*g.nodes.find("box.icon.dot"), (Box { 261, 123, 4, 4 }));
     EXPECT_EQ(g.nodes.find("box.loose")->x, 100);
     EXPECT_EQ(g.nodes.find("box.loose")->y, 190);
-    // An unpinned container wraps its other children; its adornment sits on the wrapped box.
+    // An unpinned container wraps its other children, as wide as its title
+    // ("Wrapper [Software System]", with 10 on each side); its adornment sits on the wrapped box.
     const Box& wrapper = *g.nodes.find("wrapper");
-    EXPECT_EQ(wrapper, (Box { 400 - 20, 100 - 32, 100 + 40, 40 + 52 }));
+    const double title = std::ceil(text_width("Wrapper [Software System]",
+                                       default_theme().small_font_size, Face::InterSemiBold)
+        + 20);
+    ASSERT_GT(title, 100 + 40);
+    EXPECT_EQ(wrapper, (Box { 400 - 20, 100 - 32, title, 40 + 52 }));
     EXPECT_EQ(*g.nodes.find("wrapper.label"), (Box { wrapper.x + 4, wrapper.y + 4, 8, 8 }));
     // Malformed anchors are no anchors: those children stay at their pins.
     for (const char* id : { "odd.a", "odd.b", "odd.c", "odd.d", "odd.e" }) {
@@ -1892,7 +2185,10 @@ TEST(LayeredLayout, EdgesMeetDiamondAndEllipseOutlinesNotTheirBoxes)
   check -> no "no"
   yes -> done
 }
-view v { include *  layout layered direction down }
+view v {
+  include *
+  layout layered direction down
+}
 )");
     auto r = session.render("v");
     ASSERT_TRUE(r);
@@ -2122,6 +2418,94 @@ TEST(OrthogonalRouter, FindsNoWayToAGoalInsideAnObstacle)
 {
     EXPECT_FALSE(shortest_orthogonal({ 0, 0 }, { 100, 0 }, { box(80, -20, 40, 40) }).has_value());
     EXPECT_TRUE(shortest_orthogonal({ 100, 0 }, { 100, 0 }, { box(80, -20, 40, 40) }).has_value());
+}
+
+// The search looks up which steps a box blocks a grid line at a time: its paths are as short as
+// those of a plain search that tests every step against every box, and cross none of them.
+TEST(OrthogonalRouter, FindsTheShortestWayThroughACrowdOfBoxes)
+{
+    constexpr double kMargin = 16, kBend = 40;
+    // Positions on a coarse grid, so that boxes overlap, touch and share their edges' lines.
+    std::uint32_t state = 7;
+    auto pick = [&](std::uint32_t n) {
+        state = state * 1664525U + 1013904223U;
+        return static_cast<double>((state >> 16) % n);
+    };
+    int found = 0, blocked = 0;
+    for (int field = 0; field < 40; ++field) {
+        std::vector<Box> boxes, blocks;
+        for (int i = 0; i < 9; ++i) {
+            boxes.push_back(
+                box(pick(12) * 20, pick(12) * 20, 20 + pick(4) * 20, 20 + pick(4) * 20));
+            blocks.push_back(boxes.back().inflated(kMargin - 1));
+        }
+        const Point from { -40, pick(12) * 20 }, to { pick(14) * 20, pick(14) * 20 };
+        auto crosses = [&](Point a, Point b) {
+            return std::any_of(blocks.begin(), blocks.end(), [&](const Box& o) {
+                return std::max(a.x, b.x) > o.x + 0.5 && std::min(a.x, b.x) < o.x + o.width - 0.5
+                    && std::max(a.y, b.y) > o.y + 0.5 && std::min(a.y, b.y) < o.y + o.height - 0.5;
+            });
+        };
+        std::set<double> xs { from.x, to.x }, ys { from.y, to.y };
+        for (const Box& o : boxes) {
+            xs.insert({ o.x - kMargin, o.x + o.width + kMargin });
+            ys.insert({ o.y - kMargin, o.y + o.height + kMargin });
+        }
+        const std::vector<double> X(xs.begin(), xs.end()), Y(ys.begin(), ys.end());
+        // The cost of the best way to each point by its last direction, relaxed until it settles.
+        constexpr double kFar = 1e18;
+        std::map<std::tuple<std::size_t, std::size_t, int>, double> cost;
+        auto at = [&](std::size_t i, std::size_t j, int way) {
+            auto it = cost.find({ i, j, way });
+            return it == cost.end() ? kFar : it->second;
+        };
+        for (bool changed = true; changed;) {
+            changed = false;
+            auto relax
+                = [&](std::size_t i, std::size_t j, std::size_t ni, std::size_t nj, int way) {
+                      const Point a { X[i], Y[j] }, b { X[ni], Y[nj] };
+                      const double before
+                          = a == from ? 0 : std::min(at(i, j, way), at(i, j, 1 - way) + kBend);
+                      const double total = before + std::abs(a.x - b.x) + std::abs(a.y - b.y);
+                      if (total < at(ni, nj, way) && !crosses(a, b)) {
+                          cost[{ ni, nj, way }] = total;
+                          changed = true;
+                      }
+                  };
+            for (std::size_t i = 0; i < X.size(); ++i) {
+                for (std::size_t j = 0; j < Y.size(); ++j) {
+                    if (i + 1 < X.size()) {
+                        relax(i, j, i + 1, j, 0);
+                        relax(i + 1, j, i, j, 0);
+                    }
+                    if (j + 1 < Y.size()) {
+                        relax(i, j, i, j + 1, 1);
+                        relax(i, j + 1, i, j, 1);
+                    }
+                }
+            }
+        }
+        const auto gi = static_cast<std::size_t>(std::distance(xs.begin(), xs.find(to.x)));
+        const auto gj = static_cast<std::size_t>(std::distance(ys.begin(), ys.find(to.y)));
+        const double best = std::min(at(gi, gj, 0), at(gi, gj, 1));
+        auto path = shortest_orthogonal(from, to, boxes);
+        ASSERT_EQ(path.has_value(), best < kFar) << "field " << field;
+        if (!path) {
+            ++blocked;
+            continue;
+        }
+        ++found;
+        // A simplified path turns at every point between its ends.
+        double length = path->size() > 2 ? kBend * static_cast<double>(path->size() - 2) : 0;
+        for (std::size_t i = 1; i < path->size(); ++i) {
+            const Point a = (*path)[i - 1], b = (*path)[i];
+            length += std::abs(a.x - b.x) + std::abs(a.y - b.y);
+            EXPECT_FALSE(crosses(a, b)) << "field " << field;
+        }
+        EXPECT_DOUBLE_EQ(length, best) << "field " << field;
+    }
+    EXPECT_GT(found, 10);
+    EXPECT_GT(blocked, 5);
 }
 
 TEST(FixedLayout, PinnedLinesStayOutOfTheirEnds)
@@ -2679,6 +3063,274 @@ view v {
     Geometry g = lay_out(source, "v");
     EXPECT_LT(g.nodes.find("api.a")->x, g.nodes.find("api.b")->x);
     EXPECT_DOUBLE_EQ(g.nodes.find("api.c")->x, 233);
+}
+
+namespace {
+
+    /// Two people in a container and one outside it, with `hints` in the view.
+    std::string people(const std::string& hints)
+    {
+        return R"(model {
+  container1 = container "H" {
+    person2 = person "P2"
+    person1 = person "P1"
+  }
+  person3 = person "P3"
+  person4 = person "P4"
+}
+view default {
+  include *
+)" + hints + "}\n";
+    }
+
+    Box node(const Geometry& g, std::string_view id)
+    {
+        const Box* b = g.nodes.find(id);
+        EXPECT_NE(b, nullptr) << id;
+        return b ? *b : Box { };
+    }
+
+    /// Whether `el` is drawn right below `ref`, centred under it.
+    ::testing::AssertionResult right_below(const Box& el, const Box& ref)
+    {
+        if (std::fabs(el.center().x - ref.center().x) < 0.5 && el.y > ref.y + ref.height
+            && el.y < ref.y + ref.height + 80) {
+            return ::testing::AssertionSuccess();
+        }
+        return ::testing::AssertionFailure()
+            << "at " << el.x << ", " << el.y << " under " << ref.x << ", " << ref.y;
+    }
+
+} // namespace
+
+TEST(Constraints, APinBelowAContainerPinnedAtAPointFollowsTheContainer)
+{
+    const Geometry g = lay_out(
+        people("  pin person3 below container1\n  pin container1 at -270, -70\n"), "default");
+    const Box c = node(g, "container1");
+    EXPECT_DOUBLE_EQ(c.x, -270);
+    EXPECT_DOUBLE_EQ(c.y, -70);
+    EXPECT_TRUE(right_below(node(g, "person3"), c));
+}
+
+TEST(Constraints, AChildsPinAtAPointHoldsWhenItsContainerIsPinnedAfterIt)
+{
+    const Geometry g = lay_out(people("  pin container1.person1 at -214, -150\n"
+                                      "  pin container1 at -270, -150\n"
+                                      "  pin container1.person2 at -390, -312\n"
+                                      "  pin person3 below container1.person1\n"),
+        "default");
+    const Box child = node(g, "container1.person1");
+    EXPECT_DOUBLE_EQ(child.x, -214);
+    EXPECT_DOUBLE_EQ(child.y, -150);
+    EXPECT_TRUE(right_below(node(g, "person3"), child));
+}
+
+TEST(Constraints, AnAlignOnAPinnedElementFollowsItWhereThePinMovesIt)
+{
+    const Geometry g = lay_out(people("  pin person3 below container1\n"
+                                      "  pin container1 at -270, -70\n"
+                                      "  align person3 person4\n"),
+        "default");
+    const Box p3 = node(g, "person3");
+    EXPECT_TRUE(right_below(p3, node(g, "container1")));
+    EXPECT_NEAR(node(g, "person4").center().y, p3.center().y, 0.5);
+}
+
+TEST(Constraints, AChainOfPinsWrittenBackwardsFollowsItsFirstLink)
+{
+    const Geometry g = lay_out(people("  pin person4 below person3\n"
+                                      "  pin person3 below container1\n"
+                                      "  pin container1 at -270, -70\n"),
+        "default");
+    const Box p3 = node(g, "person3");
+    EXPECT_TRUE(right_below(p3, node(g, "container1")));
+    EXPECT_TRUE(right_below(node(g, "person4"), p3));
+}
+
+TEST(Constraints, ACycleOfPinsStaysNearWhatItIsPinnedBeside)
+{
+    // However many other pins the view has, the cycle is placed once.
+    std::string hints = "  pin container1 at -270, -70\n  pin person3 below person4\n"
+                        "  pin person4 below person3\n  pin person3 below container1\n";
+    const Geometry few = lay_out(people(hints), "default");
+    for (int i = 0; i < 20; ++i) {
+        hints += "  pin container1.person2 left of container1.person1\n";
+    }
+    const Geometry many = lay_out(people(hints), "default");
+    EXPECT_EQ(node(few, "person3"), node(many, "person3"));
+    EXPECT_EQ(node(few, "person4"), node(many, "person4"));
+    EXPECT_LT(node(many, "person4").y, 400);
+}
+
+TEST(Constraints, AnAlignLinesUpOnThePinnedElementWhereverItIsWritten)
+{
+    // person4 first: the pin below the container holds, and person4 comes along to it.
+    const Geometry g = lay_out(people("  pin person3 below container1\n"
+                                      "  pin container1 at -270, -70\n"
+                                      "  align person4 person3\n"),
+        "default");
+    const Box p3 = node(g, "person3");
+    EXPECT_TRUE(right_below(p3, node(g, "container1")));
+    EXPECT_NEAR(node(g, "person4").center().y, p3.center().y, 0.5);
+}
+
+TEST(Constraints, AnAlignTheLayoutMissedLinesUpOnThePinnedElement)
+{
+    // Neither is met by the layout: lining up on person2 meets both.
+    const Geometry g = lay_out(people("  pin container1.person2 below person3\n"
+                                      "  align person4 container1.person2\n"
+                                      "  pin person3 at 400, 0\n"),
+        "default");
+    const Box p2 = node(g, "container1.person2");
+    EXPECT_TRUE(right_below(p2, node(g, "person3")));
+    EXPECT_NEAR(node(g, "person4").center().y, p2.center().y, 0.5);
+}
+
+TEST(Constraints, APinFollowsAReferenceAnAlignMoves)
+{
+    const Geometry g = lay_out(people("  pin person4 at 600, 600\n"
+                                      "  align person4 person3\n"
+                                      "  pin container1.person2 below person3\n"),
+        "default");
+    const Box p3 = node(g, "person3");
+    EXPECT_NEAR(p3.center().y, node(g, "person4").center().y, 0.5);
+    EXPECT_TRUE(right_below(node(g, "container1.person2"), p3));
+}
+
+TEST(Constraints, APinBesideWhatTheElementHoldsIsLeftAlone)
+{
+    const Geometry pinned = lay_out(people("  pin container1 below container1.person1\n"
+                                           "  pin person3 at 400, 400\n"),
+        "default");
+    // The layout ignores the pin it cannot meet, so the container is where it is without it.
+    const Geometry plain = lay_out(people("  pin person3 at 400, 400\n"), "default");
+    EXPECT_EQ(node(pinned, "container1"), node(plain, "container1"));
+}
+
+TEST(Constraints, AnAlignMovingTheReferenceKeepsABoxPinnedAtAPointOnIt)
+{
+    const Geometry g = lay_out(R"(model {
+  container1 = container "H" {
+    person1 = person "P1"
+  }
+  person3 = person "P3"
+  person4 = person "P4"
+  person3 -> container1.person1
+}
+view default {
+  include *
+  pin container1.person1 below person3
+  pin container1 at -270, -70
+  pin person4 at 600, 600
+  align person4 person3
+}
+)",
+        "default");
+    const Box c = node(g, "container1");
+    EXPECT_DOUBLE_EQ(c.x, -270);
+    EXPECT_DOUBLE_EQ(c.y, -70);
+    EXPECT_TRUE(inside(g, "container1.person1", "container1"));
+}
+
+TEST(Constraints, AMetPinInABoxPinnedAtAPointKeepsTheBoxOnItsPoint)
+{
+    // The layout draws person3 above person1 for the line, which meets the pin; the container's
+    // own pin then moves it, and person1 stays in it rather than following person3.
+    const Geometry g = lay_out(R"(model {
+  container1 = container "H" {
+    person1 = person "P1"
+  }
+  person3 = person "P3"
+  person3 -> container1.person1
+}
+view default {
+  include *
+  pin container1.person1 below person3
+  pin container1 at -270, -70
+}
+)",
+        "default");
+    const Box c = node(g, "container1");
+    EXPECT_DOUBLE_EQ(c.x, -270);
+    EXPECT_DOUBLE_EQ(c.y, -70);
+    EXPECT_TRUE(inside(g, "container1.person1", "container1"));
+}
+
+TEST(Layout, ContainerIsAtLeastItsSize)
+{
+    // A container's `size` is the least it takes, in every layout: it grows right and down, its
+    // children keep their place, and a size smaller than they need changes nothing.
+    const std::string model = R"(model {
+  shop = container "Shop" {
+    a = process "A"
+    b = process "B"
+    a -> b
+  }
+  c = process "C"
+  shop.b -> c
+}
+)";
+    for (const std::string_view layout :
+        { "layered", "tree", "grid", "radial", "force", "fixed" }) {
+        const std::string head = "view v {\n  include *\n  layout " + std::string(layout) + "\n";
+        const Geometry wrapped = lay_out(model + head + "}\n", "v");
+        const Geometry sized = lay_out(model + head + "  size shop 400, 400\n}\n", "v");
+        const Geometry small = lay_out(model + head + "  size shop 20, 20\n}\n", "v");
+        const Box* before = wrapped.nodes.find("shop");
+        const Box* after = sized.nodes.find("shop");
+        ASSERT_NE(before, nullptr) << layout;
+        ASSERT_NE(after, nullptr) << layout;
+        ASSERT_LT(before->width, 400) << layout;
+        EXPECT_DOUBLE_EQ(after->width, 400) << layout;
+        EXPECT_DOUBLE_EQ(after->height, 400) << layout;
+        for (const std::string_view id : { "shop.a", "shop.b" }) {
+            const Box* in = sized.nodes.find(id);
+            const Box* was = wrapped.nodes.find(id);
+            ASSERT_NE(in, nullptr) << layout;
+            ASSERT_NE(was, nullptr) << layout;
+            EXPECT_DOUBLE_EQ(in->x - after->x, was->x - before->x) << layout << " " << id;
+            EXPECT_DOUBLE_EQ(in->y - after->y, was->y - before->y) << layout << " " << id;
+        }
+        const Box* same = small.nodes.find("shop");
+        ASSERT_NE(same, nullptr) << layout;
+        EXPECT_DOUBLE_EQ(same->width, before->width) << layout;
+        EXPECT_DOUBLE_EQ(same->height, before->height) << layout;
+        // A size that does something is kept quietly; one no larger than the children both ways
+        // is reported as a hint that could not be honoured.
+        EXPECT_TRUE(sized.ignored_hints.empty()) << layout;
+        EXPECT_EQ(small.ignored_hints, (std::vector<LayoutHint> { SizeHint { "shop", 20, 20 } }))
+            << layout;
+        // Larger one way, it takes effect that way and is not reported; as large as the children
+        // one way and smaller the other, it does nothing and is.
+        const Geometry wide = lay_out(model + head + "  size shop 400, 20\n}\n", "v");
+        ASSERT_NE(wide.nodes.find("shop"), nullptr) << layout;
+        EXPECT_DOUBLE_EQ(wide.nodes.find("shop")->width, 400) << layout;
+        const Geometry tall = lay_out(model + head + "  size shop 20, 600\n}\n", "v");
+        ASSERT_NE(tall.nodes.find("shop"), nullptr) << layout;
+        EXPECT_DOUBLE_EQ(tall.nodes.find("shop")->height, 600) << layout;
+        EXPECT_TRUE(tall.ignored_hints.empty()) << layout;
+        EXPECT_TRUE(wide.ignored_hints.empty()) << layout;
+        std::ostringstream exact;
+        exact << "  size shop 20, " << before->height << "\n}\n";
+        EXPECT_EQ(lay_out(model + head + exact.str(), "v").ignored_hints.size(), 1u) << layout;
+    }
+    // Pinned in a fixed view, a container takes its pin's box, sized by its `size`: never reported.
+    const Geometry held = lay_out(model
+            + "view v {\n  include *\n  layout fixed\n  pin shop at 0, 0\n  size shop 20, 20\n}\n",
+        "v");
+    ASSERT_NE(held.nodes.find("shop"), nullptr);
+    EXPECT_DOUBLE_EQ(held.nodes.find("shop")->width, 20);
+    EXPECT_TRUE(held.ignored_hints.empty());
+    // The constraint pass, which refits a container round children it moved, keeps it too.
+    const Geometry pinned = lay_out(
+        model + "view v {\n  include *\n  size shop 400, 400\n  pin shop.b right of shop.a\n}\n",
+        "v");
+    const Box* shop = pinned.nodes.find("shop");
+    ASSERT_NE(shop, nullptr);
+    EXPECT_GE(shop->width, 400);
+    EXPECT_GE(shop->height, 400);
+    EXPECT_TRUE(inside(pinned, "shop.b", "shop"));
 }
 
 } // namespace layout_test

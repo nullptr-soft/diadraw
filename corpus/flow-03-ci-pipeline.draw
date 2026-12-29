@@ -34,6 +34,6 @@ model {
 
 view pipeline {
   include *
-  layout layered direction right
+  layout direction right
   order lint unit e2e
 }

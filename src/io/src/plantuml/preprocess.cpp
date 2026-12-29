@@ -8,6 +8,7 @@
 #include <cmath>
 #include <map>
 
+#include "../include_budget.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/library/builtin.hpp"
 #include "plantuml.hpp"
@@ -50,11 +51,15 @@ namespace {
         std::vector<std::string> body;
         /// One-line functions: `!function $f($a) !return $a + 1`.
         std::optional<std::string> inline_return;
+        /// What running it once takes of the work allowed.
+        std::size_t cost = 0;
     };
 
     struct Define {
         std::optional<std::vector<std::string>> params;
         std::string body;
+        /// Its place among the macros, which apply in the order they were first defined.
+        std::size_t order = 0;
     };
 
     /// A JavaScript Map: insertion order; setting a key again keeps its place; deleting forgets it.
@@ -239,6 +244,42 @@ namespace {
         return negative ? -v : v;
     }
 
+    /// How deep the parentheses, conditions and signs of expressions nest, in the functions an
+    /// expression calls too: each level is a few calls on the stack.
+    constexpr int kMaxExpressionDepth = 400;
+    /// What variables, macros and calls may copy and run, all together, in bytes: a variable made
+    /// of itself twice doubles each time, and so do functions that each call the next one twice.
+    /// A large diagram may do more, for each byte of its text.
+    constexpr std::size_t kMaxWork = std::size_t { 16 } * 1024 * 1024;
+    constexpr std::size_t kWorkPerByte = 32;
+    /// What a call counts as, and each line it runs, besides their text.
+    constexpr std::size_t kCallCost = 1024;
+    constexpr std::size_t kLineCost = 64;
+    /// What reading a line for macros counts as, for each byte of it: slower than a copy.
+    constexpr std::size_t kSearchCost = 4;
+    /// What evaluating an expression counts as, for each byte of it.
+    constexpr std::size_t kExpressionCost = 16;
+
+    /// The words of `text`: what a macro's name is matched against.
+    template <class F> void each_word(std::string_view text, F f)
+    {
+        const auto word_char = [](char c) {
+            return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                || c == '_';
+        };
+        for (std::size_t i = 0; i < text.size();) {
+            const std::size_t start = i;
+            while (i < text.size() && word_char(text[i])) {
+                ++i;
+            }
+            if (i > start) {
+                f(text.substr(start, i - start));
+            } else {
+                ++i;
+            }
+        }
+    }
+
     class Preprocessor {
     public:
         explicit Preprocessor(const PlantUmlOptions& options)
@@ -250,6 +291,7 @@ namespace {
 
         void run(std::string_view source)
         {
+            allow(source.size());
             std::vector<SourceLine> lines;
             int n = 0;
             for (auto& text : plantuml_lines(source)) {
@@ -259,6 +301,23 @@ namespace {
         }
 
     private:
+        /// One level of an expression while it is in scope.
+        class Nested {
+        public:
+            explicit Nested(int& depth)
+                : depth_(++depth)
+            {
+            }
+            ~Nested() { --depth_; }
+            Nested(const Nested&) = delete;
+            Nested& operator=(const Nested&) = delete;
+            Nested(Nested&&) = delete;
+            Nested& operator=(Nested&&) = delete;
+
+        private:
+            int& depth_;
+        };
+
         // ---------------------------------------------------------------- values
 
         const Value* get(std::string_view name) const
@@ -290,14 +349,36 @@ namespace {
         /// Evaluates a preprocessor expression (strings, numbers, variables, calls, operators).
         Value evaluate(const std::string& expr, int line)
         {
+            if (!spend(expr.size(), line, kExpressionCost)) {
+                return Value::of(std::string());
+            }
             const std::vector<std::string> tokens = expression_tokens(expr);
             std::size_t pos = 0;
             auto peek = [&]() -> const std::string* {
                 return pos < tokens.size() ? &tokens[pos] : nullptr;
             };
             auto is = [&](const char* t) { return pos < tokens.size() && tokens[pos] == t; };
+            // Past the limit the rest of the expression is not read: its value is empty.
+            auto too_deep = [&] {
+                if (spent_) {
+                    pos = tokens.size(); // the calls that follow are not looked up either
+                    return true;
+                }
+                if (expression_depth_ < kMaxExpressionDepth) {
+                    return false;
+                }
+                if (pos < tokens.size()) {
+                    report(line, "Expression is nested too deep");
+                    pos = tokens.size();
+                }
+                return true;
+            };
             std::function<Value()> or_expr;
             std::function<Value()> primary = [&]() -> Value {
+                if (too_deep()) {
+                    return Value::of(std::string());
+                }
+                const Nested nested(expression_depth_);
                 if (pos >= tokens.size()) {
                     ++pos;
                     return Value::of(std::string());
@@ -339,14 +420,15 @@ namespace {
                 }
                 if (t[0] == '$') {
                     const Value* v = get(t);
-                    return v ? *v : Value::of(std::string());
+                    return v ? copy(*v, line) : Value::of(std::string());
                 }
                 // A bare word: a variable without `$`, a defined macro, or plain text.
                 if (const Value* v = get(t)) {
-                    return *v;
+                    return copy(*v, line);
                 }
-                if (const Define* d = defines_.get(t)) {
-                    return Value::of(d->body);
+                if (const auto it = defines_.find(t); it != defines_.end()) {
+                    const std::string& body = it->second.body;
+                    return Value::of(spend(body.size(), line) ? body : std::string());
                 }
                 return Value::of(t);
             };
@@ -365,7 +447,17 @@ namespace {
                     std::string op = tokens[pos++];
                     Value r = product();
                     if (op == "+") {
-                        v = v.num && r.num ? Value::of(v.n + r.n) : Value::of(v.str() + r.str());
+                        if (v.num && r.num) {
+                            v = Value::of(v.n + r.n);
+                            continue;
+                        }
+                        const std::string right = r.num ? r.str() : std::move(r.s);
+                        if (v.num) {
+                            v = Value::of(v.str());
+                        }
+                        if (spend(right.size(), line)) {
+                            v.s += right;
+                        }
                     } else {
                         v = Value::of(v.number() - r.number());
                     }
@@ -413,6 +505,10 @@ namespace {
                 return v;
             };
             or_expr = [&]() -> Value {
+                if (too_deep()) {
+                    return Value::of(std::string());
+                }
+                const Nested nested(expression_depth_);
                 Value v = and_expr();
                 while (is("||")) {
                     ++pos;
@@ -426,7 +522,7 @@ namespace {
                         ++pos;
                     }
                     Value b = or_expr();
-                    return truthy(v) ? a : b;
+                    return truthy(v) ? std::move(a) : std::move(b);
                 }
                 return v;
             };
@@ -435,7 +531,15 @@ namespace {
 
         Value call(const std::string& name, const std::vector<std::string>& args, int line)
         {
-            auto s = [&](std::size_t i) { return i < args.size() ? args[i] : std::string(); };
+            static const std::string kNone;
+            auto s = [&](std::size_t i) -> const std::string& {
+                return i < args.size() ? args[i] : kNone;
+            };
+            for (const std::string& a : args) {
+                if (!spend(a.size(), line)) { // each call in another copies them again
+                    return Value::of(std::string());
+                }
+            }
             if (name == "%strlen" || name == "%size") {
                 return Value::of(static_cast<double>(utf16_length(s(0))));
             }
@@ -444,8 +548,14 @@ namespace {
                     args.size() > 2 ? std::optional<double>(js_to_number(args[2])) : std::nullopt));
             }
             if (name == "%strpos") {
-                std::string hay = s(0);
-                auto at = hay.find(s(1));
+                // Each place may compare all of the text that is looked for, some bytes at once.
+                const std::string& hay = s(0);
+                const std::string& needle = s(1);
+                if (needle.size() <= hay.size()
+                    && !spend(hay.size() - needle.size() + 1, line, needle.size() / 4 + 1)) {
+                    return Value::of(-1.0);
+                }
+                const std::size_t at = hay.find(needle);
                 return Value::of(
                     at == std::string::npos ? -1.0 : static_cast<double>(utf16_offset(hay, at)));
             }
@@ -486,7 +596,7 @@ namespace {
             }
             if (name == "%get_variable_value") {
                 const Value* v = get(s(0));
-                return v ? *v : Value::of(std::string());
+                return v ? copy(*v, line) : Value::of(std::string());
             }
             if (name == "%set_variable_value") {
                 set(s(0), Value::of(s(1)), "global");
@@ -512,7 +622,7 @@ namespace {
                 return Value::of(std::string());
             }
             const Callable* fn = callables_.get(name);
-            if (fn && fn->function) {
+            if (fn && fn->function && !spent_) {
                 Callable copy = *fn;
                 auto v = invoke(copy, args, line, true);
                 return v ? *v : Value::of(std::string());
@@ -520,12 +630,87 @@ namespace {
             return Value::of(name + "(" + join(args, ", ") + ")");
         }
 
+        /// Reports `message` for `line`, once however often it comes up in a row.
+        void report(int line, const std::string& message)
+        {
+            if (result.issues.empty() || result.issues.back().line != line
+                || result.issues.back().message != message) {
+                result.issues.push_back({ line, message });
+            }
+        }
+
+        /// Counts what the preprocessor copies or runs. False, reported once, when it is too much:
+        /// then no more lines are read. `per_byte` is at least 1.
+        bool spend(std::size_t bytes, int line, std::size_t per_byte = 1)
+        {
+            if (!spent_ && bytes <= work_left_ / per_byte) {
+                work_left_ -= bytes * per_byte;
+                return true;
+            }
+            if (!spent_) {
+                spent_ = true;
+                result.issues.push_back(
+                    { line, "Variables, macros and calls repeat too much; the rest is left out" });
+            }
+            return false;
+        }
+
+        void define_callable(const std::string& name, Callable fn)
+        {
+            fn.cost = kCallCost;
+            for (const std::string& text : fn.body) {
+                fn.cost += kLineCost + text.size();
+            }
+            for (const Param& p : fn.params) {
+                fn.cost += p.name.size() + (p.fallback ? p.fallback->size() : 0);
+            }
+            callables_.set(name, std::move(fn));
+        }
+
+        void define_macro(const std::string& name, Define macro)
+        {
+            const auto known = defines_.find(name);
+            macro.order = known != defines_.end() ? known->second.order : ++next_define_;
+            defines_.insert_or_assign(name, std::move(macro));
+        }
+
+        /// The first macro after `order` that `text` names, or null.
+        [[nodiscard]] const std::pair<const std::string, Define>* next_macro(
+            std::string_view text, std::size_t order) const
+        {
+            const std::pair<const std::string, Define>* next = nullptr;
+            each_word(text, [&](std::string_view word) {
+                const auto it = defines_.find(word);
+                if (it != defines_.end() && it->second.order > order
+                    && (!next || it->second.order < next->second.order)) {
+                    next = &*it;
+                }
+            });
+            return next;
+        }
+
+        /// Lets a text of `bytes` do its share of work.
+        void allow(std::size_t bytes)
+        { // The most that is left at any time: each file read adds its share up to this.
+            constexpr std::size_t kMost = std::size_t { 1 } << 27U;
+            work_left_ = std::min(kMost, work_left_ + std::min(bytes, kMaxWork) * kWorkPerByte);
+        }
+
+        /// A copy of a value or a macro's body, empty when that is too much.
+        Value copy(const Value& v, int line)
+        {
+            return spend(v.s.size(), line) ? v : Value::of(std::string());
+        }
+
         /// Runs a function or procedure; procedures emit their body lines.
         std::optional<Value> invoke(const Callable& fn, const std::vector<std::string>& raw_args,
             int line, bool is_function)
         {
+            if (!spend(fn.cost, line)) {
+                return std::nullopt;
+            }
             if (depth_ > 50) {
-                result.issues.push_back({ line, "Preprocessor recursion is too deep" });
+                report(line, "Preprocessor recursion is too deep");
                 return std::nullopt;
             }
             static const Regex kNamed(R"re(^(\$[\w]+)\s*=\s*([\s\S]*)$)re");
@@ -611,6 +796,10 @@ namespace {
                     std::size_t open = match->end - 1;
                     auto close = closing_paren(out, open);
                     if (!close) {
+                        // The search went to the end of the line, and does so for every one.
+                        if (!spend(out.size() - open, line)) {
+                            return out;
+                        }
                         continue;
                     }
                     std::vector<std::string> args;
@@ -632,15 +821,19 @@ namespace {
             out = kVariable.replace(
                 out,
                 [&](const js::Match& m) {
+                    // Counted before it is copied: past the limit nothing is.
                     const Value* v = get(m.view());
-                    return v ? v->str() : m.str();
+                    return v && spend(v->s.size(), line) ? v->str() : m.str();
                 },
                 true);
             // !define macros.
-            for (const auto& name : std::vector<std::string>(defines_.order)) {
-                const Define* def = defines_.get(name);
-                if (!def || out.find(name) == std::string::npos) {
-                    continue;
+            const std::pair<const std::string, Define>* macro
+                = defines_.empty() ? nullptr : next_macro(out, 0);
+            for (; macro; macro = next_macro(out, macro->second.order)) {
+                const std::string& name = macro->first;
+                const Define* def = &macro->second;
+                if (!spend(out.size(), line, kSearchCost)) {
+                    break;
                 }
                 if (def->params) {
                     Regex re("\\b" + name + "\\s*\\(", "g");
@@ -665,8 +858,16 @@ namespace {
                                 }
                             }
                             Regex param("\\b" + escaped + "\\b", "g");
+                            const std::string given = unquote_both(i < args.size() ? args[i] : "");
                             body = param.replace(
-                                body, unquote_both(i < args.size() ? args[i] : ""), true);
+                                body,
+                                [&](const js::Match& m) {
+                                    return spend(given.size(), line) ? given : m.str();
+                                },
+                                true);
+                        }
+                        if (!spend(out.size() + body.size(), line)) {
+                            break;
                         }
                         out = out.substr(0, match->index()) + body + out.substr(*close + 1);
                         from = match->index() + body.size();
@@ -680,8 +881,15 @@ namespace {
                             escaped.push_back(c);
                         }
                     }
-                    Regex re("(?<![\\w$])" + escaped + "(?![\\w])", "g");
-                    out = re.replace(out, def->body, true);
+                    // The character before is matched, not looked behind at: a look behind tries
+                    // every start in the line.
+                    Regex re("(^|[^\\w$])" + escaped + "(?![\\w])", "g");
+                    out = re.replace(
+                        out,
+                        [&](const js::Match& m) {
+                            return spend(def->body.size(), line) ? m.str(1) + def->body : m.str();
+                        },
+                        true);
                 }
             }
             return out;
@@ -689,7 +897,7 @@ namespace {
 
         // ---------------------------------------------------------------- includes
 
-        std::vector<SourceLine> include(
+        void include(
             const std::string& target, int line, const std::optional<std::string>& sub = { })
         {
             std::string t = trim(target);
@@ -705,7 +913,7 @@ namespace {
                     result.c4_dynamic = true;
                 }
                 add_library("C4");
-                return { };
+                return;
             }
             for (const auto& [re, lib] : library_patterns("plantuml-include")) {
                 if (re.test(t)) {
@@ -723,7 +931,7 @@ namespace {
                         == result.library_includes.end()) {
                         result.library_includes.push_back({ std::move(file), line });
                     }
-                    return { };
+                    return;
                 }
             }
             static const Regex kStdlib("^<.*>$");
@@ -731,18 +939,29 @@ namespace {
             if (kStdlib.test(t)) {
                 result.unresolved.push_back(t);
                 result.issues.push_back({ line, "Unknown stdlib include " + t });
-                return { };
+                return;
             }
             if (kRemote.test(t)) {
                 result.unresolved.push_back(t);
                 result.issues.push_back({ line, "Remote include not fetched: " + t });
-                return { };
+                return;
+            }
+            const std::string key = t + "!" + sub.value_or("");
+            if (included_.contains(key)) {
+                return;
             }
             std::optional<std::string> text;
-            if (options_.resolve) {
+            std::string path;
+            if (options_.resolve && !includes_.spent()) {
                 if (auto files = options_.resolve(t, options_.file_name);
                     files && !files->empty()) {
-                    text = (*files)[0].text;
+                    if (!includes_.take(*files)) {
+                        result.unresolved.push_back(t);
+                        result.issues.push_back({ line, IncludeBudget::spent_message() });
+                        return;
+                    }
+                    text = std::move((*files)[0].text);
+                    path = std::move((*files)[0].path);
                 }
             }
             // A relative path into a known icon library that is not on disk: the library, by name.
@@ -750,18 +969,16 @@ namespace {
                 for (const auto& [re, lib] : library_patterns("plantuml-local")) {
                     if (re.test(t)) {
                         add_library(lib);
-                        return { };
+                        return;
                     }
                 }
             }
             if (!text) {
                 result.unresolved.push_back(t);
-                result.issues.push_back({ line, "Include not found: " + t });
-                return { };
-            }
-            std::string key = t + "!" + sub.value_or("");
-            if (included_.count(key)) {
-                return { };
+                if (!includes_.spent()) { // reported when it was
+                    result.issues.push_back({ line, "Include not found: " + t });
+                }
+                return;
             }
             included_.insert(key);
             std::vector<std::string> lines = plantuml_lines(*text);
@@ -799,7 +1016,23 @@ namespace {
                     out.push_back({ std::move(l), line });
                 }
             }
-            return out;
+            // A file can name itself another way each time, or take a part of itself.
+            if (auto refused
+                = includes_.enter(path.empty() ? path : path + "!" + sub.value_or(""))) {
+                result.unresolved.push_back(t);
+                result.issues.push_back({ line, "Include left out, " + *refused + ": " + t });
+                return;
+            }
+            text.reset(); // not kept while the files it includes run
+            lines = std::vector<std::string>();
+            // Only what is read counts: a file can be included part by part.
+            std::size_t bytes = 0;
+            for (const SourceLine& l : out) {
+                bytes += l.text.size();
+            }
+            allow(bytes);
+            run_lines(out, false);
+            includes_.leave();
         }
 
         // ---------------------------------------------------------------- the main loop
@@ -833,7 +1066,7 @@ namespace {
                 R"re(^!(startsub|endsub|pragma|assert|log|dump_memory|option|exit)\b)re");
             static const Regex kTheme(R"re(^!theme\s+(.+)$)re");
 
-            for (std::size_t i = 0; i < lines.size(); ++i) {
+            for (std::size_t i = 0; i < lines.size() && !spent_; ++i) {
                 const std::string& raw = lines[i].text;
                 const int line = lines[i].line;
                 std::string text = trim(raw);
@@ -846,7 +1079,7 @@ namespace {
                             value = truthy(evaluate(m->str(2), line));
                         } else {
                             std::string name = trim(m->view(2));
-                            bool defined = defines_.has(name) || get(name) || get("$" + name);
+                            bool defined = defines_.contains(name) || get(name) || get("$" + name);
                             value = m->view(1) == "ifdef" ? defined : !defined;
                         }
                     }
@@ -896,7 +1129,7 @@ namespace {
                     }
                     std::string tail = trim(m->view(4));
                     if (tail.rfind("!return", 0) == 0) {
-                        callables_.set(m->str(2),
+                        define_callable(m->str(2),
                             Callable { true, params, { }, trim(std::string_view(tail).substr(7)) });
                         continue;
                     }
@@ -906,7 +1139,7 @@ namespace {
                     while (++i < lines.size() && !end.test(trim(lines[i].text))) {
                         body.push_back(lines[i].text);
                     }
-                    callables_.set(m->str(2), Callable { function, params, body, std::nullopt });
+                    define_callable(m->str(2), Callable { function, params, body, std::nullopt });
                     continue;
                 }
                 if (auto m = kDefineLong.exec(text)) {
@@ -921,9 +1154,9 @@ namespace {
                                 params.push_back({ trim(p), std::nullopt });
                             }
                         }
-                        callables_.set(m->str(1), Callable { false, params, body, std::nullopt });
+                        define_callable(m->str(1), Callable { false, params, body, std::nullopt });
                     } else {
-                        defines_.set(m->str(1), Define { std::nullopt, join(body, "\n") });
+                        define_macro(m->str(1), Define { std::nullopt, join(body, "\n") });
                     }
                     continue;
                 }
@@ -938,11 +1171,13 @@ namespace {
                         }
                     }
                     d.body = m->str(3);
-                    defines_.set(m->str(1), std::move(d));
+                    define_macro(m->str(1), std::move(d));
                     continue;
                 }
                 if (auto m = kUndef.exec(text)) {
-                    defines_.erase(m->view(1));
+                    if (const auto it = defines_.find(m->view(1)); it != defines_.end()) {
+                        defines_.erase(it);
+                    }
                     continue;
                 }
                 if (auto m = kAssign.exec(text)) {
@@ -965,17 +1200,11 @@ namespace {
                 }
                 if (auto m = kInclude.exec(text)) {
                     std::string target = substitute(trim(m->view(2)), line);
-                    auto included = include(target, line);
-                    if (!included.empty()) {
-                        run_lines(included, false);
-                    }
+                    include(target, line);
                     continue;
                 }
                 if (auto m = kIncludeSub.exec(text)) {
-                    auto included = include(substitute(trim(m->view(1)), line), line, m->str(2));
-                    if (!included.empty()) {
-                        run_lines(included, false);
-                    }
+                    include(substitute(trim(m->view(1)), line), line, m->str(2));
                     continue;
                 }
                 if (kIgnored.test(text)) {
@@ -996,6 +1225,9 @@ namespace {
                 }
                 // A text line: substitute, then expand a procedure call.
                 std::string out = substitute(raw, line);
+                if (spent_) {
+                    break; // the line may be half replaced
+                }
                 if (auto c = whole_call(out)) {
                     const Callable* proc = callables_.get(c->name);
                     if (proc && !proc->function) {
@@ -1014,10 +1246,15 @@ namespace {
         const PlantUmlOptions& options_;
         JsMap<Value> globals_;
         JsMap<Callable> callables_;
-        JsMap<Define> defines_;
+        std::map<std::string, Define, std::less<>> defines_;
         std::set<std::string, std::less<>> included_;
+        IncludeBudget includes_;
         std::vector<JsMap<Value>> scopes_;
         int depth_ = 0;
+        int expression_depth_ = 0;
+        std::size_t work_left_ = kMaxWork;
+        bool spent_ = false;
+        std::size_t next_define_ = 0;
     };
 
 } // namespace

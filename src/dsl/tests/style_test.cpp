@@ -28,7 +28,7 @@ namespace {
     /// The built-in themes in the order `theme_names()` lists them.
     const std::vector<std::string> kBuiltInThemes { "default", "dark", "mono", "ocean", "forest",
         "sunset", "lavender", "sand", "graphite", "pastel", "vivid", "contrast", "blueprint",
-        "midnight", "aurora", "ember", "terminal" };
+        "midnight", "aurora", "ember", "terminal", "drawio" };
 
     /// The built-in themes as the "Unknown theme" warning lists them.
     std::string built_in_list()
@@ -163,7 +163,7 @@ TEST(Styles, CombinesKindAndTagSelectors)
 TEST(Styles, ReportsUnknownThemesAndRepeatedThemes)
 {
     auto r = dsl::parse(
-        "theme neon\ntheme dark\nmodel { a = process }\nview v { include * theme sepia }\n");
+        "theme neon\ntheme dark\nmodel { a = process }\nview v {\n  include *\n  theme sepia\n}\n");
     auto m = messages(r);
     ASSERT_EQ(m.size(), 3u);
     EXPECT_EQ(m[0], "Unknown theme \"neon\" (themes: " + built_in_list() + ")");
@@ -176,8 +176,11 @@ TEST(Styles, ReportsUnknownThemesAndRepeatedThemes)
 TEST(Styles, RecoversFromErrorsInsideAStyleBlock)
 {
     auto r = dsl::parse("style person {\n  fill\n  stroke \"#000\"\n}\nmodel { a = person }\n");
-    ASSERT_FALSE(r.diagnostics.empty());
-    EXPECT_EQ(r.diagnostics[0].line, 3);
+    // `fill` takes the next line's key as its value, and the value after it is an error.
+    const auto error
+        = std::ranges::find(r.diagnostics, dsl::Severity::Error, &dsl::Diagnostic::severity);
+    ASSERT_NE(error, r.diagnostics.end());
+    EXPECT_EQ(error->line, 3);
     EXPECT_TRUE(r.model.elements.contains("a"));
     ASSERT_EQ(r.model.styles.size(), 1u);
 }
@@ -202,7 +205,7 @@ TEST(Styles, PrintsCanonicallyAndRoundTrips)
     EXPECT_TRUE(has(printed, "style tag \"external\" {\n  fill \"#999999\"\n  dashed true\n}"));
     EXPECT_TRUE(
         has(printed, "style relationship tag \"async\" {\n  dashed true\n  endArrow open\n}"));
-    EXPECT_TRUE(has(printed, "  layout fixed direction down\n  theme default\n"));
+    EXPECT_TRUE(has(printed, "  layout fixed\n  theme default\n"));
     auto again = dsl::parse(printed);
     EXPECT_TRUE(again.diagnostics.empty());
     EXPECT_TRUE(again.model == r.model);
@@ -227,15 +230,16 @@ TEST(Styles, SurviveJson)
     EXPECT_FALSE(plain.get("theme"));
 }
 
-TEST(Styles, RulesApplyByKindThenTagAndInlineStylesWin)
+TEST(Styles, RulesApplyByKindThenTagAndTheBlockThatNamesAnItemWins)
 {
     auto r = dsl::parse(R"(style * { stroke "#111111" }
 style process { fill "#222222" stroke "#333333" }
 style tag "hot" { fill "#ff0000" }
+style c { fill "#00ff00" }
 model {
   a = process "A"
   b = process "B" tag "hot"
-  c = process "C" tag "hot" style "fill=#00ff00" prop "drawio.id" "d1"
+  c = process "C" tag "hot"
   d = decision "D"
 }
 )");
@@ -280,14 +284,15 @@ TEST(Styles, RendersThemesAndRelationshipRules)
 
 TEST(Styles, RelationshipEndsHaveTheirOwnShapes)
 {
-    auto r = dsl::parse(R"(model {
+    auto r = dsl::parse(R"(theme drawio
+model {
   a = process "A"
   b = process "B"
   c = process "C"
   d = process "D"
-  a -> b style "startArrow=ERmandOne;endArrow=ERzeroToMany" prop "drawio.id" "d2"
-  a -> c style "endArrow=cross;startArrow=halfCircle" prop "drawio.id" "d3"
-  a -> d style "endArrow=box;endFill=0" prop "drawio.id" "d4"
+  a_b = a -> b prop "drawio.id" "d2"
+  a_c = a -> c prop "drawio.id" "d3"
+  a_d = a -> d prop "drawio.id" "d4"
 }
 view v {
   include *
@@ -297,6 +302,9 @@ view v {
   pin c at 300, 150
   pin d at 300, 300
 }
+style a_b { startArrow ERmandOne endArrow ERzeroToMany }
+style a_c { endArrow cross startArrow halfCircle }
+style a_d { endArrow box endFill false }
 )");
     std::string svg = render(r.model, "v");
     // Crow's foot ends: the two-symbol ones get a box twice as long.
@@ -357,16 +365,17 @@ TEST(Styles, EndsThatAlreadyHadAShapeAreDrawnAsBefore)
 
 TEST(Styles, RelationshipLineStyles)
 {
-    auto r = dsl::parse(R"(model {
+    auto r = dsl::parse(R"(theme drawio
+model {
   a = process "A"
   b = process "B"
   c = process "C"
   d = process "D"
   e = process "E"
-  a -> b style "curved=1" prop "drawio.id" "d5"
-  a -> c style "rounded=1" prop "drawio.id" "d6"
-  a -> d style "double=1;strokeWidth=2" prop "drawio.id" "d7"
-  a -> e style "dashed=1;dashPattern=1 3" prop "drawio.id" "d8"
+  a_b = a -> b prop "drawio.id" "d5"
+  a_c = a -> c prop "drawio.id" "d6"
+  a_d = a -> d prop "drawio.id" "d7"
+  a_e = a -> e prop "drawio.id" "d8"
 }
 view v {
   include *
@@ -379,31 +388,39 @@ view v {
   route a -> b via 150, 30 150, 130
   route a -> c via 170, 30 170, 230
 }
+style a_b { curved true }
+style a_c { rounded true }
+style a_d { double true strokeWidth 2 }
+style a_e { dashed true dashPattern "1 3" }
 )");
     std::string svg = render(r.model, "v");
-    std::string curved = item_svg(svg, "dd-edge", "a-&gt;b");
+    std::string curved = item_svg(svg, "dd-edge", "a_b");
     EXPECT_TRUE(has(curved, " Q150,30 150,80 Q150,130 ")) << curved;
-    std::string rounded = item_svg(svg, "dd-edge", "a-&gt;c");
+    std::string rounded = item_svg(svg, "dd-edge", "a_c");
     EXPECT_TRUE(has(rounded, " Q170,30 170,40 L170,220 Q170,230 ")) << rounded;
     // Two lines with the background between them; the ends keep the plain width's size.
-    std::string twin = item_svg(svg, "dd-edge", "a-&gt;d");
+    std::string twin = item_svg(svg, "dd-edge", "a_d");
     EXPECT_TRUE(has(twin, "stroke=\"#000000\" stroke-width=\"6\"/>")) << twin;
     EXPECT_TRUE(has(twin, "stroke=\"#ffffff\" stroke-width=\"2\"/>")) << twin;
     EXPECT_TRUE(has(twin, "stroke=\"none\" stroke-width=\"2\" marker-end=")) << twin;
-    EXPECT_TRUE(has(item_svg(svg, "dd-edge", "a-&gt;e"), "stroke-dasharray=\"1 3\""));
+    EXPECT_TRUE(has(item_svg(svg, "dd-edge", "a_e"), "stroke-dasharray=\"1 3\""));
 }
 
 TEST(Styles, ElementOutlinesTakeADashPattern)
 {
-    auto r = dsl::parse(R"(model {
-  a = process "A" style "dashed=1;dashPattern=1 3" prop "drawio.id" "d9"
-  b = process "B" style "dashed=1" prop "drawio.id" "d10"
-  c = process "C" style "dashPattern=1 3" prop "drawio.id" "d11"
+    auto r = dsl::parse(R"(theme drawio
+model {
+  a = process "A" tag "a" prop "drawio.id" "d9"
+  b = process "B" tag "b" prop "drawio.id" "d10"
+  c = process "C" tag "c" prop "drawio.id" "d11"
 }
 view v {
   include *
   box frame around a b { dashPattern "8 3 1 3" }
 }
+style tag "a" { dashed true dashPattern "1 3" }
+style tag "b" { dashed true }
+style tag "c" { dashPattern "1 3" }
 )");
     std::string svg = render(r.model, "v");
     EXPECT_TRUE(has(item_svg(svg, "dd-node", "a"), "stroke-dasharray=\"1 3\""));
@@ -421,8 +438,8 @@ TEST(Styles, LineStylesSurviveOddRoutes)
   a = process "A"
   b = process "B"
   c = process "C"
-  a -> b style "rounded=1"
-  a -> c style "curved=1;rounded=1"
+  ab = a -> b
+  ac = a -> c
 }
 view v {
   include *
@@ -430,16 +447,18 @@ view v {
   pin a at 0, 0
   pin b at 300, 200
   pin c at 300, 0
-  route a -> b via 150, 30 150, 30 150, 230
+  route ab via 150, 30 150, 30 150, 230
 }
+style ab { rounded true }
+style ac { curved true rounded true }
 )");
     std::string svg = render(r.model, "v");
     // A bend point given twice is a corner of no length: drawn as a plain point, never NaN.
-    std::string twice = item_svg(svg, "dd-edge", "a-&gt;b");
+    std::string twice = item_svg(svg, "dd-edge", "ab");
     EXPECT_FALSE(has(twice, "NaN")) << twice;
     EXPECT_TRUE(has(twice, " L150,30 ")) << twice;
     // A straight line has no corner to curve or round.
-    std::string straight = item_svg(svg, "dd-edge", "a-&gt;c");
+    std::string straight = item_svg(svg, "dd-edge", "ac");
     EXPECT_FALSE(has(straight, " Q")) << straight;
 }
 
@@ -798,6 +817,34 @@ TEST(Themes, PrintsAndRoundTripsDeclarations)
     EXPECT_TRUE(back == r.model);
 }
 
+TEST(Styles, KindTextIsTheDocumentsElementKey)
+{
+    // Not a theme's (the layout sizes boxes by the document's blocks), not a line's, and not
+    // spelled as the manifest's kindLabel.
+    auto themed = dsl::parse("theme quiet extends default {\n  style * { kindText false }\n}\n\n"
+                             "theme quiet\n\nmodel {\n  a = container \"A\"\n}\n");
+    EXPECT_EQ(test::warnings(themed),
+        (std::vector<std::string> { "A theme colours what the document draws and does not hide "
+                                    "text: write kindText in the document's style block" }));
+    const std::string on_a_line
+        = "kindText hides an element's kind text and does nothing on a line";
+    auto line = dsl::parse("style relationship { kindText false }\n\nmodel {\n  a = container "
+                           "\"A\"\n  b = container \"B\"\n  a -> b\n}\n");
+    EXPECT_EQ(test::warnings(line), (std::vector<std::string> { on_a_line }));
+    auto kind = dsl::parse("kind calls = relationship {\n  kindText false\n}\n\nmodel {\n  a = "
+                           "container \"A\"\n  b = container \"B\"\n  a -[calls]-> b\n}\n");
+    EXPECT_EQ(test::warnings(kind), (std::vector<std::string> { on_a_line }));
+    auto old = dsl::parse("style * { kindLabel false }\n\nmodel {\n  a = container \"A\"\n}\n");
+    EXPECT_EQ(test::warnings(old),
+        (std::vector<std::string> { "Unknown style key \"kindLabel\": the key is kindText" }));
+    auto in_kind = dsl::parse(
+        "kind svc = container {\n  kindLabel false\n}\n\nmodel {\n  a = svc \"A\"\n}\n");
+    EXPECT_EQ(test::warnings(in_kind),
+        (std::vector<std::string> { "Unknown style key \"kindLabel\": the key is kindText" }));
+    auto fine = dsl::parse("style * { kindText false }\n\nmodel {\n  a = container \"A\"\n}\n");
+    EXPECT_TRUE(fine.diagnostics.empty()) << fine.diagnostics[0].message;
+}
+
 TEST(Themes, ReportsBadDeclarations)
 {
     auto r = dsl::parse(R"(theme dark { background "#000" }
@@ -858,7 +905,7 @@ TEST(Themes, ComeFromLibraries)
     EXPECT_FALSE(lib.theme("acme:missing"));
 
     auto r = dsl::parse(
-        "use \"acme-brand@^1\" as acme\ntheme acme:corporate\nmodel { s = system \"S\" }\n");
+        "import \"acme-brand@^1\" as acme\ntheme acme:corporate\nmodel { s = system \"S\" }\n");
     EXPECT_TRUE(r.diagnostics.empty()) << (r.diagnostics.empty() ? "" : r.diagnostics[0].message);
     auto t = resolve_theme("acme:corporate", r.model.themes, lib.theme_resolver());
     ASSERT_TRUE(t);
@@ -879,7 +926,7 @@ TEST(Themes, ComeFromLibraries)
     EXPECT_TRUE(has(render_svg(view, geometry), "fill=\"#ffffff\"/>"));
 
     // A document theme can extend a library theme.
-    auto ext = dsl::parse("use \"acme-brand@^1\" as acme\ntheme mine extends acme:corporate { "
+    auto ext = dsl::parse("import \"acme-brand@^1\" as acme\ntheme mine extends acme:corporate { "
                           "style relationship { stroke \"#00ff00\" } }\n");
     EXPECT_TRUE(ext.diagnostics.empty());
     auto mine = resolve_theme("mine", ext.model.themes, lib.theme_resolver());
@@ -1060,9 +1107,10 @@ TEST(Styles, PersonInAShortBoxKeepsHalfForTheFigure)
 // A person whose style puts the label outside keeps the figure across the whole box.
 TEST(Styles, PersonWithAnOutsideLabelFillsItsBoxWithTheFigure)
 {
-    // draw.io's key, read from an imported person's own style.
-    auto r = dsl::parse("model {\n  u = person \"User\" style \"labelPosition=right\" prop "
-                        "\"drawio.id\" \"u\"\n}\nview v {\n  include *\n}\n");
+    // draw.io's key, read from the look an import wrote for a person.
+    auto r = dsl::parse(
+        "theme drawio\nstyle tag \"look\" { labelPosition right }\nmodel {\n  u = person \"User\" "
+        "tag \"look\" prop \"drawio.id\" \"u\"\n}\nview v {\n  include *\n}\n");
     ASSERT_TRUE(r.diagnostics.empty());
     std::string node = item_svg(render(r.model, "v"), "dd-node", "u");
     EXPECT_FALSE(has(node, "pointer-events=\"all\"/>")) << node; // not the person-with-label path
@@ -1314,12 +1362,13 @@ TEST(Descriptions, OutsideLabelsAreSizedAsBefore)
 
 TEST(Descriptions, StayInsideTheBoxTheyAreMeasuredFor)
 {
-    auto parsed = dsl::parse(R"(model {
+    auto parsed = dsl::parse(R"(theme drawio
+model {
   r = container "Box" classifier "Go" description "Takes orders from the shop and passes them on to fulfilment"
-  e = process "Oval" shape ellipse description "An ellipse with a long description that should wrap at three quarters" prop "drawio.id" "d12"
-  h = process "Rhombus" shape rhombus description "A rhombus with a description" prop "drawio.id" "d13"
+  e = process "Oval" description "An ellipse with a long description that should wrap at three quarters" prop "drawio.id" "d12"
+  h = process "Rhombus" description "A rhombus with a description" prop "drawio.id" "d13"
   n = decision "Is the customer eligible for an expedited refund?" classifier "Rules" description "x0\nx1\nx2\nx3"
-  m = process "Many" shape ellipse classifier "Go" description "a\nb\nc\nd\ne\nf\ng\nh" prop "drawio.id" "d14"
+  m = process "Many" classifier "Go" description "a\nb\nc\nd\ne\nf\ng\nh" prop "drawio.id" "d14"
   q = person "One\nTwo\nThree"
   d = decision "Approve refund?" description """
     Over 100 needs a manager.
@@ -1334,6 +1383,9 @@ TEST(Descriptions, StayInsideTheBoxTheyAreMeasuredFor)
   c = database "DB" description "Orders and their lines, kept for two years"
 }
 view v { include * }
+style e { shape ellipse }
+style h { shape rhombus }
+style m { shape ellipse }
 )");
     ASSERT_TRUE(parsed.diagnostics.empty());
     auto view = dd::test::ok(resolve_view(parsed.model, "v"));
@@ -1380,42 +1432,26 @@ view v { include * }
     }
 }
 
-TEST(ImportedLook, OwnStyleGoesOverItsTagBlocks)
+TEST(ImportedLook, TheBlockThatNamesAnItemGoesOverItsTagBlocks)
 {
     auto parsed = dsl::parse(R"(style tag "blue" { fill "#dae8fc" stroke "#6c8ebf" }
 style tag "later" { stroke "#000000" }
+theme drawio
 model {
-  a = process "A" tag "blue" tag "later" style "fill=#ffffff" prop "drawio.id" "a"
+  a = process "A" tag "blue" tag "later" prop "drawio.id" "a"
   b = process "B" tag "blue"
 }
 view v { include * }
+style a { fill "#ffffff" }
 )");
     auto view = dd::test::ok(resolve_view(parsed.model, "v"));
     const Element& a = view.elements[0];
     ASSERT_TRUE(a.style);
-    // The blocks in the order written, and its own over them.
+    // The tag blocks in the order written, and the one that names it over them.
     EXPECT_EQ(*a.style, (Style { { "fill", "#ffffff" }, { "stroke", "#000000" } }));
-    // An item that is not imported keeps a block a block: it restyles the theme's look.
-    EXPECT_FALSE(view.elements[1].style);
-    // A block that names the item goes over its tag blocks, and its own style over both, as the
-    // cascade orders them.
-    auto named = dsl::parse(R"(style tag "blue" { fill "#dae8fc" stroke "#6c8ebf" }
-style a { fill "#ff0000" stroke "#00ff00" }
-model {
-  a = process "A" tag "blue" style "stroke=#0000ff" prop "drawio.id" "a"
-}
-view v { include * }
-)");
-    auto drawn = dd::test::ok(resolve_view(named.model, "v"));
-    ASSERT_TRUE(drawn.elements[0].style);
-    EXPECT_EQ(*drawn.elements[0].style, (Style { { "fill", "#ff0000" }, { "stroke", "#0000ff" } }));
-    // Its own key that the blocks say otherwise is printed on it; the rest is left to them.
-    Model changed = parsed.model;
-    Element edited = *changed.elements.find("a");
-    edited.style = Style { { "fill", "#dae8fc" }, { "stroke", "#ff0000" } };
-    changed.elements.set("a", edited);
-    const std::string text = dsl::print(changed);
-    EXPECT_NE(text.find("tag \"later\" style \"stroke=#ff0000\""), std::string::npos) << text;
+    // An item without draw.io properties is folded the same: the theme decides, not the item.
+    ASSERT_TRUE(view.elements[1].style);
+    EXPECT_EQ(*view.elements[1].style, (Style { { "fill", "#dae8fc" }, { "stroke", "#6c8ebf" } }));
 }
 
 TEST(ImportedLook, FollowsTheCascadeForKindAndTagBlocksAndNamedLines)
@@ -1429,6 +1465,7 @@ style a { stroke "#0000ff" fontColor "#111111" }
 style relationship tag "green" { stroke "#82b366" }
 style relationship async tag "green" { strokeWidth "2" }
 style pay { dashed true }
+theme drawio
 model {
   a = process "A" tag "blue" prop "drawio.id" "a"
   b = process "B" tag "blue"
@@ -1481,33 +1518,11 @@ model {
             "\"green\"?" }));
 }
 
-TEST(ImportedLook, PrintingKeepsWhatABlockForALibraryKindsBaseWouldChange)
-{
-    // The printer folds an imported item's blocks with the libraries' kinds as a view does: a
-    // kind-and-tag block for a library kind's base applies, so the item's own fill must stay.
-    const char* source = R"(use "flowchart@^1" as fc
-style tag "blue" { fill "#dae8fc" }
-style process tag "blue" { fill "#ff0000" }
-model { t = fc:manual "T" tag "blue" style "fill=#dae8fc" prop "drawio.id" "t" }
-view v { include * }
-)";
-    auto parsed = dsl::parse(source);
-    const std::string text = dsl::print(parsed.model);
-    EXPECT_NE(text.find("tag \"blue\" style \"fill=#dae8fc\""), std::string::npos) << text;
-    auto before = dd::test::ok(
-        resolve_view(parsed.model, "v", library::builtin_kind_bases(parsed.model.libraries)));
-    auto reread = dsl::parse(text);
-    auto after = dd::test::ok(
-        resolve_view(reread.model, "v", library::builtin_kind_bases(reread.model.libraries)));
-    ASSERT_EQ(before.elements.size(), 1u);
-    ASSERT_EQ(after.elements.size(), 1u);
-    EXPECT_EQ(before.elements[0].style, after.elements[0].style);
-}
-
 TEST(ImportedLook, ATagBlockThatPicksNothingIsReported)
 {
     auto parsed = dsl::parse(R"(style tag "blue ellipse" { fill "#dae8fc" }
 style relationship tag "green line" { stroke "#82b366" }
+theme drawio
 model {
   a = process "A" tag "blue elipse" prop "drawio.id" "a"
   b = process "B"
@@ -1522,6 +1537,321 @@ model {
         (std::vector<std::string> {
             "No element has the tag \"blue ellipse\", so this style block applies to "
             "nothing; did you mean \"blue elipse\"?" }));
+}
+
+TEST(DrawioTheme, AThemeThatExtendsItIsDrawnAsDrawioDraws)
+{
+    auto r = dsl::parse(R"(theme brand extends drawio {
+  background "#fafafa"
+}
+theme brand
+model {
+  a = process "A" tag "look"
+}
+style tag "look" { shape ellipse fill "#dae8fc" }
+)");
+    ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
+    const Model drawn = dd::test::as_drawn(r.model);
+    const Element& a = *drawn.elements.find("a");
+    EXPECT_EQ(a.shape, std::optional<std::string>("ellipse"));
+    EXPECT_EQ(a.style, (Style { { "fill", "#dae8fc" } }));
+    EXPECT_TRUE(is_drawio_theme(r.model.theme, r.model.themes));
+    // A theme of another chain, or a cycle, is not.
+    EXPECT_FALSE(is_drawio_theme(std::string("dark"), r.model.themes));
+    EXPECT_FALSE(is_drawio_theme(std::nullopt, r.model.themes));
+    std::vector<ThemeDef> cycle { ThemeDef { "x", "y" }, ThemeDef { "y", "x" } };
+    EXPECT_FALSE(is_drawio_theme(std::string("x"), cycle));
+}
+
+TEST(DrawioTheme, AnImportWithItsLooksOnItsDeclarationsIsReportedOnce)
+{
+    // As imports were written before their looks went into style blocks, which picked no
+    // drawio theme.
+    for (const std::string theme : { "", "theme dark\n" }) {
+        auto r = dsl::parse(theme + R"(model {
+  a = process "A" style "fill=#dae8fc" prop "drawio.id" "2"
+  b = process "B" shape ellipse prop "drawio.id" "3"
+  a -> b style "dashed=1" prop "drawio.id" "4"
+  c = process "C" style "fill=#ffffff"
+}
+)");
+        std::vector<std::string> errors;
+        for (const auto& d : r.diagnostics) {
+            if (d.severity == dsl::Severity::Error) {
+                errors.push_back(d.message);
+            }
+        }
+        // One error for the imported items, and the usual one for the item written by hand.
+        ASSERT_EQ(errors.size(), 2U) << testing::PrintToString(errors);
+        EXPECT_EQ(errors[0],
+            "This file was imported from draw.io before looks went into style blocks: import the "
+            "diagram again, or write `theme drawio` at the top and move each `shape` "
+            "and what items share into the block of their tag (`style tag \"…\" { … }`), and what "
+            "one item has into the block that names it");
+        EXPECT_EQ(errors[1],
+            "A look goes in a style rule, not on the declaration: write `style c { fill "
+            "\"#ffffff\" }`");
+        EXPECT_FALSE(r.model.elements.find("a")->style);
+        EXPECT_FALSE(r.model.elements.find("b")->shape);
+    }
+    // Under the theme the file is a current import, and the look was typed since: the usual error.
+    auto typed = dsl::parse(
+        "theme drawio\nmodel {\n  b = process \"B\" shape ellipse prop \"drawio.id\" \"3\"\n}\n");
+    ASSERT_EQ(typed.diagnostics.size(), 1U);
+    EXPECT_EQ(typed.diagnostics[0].message,
+        "A look goes in a style rule, not on the declaration: write `style b { shape ellipse }`");
+}
+
+TEST(DrawioTheme, ABlockNamingAnItemAddedByHandChangesOnlyWhatItSays)
+{
+    // An item without a tag's look keeps the theme's: its bold label, its size, its type.
+    const std::string model = R"(theme mine extends drawio {
+  style * { fill "#eeffee" fontSize 20 }
+}
+theme mine
+model {
+  b = system "Bold word" classifier "Go"
+}
+view v {
+  include *
+}
+)";
+    const std::string plain = item_svg(render(test::parse_clean(model).model, "v"), "dd-node", "b");
+    std::string thick = item_svg(
+        render(test::parse_clean(model + "style b { opacity 100 }\n").model, "v"), "dd-node", "b");
+    EXPECT_TRUE(has(plain, "fill=\"#eeffee\"")) << plain;
+    EXPECT_TRUE(has(thick, "fill=\"#eeffee\"")) << thick;
+    EXPECT_TRUE(has(thick, "font-size=\"20\"")) << thick;
+    EXPECT_TRUE(has(thick, "font-weight")) << thick;
+    EXPECT_TRUE(has(thick, "[")) << thick;
+}
+
+TEST(DrawioTheme, WhereAnItemIsGoesInTheBlockThatNamesIt)
+{
+    const std::string model = R"(model {
+  p = process "P" {
+    i = process "" tag "t"
+  }
+  q = process "Q"
+  l = p -> q "x" tag "t"
+}
+view v {
+  include *
+  layout fixed
+  pin p at 0, 0 size 200, 100
+  size p.i 20, 20
+  pin q at 400, 0
+}
+)";
+    auto said = [&](const std::string& theme, const std::string& block) {
+        std::vector<std::string> out;
+        for (const auto& d : dsl::parse(theme + model + block).diagnostics) {
+            out.push_back(d.message);
+        }
+        return out;
+    };
+    using Said = std::vector<std::string>;
+    for (const std::string theme : { "", "theme drawio\n" }) {
+        EXPECT_EQ(said(theme, "style p.i { anchor 1, 0 anchorOffset -24, 4 }"), Said { });
+        EXPECT_EQ(said(theme, "style l { labelOffset 0, 10 }"), Said { });
+        EXPECT_EQ(said(theme, "style tag \"t\" { anchor 1, 1 }"),
+            (Said {
+                "anchor places one element's box, so it goes in the block that names it: `style "
+                "name { anchor … }`" }));
+        EXPECT_EQ(said(theme, "style relationship tag \"t\" { labelOffset 3, 3 }"),
+            (Said { "labelOffset places one line's label, so it goes in the block that names it: "
+                    "`style name { labelOffset … }`" }));
+        EXPECT_EQ(said(theme, "style p.i { anchor \"abc\" }"),
+            (Said { "anchor takes two numbers, the fractions of its container's box, such as "
+                    "`anchor 1, 0` (its top right corner), not \"abc\"" }));
+        // Beyond what the layout takes: pixels where fractions go.
+        EXPECT_EQ(said(theme, "style p.i { anchor 1200, 0 }"),
+            (Said { "anchor takes fractions of its container's box, no more than 1000, not "
+                    "\"1200,0\"; pixels go in anchorOffset" }));
+        EXPECT_EQ(said(theme, "style l { labelOffset 0, 100000000 }"),
+            (Said { "labelOffset takes no more than 10 million pixels, not \"0,100000000\"" }));
+        EXPECT_EQ(said(theme, "style l { labelAt 0.1, 100000000 }"),
+            (Said { "labelAt puts a label no more than 10 million pixels off its line, not "
+                    "\"0.1,100000000\"" }));
+        EXPECT_EQ(said(theme, "style l { labelAt 50 }"),
+            (Said { "labelAt's first number is how far along the line the label is, from -1 (its "
+                    "start) to 1 (its end), not \"50\"" }));
+        EXPECT_EQ(said(theme, "style l { labelAt 0.1, 2, 3 }"),
+            (Said {
+                "labelAt is start, middle or end on a line, and inside or outside on a port, "
+                "not \"0.1,2,3\"; draw.io's numbers are one or two, such as `labelAt -0.5, 10`" }));
+        EXPECT_EQ(said(theme, "style l { align sideways verticalAlign left }"),
+            (Said { "align is left, center or right, not \"sideways\"",
+                "verticalAlign is top, middle or bottom, not \"left\"" }));
+        EXPECT_EQ(said(theme, "style p.i { anchorOffset 1, 1 }"),
+            (Said { "anchorOffset moves a box from its anchor, so it does nothing without one: "
+                    "write `anchor 1, 0` too" }));
+        EXPECT_EQ(said(theme, "style q { anchor 1, 1 }"),
+            (Said { "\"q\" is in no container, so anchor does nothing here" }));
+        EXPECT_EQ(said(theme, "style q { labelOffset 1, 1 }"),
+            (Said { "\"q\" is not a line, so labelOffset does nothing here" }));
+        EXPECT_EQ(said(theme, "style process { anchor 1, 1 }"),
+            (Said { "\"process\" is not an element, so anchor does nothing here" }));
+        // A misplaced key moves nothing.
+        auto drawn = [&](const std::string& block) {
+            const Model m = dsl::parse(theme + model + block).model;
+            auto view = dd::test::ok(resolve_view(m, "v"));
+            return dd::test::ok(layout(view, create_measure())).nodes;
+        };
+        EXPECT_EQ(*drawn("style tag \"t\" { stroke red anchor 1, 1 }").find("p.i"),
+            *drawn("style tag \"t\" { stroke red }").find("p.i"));
+    }
+}
+
+TEST(Styles, ABlockTakesNumbersWithoutQuotes)
+{
+    const std::string head
+        = "model {\n  p = process \"P\" {\n    i = process \"I\\nJ\"\n  }\n  q = "
+          "process \"Q\"\n  l = p -> q \"x\"\n}\n\n";
+    const std::string text = head
+        + "style p.i {\n  anchor 1, 0\n  anchorOffset -24, 4.5\n  lineFontStyles 0, 1\n}\n\nstyle "
+          "l "
+          "{\n  labelAt -0.5, 10\n  labelOffset 0, 10\n}\n";
+    const auto parsed = dsl::parse(text);
+    EXPECT_TRUE(parsed.diagnostics.empty()) << parsed.diagnostics.front().message;
+    ASSERT_EQ(parsed.model.styles.size(), 2u);
+    EXPECT_EQ(*parsed.model.styles[0].style.find("anchorOffset"), "-24,4.5");
+    EXPECT_EQ(*parsed.model.styles[1].style.find("labelAt"), "-0.5,10");
+    for (const StyleRule& rule : parsed.model.styles) {
+        EXPECT_NE(text.find(dsl::print_style_rule(rule)), std::string::npos)
+            << dsl::print_style_rule(rule);
+    }
+    auto said = [&](const std::string& block) {
+        std::vector<std::string> out;
+        for (const auto& d : dsl::parse(head + block).diagnostics) {
+            out.push_back(d.message);
+        }
+        return out;
+    };
+    using Said = std::vector<std::string>;
+    // In quotes they are not read; the error shows how to write them.
+    EXPECT_EQ(said("style l { labelOffset \"0,10\" }"),
+        (Said { "labelOffset takes numbers without quotes: write `labelOffset 0, 10`" }));
+    EXPECT_EQ(said("style l { labelOffset \".5,1e2\" }"),
+        (Said { "labelOffset takes numbers without quotes: write `labelOffset 0.5, 100`" }));
+    EXPECT_EQ(said("kind k = process { lineFontStyles \"0,1\" }"),
+        (Said { "lineFontStyles takes numbers without quotes: write `lineFontStyles 0, 1`" }));
+    EXPECT_FALSE(dsl::parse(head + "style l { labelOffset \"0,10\" }")
+            .model.styles.at(0)
+            .style.find("labelOffset"));
+    // One message for a slip, as a pin gives.
+    EXPECT_EQ(said("style l { labelOffset 0 10 }"),
+        (Said { "Expected \",\" between two numbers, as labelOffset 0, 10, found \"10\"" }));
+    EXPECT_EQ(said("style l { labelOffset 0, }"), (Said { "Expected a number, found \"}\"" }));
+    // Another key takes one value.
+    EXPECT_EQ(said("style l { dashed true dashPattern 4, 2 }"),
+        (Said { "Unexpected \",\"; this key takes one value: a list goes in quotes, as dashPattern "
+                "\"4 2\"" }));
+    // The bare spelling is shown only where it would be read.
+    EXPECT_EQ(said("style l { labelOffset \"0,1e8\" }"),
+        (Said { "labelOffset takes no more than 10 million pixels, not \"0,1e8\"" }));
+    EXPECT_EQ(said("style relationship { labelOffset \"0,10\" }"),
+        (Said {
+            "labelOffset places one line's label, so it goes in the block that names it: `style "
+            "name { labelOffset … }`" }));
+}
+
+TEST(DrawioTheme, ALibrarysIconStaysOneWhateverTheBlockThatNamesItSays)
+{
+    const std::vector<KindDef> kinds;
+    Element e;
+    e.id = "u";
+    e.kind = "process";
+    e.tags = { "user" };
+    std::vector<StyleRule> rules(2);
+    rules[0].target = StyleTarget::Elements;
+    rules[0].tag = "user";
+    rules[0].style.set("shape", "aws:user");
+    rules[1].target = StyleTarget::Elements;
+    rules[1].kind = "u"; // a block that names an item has the name where a kind would be
+    rules[1].style.set("lineFontStyles", "0,1");
+    EXPECT_FALSE(ImportedLooks(rules, kinds).look(e, std::nullopt));
+    rules[0].style.set("fill", "red");
+    EXPECT_TRUE(ImportedLooks(rules, kinds).look(e, std::nullopt));
+}
+
+TEST(DrawioTheme, AThemePlacesNoLineLabel)
+{
+    EXPECT_EQ(dsl::parse("kind flow = relationship { align left }\nmodel {\n}\n")
+                  .diagnostics.at(0)
+                  .message,
+        "A line kind's look does not place its label: write align in `style relationship flow { … "
+        "}`");
+    // One warning, whichever of a repeated key's values the kind keeps.
+    const auto repeated = dsl::parse(
+        "kind flow = relationship { align justify align right align left }\nmodel {\n}\n");
+    EXPECT_EQ(std::ranges::count_if(repeated.diagnostics,
+                  [](const auto& d) { return d.message.starts_with("A line kind's look"); }),
+        1);
+    EXPECT_FALSE(repeated.model.kinds.at(0).style.find("align"));
+    const auto parsed = dsl::parse(
+        "theme mm extends mono { style relationship { align left } }\nmodel {\n  a = process\n}\n");
+    ASSERT_EQ(parsed.diagnostics.size(), 1u);
+    EXPECT_EQ(parsed.diagnostics[0].message,
+        "A theme colours what the document draws and does not place labels: write align in the "
+        "document's style block");
+}
+
+TEST(DrawioTheme, AnotherThemeKeepsWhereAnItemsBlockPutsItsLabelAndItsBox)
+{
+    // The theme is only a look: an adornment and a label stay where the import put them.
+    const std::string text = R"(model {
+  a = process "A" {
+    icon = process ""
+  }
+  b = process "B"
+  ab = a -> b "calls"
+}
+style a.icon { shape rect anchor 1, 0 anchorOffset -24, 4 }
+style ab { labelAt -0.5, 10 labelOffset 0, 10 }
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0 size 120, 60
+  size a.icon 20, 16
+  pin b at 300, 0 size 120, 60
+}
+)";
+    for (const std::string theme : { "", "theme drawio\n", "theme dark\n" }) {
+        auto r = dsl::parse(theme + text);
+        ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
+        auto view = dd::test::ok(resolve_view(r.model, "v"));
+        auto geometry = dd::test::ok(layout(view, create_measure()));
+        const Box& a = *geometry.nodes.find("a");
+        const Box& icon = *geometry.nodes.find("a.icon");
+        EXPECT_EQ(icon.x, a.x + 120 - 24) << theme;
+        EXPECT_EQ(icon.y, a.y + 4) << theme;
+        const NamedLooks looks(view.styles);
+        const auto label = label_anchor_of(view.relationships.at(0), looks);
+        ASSERT_TRUE(label) << theme;
+        EXPECT_EQ(label->along, -0.5);
+        EXPECT_EQ(label->away, 10);
+        EXPECT_EQ(label->offset.y, 10);
+    }
+}
+
+TEST(DrawioTheme, ADarkViewKeepsTheDrawioLooks)
+{
+    auto r = dsl::parse(R"(theme drawio
+style tag "blue rect" { fill "#dae8fc" }
+style a { rounded true }
+model {
+  a = process "A" tag "blue rect"
+}
+view v {
+  include *
+  theme dark
+}
+)");
+    ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
+    auto view = dd::test::ok(resolve_view(r.model, "v"));
+    ASSERT_TRUE(view.elements[0].style);
+    EXPECT_EQ(*view.elements[0].style, (Style { { "fill", "#dae8fc" }, { "rounded", "1" } }));
 }
 
 } // namespace style_test

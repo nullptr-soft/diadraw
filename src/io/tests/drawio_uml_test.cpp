@@ -161,11 +161,12 @@ TEST(DrawioUml, NamesTheUmlKindOfDrawioShapes)
     EXPECT_EQ(cell(r.model, "h")->kind, "uml:shallowhistory");
     EXPECT_EQ(cell(r.model, "f")->kind, "uml:final");
     EXPECT_EQ(cell(r.model, "d")->kind, "uml:decision");
-    const Element* package = cell(r.model, "p");
+    const Model drawn = test::as_drawn(r.model);
+    const Element* package = cell(drawn, "p");
     EXPECT_EQ(package->kind, "uml:package");
     EXPECT_EQ(package->shape, std::optional<std::string>("folder")); // draw.io's look stays
     EXPECT_EQ(cell(r.model, "n")->kind, "uml:comment");
-    EXPECT_EQ(cell(r.model, "n")->shape, std::optional<std::string>("note"));
+    EXPECT_EQ(cell(drawn, "n")->shape, std::optional<std::string>("note"));
     EXPECT_FALSE(cell(r.model, "z")->kind.starts_with("uml:")); // no size: no bar
     EXPECT_FALSE(cell(r.model, "x")->kind.starts_with("uml:")); // fontStyle past int: no underline
     EXPECT_FALSE(cell(r.model, "y")->kind.starts_with("uml:"));
@@ -312,7 +313,7 @@ TEST(DrawioUml, NamesTheUmlKindOfALineFromItsEndsAndKeyword)
 
 TEST(DrawioUml, ExportsMembersAsClassBoxRowsAndReadsThemBack)
 {
-    auto doc = dsl::parse(R"(use "uml@^1" as uml
+    auto doc = dsl::parse(R"(import "uml" as uml
 kind instance = uml:object {}
 kind service = uml:component {
   compartment attribute
@@ -437,7 +438,7 @@ TEST(DrawioUml, ReadsALineWithMarksToABallByItsMarks)
 
 TEST(DrawioUml, ExportsBallsAndSocketsAsDrawioDrawsThemAndReadsThemBack)
 {
-    auto doc = dsl::parse(R"(use "uml@^1"
+    auto doc = dsl::parse(R"(import "uml"
 model {
   Shop = uml:component
   Bank = uml:component
@@ -500,7 +501,7 @@ TEST(DrawioUml, ExportsALineToABallThatItsSideMisreadsWithItsMark)
     // Bank provides Pay from the socket's side, which reads as requiring it, so its line ends in a
     // hollow ball; Till's «card» line ends in a socket, since a line with a keyword is no plain
     // line. Each reads back as it was, its mark no look of its own.
-    auto doc = dsl::parse(R"(use "uml@^1"
+    auto doc = dsl::parse(R"(import "uml"
 model {
   Shop = uml:component
   Bank = uml:component
@@ -566,16 +567,85 @@ TEST(DrawioUml, DropsTheFontStylesOfTheKeywordLine)
         + vertex("i", "&lt;i&gt;«interface»&lt;/i&gt; &lt;b&gt;Foo&lt;/b&gt;", "rounded=0;html=1;",
             200, 0, 120, 60));
     ImportResult r = import_drawio(xml);
-    const Element* device = cell(r.model, "d");
+    const Model drawn = test::as_drawn(r.model);
+    const Element* device = cell(drawn, "d");
     ASSERT_TRUE(device && device->style);
     EXPECT_EQ(device->kind, "uml:device");
     EXPECT_EQ(device->name, "Srv\nLinux");
     ASSERT_NE(device->style->find("lineFontStyles"), nullptr);
     EXPECT_EQ(*device->style->find("lineFontStyles"), "1,2");
-    const Element* foo = cell(r.model, "i");
+    const Element* foo = cell(drawn, "i");
     ASSERT_TRUE(foo);
     EXPECT_EQ(foo->name, "Foo");
     EXPECT_FALSE(foo->style && foo->style->find("fontRuns")); // they counted the keyword's letters
+}
+
+// A pin is a child of the action it is drawn on the edge of, whether draw.io has it in the action's
+// cell or beside it; one on no edge is a plain shape. (`order` is a keyword: its id is `order_`.)
+TEST(DrawioUml, PinsAreThePortsOfTheShapeTheyAreDrawnOn)
+{
+    const char* const kPin = "shape=mxgraph.uml25.inputPin;html=1;";
+    const ImportResult r = import_drawio(drawio_page(vertex("pin1", "order", kPin, 92, 120, 16, 16)
+        + vertex("act", "Ship", "shape=mxgraph.uml25.action;html=1;", 100, 100, 140, 60)
+        + vertex("pin2", "parcel", std::string(kPin) + "flipH=1;", 240, 120, 16, 16)
+        + vertex("pin3", "stray", kPin, 600, 400, 16, 16)
+        + vertex("next", "Bill", "shape=mxgraph.uml25.action;html=1;", 400, 100, 140, 60)
+        + edge("e", "", "endArrow=open;", "pin2", "next")));
+    const Element* order = r.model.elements.find("Ship.order_");
+    const Element* parcel = r.model.elements.find("Ship.parcel");
+    const Element* stray = r.model.elements.find("stray");
+    ASSERT_TRUE(order && parcel && stray) << dsl::print(r.model);
+    EXPECT_EQ(order->kind, "uml:inputpin");
+    EXPECT_EQ(parcel->kind, "uml:outputpin");
+    EXPECT_EQ(stray->kind, "process");
+    EXPECT_TRUE(std::ranges::any_of(r.report.notes, [](const std::string& note) {
+        return note.find("sit on no shape's edge") != std::string::npos;
+    }));
+    // What it wrote reads back without an error.
+    for (const auto& d : dsl::parse(dsl::print(r.model)).diagnostics) {
+        EXPECT_NE(d.severity, dsl::Severity::Error) << d.message;
+    }
+}
+
+// draw.io's other ways to put a port on a shape, and the ones that are no port.
+TEST(DrawioUml, PortsInTheirShapesCellAndPointsOnAState)
+{
+    const char* const kPin = "shape=mxgraph.uml25.inputPin;html=1;verticalLabelPosition=bottom;"
+                             "verticalAlign=top;align=left;spacingLeft=2;";
+    const std::string relative = "<mxCell id=\"rel\" value=\"rel\" style=\"" + std::string(kPin)
+        + "\" vertex=\"1\" parent=\"act\"><mxGeometry y=\"0.5\" width=\"16\" height=\"16\" "
+          "relative=\"1\" as=\"geometry\"><mxPoint x=\"-8\" y=\"-8\" as=\"offset\"/>"
+          "</mxGeometry></mxCell>";
+    const ImportResult pins = import_drawio(
+        drawio_page(vertex("act", "Ship", "shape=mxgraph.uml25.action;html=1;", 100, 100, 140, 60)
+            + relative + vertex("inner", "inner", kPin, 132, 20, 16, 16, "act")
+            + vertex("full", "full", kPin, 92, 100, 16, 16)
+            + vertex("held", "held", "rounded=0;", 2, 2, 4, 4, "full")));
+    ASSERT_TRUE(pins.model.elements.find("Ship.rel")) << dsl::print(pins.model);
+    EXPECT_EQ(pins.model.elements.find("Ship.rel")->kind, "uml:inputpin");
+    EXPECT_TRUE(dsl::print(pins.model).find("pin Ship.rel at ") != std::string::npos);
+    ASSERT_TRUE(pins.model.elements.find("Ship.inner")) << dsl::print(pins.model);
+    // One that holds a shape cannot be a port.
+    ASSERT_TRUE(pins.model.elements.find("full")) << dsl::print(pins.model);
+    EXPECT_EQ(pins.model.elements.find("full")->kind, "process");
+
+    const ImportResult points = import_drawio(
+        drawio_page(vertex("s", "Idle", "shape=umlState;rounded=1;", 100, 100, 140, 80)
+            + vertex("on", "", "ellipse;html=1;", 92, 130, 16, 16)
+            + vertex("off", "off", "shape=sumEllipse;html=1;", 232, 130, 16, 16)));
+    std::set<std::string> kinds;
+    for (const auto& e : points.model.elements) {
+        if (e.parent == "Idle") {
+            kinds.insert(e.kind);
+        }
+    }
+    EXPECT_EQ(kinds, (std::set<std::string> { "uml:entrypoint", "uml:exitpoint" }))
+        << dsl::print(points.model);
+    for (const ImportResult* r : { &pins, &points }) {
+        for (const auto& d : dsl::parse(dsl::print(r->model)).diagnostics) {
+            ADD_FAILURE() << d.message;
+        }
+    }
 }
 
 } // namespace drawio_uml_test

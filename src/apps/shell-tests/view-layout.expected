@@ -1,0 +1,30 @@
+ok   styles
+ok   set layout tree
+ok   set direction right
+ok   set spacing 50
+ok   set layout layered
+ok   set spacing
+ok   select build
+ok   set direction down
+ok   select build.test
+FAIL set direction up
+ok   select build
+ok   set direction left
+--- text
+model {
+  user = person "User"
+  build = system "Build" {
+    compile = process "Compile"
+    test = process "Test"
+    compile -> test
+  }
+  user -> build.compile
+}
+
+view main {
+  include *   // everything
+  layout direction right
+  layout of build direction left
+}
+--- status
+

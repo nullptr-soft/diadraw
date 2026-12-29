@@ -1,6 +1,6 @@
 // UML component diagram: components with provided interfaces (balls) and the components that
 // require them (sockets round the balls), inside a deployment boundary.
-use "uml@^1" as uml
+import "uml"
 
 model {
   spa = component "Storefront SPA"
@@ -31,5 +31,5 @@ model {
 
 view components {
   include *
-  layout layered direction right
+  layout direction right
 }

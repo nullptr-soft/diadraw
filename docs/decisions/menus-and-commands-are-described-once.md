@@ -3,6 +3,11 @@
 **Approved by Andriy on 2026-12-22 (the first choice below); being built.** The steps at the end
 are separate pull requests.
 
+(Note, December 2026: the native apps are retired for the desktop app ([the desktop app
+decision](the-desktop-app-is-the-web-app-in-tauri.md)), and the table's C++ reader went with them.
+The web app reads `commands.txt` and the desktop app builds its native menu bar from the same list;
+the `apps` column still names the retired apps.)
+
 The goal: a menu command such as Add Port or Zoom to Fit is described once, with its label,
 place, shortcut and when it is enabled, and every app (macOS, GTK, Windows and the web) draws its
 menus from that one description. Adding a command then takes one edit, plus a handler in each

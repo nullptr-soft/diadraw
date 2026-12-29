@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -37,6 +39,10 @@ namespace {
         return { std::max(40.0, std::ceil(text.widest_ems * size) + 24),
             static_cast<double>(text.count) * 16 + 16 };
     }
+
+    /// Draws each arrow between decorations as a straight line between its ends' outlines, once
+    /// the other decorations have their boxes. One whose end is not drawn is left out.
+    void place_arrows(Geometry& g, const ResolvedView& view);
 
 } // namespace
 
@@ -81,15 +87,16 @@ void place_decorations(Geometry& g, const ResolvedView& view, const Measure& mea
         }
         return true;
     };
+    // Arrows are drawn last, between what the others place.
     auto anchored = [&](const Decoration& d) {
-        return d.kind == DecorationKind::Box || d.at
+        return d.kind == DecorationKind::Box || d.kind == DecorationKind::Arrow || d.at
             || (d.placement && d.reference && g.nodes.find(*d.reference));
     };
 
     // First everything with a place of its own: boxes, positioned items and attached ones.
     for (std::size_t i = 0; i < decorations.size(); ++i) {
         const Decoration& d = decorations[i];
-        if (!anchored(d)) {
+        if (!anchored(d) || d.kind == DecorationKind::Arrow) {
             continue;
         }
         DecorationGeometry out;
@@ -228,8 +235,63 @@ void place_decorations(Geometry& g, const ResolvedView& view, const Measure& mea
         taken.push_back(out.box);
         g.decorations.push_back(std::move(out));
     }
+    place_arrows(g, view);
     std::stable_sort(g.decorations.begin(), g.decorations.end(),
         [](const auto& a, const auto& b) { return a.index < b.index; });
 }
+
+namespace {
+
+    void place_arrows(Geometry& g, const ResolvedView& view)
+    {
+        const auto& decorations = view.view.decorations;
+        if (std::none_of(decorations.begin(), decorations.end(),
+                [](const Decoration& d) { return d.kind == DecorationKind::Arrow; })) {
+            return;
+        }
+        // The placed decorations' boxes by name, the first of a name as a scan would find it. The
+        // names point into the view, which outlives this call.
+        std::unordered_map<std::string_view, Box> placed;
+        for (const auto& p : g.decorations) {
+            const Decoration& d = decorations[p.index];
+            if (d.name && d.kind != DecorationKind::Arrow) {
+                placed.try_emplace(*d.name, p.box);
+            }
+        }
+        // Where each end is: a placed decoration's box by its name, else an element's.
+        auto box_of = [&](const DecorationEnd& end) -> std::optional<Box> {
+            if (!end.decoration) {
+                const Box* b = g.nodes.find(end.id);
+                return b ? std::optional<Box>(*b) : std::nullopt;
+            }
+            auto it = placed.find(end.id);
+            return it != placed.end() ? std::optional<Box>(it->second) : std::nullopt;
+        };
+        for (std::size_t i = 0; i < decorations.size(); ++i) {
+            const Decoration& d = decorations[i];
+            if (d.kind != DecorationKind::Arrow || !d.from || !d.to) {
+                continue;
+            }
+            auto from = box_of(*d.from);
+            auto to = box_of(*d.to);
+            if (!from || !to) {
+                continue; // an end the view does not draw (lowering warns)
+            }
+            // A straight line between the two outlines, along the line between their middles.
+            const Point a = from->center(), b = to->center();
+            if (a.x == b.x && a.y == b.y) {
+                continue;
+            }
+            const Point start = from->boundary_point(b), end = to->boundary_point(a);
+            DecorationGeometry out;
+            out.index = i;
+            out.connector = { start, end };
+            out.box = { std::min(start.x, end.x), std::min(start.y, end.y),
+                std::abs(end.x - start.x), std::abs(end.y - start.y) };
+            g.decorations.push_back(std::move(out));
+        }
+    }
+
+} // namespace
 
 } // namespace dd

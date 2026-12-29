@@ -763,15 +763,7 @@ const Lowering::KnownFacts& Lowering::line_known(const Relationship& r)
 
 KindBaseResolver Lowering::fact_kind_bases() const
 {
-    return [this, builtin = library::builtin_kind_bases(result_.model.libraries)](
-               const std::string& ref) -> std::optional<std::string> {
-        if (options_.kind_bases) {
-            if (auto base = options_.kind_bases(ref)) {
-                return base;
-            }
-        }
-        return builtin ? builtin(ref) : std::nullopt;
-    };
+    return first_of(options_.kind_bases, library::builtin_kind_bases(result_.model.libraries));
 }
 
 void Lowering::fact_clause(const Node& c, Facts& facts)
@@ -1024,7 +1016,7 @@ void Lowering::resolve_facts()
         if (auto at = fact_clause_span(
                 result_, problem.owner, problem.relationship, problem.fact, problem.value)) {
             auto [severity, message]
-                = fact_problem_message(src_, result_.model, *at, problem, &kinds_in_use());
+                = fact_problem_message(src_, result_, *at, problem, &kinds_in_use());
             // An unknown text fact on a kind with compartments may be a compartment's line
             // misspelt.
             if (e && !problem.value && problem.fact < e->facts.size()

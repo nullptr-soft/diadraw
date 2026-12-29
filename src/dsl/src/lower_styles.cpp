@@ -4,11 +4,14 @@
 #include "lowering.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -16,11 +19,77 @@
 #include <utility>
 #include <vector>
 
+#include "diadraw/base/color.hpp"
+#include "diadraw/base/text.hpp"
 #include "diadraw/dsl/print.hpp"
 
 namespace dd::dsl::lowering {
 
 namespace {
+
+    /// What a colour key's value says when it is not a colour as the document should write it,
+    /// and whether the value is kept all the same.
+    struct ColorProblem {
+        std::string message;
+        bool kept = false;
+    };
+
+    /// The problem with a colour key's value, or nothing for a colour: hex (`#dae8fc`, `#abc`,
+    /// with or without alpha), a web colour name (`forestgreen`), `rgb(…)` or `rgba(…)`, draw.io's
+    /// `light-dark(…)`, with only colour functions inside (is_plain_paint), or a word that is no
+    /// colour but that the renderers or draw.io read (`none`, `transparent`, `currentColor`,
+    /// `inherit`, and draw.io's `default`, `swimlane`, `fillColor` and `strokeColor`). A name is
+    /// read in any case, as CSS reads it; one not in lower case is kept with a warning that shows
+    /// it so.
+    std::optional<ColorProblem> color_problem(std::string_view value)
+    {
+        value = trim(value);
+        if (value.empty()) {
+            return std::nullopt;
+        }
+        const std::string folded = ascii_lowered(value);
+        if ((folded.starts_with("rgb(") || folded.starts_with("rgba(")
+                || folded.starts_with("light-dark("))
+            && folded.ends_with(')') && is_plain_paint(value)) {
+            return std::nullopt;
+        }
+        if (named_color(value)) {
+            if (folded != value) {
+                return ColorProblem { "A colour name is written in lower case: write " + folded
+                        + ", not " + std::string(value),
+                    true };
+            }
+            return std::nullopt;
+        }
+        if (color_rgb(value)) {
+            return std::nullopt;
+        }
+        for (std::string_view word : { "none", "transparent", "currentcolor", "inherit", "default",
+                 "swimlane", "fillcolor", "strokecolor" }) {
+            if (folded == word) {
+                return std::nullopt;
+            }
+        }
+        const std::string example = " such as \"#dae8fc\"";
+        if (value.front() == '#') {
+            if (named_color(value.substr(1))) {
+                return ColorProblem { "A colour name takes no #: write " + folded.substr(1) };
+            }
+            return ColorProblem { "\"" + std::string(value)
+                + "\" is not a hex colour: write 3 or 6 digits after # (4 or 8 with alpha),"
+                + example };
+        }
+        if (color_rgb("#" + std::string(value))) {
+            return ColorProblem { "A hex colour starts with #; did you mean \"#"
+                + std::string(value) + "\"?" };
+        }
+        if (auto near = closest(value, named_colors() | std::views::transform(&NamedColor::name))) {
+            return ColorProblem { "Unknown colour \"" + std::string(value) + "\"; did you mean "
+                + *near + "?" };
+        }
+        return ColorProblem { "Unknown colour \"" + std::string(value) + "\": write a hex colour,"
+            + example + ", or a web colour name, such as forestgreen" };
+    }
 
     bool is_number_text(std::string_view v)
     {
@@ -30,6 +99,59 @@ namespace {
             ++i, ++digits;
         }
         return digits > 0 && i == v.size();
+    }
+
+    struct Numbers {
+        std::size_t count = 0; ///< 0 when a part of the value is no number
+        double first = 0;
+        double largest = 0; ///< without its sign
+    };
+
+    /// The numbers a value such as `-0.5,10` holds.
+    Numbers numbers_in(std::string_view value)
+    {
+        Numbers out;
+        for (;;) {
+            const std::size_t comma = value.find(',');
+            const std::string_view part = js_trim(value.substr(0, comma));
+            const double number = part.empty() ? std::nan("") : js_to_number(part);
+            if (!std::isfinite(number)) {
+                return { };
+            }
+            if (out.count++ == 0) {
+                out.first = number;
+            }
+            out.largest = std::max(out.largest, std::fabs(number));
+            if (comma == std::string_view::npos) {
+                return out;
+            }
+            value.remove_prefix(comma + 1);
+        }
+    }
+
+    /// Whether a value is whole numbers joined by commas: `lineFontStyles 0, 1`, and with `runs`
+    /// pairs of them, `fontRuns "5:0,4:8"`.
+    bool is_number_list(std::string_view value, bool runs)
+    {
+        const auto digits = [](std::string_view part) {
+            part = js_trim(part);
+            return !part.empty()
+                && std::ranges::all_of(part, [](char c) { return c >= '0' && c <= '9'; });
+        };
+        for (;;) {
+            const std::size_t comma = value.find(',');
+            const std::string_view part = value.substr(0, comma);
+            const std::size_t colon = runs ? part.find(':') : std::string_view::npos;
+            if (runs ? colon == std::string_view::npos || !digits(part.substr(0, colon))
+                        || !digits(part.substr(colon + 1))
+                     : !digits(part)) {
+                return false;
+            }
+            if (comma == std::string_view::npos) {
+                return true;
+            }
+            value.remove_prefix(comma + 1);
+        }
     }
 
 } // namespace
@@ -61,7 +183,7 @@ void Lowering::report_not_in_library(
     }
     const std::string value = written(*at);
     const auto dot = value.find(':');
-    if (dot == std::string::npos || !result_.source_map.libraries.count(value.substr(0, dot))
+    if (dot == std::string::npos || !used_alias(value.substr(0, dot))
         || !known_manifest(value.substr(0, dot))
         || library_has(value.substr(0, dot), section, value.substr(dot + 1))) {
         return;
@@ -76,7 +198,7 @@ bool Lowering::check_theme_ref(const std::string& value, Span at)
         return true;
     }
     auto dot = value.find(':');
-    if (dot != std::string::npos && result_.source_map.libraries.count(value.substr(0, dot))) {
+    if (dot != std::string::npos && used_alias(value.substr(0, dot))) {
         return library_has(value.substr(0, dot), "themes", value.substr(dot + 1));
     }
     std::string known;
@@ -119,12 +241,11 @@ std::optional<std::string> Lowering::notation_name(const Node& node, bool& known
                 + std::string(text(*at)) + "\"");
         return std::nullopt;
     }
-    known = result_.source_map.libraries.count(path->front()) > 0;
+    known = used_alias(path->front());
     if (known) {
         known = library_has(path->front(), "notations", path->back());
     } else {
-        report(Severity::Warning, span(*at),
-            "No library is used as \"" + path->front() + "\"; add `use` for it");
+        report(Severity::Warning, span(*at), unimported_alias(path->front()));
     }
     return value;
 }
@@ -154,6 +275,10 @@ Style Lowering::block_values(const Node& body, const std::vector<std::string>& k
                     += ": a theme colours elements with a rule, such as style * { " + k + " … }";
             }
             report(Severity::Warning, span(*key), message);
+        } else if (color_style_key(k)) {
+            if (auto problem = color_problem(*value)) {
+                report(Severity::Warning, span(*key), problem->message);
+            }
         }
         out.set(std::move(k), std::move(*value));
     }
@@ -182,6 +307,7 @@ bool Lowering::check_style_entry(const std::string& key, const std::string& valu
         return keys;
     }();
     static const std::unordered_set<std::string_view> lookup(known.begin(), known.end());
+    static constexpr std::array<std::string_view, 1> kManifestKey { "canContain" };
     if (!lookup.contains(key)) {
         if (auto synonym = style_key_synonym(key)) {
             report(Severity::Warning, at,
@@ -189,6 +315,17 @@ bool Lowering::check_style_entry(const std::string& key, const std::string& valu
         } else if (const auto& near = near_style_key(key, known)) {
             report(Severity::Warning, at,
                 "Unknown style key \"" + key + "\"; did you mean " + *near + "?");
+        } else if (key == "canContain" || closest(key, kManifestKey)) {
+            report(Severity::Warning, at,
+                "canContain is a key of a library's kinds, not of a block: a kind declared here "
+                "takes it from the kind it is built on");
+        }
+        return true;
+    }
+    if (color_style_key(key)) {
+        if (auto problem = color_problem(value)) {
+            report(Severity::Warning, at, problem->message);
+            return problem->kept;
         }
         return true;
     }
@@ -202,6 +339,27 @@ bool Lowering::check_style_entry(const std::string& key, const std::string& valu
         report(Severity::Warning, at,
             "A line's edgeStyle is none (straight), perpendicular (straight, with square ends) or "
             "orthogonalEdgeStyle (right angles), not \""
+                + value + "\"");
+        return false;
+    }
+    if ((key == "align" || key == "verticalAlign") && !value.empty()
+        && !is_align_word(key, value)) {
+        report(Severity::Warning, at,
+            key + (key == "align" ? " is left, center or right" : " is top, middle or bottom")
+                + ", not \"" + value + "\"");
+        return false;
+    }
+    if (key == "lineFontStyles" && !is_number_list(value, false)) {
+        report(Severity::Warning, at,
+            "lineFontStyles takes a fontStyle for each line of the label, such as `lineFontStyles "
+            "0, 1`, not \""
+                + value + "\"");
+        return false;
+    }
+    if (key == "fontRuns" && !is_number_list(value, true)) {
+        report(Severity::Warning, at,
+            "fontRuns takes a count and a fontStyle for each run of the label, such as "
+            "\"5:0,4:8\", not \""
                 + value + "\"");
         return false;
     }
@@ -225,16 +383,77 @@ bool Lowering::check_style_entry(const std::string& key, const std::string& valu
     return false;
 }
 
+bool Lowering::check_place(
+    const std::string& key, const std::string& value, Span at, bool names_item)
+{
+    const Numbers n = numbers_in(value);
+    const std::string not_this = ", not \"" + value + "\"";
+    const std::string pixels
+        = "no more than " + js_number_string(kMaxPlaceOffset / 1e6) + " million pixels";
+    std::string message;
+    if (key == "labelAt") {
+        if (!names_item || n.count < 1 || n.count > 2) {
+            message = "labelAt is start, middle or end on a line, and inside or outside on a port"
+                + not_this
+                + (n.count == 0 ? ""
+                        : names_item
+                        ? "; draw.io's numbers are one or two, such as `labelAt -0.5, 10`"
+                        : "; draw.io's numbers go in the block that names the line");
+        } else if (std::fabs(n.first) > 1) {
+            message = "labelAt's first number is how far along the line the label is, from -1 (its "
+                      "start) to 1 (its end)"
+                + not_this;
+        } else if (n.largest > kMaxPlaceOffset) {
+            message = "labelAt puts a label " + pixels + " off its line" + not_this;
+        }
+    } else if (!names_item) {
+        message = key
+            + (key == "labelOffset" ? " places one line's label" : " places one element's box")
+            + ", so it goes in the block that names it: `style name { " + key + " … }`";
+    } else if (n.count != 2) {
+        message = key + " takes two numbers, "
+            + (key == "anchor" ? "the fractions of its container's box, such as `anchor 1, 0` (its "
+                                 "top right corner)"
+                               : "the pixels right and down, such as `" + key + " 0, 10`")
+            + not_this;
+    } else if (key == "anchor" && n.largest > kMaxAnchor) {
+        message = "anchor takes fractions of its container's box, no more than "
+            + js_number_string(kMaxAnchor) + not_this + "; pixels go in anchorOffset";
+    } else if (n.largest > kMaxPlaceOffset) {
+        message = key + " takes " + pixels + not_this;
+    }
+    if (message.empty()) {
+        return true;
+    }
+    report(Severity::Warning, at, message);
+    return false;
+}
+
+bool Lowering::quoted_numbers(
+    const std::string& key, const std::string& value, Span at, const Node& decl, bool taken)
+{
+    if (!is_number_list_key(key) || !decl.child(NodeType::String) || numbers_in(value).count == 0) {
+        return false;
+    }
+    if (taken) { // or else what is wrong with the numbers is said already
+        report(Severity::Error, at,
+            key + " takes numbers without quotes: write `" + print_style_entry(key, value) + "`");
+    }
+    return true;
+}
+
 bool Lowering::check_block_entry(
-    const std::string& key, const std::string& value, Span at, const Node& decl)
+    const std::string& key, const std::string& value, Span at, const Node& decl, bool names_item)
 {
     if (key == "text") {
         report(Severity::Warning, at, "Unknown style key \"text\": the key is fontColor");
         return true;
     }
+    if (is_place_key(key) && !(key == "labelAt" && is_label_spot(value))) {
+        return check_place(key, value, at, names_item);
+    }
     if (boolean_style_key(key) && !decl.child(NodeType::Identifier)) {
-        // A block is written by hand or by the printer, which writes true and false; only an
-        // imported item's inline style keeps draw.io's 1 and 0.
+        // A block is written by hand or by the printer, which writes true and false.
         report(Severity::Warning, at,
             "\"" + key + "\" is on or off: write "
                 + (value == "1"        ? "true"
@@ -244,27 +463,6 @@ bool Lowering::check_block_entry(
         return false;
     }
     return check_style_entry(key, value, at);
-}
-
-Style Lowering::inline_style(const Node& literal)
-{
-    std::string_view written = text(literal);
-    Style out = parse_style_text(unquote(written));
-    for (const auto& [key, value] : out) {
-        // The key where it is written, when it can be found there; else the whole string.
-        Span at = span(literal);
-        for (std::size_t pos = written.find(key); pos != std::string_view::npos;
-            pos = written.find(key, pos + 1)) {
-            char before = pos > 0 ? written[pos - 1] : '"';
-            if ((before == '"' || before == ';') && !key.empty()) {
-                at = { literal.from + static_cast<std::uint32_t>(pos),
-                    literal.from + static_cast<std::uint32_t>(pos + key.size()) };
-                break;
-            }
-        }
-        check_style_entry(key, value, at);
-    }
-    return out;
 }
 
 bool Lowering::split_font_style(std::string_view value, Style& look)
@@ -428,6 +626,23 @@ void Lowering::looks_on_declaration(const Node& first, const std::string& id,
     report(Severity::Error, span(first), message);
 }
 
+bool Lowering::old_drawio_import(const Node& look, const Properties& properties)
+{
+    // Under the drawio theme the file came after looks went into blocks: this one was typed since.
+    if (!properties.find(kDrawioIdProperty) || is_drawio_theme(model().theme, model().themes)) {
+        return false;
+    }
+    if (!old_import_reported_) {
+        old_import_reported_ = true;
+        report(Severity::Error, span(look),
+            "This file was imported from draw.io before looks went into style blocks: import the "
+            "diagram again, or write `theme drawio` at the top and move each `shape` "
+            "and what items share into the block of their tag (`style tag \"…\" { … }`), and what "
+            "one item has into the block that names it");
+    }
+    return true;
+}
+
 void Lowering::check_repeated(const Node& clause, NodeTypeSet& seen, NodeType as)
 {
     auto type = static_cast<std::size_t>(as);
@@ -503,7 +718,11 @@ std::optional<std::string> Lowering::decl_value(const Node& decl)
         return unquote(text(*str));
     }
     if (number) {
-        return std::string(text(*number));
+        std::string numbers;
+        for (const Node* part : decl.all(NodeType::Number)) {
+            numbers += (numbers.empty() ? "" : ",") + std::string(text(*part));
+        }
+        return numbers;
     }
     if (word) {
         return text(*word) == "true" ? "1"
@@ -530,8 +749,11 @@ void Lowering::theme_def(const Node& node)
             "\"" + def.name + "\" is a built-in theme; give yours another name");
         return;
     }
-    if (declared_theme(def.name)) {
-        report(Severity::Error, span(*name_node), "Theme \"" + def.name + "\" is already declared");
+    if (auto had = std::ranges::find(model().themes, def.name, &ThemeDef::name);
+        had != model().themes.end()) {
+        report(Severity::Error, span(*name_node),
+            had->imported_from ? declared_in_import("Theme", def.name, *had->imported_from)
+                               : "Theme \"" + def.name + "\" is already declared");
         return;
     }
     ThemeSource src;
@@ -597,8 +819,8 @@ void Lowering::theme_cycles()
     const auto& themes = result_.model.themes;
     for (std::size_t i = 0; i < themes.size(); ++i) {
         const ThemeDef& t = themes[i];
-        if (!t.base) {
-            continue;
+        if (!t.base || t.imported_from) {
+            continue; // an imported one is checked in its file
         }
         const Node* base_node = nullptr;
         walk(result_.tree.root, [&](const Node& n) {
@@ -707,7 +929,7 @@ StyleRule Lowering::style_rule(const Node& selector, const Node& body, bool in_t
         if (str) {
             value = unquote(text(*str));
         } else if (number) {
-            value = std::string(text(*number));
+            value = *decl_value(*decl);
         } else if (word) {
             value = std::string(text(*word));
         } else if (dotted) {
@@ -722,6 +944,27 @@ StyleRule Lowering::style_rule(const Node& selector, const Node& body, bool in_t
                 "A theme colours what the document draws and cannot set a shape: give the kind its "
                 "shape in "
                 "`kind` or in the document's `style` block");
+            continue;
+        }
+        if (in_theme
+            && (k == "labelAt"
+                || (rule.target == StyleTarget::Relationships
+                    && (k == "align" || k == "verticalAlign")))) {
+            // Layout reads where labels go from the document, so a theme's would draw a port's
+            // name inside an owner that has no room for it, and move no line's label.
+            report(Severity::Warning, span(*key),
+                "A theme colours what the document draws and does not place labels: write " + k
+                    + " in the document's style block");
+            continue;
+        }
+        if (k == "kindText" && (in_theme || rule.target == StyleTarget::Relationships)) {
+            // Layout sizes a box by the document's blocks and kinds alone, so a theme's would leave
+            // room for text it hides; a line's keyword («include») is its meaning, not its kind's
+            // label.
+            report(Severity::Warning, span(*key),
+                in_theme ? "A theme colours what the document draws and does not hide text: write "
+                           "kindText in the document's style block"
+                         : "kindText hides an element's kind text and does nothing on a line");
             continue;
         }
         if (k == "shape" && rule.target == StyleTarget::Relationships) {
@@ -739,13 +982,29 @@ StyleRule Lowering::style_rule(const Node& selector, const Node& body, bool in_t
                     "A shape is a name, such as cylinder or alias:shape");
                 continue;
             }
+        } else if (decl->child(NodeType::Error)) {
+            continue; // an error already
         } else {
-            taken = check_block_entry(k, value, span(*key), *decl);
+            taken = check_block_entry(k, value, span(*key), *decl,
+                rule.kind && rule.target == StyleTarget::Elements && !in_theme);
+            if (quoted_numbers(k, value, span(*key), *decl, taken)) {
+                continue;
+            }
             // A side moves only a port: a block that names something else is checked once the model
             // is read.
             if (taken && k == "side" && rule.kind && !in_theme
                 && rule.target != StyleTarget::Relationships) {
                 rule_sides_.push_back({ model().styles.size(), value, span(*key) });
+            }
+            // A port's name goes by `labelAt` alone, checked once the model is read too.
+            if (taken && is_label_position(k) && rule.kind
+                && rule.target != StyleTarget::Relationships) {
+                label_positions_.push_back({ *rule.kind, k, span(*key) });
+            }
+            if (taken && k == "labelAt") {
+                rule_label_ats_.push_back({ model().styles.size(), value, span(*key) });
+            } else if (taken && is_place_key(k)) {
+                rule_places_.push_back({ model().styles.size(), k, span(*key) });
             }
         }
         if (word) {

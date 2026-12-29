@@ -38,14 +38,14 @@ namespace {
 
 TEST(NotationCheck, AnElementOfAnotherLibraryOnAC4ViewWarnsAtItsKind)
 {
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 model {
   customer = person "Customer"
   shop = system "Shop"
   web = container "Web"
   order = uml:class "Order"
   db = database "Orders"
-  n = note "A note"
+  n = process "A note"
 }
 view context { include * }
 )"),
@@ -56,8 +56,8 @@ view context { include * }
 
 TEST(NotationCheck, TheLibraryIsNamedWhateverItsAlias)
 {
-    EXPECT_EQ(checked(R"(use "flowchart@^1" as f
-use "c4@^1" as arch
+    EXPECT_EQ(checked(R"(import "flowchart" as f
+import "c4" as arch
 model {
   a = f:predefined "A"
   b = f:preparation "B"
@@ -72,18 +72,18 @@ model {
 TEST(NotationCheck, OnlyC4sBuiltInKindsBelongToANotation)
 {
     // A process, a decision, a note, a database and a queue belong to no notation.
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 model {
   a = process "A"
   b = decision "B"
   db = database "DB"
   q = queue "Q"
-  n = note "N"
+  n = process "N"
   i = uml:initial "Start"
 }
 )"),
         Lines { });
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 model {
   a = uml:class "A"
   b = uml:class "B"
@@ -97,7 +97,7 @@ model {
 
 TEST(NotationCheck, ADeclaredKindIsOfTheNotationItIsBuiltOn)
 {
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 kind service = container {}
 kind entity = uml:class {}
 model {
@@ -113,15 +113,15 @@ model {
 TEST(NotationCheck, AViewWithNoNotationAheadIsNotChecked)
 {
     // A tie of two, and of three.
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 model {
   a = container "A"
   b = uml:class "B"
 }
 )"),
         Lines { });
-    EXPECT_EQ(checked(R"(use "uml@^1"
-use "bpmn@^1"
+    EXPECT_EQ(checked(R"(import "uml"
+import "bpmn"
 model {
   a = container "A"
   b = uml:class "B"
@@ -133,8 +133,8 @@ model {
 
 TEST(NotationCheck, AViewsNotationStatementBreaksATieOnly)
 {
-    EXPECT_EQ(checked(R"(use "er@^1"
-use "uml@^1"
+    EXPECT_EQ(checked(R"(import "er"
+import "uml"
 model {
   a = uml:class "A"
   c = er:entity "C"
@@ -148,8 +148,8 @@ view v {
                  "other (its `notation "
                  "er:chen` breaks the tie)" }));
     // A notation of none of the tied libraries leaves the tie.
-    EXPECT_EQ(checked(R"(use "er@^1"
-use "uml@^1"
+    EXPECT_EQ(checked(R"(import "er"
+import "uml"
 model {
   a = uml:class "A"
   c = container "C"
@@ -161,7 +161,7 @@ view v {
 )"),
         Lines { });
     // It does not outvote the elements: a view of containers with one entity drawn the Chen way.
-    EXPECT_EQ(checked(R"(use "er@^1"
+    EXPECT_EQ(checked(R"(import "er"
 model {
   a = container "A"
   b = container "B"
@@ -179,7 +179,7 @@ view v {
 TEST(NotationCheck, OneWarningPerElementNamesEveryViewItIsOffIn)
 {
     // `b` is off in both views; in `flow` the uml classes are ahead, so the container is off.
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 model {
   a = container "A"
   c = container "C"
@@ -199,7 +199,7 @@ view flow { include b d e a }
 
 TEST(NotationCheck, ALineOfAnotherLibraryWarnsAtItsArrow)
 {
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 kind mine = uml:realizes {}
 model {
   a = container "A"
@@ -220,7 +220,7 @@ model {
 TEST(NotationCheck, ALineIsCheckedWhereTheViewDrawsIt)
 {
     // Lifted to the systems that hold its ends; not drawn at all inside one box.
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 model {
   s = system "S" {
     a = container "A"
@@ -242,7 +242,7 @@ view context { include s t }
 TEST(NotationCheck, ALineLiftedToAPairThatHasOneIsNotDrawn)
 {
     // The view draws one line from s to t, the first: the `uml:inherits` is not drawn there.
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 model {
   s = system "S" {
     a = container "A"
@@ -263,7 +263,7 @@ TEST(NotationCheck, AnOutlineIsNotCounted)
 {
     // `include **` draws the uml package as an outline round its class: the outline is not counted
     // against the view, and the class (a neighbour) is counted and checked as any box.
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 model {
   shop = system "Shop" {
     web = container "Web"
@@ -283,7 +283,7 @@ view v of shop { include ** }
 TEST(NotationCheck, AScenarioOnTheBoxesChecksItsBoxesNotItsLines)
 {
     // It draws the scenario's messages, not the `uml:inherits` between b and c.
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 model {
   a = person "A"
   b = container "B"
@@ -306,7 +306,7 @@ view boxes of login {
 
 TEST(NotationCheck, ASequenceViewIsNotChecked)
 {
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 model {
   a = person "A"
   b = container "B"
@@ -323,8 +323,8 @@ view seq of login { layout sequence }
 
 TEST(NotationCheck, AShapeOfAnotherLibraryWarnsWhereItIsGiven)
 {
-    EXPECT_EQ(checked(R"(use "uml@^1"
-use "c4@^1"
+    EXPECT_EQ(checked(R"(import "uml"
+import "c4"
 style a { shape c4:person }
 model {
   a = uml:class "Ä"
@@ -336,8 +336,8 @@ model {
                  "of 3 counted "
                  "elements)" }));
     // By a declared kind.
-    EXPECT_EQ(checked(R"(use "uml@^1"
-use "c4@^1"
+    EXPECT_EQ(checked(R"(import "uml"
+import "c4"
 kind fancy = uml:class { shape c4:person }
 model {
   a = fancy "A"
@@ -348,7 +348,7 @@ model {
                  "of 2 counted "
                  "elements)" }));
     // A base shape belongs to no notation.
-    EXPECT_EQ(checked(R"(use "uml@^1"
+    EXPECT_EQ(checked(R"(import "uml"
 style a { shape cloud }
 model {
   a = uml:class "A"
@@ -360,24 +360,24 @@ model {
 
 TEST(NotationCheck, AnElementsOwnShapeWarnsAtItsClause)
 {
-    // Only a draw.io import writes a shape on a declaration; without its `drawio.id` it is an
-    // error, so this one is checked from the model the import would give.
-    const std::string source = R"(use "uml@^1"
-use "c4@^1"
+    // A draw.io import is drawn as draw.io drew it, so nothing is said of it; without its theme
+    // the block that names the element gives it another notation's shape.
+    const std::string source = R"(import "uml"
+import "c4"
+theme drawio
 model {
-  a = uml:class "A" shape c4:person prop "drawio.id" "2"
+  a = uml:class "A" prop "drawio.id" "2"
   b = uml:class "B"
 }
+style a { shape c4:person }
 )";
     ParseResult parsed = parse(source);
     ASSERT_TRUE(parsed.diagnostics.empty()) << testing::PrintToString(test::summary(parsed));
-    Element a = *parsed.model.elements.find("a");
-    a.properties.erase("drawio.id");
-    parsed.model.elements.set("a", std::move(a));
+    parsed.model.theme.reset();
     const auto warnings = notation_warnings(parsed, source);
     ASSERT_EQ(warnings.size(), 1u);
-    EXPECT_EQ(warnings[0].line, 4);
-    EXPECT_EQ(warnings[0].column, 21);
+    EXPECT_EQ(warnings[0].line, 8);
+    EXPECT_EQ(warnings[0].column, 11);
     EXPECT_EQ(warnings[0].message,
         "\"a\" is drawn as c4:person, but view \"default\" draws mostly uml kinds (2 of 2 counted "
         "elements)");
@@ -385,35 +385,37 @@ model {
 
 TEST(NotationCheck, ADrawioImportsLookIsDrawios)
 {
-    EXPECT_EQ(checked(R"(use "uml@^1"
-use "c4@^1"
+    EXPECT_EQ(checked(R"(import "uml"
+import "c4"
+theme drawio
 model {
-  a = uml:class "A" shape c4:person prop "drawio.id" "2"
+  a = uml:class "A" prop "drawio.id" "2"
   b = uml:class "B"
 }
+style a { shape c4:person }
 )"),
         Lines { });
 }
 
 TEST(NotationCheck, ColumnsCountUtf16AfterOtherText)
 {
-    // `Ä` is two bytes and one UTF-16 unit: the `shape` entry is at column 25, not 26.
-    EXPECT_EQ(checked(R"(use "uml@^1"
-use "c4@^1"
-style a { fontColor "Ä" shape c4:person }
+    // `Ä` is two bytes and one UTF-16 unit: the `shape` entry is at column 26, not 27.
+    EXPECT_EQ(checked(R"(import "uml"
+import "c4"
+style a { fontFamily "Ä" shape c4:person }
 model {
   a = uml:class "A"
   b = uml:class "B"
 }
 )"),
-        (Lines { "3:25 \"a\" is drawn as c4:person, but view \"default\" draws mostly uml kinds (2 "
+        (Lines { "3:26 \"a\" is drawn as c4:person, but view \"default\" draws mostly uml kinds (2 "
                  "of 2 counted "
                  "elements)" }));
 }
 
 TEST(NotationCheck, AddingKeepsTheDiagnosticsInOrder)
 {
-    const std::string source = R"(use "uml@^1"
+    const std::string source = R"(import "uml"
 model {
   a = container "A"
   b = container "B"
@@ -436,7 +438,7 @@ model {
 TEST(Cost, TheNotationCheckIsLinearInElementsAndInViews)
 {
     auto document = [](int n, int views) {
-        std::string s = "use \"uml@^1\"\n";
+        std::string s = "import \"uml\"\n";
         for (int i = 0; i < n; ++i) {
             s += "style e" + std::to_string(i) + " { shape uml:class }\n";
         }

@@ -1,0 +1,38 @@
+#share-dialog {
+  width: min(490px, calc(100% - 24px));
+}
+.share-body {
+  padding: 16px 18px;
+  line-height: 1.5;
+}
+.share-body strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.share-body label {
+  display: block;
+}
+.share-body input {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  padding: 7px;
+  border: 1px solid var(--vscode-input-border, var(--edge));
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  font: inherit;
+}
+.share-body input:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}
+.share-body [role='alert'] {
+  color: var(--vscode-errorForeground);
+}
+.copy-link {
+  background: var(--vscode-button-background);
+  color: var(--vscode-button-foreground);
+}
+.copy-link:hover {
+  background: var(--vscode-button-hoverBackground);
+}

@@ -25,12 +25,12 @@ model {
 view services of platform {
   include *
   exclude platform.reporting
-  layout layered direction right
+  layout direction right
   pin platform.ordersDb below platform.orders
   pin platform.stockDb below platform.stock
 }
 
 view everything of platform {
   include *
-  layout layered direction right
+  layout direction right
 }

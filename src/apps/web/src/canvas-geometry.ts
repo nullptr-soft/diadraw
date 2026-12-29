@@ -1,8 +1,7 @@
 import type { Box, EdgeRoute, Point, SequenceSteps, StepLine } from '@diadraw/wasm';
 
 /**
- * The geometry behind the canvas's handles, without the DOM, so it can be tested. It follows the
- * shared C++ canvas (src/canvas/src/canvas.cpp), so a gesture writes the same in every shell.
+ * The geometry behind the canvas's handles, without the DOM, so it can be tested.
  */
 
 export const MIN_SIZE = 10; // the smallest box a resize leaves
@@ -11,7 +10,7 @@ const SNAP_WITHIN = 5; // …when it is this close
 
 /**
  * The points of a line its bends are edited on: as it was routed, before it was drawn aside from
- * lines on its track, so a drag writes the bends it was given (`written_points` in canvas.cpp).
+ * lines on its track, so a drag writes the bends it was given.
  */
 export function writtenPoints(route: EdgeRoute): readonly Point[] {
   return route.routed?.length ? route.routed : route.points;
@@ -111,22 +110,52 @@ export function reconnects(
 /** What `reparentTarget` reads of a rendered view (RenderedView has it all). */
 export interface ContainerView {
   readonly algorithm: string;
+  /** The boxes drawn by id: the elements', and those of group frames and connectors. */
   readonly nodes: Readonly<Record<string, Box>>;
+  readonly elements: readonly string[];
   readonly holders: readonly string[];
   readonly ports: Readonly<Record<string, string>>;
   readonly parents: Readonly<Record<string, string>>;
   readonly scope: string | null;
   readonly attached: readonly string[];
   readonly rowTables: Readonly<Record<string, string>>;
+  /** The elements that can't contain others, ports among them. */
+  readonly closedToDrops: readonly string[];
 }
 
 /**
- * Where node `id` dragged with the pointer at `p` would go, as the shared C++ canvas decides
- * (Canvas::reparent_target): the smallest of the view's `holders` under the pointer, other than
- * the node or one inside it; with none there, out of the container it is drawn in, to the
- * view's scope ('' for the top level). Undefined when it stays where it is: in its own parent, a
- * parent the view does not draw, a sequence view, or a port, a table's row, an adornment, a box a
- * notation draws for a line (`~…`) or an element drawn on another's edge, which never move.
+ * Whether element `id` can take a dropped node as its child: a container (one of the view's
+ * `holders`), or any other box that could hold one. Not one of a kind that can't contain others (an
+ * actor, a port, a UML interface, which a box dropped on it only joins or lands on), a table or one
+ * of its rows, an adornment, an element drawn on another's edge or on a line, nor a box a notation
+ * draws for a line (`~…`).
+ */
+function takesChildren(
+  view: ContainerView,
+  id: string,
+  tables: ReadonlySet<string>,
+  closed: ReadonlySet<string>,
+): boolean {
+  return (
+    view.holders.includes(id) ||
+    !(
+      id.startsWith('~') ||
+      closed.has(id) ||
+      id in view.rowTables ||
+      tables.has(id) ||
+      view.attached.includes(id)
+    )
+  );
+}
+
+/**
+ * Where node `id` dragged with the pointer at `p` would go: the smallest element under the pointer
+ * that can take a child (takesChildren), whether it holds any yet or not, other than the node or
+ * one inside it. A group's frame and a connector's circle are no elements, so a drop on one goes to
+ * what is around it. With none there, it goes out of the container it is drawn in, to the view's
+ * scope ('' for the top level). Undefined when it stays where it is: in its own parent, a parent
+ * the view does not draw, a sequence view, or a port, a table's row, an adornment, a box a notation
+ * draws for a line (`~…`) or an element drawn on another's edge, which never move.
  */
 export function reparentTarget(
   view: ContainerView,
@@ -147,9 +176,11 @@ export function reparentTarget(
   const now = view.parents[id];
   const prefix = `${id}.`;
   const insideIt = (c: string) => c === id || c.startsWith(prefix);
+  const tables = new Set(Object.values(view.rowTables));
+  const closed = new Set(view.closedToDrops);
   let best: { id: string; area: number } | undefined;
-  for (const c of view.holders) {
-    if (insideIt(c)) {
+  for (const c of view.elements) {
+    if (insideIt(c) || !takesChildren(view, c, tables, closed)) {
       continue;
     }
     const b = view.nodes[c];

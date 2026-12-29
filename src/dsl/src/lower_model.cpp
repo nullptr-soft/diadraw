@@ -19,6 +19,7 @@
 #include <utility>
 #include <vector>
 
+#include "diadraw/dsl/print.hpp"
 #include "diadraw/library/builtin.hpp"
 
 namespace dd::dsl::lowering {
@@ -93,25 +94,49 @@ void Lowering::model_head(const Node& block)
     }
 }
 
-void Lowering::model_body(
-    const Node& body, const std::vector<std::string>& scope, const std::optional<GroupId>& group)
+void Lowering::model_body(const Node& top)
 {
-    for (const auto& child : body.children) {
+    // The bodies around the statement being read, innermost last: kept here, not in calls that
+    // nest as deep as the text does.
+    struct Level {
+        const Node* body;
+        std::size_t next; ///< the index of the statement to read next
+        std::vector<std::string> scope;
+        std::optional<GroupId> group;
+    };
+    std::vector<Level> levels;
+    levels.push_back({ &top, 0, { }, std::nullopt });
+    while (!levels.empty()) {
+        Level& level = levels.back();
+        if (level.next == level.body->children.size()) {
+            levels.pop_back();
+            continue;
+        }
+        const Node& child = level.body->children[level.next++];
         switch (child.type) {
         case NodeType::ElementDecl:
-            element(child, scope, group);
+            if (const Node* body = element(child, level.scope, level.group)) {
+                // Groups do not cross element boundaries: children start outside any group.
+                Level inner { body, 0,
+                    with(level.scope, std::string(text(*child.child(NodeType::Name)))),
+                    std::nullopt };
+                levels.push_back(std::move(inner));
+            }
             break;
         case NodeType::Relationship:
-            pending_.push_back({ &child, scope });
+            pending_.push_back({ &child, level.scope });
             break;
         case NodeType::Scenario:
-            pending_scenario(child, scope);
+            pending_scenario(child, level.scope);
             break;
         case NodeType::Group:
-            group_decl(child, scope, group);
+            if (auto id = group_decl(child, level.scope, level.group)) {
+                Level inner { child.child(NodeType::ModelBody), 0, level.scope, std::move(id) };
+                levels.push_back(std::move(inner));
+            }
             break;
         case NodeType::Port:
-            removed_port_clause(child, scope);
+            removed_port_clause(child, level.scope);
             break;
         default:
             break;
@@ -158,6 +183,10 @@ void Lowering::scenario(const Node& node, const std::vector<std::string>& scope)
     // Those are left out, so the scenario's other steps still come in.
     drop_orphan_constraints(s.steps, step_names_);
     std::string id = s.id;
+    if (auto had = imported_name(id)) {
+        report(Severity::Error, span(*name_node), declared_in_import("Scenario", id, *had));
+        return;
+    }
     if (!apply(op::AddScenario { std::move(s) }, span(*name_node))) {
         return;
     }
@@ -234,13 +263,13 @@ std::vector<ClauseSource> Lowering::clauses(const Node& node)
     return out;
 }
 
-void Lowering::element(
+const Node* Lowering::element(
     const Node& node, const std::vector<std::string>& scope, const std::optional<GroupId>& group)
 {
     const Node* name_node = node.child(NodeType::Name);
     const Node* kind_node = node.child(NodeType::ElementKind);
     if (!name_node || !kind_node) {
-        return;
+        return nullptr;
     }
     std::string local(text(*name_node));
     std::string id = join(with(scope, local), ".");
@@ -249,9 +278,8 @@ void Lowering::element(
         // A library's kind: a built-in library's is checked here, one on disk by the host, once it
         // is resolved.
         std::string alias = kind.substr(0, dot);
-        if (!result_.source_map.libraries.count(alias)) {
-            report(Severity::Warning, span(*kind_node),
-                "No library is used as \"" + alias + "\"; add `use` for it");
+        if (!used_alias(alias)) {
+            report(Severity::Warning, span(*kind_node), unimported_alias(alias));
         } else {
             check_library_kind(kind, span(*kind_node), id, /*declaration=*/false);
         }
@@ -259,6 +287,11 @@ void Lowering::element(
         // Worded as a library's relationship kind on an element is.
         report(Severity::Warning, span(*kind_node),
             library::KindMiss { library::KindMiss::Why::Relationship, { } }.message(kind, id, { }));
+    } else if (kind == kNoteBase) {
+        // A note explains a picture: it is a view's, beside what it is about.
+        const Node* words = node.child(NodeType::Label);
+        retired_notes_.push_back({ span(*kind_node), id,
+            words ? std::optional<std::string>(text(*words)) : std::nullopt });
     } else if (!is_builtin_kind(kind) && !find_kind(model().kinds, kind)) {
         unknown_kinds_.emplace_back(span(*kind_node), kind);
     }
@@ -277,7 +310,6 @@ void Lowering::element(
     NodeTypeSet seen;
     // Filled on its first compartment line.
     const std::optional<std::vector<std::string>>* compartment_names = nullptr;
-    const Node* shape_node = nullptr;
     const Node* first_look = nullptr; // the first `shape` or `style "…"` clause
     const Node* style_node = nullptr;
     std::vector<const Node*> on_clauses; // `on ship`, resolved once every element is declared
@@ -314,7 +346,6 @@ void Lowering::element(
         case NodeType::Shape:
             check_repeated(c, seen);
             e.shape = written(*value);
-            shape_node = value;
             if (!first_look) {
                 first_look = &c;
             }
@@ -378,16 +409,11 @@ void Lowering::element(
     if (!in_clauses.empty()) {
         pending_in_.push_back({ id, std::move(in_clauses), scope });
     }
-    if (first_look && !keeps_inline_look(e.properties)) {
-        // A look is a style rule; only a draw.io import keeps its strings on the declaration.
-        looks_on_declaration(*first_look, id, e.shape, style_node);
+    if (first_look) { // a look is a style rule
+        if (!old_drawio_import(*first_look, e.properties)) {
+            looks_on_declaration(*first_look, id, e.shape, style_node);
+        }
         e.shape.reset();
-        shape_node = nullptr;
-    } else if (style_node) {
-        e.style = inline_style(*style_node);
-    }
-    if (shape_node) {
-        check_shape(kind, *e.shape, span(*shape_node));
     }
 
     // A port sits on the edge of the element it is declared in, and holds nothing.
@@ -395,10 +421,10 @@ void Lowering::element(
     if (port && scope.empty()) {
         // The model has no place for it, so it is left out (and the lines to it report that).
         report(Severity::Error, span(*kind_node),
-            "A port sits on an element's edge: declare it in that element's body, as `api = "
-            "component { "
+            (kind == kPortKind ? "A port sits" : "\"" + kind + "\" is a kind of port, which sits")
+                + " on an element's edge: declare it in that element's body, as `api = component { "
                 + local + " = " + kind + " }`");
-        return;
+        return nullptr;
     }
     bool holds_nothing = false; // its braces are kept in the source map, and not read
     if (port && body
@@ -412,8 +438,26 @@ void Lowering::element(
         holds_nothing = true;
     }
 
+    // Its parent's kind may say that its elements hold no others; a port is on the parent's edge.
+    if (e.parent && !port) {
+        if (const Element* owner = model().elements.find(*e.parent);
+            owner && !can_contain(owner->kind)) {
+            // Left out with what is in its own braces, as a port with no owner is.
+            report(Severity::Error, span(*name_node),
+                "\"" + owner->id + "\" (" + owner->kind
+                    + ") can't contain other elements: declare `" + local
+                    + "` beside it, not inside it");
+            left_out_.try_emplace(id, line_of(name_node->from));
+            return nullptr;
+        }
+    }
+
+    if (auto had = imported_name(e.id)) {
+        report(Severity::Error, span(*name_node), declared_in_import("Element", e.id, *had));
+        return nullptr;
+    }
     if (!apply(op::AddElement { std::move(e) }, span(*name_node))) {
-        return;
+        return nullptr;
     }
     ElementSource src { span(node), span(*name_node), span(*kind_node), std::nullopt, std::nullopt,
         { } };
@@ -425,23 +469,7 @@ void Lowering::element(
     }
     src.clauses = clauses(node);
     result_.source_map.elements[id] = std::move(src);
-    if (body && !holds_nothing) {
-        // Groups do not cross element boundaries: children start outside any group.
-        auto inner = with(scope, local);
-        for (const auto& child : body->children) {
-            if (child.type == NodeType::ElementDecl) {
-                element(child, inner, std::nullopt);
-            } else if (child.type == NodeType::Relationship) {
-                pending_.push_back({ &child, inner });
-            } else if (child.type == NodeType::Scenario) {
-                pending_scenario(child, inner);
-            } else if (child.type == NodeType::Group) {
-                group_decl(child, inner, std::nullopt);
-            } else if (child.type == NodeType::Port) {
-                removed_port_clause(child, inner);
-            }
-        }
-    }
+    return holds_nothing ? nullptr : body;
 }
 
 void Lowering::check_kind_classifier(
@@ -506,6 +534,24 @@ const std::string& Lowering::unknown_kind(const std::string& kind)
     return it->second;
 }
 
+void Lowering::report_retired_notes()
+{
+    for (const auto& note : retired_notes_) {
+        // The view's line keeps the note's words and the element it was on; a line cannot anchor
+        // a view's note, and with nothing to be beside the note stacks on the right.
+        const Element* e = result_.model.elements.find(note.id);
+        std::string line = "note " + note.words.value_or("\"…\"");
+        if (e && e->on && result_.model.elements.contains(*e->on)) {
+            line += " right of " + *e->on;
+        }
+        report(Severity::Error, note.at,
+            "An element has no kind note: a note belongs to a view. Write it in a view, " + line
+                + "; or, for a remark that is part of the model, use a notation's comment "
+                  "(uml:comment, bpmn:annotation) or a kind this document builds on note (kind "
+                  "remark = note { })");
+    }
+}
+
 std::string Lowering::unknown_kind_message(const std::string& kind) const
 {
     std::string message = "Unknown element kind \"" + kind + "\"";
@@ -544,14 +590,13 @@ std::string Lowering::unknown_kind_message(const std::string& kind) const
             }
             names += sep;
             names += libraries[i];
-            // The `use` the apps' Add would write: the preferred alias (`fc` for the flowchart
+            // The `import` the apps' Add would write: the preferred alias (`fc` for the flowchart
             // library, as the docs write it), or `fc2`, `fc3`… when the document has the name.
             // Asked once the model is lowered, so that every name is known (unknown-kind warnings
             // wait for it).
             const LibraryUse use = library::new_library_use(result_.model, libraries[i]);
-            fixes += std::string(i == 0 ? "" : ", or ") + "add use \"" + use.spec() + "\""
-                + (use.alias == default_library_alias(use.name) ? "" : " as " + use.alias)
-                + " and write " + use.alias + ':' + kind;
+            fixes += std::string(i == 0 ? "" : ", or ") + "add " + print_use(use) + " and write "
+                + use.alias + ':' + kind;
         }
         return message + ": it is the " + names
             + (libraries.size() == 1 ? " library's; " : " libraries'; ") + fixes;
@@ -819,15 +864,71 @@ void Lowering::check_names_are_not_kinds(const NameSet& in_use)
         if (std::ranges::find(kBuiltinKinds, name) != std::end(kBuiltinKinds)) {
             return "is a built-in kind";
         }
-        if (find_kind(result_.model.kinds, name)) {
-            return "is a kind this file declares";
+        if (name == kNoteBase) {
+            return "is the base of the kinds drawn as a note";
         }
-        if (result_.source_map.libraries.count(name)) {
+        if (const KindDef* k = find_kind(result_.model.kinds, name)) {
+            return k->imported_from ? "is a kind " + shown(*k->imported_from) + " declares"
+                                    : "is a kind this file declares";
+        }
+        if (const LibraryUse* u = library_use(name); u && u->imported_from) {
+            return "is the alias of a library " + shown(*u->imported_from) + " uses";
+        }
+        if (used_alias(name)) {
             return "is the alias of a library this file uses";
         }
         return "is a kind in this file";
     };
     auto quoted = [](std::string_view name) { return "\"" + std::string(name) + "\" "; };
+    // What an import brought, said at the `import` that brought it: a name there may be a
+    // kind here, or in another import.
+    auto imported
+        = [&](const std::optional<std::string>& from, std::string_view id, std::string_view what) {
+              if (!from) {
+                  return;
+              }
+              auto at = import_at_.find(*from);
+              if (at == import_at_.end()) {
+                  return;
+              }
+              std::string_view name = last_name(id);
+              // The imported file said so already of its own kinds and the built-in ones.
+              const KindDef* k = find_kind(result_.model.kinds, name);
+              const LibraryUse* u = k ? nullptr : library_use(name);
+              const std::optional<std::string>* origin = k ? &k->imported_from
+                  : u                                      ? &u->imported_from
+                                                           : nullptr;
+              if (!origin || *origin == from) {
+                  return;
+              }
+              // Nor of a kind its own imports declare, which it said so of as well.
+              if (*origin && imports_) {
+                  auto read = imports_->read.find(*from);
+                  if (read != imports_->read.end()
+                      && std::ranges::find(read->second->imported_files, **origin)
+                          != read->second->imported_files.end()) {
+                      return;
+                  }
+              }
+              if (auto is = kind_of(name)) {
+                  report(Severity::Error, at->second,
+                      quoted(id) + "in " + shown(*from) + " " + *is + ", so it cannot name "
+                          + std::string(what) + ": give one of them another name");
+              }
+          };
+    if (!import_at_.empty()) {
+        for (const auto& e : result_.model.elements) {
+            imported(e.imported_from, e.id, "an element");
+        }
+        for (const auto& sc : result_.model.scenarios) {
+            imported(sc.imported_from, sc.id, "a scenario");
+        }
+        for (const auto& r : result_.model.relationships) {
+            if (is_name(r.id)) {
+                imported(r.imported_from, r.id, "a line");
+            }
+        }
+    }
     for (const auto& [id, src] : result_.source_map.elements) {
         std::string_view name = last_name(id);
         if (auto what = kind_of(name)) {
@@ -872,8 +973,8 @@ void Lowering::check_tag_blocks()
     }
     for (std::size_t i = 0; i < styles.size() && i < result_.source_map.styles.size(); ++i) {
         const StyleRule& rule = styles[i];
-        if (!rule.tag) {
-            continue;
+        if (!rule.tag || rule.imported_from) {
+            continue; // an imported block is checked in its file
         }
         // A relationship kind's block without `relationship` is an error already; a block that
         // names a line picks by the lines' tags.
@@ -898,6 +999,23 @@ void Lowering::check_tag_blocks()
         report(Severity::Warning, result_.source_map.styles[i].selector,
             std::string("No ") + (line ? "line" : "element") + " has the tag \"" + *rule.tag
                 + "\", so this style block applies to nothing" + hint);
+    }
+}
+
+void Lowering::check_port_label_positions(const NameSet& in_use)
+{
+    // A port's name is drawn beside it whatever shape draws it, so no port's label goes by them.
+    for (const LabelPosition& place : label_positions_) {
+        const Element* e
+            = in_use.contains(place.name) ? nullptr : result_.model.elements.find(place.name);
+        if (!is_port(e ? e->kind : place.name)) {
+            continue;
+        }
+        report(Severity::Warning, place.at,
+            (place.name == kPortKind
+                    ? "A port's name does not go by "
+                    : "\"" + place.name + "\" is a port, so its name does not go by ")
+                + place.key + ": it is beside the port, or inside its owner with `labelAt inside`");
     }
 }
 
@@ -935,6 +1053,136 @@ void Lowering::check_selector_kinds(const NameSet& in_use)
                 + "\" is not a port, so `side` does nothing here: give it to the port, as `style "
                 + port + " { side " + side.value + " }`");
     }
+    check_port_label_positions(in_use);
+    const auto is_line_kind = [&](const KindDef& def) {
+        return def.base && (*def.base == kRelationshipBase || names_relationship_kind(*def.base));
+    };
+    // Nothing reads where a line kind's look would put its label.
+    for (const auto& align : kind_aligns_) {
+        KindDef& def = result_.model.kinds[align.rule];
+        if (is_line_kind(def)) {
+            report(Severity::Warning, align.at,
+                "A line kind's look does not place its label: write " + align.value
+                    + " in `style relationship " + def.name + " { … }`");
+            def.style.erase(align.value);
+        }
+    }
+    // A kind of port carries where its ports' names go (layout and render read its look); nothing
+    // reads a line kind's or another element kind's labelAt, so it is dropped with a warning.
+    for (const auto& label : kind_label_ats_) {
+        KindDef& def = result_.model.kinds[label.rule];
+        const bool line_kind = is_line_kind(def);
+        const bool port_kind = !line_kind && is_port(def.name);
+        const bool line_word = is_line_spot(*label_spot_of(label.value));
+        std::string message;
+        if (line_kind) {
+            message = line_word ? "A line kind's look does not place its label: write `style "
+                                  "relationship "
+                    + def.name + " { labelAt " + label.value + " }`"
+                                : "labelAt " + label.value
+                    + " places a port's name: remove it, and place a line's label at start, "
+                      "middle or end in `style relationship "
+                    + def.name + " { … }`";
+        } else if (!port_kind) {
+            message = "\"" + def.name + "\" is not a kind of port, so labelAt " + label.value
+                + " does nothing here";
+        } else if (line_word) {
+            message = "\"" + def.name
+                + "\" is a kind of port, not a line: a port's name goes inside or outside";
+        }
+        if (!message.empty()) {
+            report(Severity::Warning, label.at, message);
+            // Only the value the kind holds: an earlier labelAt its body overrode is not it.
+            if (const std::string* now = def.style.find("labelAt"); now && *now == label.value) {
+                def.style.erase("labelAt");
+            }
+        }
+    }
+    for (const auto& label : rule_label_ats_) {
+        const StyleRule& rule = result_.model.styles[label.rule];
+        const auto spot = label_spot_of(label.value);
+        if (!spot) { // draw.io's numbers, for the line the block names
+            if (!result_.model.relationships.contains(*rule.kind)
+                && (in_use.contains(*rule.kind) || result_.model.elements.contains(*rule.kind))) {
+                report(Severity::Warning, label.at,
+                    "\"" + *rule.kind + "\" is not a line, so labelAt " + label.value
+                        + " does nothing here");
+            }
+            continue;
+        }
+        // What the block picks: lines, ports, or other elements. `*` and a tag block for elements
+        // may pick ports, so inside and outside are taken there.
+        bool line = rule.target == StyleTarget::Relationships;
+        bool port = false;
+        const std::string what = rule.kind.value_or("");
+        if (!line && rule.kind) {
+            const std::string& kind = *rule.kind;
+            const Element* e = in_use.contains(kind) ? nullptr : result_.model.elements.find(kind);
+            if (e) {
+                port = is_port(e->kind);
+            } else if (result_.model.relationships.contains(kind)) {
+                line = true;
+            } else if (names_relationship_kind(kind)) {
+                continue; // a relationship kind's block without `relationship`, an error already
+            } else if (is_port(kind)) {
+                port = true;
+            } else if (!known_kind(kind)) {
+                continue; // an unknown selector, reported already
+            }
+        } else if (!line && !is_line_spot(*spot)) {
+            continue;
+        }
+        if (line ? is_line_spot(*spot) : port && !is_line_spot(*spot)) {
+            continue;
+        }
+        std::string message;
+        const std::string named = "\"" + what + "\"";
+        if (line) {
+            message = "labelAt " + label.value
+                + " places a port's name: a line's label goes at start, middle or end";
+        } else if (what.empty()) {
+            message = "This block styles elements, not lines, so labelAt " + label.value
+                + " does nothing here: write it in `style relationship { … }` or a line's own "
+                  "block";
+        } else if (is_line_spot(*spot)) {
+            message = named
+                + (port ? " is a port, not a line: a port's name goes inside or outside"
+                        : " is not a line, so labelAt " + label.value + " does nothing here");
+        } else {
+            message = named + " is not a port, so labelAt " + label.value + " does nothing here";
+        }
+        report(Severity::Warning, label.at, message);
+    }
+    if (!rule_places_.empty()) {
+        const NamedLooks looks(result_.model.styles);
+        for (const auto& place : rule_places_) {
+            const std::string& name = *result_.model.styles[place.rule].kind;
+            const std::string& key = place.value;
+            const Element* e = in_use.contains(name) ? nullptr : result_.model.elements.find(name);
+            const bool line = !e && result_.model.relationships.contains(name);
+            if (!e && !line && !known_kind(name)) {
+                continue; // an unknown selector, reported already
+            }
+            std::string message;
+            if (key == "labelOffset") {
+                if (!line) {
+                    message = "\"" + name + "\" is not a line, so labelOffset does nothing here";
+                }
+            } else if (!e) {
+                message = "\"" + name + "\" is not an element, so " + key + " does nothing here";
+            } else if (!e->parent || e->group) {
+                message = "\"" + name + "\" is in "
+                    + (e->parent ? "a group, which places it" : "no container") + ", so " + key
+                    + " does nothing here";
+            } else if (key == "anchorOffset" && !looks.find(*e, "anchor")) {
+                message = "anchorOffset moves a box from its anchor, so it does nothing without "
+                          "one: write `anchor 1, 0` too";
+            }
+            if (!message.empty()) {
+                report(Severity::Warning, place.at, message);
+            }
+        }
+    }
     for (const Node* node : relationship_selector_kinds_) {
         std::string kind = kind_text(*node);
         if (result_.model.relationships.contains(kind) && !names_relationship_kind(kind)) {
@@ -957,8 +1205,26 @@ void Lowering::check_selector_kinds(const NameSet& in_use)
             kinds.push_back(e.kind);
         }
     }
+    // Worked out once, for the first `style note` rule.
+    std::optional<bool> drawn_as_note;
+    auto is_drawn_as_note = [&] {
+        if (!drawn_as_note) {
+            drawn_as_note = has_element_drawn_as_note(result_.model);
+        }
+        return *drawn_as_note;
+    };
     for (const Node* node : selector_kinds_) {
         std::string kind = kind_text(*node);
+        if (kind == kNoteBase) {
+            if (!is_drawn_as_note()) {
+                report(Severity::Warning, span(*node),
+                    "No element is of a kind this document declares on note, so this style block "
+                    "applies to nothing: a view's notes take their look from the theme's `style "
+                    "note` or their own { … }, and a library's comment kinds from a rule that "
+                    "names them (style uml:comment { … })");
+            }
+            continue;
+        }
         bool is_kind = std::find(kinds.begin(), kinds.end(), kind) != kinds.end();
         // An element's id styles that one element, as it picks one in `include`.
         // No id is a kind's name (check_names_are_not_kinds), so the word is one or the other.
@@ -986,9 +1252,15 @@ void Lowering::check_selector_kinds(const NameSet& in_use)
         if (is_kind) {
             continue;
         }
+        if (const auto why = left_out(kind, { })) { // a selector names an element by its whole id
+            report(
+                Severity::Warning, span(*node), *why + ", so this style block applies to nothing");
+            continue;
+        }
         unknown_selector_kind(kind, span(*node), kinds);
     }
     // A theme's rules name kinds and tags: the theme serves any document, whose ids it cannot know.
+    kinds.emplace_back(kNoteBase); // so a misspelt `style nte` finds it
     for (const auto& [node, target] : theme_selector_kinds_) {
         std::string kind = kind_text(*node);
         if (result_.model.relationships.contains(kind)) {
@@ -1016,7 +1288,8 @@ void Lowering::check_selector_kinds(const NameSet& in_use)
                     + kind + " { … }`");
             continue;
         }
-        if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) {
+        // `style note` colours a view's notes, and the elements of kinds built on note.
+        if (kind != kNoteBase && std::find(kinds.begin(), kinds.end(), kind) == kinds.end()) {
             unknown_selector_kind(kind, span(*node), kinds);
         }
     }
@@ -1026,9 +1299,8 @@ void Lowering::unknown_selector_kind(
     const std::string& kind, Span at, const std::vector<std::string>& kinds)
 {
     if (auto dot = kind.find(':'); dot != std::string::npos) {
-        if (!result_.source_map.libraries.count(kind.substr(0, dot))) {
-            report(Severity::Warning, at,
-                "No library is used as \"" + kind.substr(0, dot) + "\"; add `use` for it");
+        if (!used_alias(kind.substr(0, dot))) {
+            report(Severity::Warning, at, unimported_alias(kind.substr(0, dot)));
         }
         return;
     }
@@ -1054,10 +1326,30 @@ bool Lowering::is_port(const std::string& kind)
     if (!find_kind(model().kinds, kind) && kind.find(':') == std::string::npos) {
         return port_kinds_.emplace(kind, false).first->second;
     }
-    if (!kind_bases_) {
-        kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
+    return port_kinds_.emplace(kind, is_port_kind(model().kinds, kind, all_kind_bases()))
+        .first->second;
+}
+
+const KindBaseResolver& Lowering::all_kind_bases()
+{
+    if (!all_kind_bases_) {
+        all_kind_bases_ = fact_kind_bases();
     }
-    return port_kinds_.emplace(kind, is_port_kind(model().kinds, kind, *kind_bases_)).first->second;
+    return *all_kind_bases_;
+}
+
+bool Lowering::can_contain(const std::string& kind)
+{
+    if (container_kinds_for_ != model().kinds.size()) {
+        container_kinds_.clear();
+        container_kinds_for_ = model().kinds.size();
+    }
+    auto it = container_kinds_.find(kind);
+    if (it == container_kinds_.end()) {
+        it = container_kinds_.emplace(kind, dd::can_contain(model().kinds, kind, all_kind_bases()))
+                 .first;
+    }
+    return it->second;
 }
 
 void Lowering::removed_port_clause(const Node& node, const std::vector<std::string>& scope)
@@ -1082,13 +1374,13 @@ void Lowering::removed_port_clause(const Node& node, const std::vector<std::stri
     report(Severity::Error, span(node), message);
 }
 
-void Lowering::group_decl(
+std::optional<GroupId> Lowering::group_decl(
     const Node& node, const std::vector<std::string>& scope, const std::optional<GroupId>& parent)
 {
     const Node* label_node = node.child(NodeType::Label);
     const Node* body = node.child(NodeType::ModelBody);
     if (!label_node || !body) {
-        return;
+        return std::nullopt;
     }
     std::string name = unquote(text(*label_node));
     std::string base = parent ? *parent + "/" + name : join(with(scope, name), "/");
@@ -1097,10 +1389,10 @@ void Lowering::group_decl(
         id = base + "#" + std::to_string(n);
     }
     if (!apply(op::AddGroup { { id, name, parent } }, span(*label_node))) {
-        return;
+        return std::nullopt;
     }
     result_.source_map.groups[id] = { span(node), span(*body) };
-    model_body(*body, scope, id);
+    return id;
 }
 
 bool Lowering::reads_as_multiplicity(std::string_view t)
@@ -1229,7 +1521,7 @@ void Lowering::relationship_end(
             std::string message = "An end says no `" + std::string(word) + "`";
             if (const FactSpec* spec = find_fact_spec(facts, word)) {
                 message = "`" + std::string(word) + "` is a fact of the line: write it before `"
-                    + std::string(keyword) + "`, or on a line of its own";
+                    + std::string(keyword) + "`, or on a line indented under the line's head";
                 fact_value = spec->type != FactType::Text && !c.child(NodeType::String);
             } else if (auto near = closest(std::string(word), kFacts)) {
                 message += "; did you mean `" + *near + "`?";
@@ -1297,7 +1589,17 @@ void Lowering::check_against_preset(const Relationship& r, const EndClauses& sou
 void Lowering::check_style_over_ends(
     const Relationship& r, const EndClauses& source_clause, const EndClauses& target_clause)
 {
-    if (!r.style) {
+    if ((!source_clause.aggregation && !source_clause.navigable && !target_clause.aggregation
+            && !target_clause.navigable)
+        || !is_drawio_theme(model().theme, model().themes)) {
+        return;
+    }
+    if (!imported_looks_) {
+        imported_looks_.emplace(
+            model().styles, model().kinds, library::builtin_kind_bases(model().libraries));
+    }
+    const std::optional<Style> look = imported_looks_->look(r, std::nullopt);
+    if (!look) {
         return;
     }
     Style ends_look;
@@ -1316,7 +1618,7 @@ void Lowering::check_style_over_ends(
             if (!checked) {
                 continue;
             }
-            const std::string* set = r.style->find(key);
+            const std::string* set = look->find(key);
             if (!set || set->empty()) {
                 continue;
             }
@@ -1331,10 +1633,10 @@ void Lowering::check_style_over_ends(
         }
         const bool both = keys.size() == 2;
         report(Severity::Warning, span(*said_by),
-            "This line's own style sets `" + std::string(keys[0])
+            "This line's style blocks set `" + std::string(keys[0])
                 + (both ? "` and `" + std::string(keys[1]) : "") + "` at its " + side
                 + " end, which hides what the end says; take " + (both ? "them" : "it")
-                + " out of the style to draw the end");
+                + " out of the blocks to draw the end");
     }
 }
 
@@ -1376,7 +1678,7 @@ bool Lowering::relationship(const Node& node, const std::vector<std::string>& sc
             found = std::move(line);
         }
         if (!found) {
-            report(Severity::Error, span(*end), unknown_element(written(*end), true, true));
+            report(Severity::Error, span(*end), unknown_element(written(*end), scope, true, true));
             // The end that resolved is still a reference, so a rename of it reaches this line.
             if (!ends.empty()) {
                 referenced(*names[0], ends[0]);
@@ -1570,9 +1872,13 @@ bool Lowering::relationship(const Node& node, const std::vector<std::string>& sc
     // holds a line and an element of one id.
     const bool clash = id_node && model().elements.contains(text(*id_node));
     if (clash) {
+        const Element* had = model().elements.find(text(*id_node));
+        const std::string name(text(*id_node));
         report(Severity::Error, span(*id_node),
-            "\"" + std::string(text(*id_node))
-                + "\" is an element's id, so it cannot name a line: name the line otherwise");
+            had && had->imported_from
+                ? declared_in_import("Line", name, Taken { "Element", &*had->imported_from })
+                : "\"" + name
+                    + "\" is an element's id, so it cannot name a line: name the line otherwise");
     }
     const bool named = id_node && !clash;
     if (named) {
@@ -1584,8 +1890,10 @@ bool Lowering::relationship(const Node& node, const std::vector<std::string>& sc
         }
         r.id = relationship_id(r.source, r.target, index);
     }
-    if (look && !keeps_inline_look(r.properties)) {
-        if (named) {
+    if (look) {
+        if (old_drawio_import(*look, r.properties)) {
+            // Reported once for the document.
+        } else if (named) {
             looks_on_declaration(*look, r.id, std::nullopt, style_node);
         } else if (!clash) {
             report(Severity::Error, span(*look),
@@ -1593,14 +1901,16 @@ bool Lowering::relationship(const Node& node, const std::vector<std::string>& sc
                 "write "
                 "`style name { … }`");
         }
-    } else if (style_node) {
-        r.style = inline_style(*style_node);
-        check_style_over_ends(r, source_clause, target_clause);
     }
+    check_style_over_ends(r, source_clause, target_clause);
     if (label_node) {
         r.label = unquote(text(*label_node));
     }
     std::string id = r.id;
+    if (auto had = id_node ? imported_name(id) : std::nullopt) {
+        report(Severity::Error, span(*id_node), declared_in_import("Line", id, *had));
+        return true;
+    }
     if (apply(op::AddRelationship { std::move(r) }, id_node ? span(*id_node) : span(node))) {
         RelationshipSource src;
         src.decl = span(node);

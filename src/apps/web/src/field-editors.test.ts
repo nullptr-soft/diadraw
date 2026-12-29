@@ -11,6 +11,7 @@ import {
   joinTags,
   multiplicityChoices,
   normalizedColor,
+  setNamedColors,
   otherStyle,
   propertyRows,
   propertyText,
@@ -25,8 +26,6 @@ import {
   withStyleSetting,
   withStyleValue,
 } from './field-editors';
-
-// The same cases as the native apps' src/host/tests/field_editors_test.cpp.
 
 const element = (id: string, kind: string, extra: Partial<Element> = {}): Element =>
   ({ id, kind, name: id, tags: [], properties: {}, ...extra }) as Element;
@@ -91,6 +90,7 @@ describe('field choices', () => {
       'aurora',
       'ember',
       'terminal',
+      'drawio',
       'brand',
     ]);
     expect(c.themes.at(-1)!.group).toBe('Declared');
@@ -140,7 +140,16 @@ describe('style editor', () => {
     const side = keys.find((k) => k.key === 'side')!;
     expect(side.section).toBe('Port');
     expect(side.choices?.map((c) => c.value)).toEqual(['', 'north', 'south', 'east', 'west']);
-    expect(keys.filter((k) => k.portOnly).map((k) => k.key)).toEqual(['side']);
+    expect(keys.filter((k) => k.portOnly).map((k) => k.key)).toEqual(['side', 'labelAt']);
+  });
+
+  it("offers where a port's name and a line's label go", () => {
+    const name = styleKeys('elements').find((k) => k.key === 'labelAt')!;
+    expect(name.section).toBe('Port');
+    expect(name.choices?.map((c) => c.value)).toEqual(['', 'inside']);
+    const position = styleKeys('relationships').find((k) => k.key === 'labelAt')!;
+    expect(position.section).toBe('Label');
+    expect(position.choices?.map((c) => c.value)).toEqual(['', 'start', 'middle', 'end']);
   });
 
   it("offers a body's fill under Fill, for shapes with a body only", () => {
@@ -201,12 +210,16 @@ describe('style editor', () => {
     expect(normalizedColor('none')).toBeUndefined();
     expect(normalizedColor('#12345')).toBeUndefined();
     expect(normalizedColor('#ggg')).toBeUndefined();
+    setNamedColors({ forestgreen: '#228b22' });
+    expect(normalizedColor(' ForestGreen ')).toBe('#228b22');
+    expect(normalizedColor('forrestgreen')).toBeUndefined();
+    setNamedColors({});
     expect(fontStyleBits('5')).toBe(5);
     expect(fontStyleBits('bold')).toBe(0);
     expect(fontStyleBits('')).toBe(0);
   });
 
-  it('picks the corners and the routing from pop-ups of their own, as the native apps do', () => {
+  it('picks the corners and the routing from pop-ups of their own', () => {
     const edge = styleKeys('relationships');
     const corners = edge.find((k) => k.key === CORNERS_KEY)!;
     expect(edge.some((k) => k.key === 'curved')).toBe(false);
@@ -226,7 +239,7 @@ describe('style editor', () => {
     ]);
   });
 
-  it('picks the line style from one pop-up and lists the ends as the native apps do', () => {
+  it('picks the line style from one pop-up and lists the ends', () => {
     const edge = styleKeys('relationships');
     for (const target of ['elements', 'relationships'] as const) {
       const keys = styleKeys(target);

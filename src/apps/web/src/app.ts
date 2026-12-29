@@ -1,4 +1,6 @@
+import { declaredAt } from './declaration';
 import type {
+  ArrowTarget,
   Box,
   DiaDraw,
   Diagnostic,
@@ -12,6 +14,7 @@ import type {
   PaletteItem,
   NotationItem,
   RelationshipKindItem,
+  ParseResult,
   Point,
   RenderedView,
   Selection,
@@ -23,7 +26,7 @@ import type {
   StepGesture,
 } from '@diadraw/wasm';
 import { DiaDrawError } from '@diadraw/wasm';
-import { insertion } from './library-insert';
+import { insertion, insertFragment } from './library-insert';
 import { html, nothing } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { actionId, CANVAS_ID, INSPECTOR_ID, STEPS_ID, STYLES_ID, VIEWS_ID } from './automation-ids';
@@ -38,13 +41,30 @@ import './help';
 import type { DiagramCanvas } from './canvas';
 import './canvas';
 import { clearAction, EMPTY_DIAGRAM } from './clear-canvas';
+import type { IgnoredHint } from './ignored-hints';
+import { ignoredHintsIn } from './ignored-hints';
 import { examples } from './examples';
-import { readDiagramUrl, download, isTauri, openFile, svgToPng } from './files';
+import {
+  download,
+  allowPath,
+  ask,
+  isTauri,
+  onFileOpened,
+  onWindowClose,
+  openFile,
+  openWindow,
+  pickPath,
+  readDiagramUrl,
+  setWindowTitle,
+  svgToPng,
+  takeOpenedFiles,
+  windowLabel,
+} from './files';
 import type { FeedbackKind } from './feedback';
 import { describeSystem, feedbackUrl } from './feedback';
 import { helpPageUrl } from './help-pages';
 import type { FieldChoices } from './field-editors';
-import { fieldChoices, selectorChoices } from './field-editors';
+import { fieldChoices, selectorChoices, setNamedColors } from './field-editors';
 import type { ElementInspector } from './inspector';
 import './inspector';
 import type { StepsPanel } from './steps-panel';
@@ -54,8 +74,9 @@ import './style-panel';
 import type { DocumentFields } from './style-fields';
 import {
   documentFields,
+  kindTextOperation,
+  showsKindText,
   documentOperation,
-  keepsInlineLook,
   ownStyleOperation,
   sharedStyles,
   styleOrigins,
@@ -64,11 +85,16 @@ import {
   wantedLook,
   withOwnLook,
 } from './style-fields';
+import type { LayoutField } from './view-layout';
+import { containerFlow, flowOperation, layoutOperation, viewLayout } from './view-layout';
 import { isName } from './relationship-fields';
 import type { StorageHost } from './app-storage';
 import { AppStorage, FALLBACK } from './app-storage';
+import { ImportedFiles } from './imports';
 import './storage-panel';
-import type { AddDetail, InsertDetail, ShapePalette } from './palette';
+import type { AddDetail, AnnotateDetail, InsertDetail, ShapePalette } from './palette';
+import type { DecorationEditDetail, DecorationInspector } from './decoration-inspector';
+import './decoration-inspector';
 import './palette';
 import { ADD_LIBRARIES, insideView } from './add-menu';
 import { decodeSource, shareUrl } from './share';
@@ -86,10 +112,14 @@ import { plainName, editorFileName } from './storage';
 import { type Clipboard, copyShapes, pasteShapes, reverseLine, fixes } from './selection-edits';
 import { showMenu, wireMenus } from './menus';
 import { commandsWithout } from './commands';
+import { clearRecent, recentFiles, removeRecent } from './recent';
+import type { DesktopMenu } from './desktop-menu';
 import {
   i,
   item,
   menuBar,
+  type MenuBarState,
+  menuModel,
   presentationBar,
   radio,
   tool,
@@ -97,10 +127,13 @@ import {
   type Theme,
   type Workspace,
 } from './menu-bar';
-import { MAX_ZOOM, MIN_ZOOM, ZOOM_STEP, zoomLabel } from './zoom';
+import { MAX_ZOOM, MIN_ZOOM, WHEEL_STEP, ZOOM_STEP, zoomLabel } from './zoom';
 import { readGrid, readGuides, shownStep, writeGrid, writeGuides } from './grid-settings';
 import type { TextPane } from './text-pane';
 import './text-pane';
+
+/** A zoom while presenting: in or out a step, back to the whole view, or to 100%. */
+type PresentZoom = 'in' | 'out' | 'fit' | 'actual';
 
 /** Whether a key pressed on `target` types text: in a field, the text pane or a canvas label. */
 const isTyping = (target: EventTarget | undefined): boolean =>
@@ -152,7 +185,7 @@ export class DiaDrawApp extends LightElement {
   declare private messages: {
     readonly errors: readonly Diagnostic[];
     readonly layoutError: string | undefined;
-    readonly ignoredHints: number;
+    readonly ignoredHints: readonly IgnoredHint[];
   };
   /** What the last import could not carry over, until dismissed. */
   declare private report: (ImportReport & { file: string }) | undefined;
@@ -169,11 +202,11 @@ export class DiaDrawApp extends LightElement {
   /** The Id problem the inspector last asked about, for the model, element and Id it was for. */
   #idCheck: { model: Model; element: string; id: string; problem: string | undefined } | undefined;
   #model: Model | undefined;
-  /** The last text parsed for its source map, and the map. */
-  #mapped: { text: string; map: SourceMap } | undefined;
+  /** The last text parsed for its source map, and the parse. */
+  #mapped: { text: string; parsed: ParseResult } | undefined;
   /** The built-in libraries Add offers kinds of, by name (see add-menu.ts). */
   #addLibraries = new Map<string, LibraryInfo>();
-  /** The libraries' palette items for the inspector, and the `use` lines they are for. */
+  /** The libraries' palette items for the inspector, and the library imports they are for. */
   #libraryItems: readonly PaletteItem[] = [];
   #libraryRelationshipKinds: readonly RelationshipKindItem[] = [];
   /** The libraries' notations, which the style panel offers for the view. */
@@ -191,13 +224,18 @@ export class DiaDrawApp extends LightElement {
   #canvas!: DiagramCanvas;
   #palette!: ShapePalette;
   #inspector!: ElementInspector;
+  #decorationInspector!: DecorationInspector;
   #stylePanel!: StylePanel;
   #steps!: StepsPanel;
   /** The document's file, the storage locations and the working copy. */
   #files!: AppStorage;
+  /** The files the document's `import` lines read, fetched from where it was opened. */
+  #imports: ImportedFiles | undefined;
   /** The next view drawn is fitted to the canvas (`#render`): a diagram opened, a view chosen. */
   #fitPending = false;
   #autoFit = true;
+  /** Fit view as editing had it before presenting, which fits the slide while not zoomed. */
+  #autoFitEditing = true;
   #fitting = false;
   #mode: Workspace = 'Split';
   #pinned = false;
@@ -208,6 +246,8 @@ export class DiaDrawApp extends LightElement {
   #backdrop = 'Follow editor';
   #connecting: string | undefined;
   #clip: Clipboard | undefined;
+  /** The element just added, until the next draw shows whether the view has it. */
+  #added: string | undefined;
   #keys = shortcuts();
   #dialog!: EditorDialog;
   #resize: ResizeObserver | undefined;
@@ -223,7 +263,7 @@ export class DiaDrawApp extends LightElement {
     this.grid = readGrid();
     this.guides = readGuides();
     this.zoom = 1;
-    this.messages = { errors: [], layoutError: undefined, ignoredHints: 0 };
+    this.messages = { errors: [], layoutError: undefined, ignoredHints: [] };
     this.report = undefined;
     this.note = undefined;
     this.panes = { text: true, properties: false };
@@ -243,6 +283,7 @@ export class DiaDrawApp extends LightElement {
     this.#canvas = this.querySelector('dd-canvas')!;
     this.#palette = this.querySelector('dd-palette')!;
     this.#inspector = this.querySelector('dd-inspector')!;
+    this.#decorationInspector = this.querySelector('dd-decoration-inspector')!;
     this.#stylePanel = this.querySelector('dd-style-panel')!;
     this.#steps = this.querySelector('dd-steps')!;
     this.#steps.editor = (edit, row, text) => this.#editSteps(edit, row, text);
@@ -269,6 +310,7 @@ export class DiaDrawApp extends LightElement {
   async start(dd: DiaDraw): Promise<void> {
     this.dd = dd;
     this.version = dd.version;
+    setNamedColors(dd.namedColors);
     this.#palette.dd = dd;
     // The libraries whose kinds the Add tab adds as the native apps' Add does.
     this.#addLibraries = new Map(
@@ -297,15 +339,30 @@ export class DiaDrawApp extends LightElement {
       return this.#diagnostics;
     };
     const shared = await decodeSource(location.hash.slice(1));
+    // In the desktop app only the first window keeps the working copy for the next visit.
+    const desktop = isTauri();
+    const main = !desktop || (await windowLabel()) === 'main';
+    this.#files.keepsDraft = main;
     await this.#files.openStorage();
-    // A share link wins; otherwise pick up where the last visit left off.
-    const draft = shared === undefined ? await this.#files.readDraft() : undefined;
-    if (shared !== undefined) {
+    // In the desktop app, a file the system opened it with (a double-click) wins; each further
+    // one gets a window of its own.
+    const [opened, ...more] = desktop ? await takeOpenedFiles() : [];
+    for (const path of more) {
+      await openWindow(path);
+    }
+    // A share link wins next; otherwise pick up where the last visit left off.
+    const draft =
+      shared === undefined && opened === undefined ? await this.#files.readDraft() : undefined;
+    if (opened !== undefined) {
+      await this.#files.openPath(opened);
+    } else if (shared !== undefined) {
       this.#load(shared);
     } else if (draft) {
       await this.#files.restore(draft);
-    } else {
+    } else if (main) {
       this.#load(FALLBACK, 'Welcome');
+    } else {
+      this.#load(EMPTY_DIAGRAM, 'Untitled');
     }
     window.addEventListener('hashchange', async () => {
       const text = await decodeSource(location.hash.slice(1));
@@ -313,25 +370,119 @@ export class DiaDrawApp extends LightElement {
         this.#fresh(text, 'Untitled');
       }
     });
+    if (desktop) {
+      // A file opened while the app runs goes into this window while it holds nothing of its
+      // own, else into a new one, as do the files after it.
+      await onFileOpened(async () => {
+        for (const path of await takeOpenedFiles()) {
+          await this.#openHereOrInWindow(path);
+        }
+      });
+      await onWindowClose(async () => {
+        // The first window keeps its unsaved changes as the working copy for the next start,
+        // as the web app does when its tab closes, so it closes without asking; the others
+        // would lose them.
+        if (this.#files.keepsDraft) {
+          await this.#files.writeDraft();
+          return true;
+        }
+        return this.#replaceable();
+      });
+    }
+  }
+
+  /**
+   * Whether this window holds nothing of its own yet: no file and no unsaved edits (the welcome
+   * diagram, a new one, or a draft without a file). The desktop app reuses it for the next file.
+   */
+  #untouched(): boolean {
+    return !this.#dirty && !this.#files.file;
+  }
+
+  /** In the desktop app, opens the file at `path` here when this window is untouched, else in a new window. */
+  async #openHereOrInWindow(path: string): Promise<void> {
+    if (this.#untouched()) {
+      await this.#files.openPath(path);
+    } else {
+      await openWindow(path);
+    }
   }
 
   // ── Wiring ──
 
+  /** The desktop app's native menu bar, once built; the page's own menu bar is hidden then. */
+  #desktopMenu: DesktopMenu | undefined;
+
+  /** In the desktop app, builds the native menu bar from the page's menus and hides the page's. */
+  async #nativeMenus(
+    actions: Record<string, (value: string) => void | Promise<void>>,
+  ): Promise<void> {
+    const { DesktopMenu } = await import('./desktop-menu');
+    const ua = navigator.userAgent;
+    const kind = /Mac/.test(ua) ? 'mac' : /Windows/.test(ua) ? 'windows' : 'linux';
+    const menu = new DesktopMenu(kind, (action, value) => {
+      if (action === 'about' || !this.presenting) {
+        void actions[action]?.(value);
+      } else if (action.startsWith('zoom-')) {
+        // The menu's zoom keys reach the menu before the page; presenting, they zoom the slide.
+        this.#presentZoom(action.slice(5) as PresentZoom);
+      }
+    });
+    this.#desktopMenu = menu;
+    menu.update(menuModel(this.#menuState()));
+    this.classList.add('native-menus');
+    if (kind === 'mac') {
+      const { getCurrentWindow } = await import('@tauri-apps/api/window');
+      await getCurrentWindow().onFocusChanged(({ payload: focused }) => {
+        if (focused) {
+          void menu.activate();
+        }
+      });
+    }
+  }
+
   #wire(): void {
     const actions: Record<string, (value: string) => void | Promise<void>> = {
-      new: () => {
-        if (this.#replaceable()) {
+      new: async () => {
+        // The desktop app keeps this diagram and opens a new window, unless this one is untouched.
+        if (isTauri() && !this.#untouched()) {
+          return openWindow();
+        }
+        if (await this.#replaceable()) {
           this.#fresh(EMPTY_DIAGRAM, 'Untitled');
         }
       },
-      open: () => {
-        if (this.#replaceable()) {
+      open: async () => {
+        // The desktop app opens a file beside this diagram, in a new window.
+        if (isTauri() && !this.#untouched()) {
+          const path = await pickPath(['.draw']);
+          if (path !== undefined) {
+            await openWindow(path);
+          }
+          return;
+        }
+        if (await this.#replaceable()) {
           return this.#files.showStorage('open');
         }
       },
+      'open-recent': async (path) => {
+        try {
+          await allowPath(path);
+        } catch {
+          removeRecent(path);
+          this.requestUpdate();
+          this.#flash(`${path} is not there any more`);
+          return;
+        }
+        await this.#openHereOrInWindow(path);
+      },
+      'clear-recent': () => {
+        clearRecent();
+        this.requestUpdate();
+      },
       examples: () =>
-        this.#dialog.show('Examples', exampleList(), '', (value) => {
-          if (this.#replaceable()) {
+        this.#dialog.show('Examples', exampleList(), '', async (value) => {
+          if (await this.#replaceable()) {
             this.#openExample(value);
           }
         }),
@@ -414,15 +565,15 @@ export class DiaDrawApp extends LightElement {
       'draw-connectors': () => this.#askConnectors(),
       undo: () => this.#text.undo(),
       redo: () => this.#text.redo(),
-      'clear-canvas': () => this.#clearCanvas(),
+      'clear-canvas': () => void this.#clearCanvas(),
       'sequence-steps': () => {
         this.#togglePane('properties', true);
         requestAnimationFrame(() => this.#steps.querySelector('select')?.focus());
       },
       share: () => this.#share(),
       'open-inside': () => this.#openInside(),
-      'new-inside': () => this.#openInside(true),
       'add-port': () => this.#addPort(),
+      'remove-from-view': () => this.#removeFromView(),
       'add-provided-interface': () => this.#addInterface(true),
       'add-required-interface': () => this.#addInterface(false),
       'switch-interface': () => this.#switchInterface(),
@@ -444,14 +595,12 @@ export class DiaDrawApp extends LightElement {
         }
         this.requestUpdate();
       },
-      import: (value) => {
+      import: async (value) => {
         // With a value, imports at once, keeping or dropping the draw.io properties.
         if (value === 'keep' || value === 'drop') {
-          void this.#import(value);
-        } else {
-          if (this.#replaceable()) {
-            this.querySelector<ImportDialog>('dd-import')!.show();
-          }
+          await this.#import(value);
+        } else if (await this.#replaceable()) {
+          this.querySelector<ImportDialog>('dd-import')!.show();
         }
       },
       // Choosing a format saves the diagram in it.
@@ -468,6 +617,7 @@ export class DiaDrawApp extends LightElement {
       'grid-size': (value) => this.#pickGridSize(value),
       present: () => this.#present(!this.presenting),
       'present-step': (value) => this.#stepView(Number(value)),
+      'present-zoom': (value) => this.#presentZoom(value as PresentZoom),
       // Open after the Diagram menu closes and the canvas becomes visible.
       'add-shape': () => {
         if (this.#mode === 'Source') {
@@ -502,6 +652,16 @@ export class DiaDrawApp extends LightElement {
     this.addEventListener('dd-add', (e) => {
       this.#addElement((e as CustomEvent<AddDetail>).detail.kind);
     });
+    this.addEventListener('dd-annotate', (e) => {
+      this.#annotate((e as CustomEvent<AnnotateDetail>).detail.kind);
+    });
+    this.addEventListener('dd-decoration-edit', (e) => {
+      const { index, decoration } = (e as CustomEvent<DecorationEditDetail>).detail;
+      if (this.#viewId !== undefined) {
+        this.#apply({ type: 'replaceDecoration', view: this.#viewId, index, decoration });
+        this.#inspect();
+      }
+    });
     // Every command the table (commands.ts) gives the web app needs its action here.
     for (const action of ['copy', 'cut', 'paste', 'delete', 'duplicate', 'select-all']) {
       actions[action] = () => this.#edit(action);
@@ -510,6 +670,9 @@ export class DiaDrawApp extends LightElement {
       reportError(new Error(`The menus' command ${id} has no action`));
     }
     wireMenus(this);
+    if (isTauri()) {
+      void this.#nativeMenus(actions);
+    }
     this.addEventListener('click', (e) => {
       const button = (e.target as Element).closest<HTMLButtonElement>('[data-action]');
       const action = button?.dataset.action;
@@ -534,19 +697,16 @@ export class DiaDrawApp extends LightElement {
     });
     this.addEventListener('change', (e) => {
       const el = e.target as HTMLSelectElement;
-      if (el.name === 'direction' && el.closest('.properties')) {
-        const view = this.#model?.views[this.#viewId ?? ''];
-        if (view) {
-          this.#apply({
-            type: 'setLayout',
-            view: view.id,
-            layout: { ...view.layout, direction: el.value as 'up' | 'down' | 'left' | 'right' },
-          });
-        }
-      }
       if (el.name === 'theme' && el.closest('.appearance-options') && this.#model) {
         const fields = documentFields(this.#model, this.#viewId);
         const op = documentOperation(this.#model, this.#viewId, { ...fields, theme: el.value });
+        if (op) {
+          this.#apply(op);
+        }
+      }
+      // Show kind text: `kindText false` in the document's `*` block, or out of it.
+      if (el.name === 'kindText' && el.closest('.kind-text-field') && this.#model) {
+        const op = kindTextOperation(this.#model, (el as unknown as HTMLInputElement).checked);
         if (op) {
           this.#apply(op);
         }
@@ -732,6 +892,15 @@ export class DiaDrawApp extends LightElement {
         this.#flash((error as Error).message);
       }
     });
+    this.#stylePanel.addEventListener('dd-layout-update', (e) => {
+      const { field, value } = (e as CustomEvent<{ field: LayoutField; value: string }>).detail;
+      this.#layOut((model) => layoutOperation(model, this.#viewId, field, value));
+    });
+    this.#inspector.addEventListener('dd-flow-update', (e) => {
+      const { element, direction } = (e as CustomEvent<{ element: string; direction: string }>)
+        .detail;
+      this.#layOut((model) => flowOperation(model, this.#viewId, element, direction));
+    });
     // A predefined style's swatch: the selection gets its tag, or loses it when it has it.
     this.#inspector.addEventListener('dd-style-tag', (e) => {
       const { tag } = (e as CustomEvent<{ tag: string }>).detail;
@@ -748,12 +917,12 @@ export class DiaDrawApp extends LightElement {
       ).detail;
       const { relationship } = detail;
       let { name } = detail;
-      // Outside a draw.io import the Style field is the line's own style block, which needs a name.
+      // The Style field is the line's own style block, which needs a name.
       const model = this.#model;
       const before = model?.relationships[relationship.id];
       let typed = relationship;
       let look: Readonly<Record<string, string>> | undefined;
-      if (model && before && !keepsInlineLook(before)) {
+      if (model && before) {
         if (
           JSON.stringify(relationship.style ?? {}) !==
           JSON.stringify(withOwnLook(model, before).style ?? {})
@@ -842,6 +1011,14 @@ export class DiaDrawApp extends LightElement {
     on<{ index: number; at: Point }>('dd-move-decoration', ({ index, at }) =>
       this.#change(() => this.#session!.moveDecoration(this.#viewId!, index, at)),
     );
+    on<{ from: ArrowTarget; to: ArrowTarget }>('dd-draw-arrow', ({ from, to }) =>
+      this.#change(() => this.#session!.drawArrow(this.#viewId!, from, to)),
+    );
+    on<{ index: number; end: 'source' | 'target'; onto: ArrowTarget }>(
+      'dd-reconnect-arrow',
+      ({ index, end, onto }) =>
+        this.#change(() => this.#session!.reconnectArrow(this.#viewId!, index, end, onto)),
+    );
     on<{ id: string; box: Box }>('dd-resize', ({ id, box }) =>
       this.#change(() => this.#session!.resize(this.#viewId!, id, box)),
     );
@@ -888,7 +1065,8 @@ export class DiaDrawApp extends LightElement {
     this.#text.addEventListener('dd-caret', (e) => {
       this.#source = true;
       this.requestUpdate();
-      const { line, element } = this.#declaredAt(
+      const { line, element } = declaredAt(
+        this.#sourceMap(),
         (e as CustomEvent<{ offset: number }>).detail.offset,
       );
       const id = line ?? element;
@@ -987,7 +1165,39 @@ export class DiaDrawApp extends LightElement {
       },
       true,
     );
+    // Back in the window, an imported file edited meanwhile is read again.
+    window.addEventListener('focus', () => void this.#refreshImports());
+    // Another desktop window opened or saved a file: Open recent lists it here too.
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'diadraw.recent') {
+        this.requestUpdate();
+      }
+    });
     window.addEventListener('keydown', (e) => {
+      if (this.presenting && !(e.target as Element).closest?.('input, textarea')) {
+        // Presenting: + and - zoom, 0 fits the view again, and so do the editor's zoom keys.
+        const key = chord(e);
+        const bound = (id: string) =>
+          !!key &&
+          (key === this.#keys[id] ||
+            (id === 'zoom-in' && key === 'Ctrl+Shift++' && this.#keys[id] === 'Ctrl+='));
+        const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+        const zoom: PresentZoom | undefined =
+          (plain && (e.key === '+' || e.key === '=')) || bound('zoom-in')
+            ? 'in'
+            : (plain && e.key === '-') || bound('zoom-out')
+              ? 'out'
+              : (plain && e.key === '0') || bound('zoom-fit')
+                ? 'fit'
+                : bound('zoom-actual')
+                  ? 'actual'
+                  : undefined;
+        if (zoom) {
+          e.preventDefault();
+          this.#presentZoom(zoom);
+          return;
+        }
+      }
       if (this.presenting && !e.metaKey && !e.ctrlKey && !e.altKey) {
         // Presenting: Escape ends it; the arrows and Page Up and Down step through the views.
         const step =
@@ -1071,34 +1281,85 @@ export class DiaDrawApp extends LightElement {
     // The session reports every change, whoever made it: typing, an undo, or a canvas gesture.
     session.on('change', (change) => this.#changed(change));
     session.on('libraries', () => this.#render());
+    this.#bindImports(false);
     this.#canvas.selection = { elements: [], relationships: [] };
     this.#adopt(session.state());
     this.#text.load(text);
     this.#updateTitle();
     this.#fitPending = true;
     this.#render();
+    void this.#fetchImports();
   }
 
   /**
    * Clear Canvas: the whole text becomes an empty diagram as one change in the shared undo
    * history. With unsaved changes it asks first.
    */
-  #clearCanvas(): void {
+  async #clearCanvas(): Promise<void> {
     const action = clearAction(this.#text.text, this.#files.file?.saved);
     if (action === 'nothing') {
       return;
     }
     if (
       action === 'ask' &&
-      !confirm(
+      !(await ask(
         'Clear the canvas? Everything in this diagram is removed, including changes that are not saved. Undo brings it back.',
-      )
+      ))
     ) {
       return;
     }
     this.#canvas.selection = { elements: [], relationships: [] };
     this.#text.replace(EMPTY_DIAGRAM, 'input.clear');
     this.#inspect();
+  }
+
+  /**
+   * Reads the document's imports from where it is now (opened, or saved somewhere else): fetched
+   * then, and read again when they arrive. `fetch` false leaves the fetching to the caller.
+   */
+  #bindImports(fetch = true): void {
+    const session = this.#session;
+    if (!session) {
+      return;
+    }
+    const imports = new ImportedFiles(this.#files.file?.handle?.imports);
+    this.#imports = imports;
+    session.setImports(imports.path, imports.read);
+    if (fetch) {
+      this.#adopt(session.state());
+      void this.#fetchImports();
+    }
+  }
+
+  /**
+   * Fetches the files the session asked for and has not got, and reads the text again with them
+   * (and again for the files those import), while the session is still the document's.
+   */
+  async #fetchImports(): Promise<void> {
+    const session = this.#session;
+    const imports = this.#imports;
+    if (!session || !imports) {
+      return;
+    }
+    while (await imports.fetch()) {
+      if (this.#session !== session) {
+        return;
+      }
+      session.reloadImports();
+      this.#adopt(session.state());
+    }
+  }
+
+  /** Reads the imported files again (back in the window: one may have changed meanwhile). */
+  async #refreshImports(): Promise<void> {
+    const session = this.#session;
+    const imports = this.#imports;
+    if (!session || !imports || !(await imports.refresh()) || this.#session !== session) {
+      return;
+    }
+    session.reloadImports();
+    this.#adopt(session.state());
+    void this.#fetchImports();
   }
 
   /** Brings the session to the editor's text (after typing or an undo). */
@@ -1124,6 +1385,10 @@ export class DiaDrawApp extends LightElement {
       };
     }
     this.#adopt(change.state);
+    // A new `import` line asks for a file not fetched yet.
+    if (this.#imports?.pending) {
+      void this.#fetchImports();
+    }
     const before = this.#text.text;
     if (!update || update.source === before) {
       return;
@@ -1191,6 +1456,22 @@ export class DiaDrawApp extends LightElement {
           inspected?.style?.bodyFill !== undefined);
       this.#inspector.element = inspected;
     }
+    // One note, text, box or legend alone: its own properties, of this view only.
+    const { decorations = [], groups = [] } = this.#canvas.selection;
+    const [index] = decorations;
+    const decoration =
+      index !== undefined &&
+      decorations.length === 1 &&
+      elements.length === 0 &&
+      relationships.length === 0 &&
+      groups.length === 0 &&
+      this.#viewId !== undefined
+        ? model?.views[this.#viewId]?.decorations?.[index]
+        : undefined;
+    this.#decorationInspector.decoration =
+      decoration && this.#viewId !== undefined
+        ? { index: index!, view: this.#viewId, decoration }
+        : undefined;
     const selected = elements.length + relationships.length;
     const shown = selected === 1 ? (elements[0] ?? relationships[0]) : undefined;
     this.#inspector.drawn = shown === undefined ? {} : this.#canvas.drawnStyle(shown);
@@ -1203,11 +1484,18 @@ export class DiaDrawApp extends LightElement {
     this.#stylePanel.themes = (model?.themes ?? []).map((t) => t.name);
     this.#stylePanel.notations = this.#libraryNotations;
     this.#stylePanel.selectors = selectorChoices(choices);
-    const view = this.#viewId === undefined ? undefined : model?.views[this.#viewId];
-    this.#inspector.direction = view?.layout.direction ?? 'down';
+    this.#stylePanel.layout = model && viewLayout(model, this.#viewId);
+    this.#inspector.flow =
+      model && elements.length === 1 && shown !== undefined
+        ? containerFlow(model, this.#rendered, shown)
+        : undefined;
 
+    // The document's fields when nothing is selected (a note, text, box or legend has its own).
+    this.#stylePanel.kindText = model ? showsKindText(model) : true;
     this.#stylePanel.fields =
-      model && selected === 0 ? documentFields(model, this.#viewId) : undefined;
+      model && selected === 0 && decorations.length === 0 && groups.length === 0
+        ? documentFields(model, this.#viewId)
+        : undefined;
     // A view of a scenario shows its steps below, whatever is selected.
     const scenario = this.#scenario();
     if (scenario !== undefined && this.#session) {
@@ -1218,7 +1506,10 @@ export class DiaDrawApp extends LightElement {
       this.#steps.rows = undefined;
     }
     this.note =
-      !this.#inspector.hidden || !this.#stylePanel.hidden || (selected === 0 && !this.#steps.hidden)
+      !this.#inspector.hidden ||
+      !this.#decorationInspector.hidden ||
+      !this.#stylePanel.hidden ||
+      (selected === 0 && !this.#steps.hidden)
         ? undefined
         : selected > 1
           ? `${selected} items selected. Select one element or relationship to edit its properties.`
@@ -1273,25 +1564,23 @@ export class DiaDrawApp extends LightElement {
     if (!model || !before) {
       return;
     }
-    // Outside a draw.io import the Shape and Style fields are the element's own style block,
+    // The Shape and Style fields are the element's own style block,
     // written after the rest, and only when one of them was edited.
     let element = typedElement;
     let look: Readonly<Record<string, string>> | undefined;
-    if (!keepsInlineLook(before)) {
-      const shown = withOwnLook(model, before);
-      if (
-        element.shape !== shown.shape ||
-        JSON.stringify(element.style ?? {}) !== JSON.stringify(shown.style ?? {})
-      ) {
-        look = wantedLook(element.shape, element.style);
-      }
-      const { shape: _shape, style: _style, ...rest } = element;
-      element = {
-        ...rest,
-        ...(before.shape !== undefined && { shape: before.shape }),
-        ...(before.style !== undefined && { style: before.style }),
-      };
+    const shown = withOwnLook(model, before);
+    if (
+      element.shape !== shown.shape ||
+      JSON.stringify(element.style ?? {}) !== JSON.stringify(shown.style ?? {})
+    ) {
+      look = wantedLook(element.shape, element.style);
     }
+    const { shape: _shape, style: _style, ...rest } = element;
+    element = {
+      ...rest,
+      ...(before.shape !== undefined && { shape: before.shape }),
+      ...(before.style !== undefined && { style: before.style }),
+    };
     // A value written for a fact that names an element (picked, or typed) is marked as one, as
     // the native apps' update does, so the text writes the shortest name that reaches it.
     if (this.#session) {
@@ -1409,10 +1698,21 @@ export class DiaDrawApp extends LightElement {
     this.#change(() => this.#session!.apply(operation));
   }
 
+  /** Changes how the view is laid out; a refused change puts the panel's pickers back. */
+  #layOut(edit: (model: Model) => Operation | undefined): void {
+    this.#change(() => {
+      const operation = this.#model && edit(this.#model);
+      if (operation) {
+        this.#session!.apply(operation);
+      }
+    });
+    this.#inspect();
+  }
+
   #addElement(kind: string): void {
     const view = this.#viewId === undefined ? undefined : this.#model?.views[this.#viewId];
-    // A row (an ER attribute) goes into the one selected table or row (an entity); anything else
-    // into the view's scope.
+    // A row (an ER attribute) goes into the one selected table or row (an entity), a port (a UML
+    // pin) onto the one selected element; anything else into the view's scope.
     const { elements } = this.#canvas.selection;
     const parent =
       (elements.length === 1 && this.#viewId !== undefined
@@ -1420,12 +1720,45 @@ export class DiaDrawApp extends LightElement {
         : undefined) ?? view?.scope;
     let created: string | undefined;
     this.#change(() => {
-      created = this.#session!.create(kind, parent === undefined ? {} : { parent }).id;
+      created = this.#session!.create(kind, {
+        ...(parent !== undefined && { parent }),
+        ...(view !== undefined && { view: view.id }),
+      }).id;
     });
-    if (created) {
+    this.#selectAdded(created);
+  }
+
+  /**
+   * Selects an element just added. When the next draw leaves it out (the view's `exclude` takes it,
+   * or it is no participant of the view's scenario yet), a message says so: it is in the file.
+   */
+  #selectAdded(created: string | undefined): void {
+    if (created !== undefined) {
       this.#canvas.selection = { elements: [created], relationships: [] };
+      this.#added = created;
     }
     this.#inspect();
+  }
+
+  /**
+   * Annotate: a note, text, box or legend in the view shown, where the palette puts it (a note
+   * beside the one selected element, a box around the selection, else in the middle of what the
+   * canvas shows), selected and shown in the properties in its place.
+   */
+  #annotate(kind: AnnotateDetail['kind']): void {
+    const view = this.#viewId;
+    const session = this.#session;
+    if (view === undefined || !session) {
+      return;
+    }
+    const before = this.#model?.views[view]?.decorations?.length ?? 0;
+    const { elements } = this.#canvas.selection;
+    this.#change(() => {
+      session.addDecoration(view, kind, elements, this.#canvas.visibleCentre());
+    });
+    if ((this.#model?.views[view]?.decorations?.length ?? 0) > before) {
+      this.#canvas.selectWhenDrawn(before);
+    }
   }
 
   /** Add Port: a port on the one selected element, selected in its place. */
@@ -1438,12 +1771,12 @@ export class DiaDrawApp extends LightElement {
     }
     let created: string | undefined;
     this.#change(() => {
-      created = this.#session!.create('port', { parent: owner }).id;
+      created = this.#session!.create('port', {
+        parent: owner,
+        ...(this.#viewId !== undefined && { view: this.#viewId }),
+      }).id;
     });
-    if (created) {
-      this.#canvas.selection = { elements: [created], relationships: [] };
-    }
-    this.#inspect();
+    this.#selectAdded(created);
   }
 
   /**
@@ -1459,11 +1792,29 @@ export class DiaDrawApp extends LightElement {
     }
     let created: string | undefined;
     this.#change(() => {
-      created = this.#session!.addInterface(owner, provided).id;
+      created = this.#session!.addInterface(owner, provided, this.#viewId).id;
     });
-    if (created) {
-      this.#canvas.selection = { elements: [created], relationships: [] };
+    this.#selectAdded(created);
+  }
+
+  /** Remove from This View: the selected shapes leave the view shown; the file keeps them. */
+  #removeFromView(): void {
+    const view = this.#viewId;
+    const session = this.#session;
+    const { selection } = this.#canvas;
+    if (
+      view === undefined ||
+      !session ||
+      !(selection.elements.length || selection.groups?.length)
+    ) {
+      this.#flash('Select a shape to leave it out of this view');
+      return;
     }
+    this.#change(() => {
+      if (session.removeFromView(view, selection)) {
+        this.#canvas.selection = { elements: [], relationships: [] };
+      }
+    });
     this.#inspect();
   }
 
@@ -1487,7 +1838,7 @@ export class DiaDrawApp extends LightElement {
 
   /**
    * Adds an element of a built-in library's kind (`flowchart:loop`) under the alias the document
-   * uses for the library, adding its `use` line first when it has none (`use "flowchart@^1" as fc`).
+   * uses for the library, adding its library import first when it has none (`import "flowchart" as fc`).
    */
   #addLibraryKind(value: string): void {
     const [name = '', id = ''] = value.split(':');
@@ -1500,7 +1851,8 @@ export class DiaDrawApp extends LightElement {
       const free = this.#session.newLibraryAlias(name);
       this.#apply({
         type: 'useLibrary',
-        use: { name, range: `^${info.version.split('.')[0]}`, alias: free },
+        // No range: a built-in library comes with the app (`import "flowchart" as fc`).
+        use: { name, range: '*', alias: free },
       });
       if (!this.#model?.libraries?.some((u) => u.alias === free)) {
         return; // refused
@@ -1519,7 +1871,8 @@ export class DiaDrawApp extends LightElement {
   }
 
   /** Open the existing view scoped to the selected element. */
-  #openInside(create = false): void {
+  /** Shows the view of what the selected element holds, writing one the first time. */
+  #openInside(): void {
     const { elements } = this.#canvas.selection;
     const element = elements.length === 1 ? elements[0] : undefined;
     if (element === undefined) {
@@ -1527,14 +1880,18 @@ export class DiaDrawApp extends LightElement {
       return;
     }
     const { view, exists } = insideView(this.#model, element);
-    if (!exists && create) {
-      this.#change(() => {
-        this.#session!.addView(view, element);
-        this.#showView(view);
-      });
-    } else if (exists) {
+    if (exists) {
       this.#showView(view);
+      return;
     }
+    if (!this.#session!.canContain(element)) {
+      this.#flash('This element can’t contain other elements');
+      return;
+    }
+    this.#change(() => {
+      this.#session!.addView(view, element);
+      this.#showView(view);
+    });
   }
 
   /**
@@ -1685,47 +2042,21 @@ export class DiaDrawApp extends LightElement {
     });
   }
 
-  /** The source map of the current text, parsed once per text. */
+  /** The source map of the current text. */
   #sourceMap(): SourceMap | undefined {
+    return this.#parsed()?.sourceMap;
+  }
+
+  /** The current text parsed, once per text. */
+  #parsed(): ParseResult | undefined {
     if (!this.dd) {
       return undefined;
     }
     const text = this.#text.text;
     if (this.#mapped?.text !== text) {
-      this.#mapped = { text, map: this.dd.parse(text).sourceMap };
+      this.#mapped = { text, parsed: this.dd.parse(text) };
     }
-    return this.#mapped.map;
-  }
-
-  /**
-   * What the text declares at `offset`: the innermost line declared there, else the innermost
-   * element, else the view.
-   */
-  #declaredAt(offset: number): {
-    line?: string | undefined;
-    element?: string | undefined;
-    view?: string | undefined;
-  } {
-    const map = this.#sourceMap();
-    if (!map) {
-      return {};
-    }
-    const holds = (s: { from: number; to: number }) => s.from <= offset && offset <= s.to;
-    const innermost = <T extends { decl: { from: number; to: number } }>(
-      entries: [string, T][],
-    ): string | undefined =>
-      entries
-        .filter(([, e]) => holds(e.decl))
-        .sort(([, a], [, b]) => a.decl.to - a.decl.from - (b.decl.to - b.decl.from))[0]?.[0];
-    const line = innermost(Object.entries(map.relationships));
-    if (line !== undefined) {
-      return { line };
-    }
-    const element = innermost(Object.entries(map.elements));
-    if (element !== undefined) {
-      return { element };
-    }
-    return { view: innermost(Object.entries(map.views)) };
+    return this.#mapped.parsed;
   }
 
   /**
@@ -1822,7 +2153,7 @@ export class DiaDrawApp extends LightElement {
    * sight: the element (the innermost one) or the line declared there, or the view, which is shown.
    */
   #revealOnCanvas(offset: number): void {
-    const { line, element, view } = this.#declaredAt(offset);
+    const { line, element, view } = declaredAt(this.#sourceMap(), offset);
     const id = line ?? element;
     if (id === undefined) {
       if (view !== undefined && this.#views.includes(view)) {
@@ -1871,6 +2202,7 @@ export class DiaDrawApp extends LightElement {
       }
     }
     this.#canvas.view = this.#rendered;
+    this.#sayIfNotShown();
 
     // A diagram just opened, or a view just chosen, shows whole: zoomed out when it is larger than
     // the canvas, at 100% otherwise (and centred, by the canvas).
@@ -1882,12 +2214,44 @@ export class DiaDrawApp extends LightElement {
     this.#inspect();
   }
 
+  /** A message when the element just added is not in the view drawn. */
+  #sayIfNotShown(): void {
+    const id = this.#added;
+    this.#added = undefined;
+    if (id === undefined || !this.#rendered || this.#rendered.elements.includes(id)) {
+      return;
+    }
+    const element = this.#model?.elements[id];
+    if (element) {
+      this.#flash(`Added “${element.name || id}”, but view ${this.#viewId} does not show it`);
+    }
+  }
+
   #showMessages(layoutError?: string): void {
     this.messages = {
       errors: this.#diagnostics.filter((d) => d.severity === 'error'),
       layoutError,
-      ignoredHints: this.#rendered?.ignoredHints.length ?? 0,
+      ignoredHints: this.#ignoredHints(),
     };
+  }
+
+  /** The hints the drawn view could not honour, as the text writes them. */
+  #ignoredHints(): IgnoredHint[] {
+    const drawn = this.#rendered;
+    if (!drawn?.ignoredHints.length) {
+      return [];
+    }
+    const parsed = this.#parsed();
+    return parsed ? ignoredHintsIn(this.#text.text, parsed, drawn.view, drawn.ignoredHints) : [];
+  }
+
+  /** Shows an ignored hint in the text: selects its statement, opening the text when hidden. */
+  #showHint(at: { readonly from: number; readonly to: number }): void {
+    if (!this.panes.text) {
+      this.#workspace('Split');
+    }
+    this.#text.select(at.from, at.to);
+    this.#text.focus();
   }
 
   #messagesTemplate() {
@@ -1901,10 +2265,24 @@ export class DiaDrawApp extends LightElement {
           </p>`
         : nothing
     }${layoutError ? html`<p class="error">Layout failed: ${layoutError}</p>` : nothing}${
-      ignoredHints > 0
-        ? html`<p class="warning">
-            ${ignoredHints} layout hint${ignoredHints > 1 ? 's' : ''} could not be honoured.
-          </p>`
+      ignoredHints.length > 0
+        ? html`<div class="warning">
+            ${ignoredHints.length} layout hint${ignoredHints.length > 1 ? 's' : ''} could not be
+            honoured:
+            <ul>
+              ${ignoredHints.map(({ text, at }) =>
+                at
+                  ? html`<li>
+                      <button
+                        type="button"
+                        title="Show it in the text"
+                        @click=${() => this.#showHint(at)}
+                      >line ${at.line}: <code>${text}</code></button>
+                    </li>`
+                  : html`<li><code>${text}</code></li>`,
+              )}
+            </ul>
+          </div>`
         : nothing
     }`;
   }
@@ -1933,11 +2311,26 @@ export class DiaDrawApp extends LightElement {
     this.report = undefined;
   }
 
-  protected override render() {
+  /** Whether the one selected element can't contain others, and no view of it is there to open. */
+  #holdsNothing(): boolean {
+    // The first draw comes before the canvas is there, with nothing selected.
+    const element =
+      this.selection.elements === 1 && this.selection.relationships === 0
+        ? this.#canvas.selection.elements[0]
+        : undefined;
+    return (
+      element !== undefined &&
+      !!this.#session &&
+      !this.#session.canContain(element) &&
+      !insideView(this.#model, element).exists
+    );
+  }
+
+  /** What the menus show: the page draws it, and so does the desktop app's native menu bar. */
+  #menuState(): MenuBarState {
     const view = this.#viewId;
-    const one = this.selection.elements === 1 && this.selection.relationships === 0;
     const line = this.selection.relationships === 1 && this.selection.elements === 0;
-    return html`${menuBar({
+    return {
       version: this.version,
       fileLabel: this.fileLabel,
       fileTitle: this.fileTitle,
@@ -1953,7 +2346,7 @@ export class DiaDrawApp extends LightElement {
       fix: !!this.#fix(),
       interfaceLine:
         line && !!this.#session?.isInterfaceLine(this.#canvas.selection.relationships[0]!),
-      inside: one && insideView(this.#model, this.#canvas.selection.elements[0]!).exists,
+      holdsNothing: this.#holdsNothing(),
       paste: !!this.#clip,
       keys: this.#keys,
       zoom: this.zoom,
@@ -1961,7 +2354,15 @@ export class DiaDrawApp extends LightElement {
       panes: this.panes,
       views: this.views,
       current: view ?? '',
-    })}
+      ...(isTauri() && { recent: recentFiles() }),
+    };
+  }
+
+  protected override render() {
+    const view = this.#viewId;
+    const one = this.selection.elements === 1 && this.selection.relationships === 0;
+    const line = this.selection.relationships === 1 && this.selection.elements === 0;
+    return html`${menuBar(this.#menuState())}
       <section
         class="panes"
         data-mode=${this.presenting ? 'Canvas' : this.#mode}
@@ -2004,7 +2405,7 @@ export class DiaDrawApp extends LightElement {
               </div>
               <div class="report-slot">${this.#reportTemplate()}</div>
               <div class="messages">${this.#messagesTemplate()}</div>
-              <div class="canvas-stage">
+              <div class="canvas-stage ${this.presenting && !this.#autoFit ? 'zoomed' : ''}">
                 <dd-canvas id=${CANVAS_ID}></dd-canvas>
                 ${this.presenting ? nothing : this.#context(one, line)}
                 <div class="grid-control">${tool('grid', 'Show grid', 'grid', this.grid.show)}</div>
@@ -2049,7 +2450,11 @@ export class DiaDrawApp extends LightElement {
                     ${i('zoom-fit')} Fit view
                   </button>
                 </div>
-                ${this.presenting ? presentationBar(this.views, this.#viewId) : nothing}
+                ${
+                  this.presenting
+                    ? presentationBar(this.views, this.#viewId, this.zoom, this.#autoFit)
+                    : nothing
+                }
               </div>
             </div>
             <div
@@ -2066,6 +2471,7 @@ export class DiaDrawApp extends LightElement {
                 >${tool('pin', 'Pin Properties', 'pin', this.#pinned)}${tool('properties-panel', 'Close Properties', 'close')}
               </div>
               <dd-inspector id=${INSPECTOR_ID}></dd-inspector>
+              <dd-decoration-inspector hidden></dd-decoration-inspector>
               <dd-style-panel id=${STYLES_ID}></dd-style-panel>
               <p class="properties-note" ?hidden=${this.note === undefined}>${this.note}</p>
               <dd-steps hidden id=${STEPS_ID}></dd-steps>
@@ -2116,7 +2522,16 @@ export class DiaDrawApp extends LightElement {
     this.#canvas.inert = on;
     this.#connecting = undefined;
     this.classList.toggle('presenting', on);
-    const fit = () => this.#fitView();
+    // Presenting starts fitted and stays so until zoomed; editing gets back its own Fit view.
+    if (on) {
+      this.#autoFitEditing = this.#autoFit;
+    }
+    this.#autoFit = on || this.#autoFitEditing;
+    const fit = () => {
+      if (this.#autoFit || !on) {
+        this.#fitView();
+      }
+    };
     if (on) {
       this.#canvas.selection = { elements: [], relationships: [] };
       this.#inspect();
@@ -2140,6 +2555,74 @@ export class DiaDrawApp extends LightElement {
     void this.updateComplete.then(() => requestAnimationFrame(fit));
   }
 
+  /**
+   * Zooms while presenting: a step in or out about the middle of the screen, the whole view again
+   * (`fit`, kept fitted as the screen changes), or 100%. Another view starts fitted again.
+   */
+  #presentZoom(zoom: PresentZoom): void {
+    if (zoom === 'fit') {
+      this.#autoFit = true;
+      this.#fitView();
+    } else {
+      this.#canvas.zoom =
+        zoom === 'actual' ? 1 : this.#canvas.zoom * (zoom === 'in' ? ZOOM_STEP : 1 / ZOOM_STEP);
+    }
+    this.requestUpdate();
+  }
+
+  /**
+   * Presenting, the canvas takes no input (it is inert), so the stage around it moves the slide:
+   * Ctrl+scroll or a pinch zooms at the pointer, scrolling and dragging pan a zoomed slide.
+   */
+  #presentGestures(stage: HTMLElement): void {
+    const canvas = this.#canvas;
+    const outside = (e: Event) =>
+      !this.presenting || !!(e.target as Element).closest?.('.presentation-bar');
+    stage.addEventListener(
+      'wheel',
+      (e) => {
+        if (outside(e)) {
+          return;
+        }
+        e.preventDefault();
+        if (e.ctrlKey || e.metaKey) {
+          canvas.zoomAround(canvas.zoom * (e.deltaY < 0 ? WHEEL_STEP : 1 / WHEEL_STEP), e);
+          this.requestUpdate();
+          return;
+        }
+        // Lines and pages are a mouse wheel's notches: a line is about 16 pixels.
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? canvas.clientHeight : 1;
+        canvas.scrollBy(e.deltaX * unit, e.deltaY * unit);
+      },
+      { passive: false },
+    );
+    let drag: { id: number; x: number; y: number } | undefined;
+    stage.addEventListener('pointerdown', (e) => {
+      if (outside(e) || e.button !== 0) {
+        return;
+      }
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      stage.setPointerCapture(e.pointerId);
+      stage.classList.add('panning');
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (drag?.id !== e.pointerId) {
+        return;
+      }
+      canvas.scrollBy(drag.x - e.clientX, drag.y - e.clientY);
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+    });
+    const end = (e: PointerEvent) => {
+      if (drag?.id === e.pointerId) {
+        drag = undefined;
+        stage.classList.remove('panning');
+      }
+    };
+    stage.addEventListener('pointerup', end);
+    stage.addEventListener('pointercancel', end);
+  }
+
   /** Choosing a size is asking for the grid. */
   #pickGridSize(value: string): void {
     this.#setGrid({ show: true, size: Number(value) });
@@ -2154,6 +2637,9 @@ export class DiaDrawApp extends LightElement {
     this.fileLabel = this.#files.title ?? plainName(file?.name ?? 'Untitled');
     this.#stylePanel.diagram = this.fileLabel;
     this.fileTitle = this.#files.place || this.fileLabel;
+    if (isTauri()) {
+      void setWindowTitle(`${this.fileLabel}${this.#dirty ? ' (edited)' : ''} — DiaDraw`);
+    }
     document.title = `${this.fileLabel}${this.#dirty ? '*' : ''} · DiaDraw`;
     this.requestUpdate();
     this.#files.scheduleDraft();
@@ -2165,7 +2651,7 @@ export class DiaDrawApp extends LightElement {
     this.#statusTimer = setTimeout(() => (this.status = ''), 2500);
   }
 
-  /** Imports a file; `drawioProperties` `drop` leaves out the `drawio.*` properties but `drawio.id`. */
+  /** Imports a file; `drawioProperties` `drop` leaves out the `drawio.*` properties. */
   async #import(drawioProperties: 'keep' | 'drop', extensions?: string[]): Promise<void> {
     const dd = this.dd;
     if (!dd) {
@@ -2274,7 +2760,7 @@ export class DiaDrawApp extends LightElement {
     this.#load(example.source, exampleTitle(name));
   }
 
-  /** Adds a palette item: its library's `use` if missing, then the shape, the kind or the fragment's text. */
+  /** Adds a palette item: its library's `import` if missing, then the shape, the kind or the fragment's text. */
   #insert({ item, library }: InsertDetail): void {
     // A kind of a library Add knows is added as the native apps' Add panel adds it: into the
     // selected table when drawn as a row.
@@ -2293,7 +2779,11 @@ export class DiaDrawApp extends LightElement {
       // The alias Add gives the library (`fc` for the flowchart), else its default, numbered
       // when a name in the document has it.
       alias = session.newLibraryAlias(library.name);
-      const use = { name: library.name, range: `^${library.version.split('.')[0]}`, alias };
+      // A built-in library without a range, as completion writes it; one the person added
+      // with its major version.
+      const builtin = dd.libraries().some((l) => l.name === library.name && l.builtin);
+      const range = builtin ? '*' : `^${library.version.split('.')[0]}`;
+      const use = { name: library.name, range, alias };
       this.#apply({ type: 'useLibrary', use });
       model = this.#model;
     }
@@ -2309,24 +2799,18 @@ export class DiaDrawApp extends LightElement {
       }
       const text = dd.expandFragment(current, alias, item.id, values);
       const before = this.#text.text;
-      const body = dd.parse(before).sourceMap.model;
-      const indented = text
-        .split('\n')
-        .map((l) => (l ? `  ${l}` : l))
-        .join('\n');
-      let after: string;
-      if (body) {
-        const at = before.lastIndexOf('}', body.to);
-        after = `${before.slice(0, at).replace(/\s*$/, '\n')}${indented}\n${before.slice(at)}`;
-      } else {
-        after = `${before.replace(/\s*$/, '\n\n')}model {\n${indented}\n}\n`;
-      }
+      const after = insertFragment(dd, before, text, this.#viewId);
       this.#text.applyEdits([{ from: 0, to: before.length, insert: after }]);
       return;
     }
-    const scope = model?.views[this.#viewId]?.scope;
     // A library kind is written under the alias the document uses for its library.
     const { kind, shape } = insertion(item, alias);
+    // A row goes into the selected table and a port onto the selected element, as Add puts them.
+    const { elements } = this.#canvas.selection;
+    const scope =
+      (kind !== undefined && elements.length === 1
+        ? session.rowParent(this.#viewId, kind, elements[0])
+        : undefined) ?? model?.views[this.#viewId]?.scope;
     let created: string | undefined;
     this.#change(() => {
       // A kind's element is named by the session, as Add names it ("New accept event action",
@@ -2334,12 +2818,10 @@ export class DiaDrawApp extends LightElement {
       created = session.create(kind ?? 'component', {
         ...(shape !== undefined && { name: item.label, shape }),
         ...(scope !== undefined && { parent: scope }),
+        ...(this.#viewId !== undefined && { view: this.#viewId }),
       }).id;
     });
-    if (created) {
-      this.#canvas.selection = { elements: [created], relationships: [] };
-    }
-    this.#inspect();
+    this.#selectAdded(created);
   }
 
   /** Every view as a page of a draw.io or BPMN file. */
@@ -2385,6 +2867,10 @@ export class DiaDrawApp extends LightElement {
       flash: (text) => this.#flash(text),
       fileChanged: () => {
         this.#files.title = undefined;
+        // Saved somewhere else, or opened from a storage location: its imports are read there.
+        if (this.#files.file?.handle?.imports !== this.#imports?.source) {
+          this.#bindImports();
+        }
         this.#updateTitle();
       },
     };
@@ -2451,8 +2937,8 @@ export class DiaDrawApp extends LightElement {
     }
   }
 
-  #replaceable(): boolean {
-    return !this.#dirty || confirm('Discard unsaved changes to ' + this.fileLabel + '?');
+  async #replaceable(): Promise<boolean> {
+    return !this.#dirty || ask('Discard unsaved changes to ' + this.fileLabel + '?');
   }
 
   #fresh(text: string, title: string): void {
@@ -2525,7 +3011,7 @@ export class DiaDrawApp extends LightElement {
     }
     this.#dialog.show(
       'Appearance',
-      appearanceOptions(this.#backdrop, model.theme, !!this.#viewId),
+      appearanceOptions(this.#backdrop, model.theme, !!this.#viewId, showsKindText(model)),
       '',
       (choice) => {
         if (choice === 'export') {
@@ -2647,7 +3133,7 @@ export class DiaDrawApp extends LightElement {
       }
       const result = pasteShapes(model, view, copy);
       this.#change(() => {
-        this.#session!.apply({ type: 'batch', operations: result.operations });
+        this.#session!.apply({ type: 'batch', operations: result.operations }, result.show);
         this.#canvas.selection = { elements: result.selection, relationships: [] };
         this.#inspect();
       });
@@ -2668,6 +3154,7 @@ export class DiaDrawApp extends LightElement {
 
   #canvasEvents(): void {
     const canvas = this.#canvas;
+    this.#presentGestures(this.querySelector<HTMLElement>('.canvas-stage')!);
     canvas.addEventListener(
       'keydown',
       (e) => {
@@ -2680,7 +3167,7 @@ export class DiaDrawApp extends LightElement {
       true,
     );
     this.#resize = new ResizeObserver(() => {
-      if (this.#autoFit || this.presenting) {
+      if (this.#autoFit) {
         this.#fitView();
       }
       this.#positionToolbar();
@@ -2736,6 +3223,7 @@ export class DiaDrawApp extends LightElement {
 
   protected override updated(): void {
     requestAnimationFrame(() => this.#positionToolbar());
+    this.#desktopMenu?.update(menuModel(this.#menuState()));
   }
 
   #positionToolbar(): void {
@@ -2829,6 +3317,7 @@ export class DiaDrawApp extends LightElement {
                 ${one ? html`${item('edit-label', 'Edit label')}${item('add-port', 'Add port')}${item('fit', 'Size to fit')}` : nothing}
                 <hr />
                 ${!line ? html`${item('cut', 'Cut')}${item('copy', 'Copy')}` : nothing}
+                ${this.selection.elements ? item('remove-from-view', 'Remove from this view') : nothing}
                 ${one || line ? item('delete', 'Delete', { danger: true }) : nothing}`
             : html`${item('add-shape', 'Add shape…')}${item('paste', 'Paste', { disabled: !this.#clip })}${item('select-all', 'Select all')}${item('zoom-fit', 'Fit view', { value: 'once' })}`
         }

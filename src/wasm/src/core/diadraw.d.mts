@@ -11,7 +11,8 @@ export interface RawSession {
 
   render(viewId: string): string;
 
-  apply(operationJson: string): string;
+  /** `shownJson` is a list of element ids for view `viewId` to draw, or "" for none. */
+  apply(operationJson: string, viewId: string, shownJson: string): string;
 
   drop(
     viewId: string,
@@ -65,6 +66,22 @@ export interface RawSession {
 
   moveDecoration(viewId: string, index: number, x: number, y: number): string;
 
+  drawArrow(
+    viewId: string,
+    fromIndex: number,
+    fromElement: string,
+    toIndex: number,
+    toElement: string,
+  ): string;
+
+  reconnectArrow(
+    viewId: string,
+    index: number,
+    end: string,
+    ontoIndex: number,
+    ontoElement: string,
+  ): string;
+
   /** `pointsJson`: `[{ "x": …, "y": … }, …]`. */
   reroute(viewId: string, id: string, pointsJson: string): string;
 
@@ -76,9 +93,9 @@ export interface RawSession {
 
   reconnect(id: string, end: string, element: string): string;
 
-  create(kind: string, parent: string, name: string, shape: string): string;
+  create(kind: string, parent: string, name: string, shape: string, viewId: string): string;
 
-  addInterface(owner: string, provided: boolean): string;
+  addInterface(owner: string, provided: boolean, viewId: string): string;
 
   isInterfaceLine(id: string): boolean;
 
@@ -87,6 +104,9 @@ export interface RawSession {
   switchInterfaceLine(id: string): string;
 
   remove(selectionJson: string, viewId: string): string;
+
+  /** `selectionJson` as for `remove`. */
+  removeFromView(viewId: string, selectionJson: string): string;
 
   /** `selectionJson` as for `remove`: `[{ "tag", "fill", "stroke", "text", "on" }, …]`. */
   styleSwatches(viewId: string, selectionJson: string): string;
@@ -127,11 +147,22 @@ export interface RawSession {
 
   isPort(id: string): boolean;
 
+  canContain(id: string): boolean;
+
   takesBodyFill(id: string): boolean;
 
   newLibraryAlias(name: string): string;
 
   rowParent(view: string, kind: string, selected: string): string;
+
+  addDecoration(
+    view: string,
+    kind: string,
+    selected: string,
+    x: number,
+    y: number,
+    hasAt: boolean,
+  ): string;
 
   addView(id: string, scope: string): string;
 
@@ -150,6 +181,10 @@ export interface RawSession {
   editStepsOnCanvas(id: string, gestureJson: string): string;
 
   refreshLibraries(): void;
+
+  setImports(path: string, read: ((path: string) => string | undefined) | undefined): void;
+
+  reloadImports(): void;
 
   setCheckNotation(on: boolean): void;
 
@@ -245,6 +280,8 @@ export interface RawModule {
   bpmnFixedPages(modelJson: string): string;
 
   foldRanges(text: string): string;
+
+  namedColors(): string;
 
   addLibrary(bundleJson: string): string;
 

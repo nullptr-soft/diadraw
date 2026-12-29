@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -12,6 +11,7 @@
 #include <utility>
 #include <vector>
 
+#include "diadraw/base/color.hpp"
 #include "diadraw/base/text.hpp"
 
 namespace dd {
@@ -74,22 +74,17 @@ namespace {
         { "pink", { "#fce7f3", "#db2777", "#831843" }, { "#831843", "#f472b6", "#fce7f3" } },
     } };
 
-    /// Whether a theme's background is dark (`#rrggbb` darker than mid-grey), so its colour tags
+    /// Whether a theme's background is dark (a colour darker than mid-grey), so its colour tags
     /// take the dark shades.
     bool is_dark(std::string_view background)
     {
-        if (background.size() != 7 || background.front() != '#') {
+        // Only a background known to be dark takes the dark shades.
+        const auto rgb = color_rgb(background);
+        if (!rgb) {
             return false;
         }
-        // A channel that is not two hex digits counts as bright: only a background known to be dark
-        // takes the dark shades.
-        auto channel = [&](std::size_t at) {
-            unsigned v = 0;
-            const char* end = background.data() + at + 2;
-            auto [ptr, ec] = std::from_chars(background.data() + at, end, v, 16);
-            return ec == std::errc { } && ptr == end ? v : 255U;
-        };
-        return 299 * channel(1) + 587 * channel(3) + 114 * channel(5) < 128 * 1000;
+        const auto r = (*rgb >> 16) & 0xFFU, g = (*rgb >> 8) & 0xFFU, b = *rgb & 0xFFU;
+        return 299 * r + 587 * g + 114 * b < 128U * 1000;
     }
 
     /// Adds the colour tags' rules to a built-in theme, after its own (see kTagColours).
@@ -634,6 +629,35 @@ namespace {
         return t;
     }
 
+    /// draw.io's own defaults, which a draw.io import is drawn with (`theme drawio`): black on
+    /// white in 12px Helvetica, 1px outlines and lines, and no colour for a kind. An item with a
+    /// look of its own (its draw.io style) is drawn as draw.io draws it whatever the theme.
+    Theme drawio_theme()
+    {
+        Theme t = default_theme();
+        t.name = std::string(kDrawioTheme);
+        t.background = "#ffffff";
+        t.font_family = "Helvetica, Arial, sans-serif";
+        t.font_size = 12;
+        const std::string black = "#000000";
+        t.boundary = black;
+        t.boundary_text = black;
+        t.surface = "#ffffff";
+        t.label_text = black;
+        const std::vector<std::pair<std::string, NodeStyle>> nodes = {
+            { "default", { "#ffffff", black, black } },
+            // draw.io's note, from its General palette.
+            { "note", { "#fff2cc", "#d6b656", black } },
+        };
+        t.rules = theme_rules(nodes, { "#ffffff", black, black }, black, black);
+        for (auto& rule : t.rules) {
+            if (!rule.kind && !rule.tag) {
+                rule.style.set("strokeWidth", "1"); // `*` and every line
+            }
+        }
+        return t;
+    }
+
     const std::vector<Theme>& builtin_themes()
     {
         static const std::vector<Theme> themes = [] {
@@ -655,6 +679,7 @@ namespace {
                 aurora_theme(),
                 ember_theme(),
                 terminal_theme(),
+                drawio_theme(),
             };
             // default_theme() comes finished; the others are built on it and finished here.
             // Each gets the colour tags, in its light or dark shades by its background.
@@ -706,7 +731,7 @@ void finish_theme(Theme& t)
         }
         Style* into = rule.target == StyleTarget::Relationships ? (rule.kind ? nullptr : &line)
             : !rule.kind                                        ? &base
-            : *rule.kind == "note"                              ? &note
+            : *rule.kind == kNoteBase                           ? &note
                                                                 : nullptr;
         if (into) {
             for (const auto& [k, v] : rule.style) {
@@ -790,7 +815,7 @@ namespace {
     std::optional<Theme> resolve_theme_at(std::string_view name,
         const std::vector<ThemeDef>& declared, const ThemeResolver& library, int depth)
     {
-        if (depth > 16) {
+        if (depth > kMaxThemeExtends) {
             return std::nullopt; // an `extends` cycle
         }
         std::optional<ThemeDef> def;

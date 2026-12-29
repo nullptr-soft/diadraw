@@ -4,7 +4,7 @@
 // ways. The timer sits on the edge of its task, where its pin puts it; named flows carry
 // `route`s with their bend points. The flow nodes belong to the pool and say which lane lists
 // them (`in sales`), so moving one to another lane changes one clause.
-use "bpmn@^1" as bpmn
+import "bpmn"
 
 style relationship { endArrow block endFill true }
 

@@ -6,7 +6,6 @@ writes one line into the view:
 ```
 view main {
   include *
-  layout layered direction down
   pin db at 262, 246
 }
 ```
@@ -57,8 +56,8 @@ Click a box to select it. Shift-click (or Command-click on macOS, Ctrl-click on 
 adds a box or a line to the selection, or takes it out again. To pick out a region, press on an
 empty part of the canvas and drag a band over it: everything wholly inside the band is selected,
 boxes and lines alike (hold Shift or Command/Ctrl to add to what is already selected). On the
-canvas, Command-A (Ctrl-A in the Windows and Linux apps, and in the web app on Windows and Linux) selects everything in the view, and Escape or a click
-on empty canvas clears it. Clicking one of several selected boxes, without dragging, selects it
+canvas, Command-A (Ctrl-A on Windows and Linux) selects everything in the view, and Escape or a
+click on empty canvas clears it. Clicking one of several selected boxes, without dragging, selects it
 alone.
 
 Drag any one of the selected boxes and they all move together, keeping their places relative to
@@ -68,7 +67,6 @@ for every box, as one change, so a single Undo puts them all back:
 ```
 view main {
   include *
-  layout layered direction down
   pin api at 262, 120
   pin db at 262, 246
 }
@@ -76,17 +74,25 @@ view main {
 
 A group always lands where you let go: Option (Alt) does not place it by its neighbours. In a
 `layout fixed` view, a line whose two ends both move keeps its shape, because its bend points move
-with it. Delete (or Backspace) removes everything selected.
+with it. Delete (or Backspace) removes everything selected from the file;
+[**Remove from this view**](what-a-view-shows.md#removing-a-shape-from-one-view) leaves it out of
+this view only.
 
 Pressing inside a container selects the container rather than starting a band, so start a band
 outside it, or select its boxes with Shift-click.
 
 ## Moving a box into a container
 
-Drag a box over another container and let go: it moves into that container. While you drag,
-the container it would go into is outlined and the box says `into Shop`. Drag a box off the
-container it is drawn in, onto empty canvas, and it moves out, to the container around that one
-or to the top level (`out of Shop`). Its declaration moves in the text, last in its new
+Drag a box over another box and let go, with the pointer inside it: the box moves into it.
+That box may already hold others or hold nothing yet, which makes it a container. While you
+drag, the box it would go into is outlined and the dragged box says `into Shop`; with boxes
+inside boxes, the smallest one under the pointer is the one. A person, a decision, a UML actor or
+any other element [that can't contain others](../dsl/ports-and-groups.md#what-can-contain-other-elements)
+takes nothing in: over one, the box goes into the container around it. Nor do ports, tables and
+their rows, adornments, boxes drawn on another box's edge and the frame of a
+`group "Backend" { … }`: to put a box in a group, move its declaration there in the text. Drag a
+box off the container it is drawn in, onto empty canvas, and it moves out, to the container around
+that one or to the top level (`out of Shop`). Its declaration moves in the text, last in its new
 container, with the comment at the end of its line and the comments right above it, and
 everything that names it follows its new id:
 

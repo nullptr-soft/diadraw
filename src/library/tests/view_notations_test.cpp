@@ -54,7 +54,7 @@ namespace {
         return r.set;
     }
 
-    const char* const kDoc = R"(use "acme@^1"
+    const char* const kDoc = R"(import "acme@^1"
 
 model {
   t = acme:thing "Order"
@@ -196,7 +196,7 @@ TEST(ViewNotations, TheSetListsAndDescribesThem)
         std::optional<std::string>(
             "No notation \"a:nope\" in its library (notations: a:chen, a:plain)"));
     EXPECT_FALSE(set.notation_problem("a:chen"));
-    EXPECT_FALSE(set.notation_problem("other:chen")); // the `use` is what is reported
+    EXPECT_FALSE(set.notation_problem("other:chen")); // the `import` is what is reported
 }
 
 TEST(ViewNotations, ANotationDrawsItsLibrarysKindsItsWay)
@@ -244,17 +244,17 @@ TEST(ViewNotations, ParsePrintAndRoundTripThroughJson)
 TEST(ViewNotations, MistakesAreReported)
 {
     auto bare
-        = dsl::parse("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation chen\n}\n");
+        = dsl::parse("import \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation chen\n}\n");
     EXPECT_EQ(diagnostics(bare),
         (std::vector<std::string> {
             "E A notation is a library's: write alias:name, such as acme:chen, for \"chen\"" }));
     EXPECT_FALSE(bare.model.views.find("v")->notation);
     auto unused = dsl::parse("model {\n}\nview v {\n  include *\n  notation er:chen\n}\n");
     EXPECT_EQ(diagnostics(unused),
-        (std::vector<std::string> { "W No library is used as \"er\"; add `use` for it" }));
+        (std::vector<std::string> { "W No library is imported as \"er\"; write import \"er\"" }));
     // Exactly alias:name, and the bare name's message names the document's alias.
     auto deep = dsl::parse(
-        "use \"acme@^1\" as erd\nmodel {\n}\nview v {\n  include *\n  notation erd.chen.x\n}\n");
+        "import \"acme@^1\" as erd\nmodel {\n}\nview v {\n  include *\n  notation erd.chen.x\n}\n");
     EXPECT_EQ(diagnostics(deep),
         (std::vector<std::string> {
             "E A notation is a library's: write alias:name, such as erd:x, for \"erd.chen.x\"" }));
@@ -264,7 +264,7 @@ TEST(ViewNotations, MistakesAreReported)
     ASSERT_FALSE(top.diagnostics.empty());
     EXPECT_NE(top.diagnostics[0].message.find("notation goes in a view"), std::string::npos)
         << top.diagnostics[0].message;
-    auto twice = dsl::parse("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation "
+    auto twice = dsl::parse("import \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation "
                             "acme:chen\n  notation acme:plain\n}\n");
     EXPECT_EQ(diagnostics(twice),
         (std::vector<std::string> {
@@ -275,7 +275,7 @@ TEST(ViewNotations, MistakesAreReported)
     EXPECT_EQ(empty.diagnostics[0].severity, dsl::Severity::Error);
     // Where the library resolves: a notation it does not have.
     auto r = dsl::parse(
-        "use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation acme:crowsfoot\n}\n");
+        "import \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation acme:crowsfoot\n}\n");
     EXPECT_EQ(acme_set().notation_problem(*r.model.views.find("v")->notation),
         std::optional<std::string>(
             "No notation \"acme:crowsfoot\" in its library (notations: acme:chen, acme:plain)"));
@@ -384,9 +384,9 @@ TEST(ViewNotations, HighlightAndComplete)
         }
         return got;
     };
-    EXPECT_EQ(labels("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation |\n}\n"),
+    EXPECT_EQ(labels("import \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation |\n}\n"),
         (std::vector<std::string> { "acme:chen:Chen — Details as ovals", "acme:plain:Plain" }));
-    auto keywords = labels("use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  |\n}\n");
+    auto keywords = labels("import \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  |\n}\n");
     EXPECT_TRUE(std::any_of(keywords.begin(), keywords.end(),
         [](const std::string& s) { return s.starts_with("notation:"); }));
 }
@@ -402,7 +402,7 @@ TEST(ViewNotations, TheLanguageServerWarnsAtTheNotation)
     doc.set("version", Json(1.0));
     doc.set("text",
         Json(std::string(
-            "use \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation acme:idef1x\n}\n")));
+            "import \"acme@^1\"\nmodel {\n}\nview v {\n  include *\n  notation acme:idef1x\n}\n")));
     Json params = Json::object();
     params.set("textDocument", doc);
     Json open = Json::object();
@@ -461,7 +461,7 @@ namespace {
     "endArrows":{"1":{"arrow":"ERmandOne"},"1..*":{"arrow":"ERoneToMany"}},"factStyles":{"strong":{"dashed":"0"}}}},
   "notations":{"text":{"relationships":{"rel":{"endArrows":{},"style":{"stroke":"#ff0000"}}}}}})";
 
-    const char* const kLinesDoc = R"(use "lines@^1"
+    const char* const kLinesDoc = R"(import "lines@^1"
 
 model {
   a = lines:e "A"

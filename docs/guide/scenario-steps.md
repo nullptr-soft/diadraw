@@ -5,8 +5,8 @@ or, with a box layout, its messages as numbered lines between boxes.
 Every app shows those steps in a **Steps** panel beside the canvas while such a view is on it,
 below the properties.
 
-To start one, choose **New Sequence Diagram…** in the view menu (beside the view picker, and in
-the View menu of the macOS and Windows apps) and give the scenario a name. It is written at the
+To start one, choose **New Sequence Diagram…** in the view menu (beside the view picker) and give
+the scenario a name. It is written at the
 end of the model block, with a first message between two elements of the view you were on, so
 its lifelines show at once: `checkout = scenario { web -> db "message" }`. The canvas moves to the
 view that draws it, which takes the scenario's name. With fewer than two boxes on the view that a lifeline can stand for (a port or a table's row cannot),

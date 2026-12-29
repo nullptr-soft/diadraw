@@ -25,7 +25,7 @@ using namespace dd;
 
 namespace {
 
-    const char* const kChart = R"(use "flowchart@^1" as fc
+    const char* const kChart = R"(import "flowchart" as fc
 
 model {
   begin = start "Start"
@@ -178,7 +178,7 @@ TEST(FlowchartLoops, ALoopIsDrawnRoundItsBodyWithItsLimits)
 
 TEST(FlowchartLoops, AnEmptyLoopIsItsBeginLimit)
 {
-    const Model model = model_of(R"(use "flowchart@^1" as fc
+    const Model model = model_of(R"(import "flowchart" as fc
 model {
   each = fc:loop "For each line"
 }
@@ -244,7 +244,7 @@ TEST(FlowchartLoops, AManifestsClosedIsTrueOrFalse)
 TEST(FlowchartLoops, LinesFromAnySideLandOnTheLimits)
 {
     for (const char* direction : { "down", "right" }) {
-        const Model model = model_of(std::string(R"(use "flowchart@^1" as fc
+        const Model model = model_of(std::string(R"(import "flowchart" as fc
 model {
   a = start "Start"
   b = process "Other"
@@ -336,7 +336,7 @@ TEST(FlowchartLoops, LinesToALoopGoRoundItsStepsAndOtherShapes)
                 for (const char* direction : { "down", "up", "right" }) {
                     const std::string where
                         = std::string(engine) + " " + direction + (pin ? " pinned" : "");
-                    const Model model = model_of(std::string("use \"flowchart@^1\" as fc\nmodel {")
+                    const Model model = model_of(std::string("import \"flowchart\" as fc\nmodel {")
                         + charts[c] + "}\nview main {\n  include *\n  layout " + engine
                         + " direction " + direction + "\n"
                         + (pin ? std::string("  pin ") + pinned[c] + " at 600, 40\n" : "") + "}\n");
@@ -413,7 +413,7 @@ TEST(FlowchartLoops, LinesToALoopGoRoundItsStepsAndOtherShapes)
 
 TEST(FlowchartLoops, AViewThatNamesAStepInsideDrawsTheDefinition)
 {
-    auto r = dsl::parse(R"(use "flowchart@^1" as fc
+    auto r = dsl::parse(R"(import "flowchart" as fc
 model {
   post = fc:predefined "Post" {
     write = process "Write"
@@ -428,7 +428,7 @@ view main {
 
 TEST(FlowchartLoops, TheSuggestedViewKeepsTheMainDiagramAndAFreeName)
 {
-    auto none = dsl::parse(R"(use "flowchart@^1" as fc
+    auto none = dsl::parse(R"(import "flowchart" as fc
 model {
   post = fc:predefined "Post" {
     write = process "Write"
@@ -439,7 +439,7 @@ model {
     EXPECT_TRUE(test::contains(none.diagnostics[0].message,
         "add `view post of post` to draw it, and `view main { include * }`"))
         << none.diagnostics[0].message;
-    auto taken = dsl::parse(R"(use "flowchart@^1" as fc
+    auto taken = dsl::parse(R"(import "flowchart" as fc
 model {
   post = fc:predefined "Post" {
     write = process "Write"
@@ -456,7 +456,7 @@ view post {
 
 TEST(FlowchartLoops, ADefinitionNoViewDrawsIsAWarning)
 {
-    auto r = dsl::parse(R"(use "flowchart@^1" as fc
+    auto r = dsl::parse(R"(import "flowchart" as fc
 model {
   post = fc:predefined "Post" {
     write = process "Write"
@@ -482,7 +482,7 @@ view shown of shown {
 
 TEST(FlowchartLoops, ALineBetweenALoopAndItsBodyIsAWarning)
 {
-    auto r = dsl::parse(R"(use "flowchart@^1" as fc
+    auto r = dsl::parse(R"(import "flowchart" as fc
 model {
   each = fc:loop "Each" {
     first = process "First"
@@ -516,7 +516,8 @@ TEST(FlowchartLoops, DrawioReadsALoopLimitBack)
 </root></mxGraphModel></diagram></mxfile>)";
     const io::ImportResult imported = io::import_drawio(xml);
     bool found = false;
-    for (const auto& e : imported.model.elements) {
+    const Model drawn = test::as_drawn(imported.model);
+    for (const auto& e : drawn.elements) {
         found = found || (e.shape && *e.shape == "looplimit");
     }
     EXPECT_TRUE(found);
@@ -554,7 +555,7 @@ TEST(FlowchartLoops, OnlyALibraryWithAClosedKindMakesTheResolverAskForOne)
 
 TEST(FlowchartLoops, SuggestedViewsTakeNoNameTwiceNorMain)
 {
-    auto r = dsl::parse(R"(use "flowchart@^1" as fc
+    auto r = dsl::parse(R"(import "flowchart" as fc
 model {
   main = fc:predefined "Main" {
     write = process "Write"
@@ -579,7 +580,7 @@ model {
 
 TEST(FlowchartLoops, AScenarioViewWithAStepInsideDrawsTheDefinition)
 {
-    auto r = dsl::parse(R"(use "flowchart@^1" as fc
+    auto r = dsl::parse(R"(import "flowchart" as fc
 model {
   user = person "User"
   post = fc:predefined "Post" {
@@ -599,7 +600,7 @@ view main {
 TEST(FlowchartLoops, ALineFromAPortGoesIntoALoopAtItsBeginLimit)
 {
     for (const char* engine : { "layered", "fixed" }) {
-        const Model model = model_of(std::string(R"(use "flowchart@^1" as fc
+        const Model model = model_of(std::string(R"(import "flowchart" as fc
 model {
   a = process "A" {
     out = port
@@ -640,7 +641,7 @@ view main {
 TEST(FlowchartLoops, ALineFromAPortOfAStepInsideToItsLoopKeepsItsEnds)
 {
     // The lowering warns about this line, but it can be written.
-    const Model model = dsl::parse(R"(use "flowchart@^1" as fc
+    const Model model = dsl::parse(R"(import "flowchart" as fc
 model {
   each = fc:loop "For each line" {
     price = process "Price the line" {
@@ -670,7 +671,7 @@ view main {
 TEST(FlowchartLoops, ALoopAsAGroupLeavesRoomForItsLimits)
 {
     for (const char* engine : { "layered", "fixed" }) {
-        const Model model = model_of(std::string(R"(use "flowchart@^1" as fc
+        const Model model = model_of(std::string(R"(import "flowchart" as fc
 model {
   begin = start "Start"
   each = fc:loop "For each line"
@@ -701,7 +702,7 @@ view main {
 TEST(FlowchartLoops, AConnectorAtALoopIsOnItsLimit)
 {
     for (const char* engine : { "layered", "fixed" }) {
-        const Model model = model_of(std::string(R"(use "flowchart@^1" as fc
+        const Model model = model_of(std::string(R"(import "flowchart" as fc
 model {
   begin = start "Start"
   each = fc:loop "For each line" {

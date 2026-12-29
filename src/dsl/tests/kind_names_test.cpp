@@ -64,7 +64,7 @@ TEST(KindNames, EveryKindOfKindIsCovered)
 {
     // A declared kind, declared after the element; a library's alias; the word for every line; the
     // built-in relationship kind; a kind an element is written with, even an unknown one.
-    auto r = parse(R"(use "uml@^1" as uml
+    auto r = parse(R"(import "uml" as uml
 model {
   store = container
   uml = system
@@ -126,7 +126,10 @@ model {
 }
 view boxes { include container }
 view stores { include store }
-view no_stores { include * exclude store }
+view no_stores {
+  include *
+  exclude store
+}
 )");
     ASSERT_TRUE(errors(r).empty()) << testing::PrintToString(errors(r));
     EXPECT_EQ(shown(r.model, "boxes"), (Ids { "web", "db", "hot" }));
@@ -136,7 +139,7 @@ view no_stores { include * exclude store }
 
 TEST(KindNames, ALibraryKindIsBuiltOnTheKindItNames)
 {
-    auto r = parse(R"(use "bpmn@^1" as bpmn
+    auto r = parse(R"(import "bpmn" as bpmn
 model {
   a = bpmn:task "A"
   b = bpmn:usertask "B"
@@ -259,7 +262,12 @@ model {
   db = store
   web = container
 }
-view v { include * layout fixed pin db at 0, 0 size 100, 60 pin web at 200, 0 size 100, 60 }
+view v {
+  include *
+  layout fixed
+  pin db at 0, 0 size 100, 60
+  pin web at 200, 0 size 100, 60
+}
 )");
     ASSERT_TRUE(errors(r).empty()) << testing::PrintToString(test::summary(r));
     auto view = test::ok(resolve_view(r.model, "v"));
@@ -279,13 +287,17 @@ view v { include * layout fixed pin db at 0, 0 size 100, 60 pin web at 200, 0 si
 
 TEST(KindNames, TheBpmnExportReadsTheKindALibraryKindIsBuiltOn)
 {
-    auto r = parse(R"(use "bpmn@^1" as bpmn
+    auto r = parse(R"(import "bpmn" as bpmn
 model {
   shop = bpmn:pool "Shop" {
     check = bpmn:servicetask "Check"
   }
 }
-view v { layout fixed pin shop at 0, 0 size 600, 200 pin shop.check at 100, 50 size 110, 60 }
+view v {
+  layout fixed
+  pin shop at 0, 0 size 600, 200
+  pin shop.check at 100, 50 size 110, 60
+}
 )");
     ASSERT_TRUE(errors(r).empty()) << testing::PrintToString(test::summary(r));
     const std::string out = io::export_bpmn(r.model, io::fixed_pages(r.model));
@@ -294,7 +306,7 @@ view v { layout fixed pin shop at 0, 0 size 600, 200 pin shop.check at 100, 50 s
 
 TEST(KindNames, TheBpmnExportReadsTheKindADeclaredKindIsBuiltOn)
 {
-    auto r = parse(R"(use "bpmn@^1" as bpmn
+    auto r = parse(R"(import "bpmn" as bpmn
 kind review = bpmn:usertask { }
 style bpmn:task { shape hexagon }
 model {
@@ -302,7 +314,11 @@ model {
     check = review "Check"
   }
 }
-view v { layout fixed pin shop at 0, 0 size 600, 200 pin shop.check at 100, 50 size 110, 60 }
+view v {
+  layout fixed
+  pin shop at 0, 0 size 600, 200
+  pin shop.check at 100, 50 size 110, 60
+}
 )");
     ASSERT_TRUE(errors(r).empty()) << testing::PrintToString(test::summary(r));
     const std::string out = io::export_bpmn(r.model, io::fixed_pages(r.model));

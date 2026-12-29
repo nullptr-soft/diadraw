@@ -11,7 +11,11 @@ menu. Everywhere the shortcut is ⇧⌥F (Shift+Alt+F), as in VS Code, where
 Formatting changes only whitespace:
 
 - each line is indented by the indent size for every `{` it is inside, and a line that continues
-  a statement from the line above one step more;
+  a statement from the line above one step more. Which lines continue a statement is read from
+  the text as you wrote it, by the [line rules](../dsl/lines.md): a line indented
+  deeper than the line its statement starts on stays one step deeper, so formatting never moves a
+  line from one statement to another. A comment on a line of its own is indented as the line
+  below it (before a `}`, as the block's statements), and a `{` that starts a line as its statement;
 - words are one space apart, with one space around `=` and arrows, after a comma and before a
   `//` comment, and none before a comma;
 - spaces at the ends of lines go (except after a string that is not closed yet), two or more
@@ -20,13 +24,14 @@ Formatting changes only whitespace:
 Nothing else changes: statements stay in the order you wrote them (unless you turn on
 [Group Statements](#group-statements)), comments stay where they are, and, unless you turn on
 [Wrap Properties](#wrap-properties), lines are never joined or split.
-Text that has mistakes in it is formatted too. The lines inside a `"""` block string move along
+Text that has mistakes in it is formatted too, except that where indenting it would change what
+it says, every line keeps the indentation you gave it. The lines inside a `"""` block string move along
 with the line it starts on, so the description reads the same afterwards.
 
 ```
 model {
-customer=person "Customer"
-   shop = system "Shop" {
+    customer=person "Customer"
+  shop = system "Shop" {
   web = container "Web app"   classifier "React"
       }
 customer->shop.web "places order"   // the main flow
@@ -54,6 +59,11 @@ macOS and Windows choose it in **Edit ▸ Indent Size**, on Linux in **Indent Si
 in the web app in **Indentation** in the **⋯** menu beside the **Source** heading. The app remembers it for every diagram. In VS Code,
 formatting follows the editor's own tab size.
 
+In the web and desktop apps, **Tab** in the text writes spaces up to the next indentation stop, or
+indents the selected lines one level, and **Shift+Tab** takes a level off; both use the indent size.
+While the completion list is open, Tab accepts the selected item instead. To move the focus out of
+the text with the keyboard, press **Esc** and then **Tab**.
+
 ## Wrap properties
 
 An element or a relationship with many properties, such as one imported from draw.io, makes a
@@ -62,13 +72,12 @@ kind after `=`, or one indentation step in for a relationship that has no name:
 
 ```
 n1_0 = process "1.0"
-       shape ellipse
        tag "blue ellipse"
        prop "drawio.id" "4"
 ```
 
 It wraps the element declarations and relationships in `model`, nothing else. Their properties
-are `classifier`, `shape`, `tag`, `description`, `style`, `prop`, `in`, `on` and the facts their
+are `classifier`, `tag`, `description`, `prop`, `in`, `on` and the facts their
 kind has, such as `trigger` or `condition`. A class's compartment lines (`attribute …`,
 `method …`) and a relationship's ends (`source …`, `target …`) always get lines of their own
 when Wrap Properties is on: one indentation step in, as `diadraw format` writes them, or lined up

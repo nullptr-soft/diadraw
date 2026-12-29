@@ -28,7 +28,7 @@ export interface RelationshipFields {
   readonly name: string;
   /** Comma-separated. */
   readonly tags: string;
-  /** `key=value;key=value`, as inline `style "…"` takes it. */
+  /** `key=value;key=value`, the keys of its style block as the Style field shows them. */
   readonly style: string;
   /** One `key=value` per line. */
   readonly props: string;
@@ -56,9 +56,7 @@ export interface RelationshipFields {
 }
 
 /**
- * What an end's pop-ups offer, the first value meaning the end does not say it. The same lists
- * as the native inspectors' (`navigable_choices`, `aggregation_choices` and `owned_choices` in
- * src/host/src/field_editors.cpp).
+ * What an end's pop-ups offer, the first value meaning the end does not say it.
  */
 export const END_CHOICES = {
   navigable: [

@@ -3,7 +3,7 @@ ok   drag-onto need pay
 selected: pay
 ok   selection
 --- text
-use "uml@^1" as uml
+import "uml"
 
 model {
   shop = uml:component "Shop"

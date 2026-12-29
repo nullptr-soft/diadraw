@@ -29,16 +29,19 @@ rarely keep a ratio).
 - In a **sequence** view the size applies to the participant's head.
 - In a **fixed** view the size goes into the box's `pin … at … size` line, as before (see
   [Drawing by hand in fixed views](fixed-views.md)).
-- Containers (boxes with other boxes inside) are sized around their children by the layout, so
-  only fixed views resize them.
+- A container (a box with other boxes inside) can be resized in every view. In a view laid out
+  automatically, and in a fixed view where it has no `pin` (a pinned one takes its box exactly),
+  its `size` is the least it takes: it never gets smaller than its children and their padding,
+  and the room it gains goes to its right and bottom, so the children keep their place under its
+  name. A size no larger than the children
+  both ways does nothing, and the view lists it as a layout hint that could not be honoured
+  (click it there to go to its line).
 
 ## Sizing a box to fit its content
 
 To undo a resize and give a box back the size its label and shape need, **double-click one of its
-corner handles**, or choose **Size to Fit Content**: in the Edit menu on the Mac (⌥⌘=) and in
-Windows, and in the main menu of the Linux app (Ctrl+Alt+=). In the web app it is **Edit ▸ Size
-to fit content**, or **Fit to content** in the toolbar while elements are selected (⌥⌘= on the Mac,
-Ctrl+Alt+= elsewhere). The command works on every
+corner handles**, or choose **Edit ▸ Size to fit content**, or **Fit to content** in the toolbar
+while elements are selected (⌥⌘= on the Mac, Ctrl+Alt+= elsewhere). The command works on every
 selected box at once and is one step to undo.
 
 Fitting takes the size out of the text rather than writing a new one, so the box follows its
@@ -48,7 +51,7 @@ content from then on: rename it and it grows or shrinks to match.
 - In a fixed view the box keeps its place: `pin web at 40, 60 size 220, 90` becomes
   `pin web at 40, 60`.
 - A container in a fixed view loses its `pin` line altogether, even one without a size, so it
-  wraps its children again.
+  wraps its children again. Elsewhere its `size` line goes, and it wraps them again.
 - A box that has no size of its own already fits, and fitting it changes nothing.
 
 ## Rotating
@@ -74,5 +77,4 @@ that could not be honoured.
 
 ## Where it is available
 
-The macOS app, the Linux (GTK) app, the Windows app and the web app have the resize and rotate
-handles in every view.
+The web app and the desktop app have the resize and rotate handles in every view.

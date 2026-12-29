@@ -101,4 +101,4 @@ the text editor (⌘Z on either side takes it back):
   a bend, the line gets the corners it needs to stay orthogonal.
 - **Straight+ lines** (`edgeStyle=perpendicular`) keep their stubs: the handles are on the bend
   points between them, and the stubs move with the ends.
-- **Where it is available:** the web app, the macOS app, the Linux (GTK) app and the Windows app.
+- **Where it is available:** the web app and the desktop app.

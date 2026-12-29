@@ -18,6 +18,7 @@
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/layout/layout.hpp"
 #include "diadraw/library/library.hpp"
+#include "diadraw/model/model.hpp"
 #include "diadraw/model/operations.hpp"
 #include "diadraw/model/views.hpp"
 #include "diadraw/render/svg.hpp"
@@ -221,7 +222,7 @@ inline std::string render(
     return render_svg(view, geometry, options);
 }
 
-/// The art of the built-in libraries a model uses (`use "uml@^1"`), as hosts resolve it.
+/// The art of the built-in libraries a model uses (`import "uml"`), as hosts resolve it.
 inline LibraryArt builtin_art(const Model& model)
 {
     return library::resolve_uses(
@@ -269,7 +270,7 @@ inline std::vector<std::string> issue_lines(const std::vector<library::ManifestI
     return out;
 }
 
-/// The built-in library `name` as `use "name@^1" as alias` resolves it.
+/// The built-in library `name` as `import "name@^1" as alias` resolves it.
 inline library::LibrarySet builtin_set(const std::string& name, const std::string& alias)
 {
     return library::resolve_uses({ { name, "^1", alias } }, { library::builtin_source() }).set;
@@ -350,6 +351,41 @@ inline bool inside(const Geometry& g, std::string_view child, std::string_view p
     const Box* c = g.nodes.find(child);
     const Box* p = g.nodes.find(parent);
     return c && p && c->within(*p);
+}
+
+/// A model with what its style blocks say of each item on the item: its draw.io look
+/// (ImportedLooks) in its `style`, or for an item without one the keys of the first block that
+/// names it, and the shape its blocks give in its `shape` alone, where resolve_view leaves it in
+/// the style. What an importer's test reads a cell's look by; no view is drawn from it.
+inline Model as_drawn(const Model& model)
+{
+    Model out = model;
+    const RuleIndex rules(model.styles, model.kinds);
+    ImportedLooks looks(model.styles, model.kinds);
+    const auto look_of = [&](const auto& item) {
+        std::optional<Style> look = looks.look(item, item.style);
+        for (const StyleRule& rule : model.styles) {
+            if (!look && rule.kind == item.id && !rule.tag) {
+                look = rule.style;
+            }
+        }
+        if (look) {
+            look->erase("shape");
+        }
+        return look;
+    };
+    for (const Element& e : model.elements) {
+        Element drawn = e;
+        apply_rule_shape(rules, drawn);
+        drawn.style = look_of(e);
+        out.elements.set(e.id, std::move(drawn));
+    }
+    for (const Relationship& r : model.relationships) {
+        Relationship drawn = r;
+        drawn.style = look_of(r);
+        out.relationships.set(r.id, std::move(drawn));
+    }
+    return out;
 }
 
 } // namespace dd::test

@@ -1,0 +1,117 @@
+name: Desktop app (Tauri)
+
+# Builds the Tauri desktop app (src/apps/desktop) on each system it ships for. The packages are
+# unsigned; the release workflow signs them.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'package-lock.json'
+      - '.github/workflows/desktop.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'package-lock.json'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    env:
+      # create-dmg lays out the disk image's Finder window through AppleScript unless CI is set,
+      # which a runner (or a build without Finder automation access) is not allowed to do.
+      CI: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The app bundles the web app, which runs the C++ core as WebAssembly.
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.10
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/apps/desktop/src-tauri
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev
+      - if: runner.os == 'macOS'
+        run: brew install ninja
+      - if: runner.os == 'Windows'
+        run: choco install ninja -y
+      - run: npm ci
+      - run: npm run build:native -w @diadraw/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.os }}
+          path: |
+            src/apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+            src/apps/desktop/src-tauri/target/release/bundle/rpm/*.rpm
+            src/apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            src/apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+            src/apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+            src/apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  # Runs the shared scenarios in the desktop app through tauri-driver (src/apps/e2e, the
+  # tauri-in-process platform). macOS has no WebDriver for WKWebView.
+  e2e:
+    name: e2e on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.10
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src/apps/desktop/src-tauri
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev webkit2gtk-driver xvfb
+      - if: runner.os == 'Windows'
+        run: choco install ninja -y
+      - run: cargo install tauri-driver --locked
+      # The msedgedriver of the WebView2 version on the runner.
+      - if: runner.os == 'Windows'
+        run: |
+          cargo install --git https://github.com/chippers/msedgedriver-tool
+          & "$HOME/.cargo/bin/msedgedriver-tool.exe"
+      - run: npm ci
+      - run: npm run build:e2e -w @diadraw/desktop
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npm run e2e -- --platform tauri-in-process
+      - if: runner.os == 'Windows'
+        run: npm run e2e -- --platform tauri-in-process --native-driver "$PWD/msedgedriver.exe"
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-tauri-${{ matrix.os }}
+          path: src/apps/e2e/results/tauri-in-process

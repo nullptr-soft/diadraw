@@ -36,6 +36,7 @@ describe('@diadraw/node', () => {
     const parsed = parse(source);
     expect(parsed.diagnostics).toEqual([]);
     expect(Object.keys(parsed.model.elements).length).toBeGreaterThan(5);
+    expect(parsed.operations.length).toBeGreaterThan(5);
     const printed = print(parsed.model);
     expect(parse(printed).model).toEqual(parsed.model);
     expect(format(source)).toBe(printed);
@@ -63,7 +64,7 @@ describe('@diadraw/node', () => {
     process.on('warning', listener);
     try {
       // c4 is built in, so it resolves offline; the shape it does not have is warned about.
-      const source = 'use "c4@^1" as c4\nmodel {\n  a = system\n}\nstyle a { shape c4:nosuch }\n';
+      const source = 'import "c4" as c4\nmodel {\n  a = system\n}\nstyle a { shape c4:nosuch }\n';
       renderSvg(source);
       renderSvg(parse(source).model);
       // Process warnings are emitted on the next tick.
@@ -75,7 +76,7 @@ describe('@diadraw/node', () => {
   });
 
   it('warns about libraries a document uses that are not installed', () => {
-    const r = check('use "nope@^1" as n\nmodel {\n}\n');
+    const r = check('import "nope@^1" as n\nmodel {\n}\n');
     expect(r.ok).toBe(true);
     expect(r.libraryWarnings[0]).toMatch(/nope/);
   });

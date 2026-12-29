@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "bindings_detail.hpp"
+#include "diadraw/base/color.hpp"
 #include "diadraw/base/json.hpp"
 #include "diadraw/canvas/guides.hpp"
 #include "diadraw/diadraw.h"
@@ -40,6 +41,7 @@
 namespace {
 
 using dd::wasm::detail::added_libraries;
+using dd::wasm::detail::disk_import_reader;
 using dd::wasm::detail::error_json;
 using dd::wasm::detail::pages_to_json;
 
@@ -49,21 +51,27 @@ dd::library::Resolution resolve_libraries(const dd::Model& model);
 
 /// `source` parsed with the libraries it uses that were added (addLibrary), so their facts are
 /// read as facts.
-dd::dsl::ParseResult parse_with_libraries(const std::string& source)
+dd::dsl::ParseResult parse_with_libraries(
+    const std::string& source, const dd::dsl::ParseOptions& base = { })
 {
-    // Asked once its `use` lines are read (only when it has any): one parse either way.
-    return dd::dsl::parse(source, [](const std::vector<dd::LibraryUse>& uses) {
-        dd::Model model;
-        model.libraries = uses;
-        return dd::library::parse_options(
-            std::make_shared<const dd::library::LibrarySet>(resolve_libraries(model).set));
-    });
+    // Asked once its library imports are read (only when it has any): one parse either way.
+    return dd::dsl::parse(
+        source,
+        [](const std::vector<dd::LibraryUse>& uses) {
+            dd::Model model;
+            model.libraries = uses;
+            return dd::library::parse_options(
+                std::make_shared<const dd::library::LibrarySet>(resolve_libraries(model).set));
+        },
+        base);
 }
 
 /// `parse(source)`: `{ model, diagnostics, sourceMap, operations }` with UTF-16 offsets.
 std::string parse(const std::string& source)
 {
-    return dd::dsl::to_json(parse_with_libraries(source), source).dump();
+    dd::dsl::ParseOptions options;
+    options.keep_operations = true;
+    return dd::dsl::to_json(parse_with_libraries(source, options), source).dump();
 }
 
 /// `print(modelJson)`: canonical source, or `{"error": …}` JSON when the model is malformed.
@@ -360,6 +368,17 @@ std::string library_list()
     return dd::Json(std::move(out)).dump();
 }
 
+/// `namedColors()`: the web's named colours, `{ name: "#rrggbb" }` in name order (base/color.hpp).
+std::string named_colors()
+{
+    dd::Json::Object out;
+    out.reserve(dd::named_colors().size());
+    for (const auto& c : dd::named_colors()) {
+        out.emplace_back(std::string(c.name), dd::Json(dd::hex_color(c.rgb)));
+    }
+    return dd::Json(std::move(out)).dump();
+}
+
 /// `foldRanges(text)`: the blocks a text pane can fold, `[{ from, to, startLine, endLine }]`, the
 /// hidden text in UTF-16 offsets.
 std::string fold_ranges(const std::string& text) { return dd::dsl::fold_ranges_json(text).dump(); }
@@ -484,8 +503,9 @@ std::string import_diagram(const std::string& data, const std::string& file_name
     return json.dump();
 }
 
-/// Export pages from JSON: `[{ view, nodes, edges, lanes?, ownDrawing?, sequence? }]` with the
-/// shapes of `Geometry` (`sequence` as `to_json(const SequenceGeometry&)` writes it).
+/// Export pages from JSON: `[{ view, nodes, edges, lanes?, ownDrawing?, sequence?, decorations? }]`
+/// with the shapes of `Geometry` (`sequence` as `to_json(const SequenceGeometry&)` writes it, and
+/// each decoration `{ index, box, connector? }`).
 std::optional<std::vector<dd::io::DrawioPage>> pages_from_json(const std::string& pages_json)
 {
     auto pj = dd::Json::parse(pages_json);
@@ -537,6 +557,9 @@ std::optional<std::vector<dd::io::DrawioPage>> pages_from_json(const std::string
         }
         if (const dd::Json* seq = p.get("sequence"); seq && seq->is_object()) {
             page.sequence = dd::sequence_from_json(*seq);
+        }
+        if (const dd::Json* decorations = p.get("decorations")) {
+            page.decorations = dd::decorations_from_json(*decorations);
         }
         pages.push_back(std::move(page));
     }
@@ -594,7 +617,8 @@ public:
         : listener_(std::move(listener))
         , server_([this](const dd::Json& message) { listener_(message.dump()); },
               disk() ? dd::lsp::disk_resolver(disk(), { added_source() }, fallback_dir)
-                     : dd::lsp::memory_resolver({ added_source() }))
+                     : dd::lsp::memory_resolver({ added_source() }),
+              disk_import_reader())
     {
     }
 
@@ -713,6 +737,13 @@ std::vector<std::shared_ptr<const dd::Json>>& added_libraries()
     return bundles;
 }
 
+dd::dsl::ImportReader disk_import_reader()
+{
+    return [](const std::string& path) -> std::optional<std::string> {
+        return disk() ? disk()->fs().read(path) : std::nullopt;
+    };
+}
+
 dd::library::Resolution resolve_libraries_for(const dd::Model& model, const std::string& path)
 {
     auto uses = model.libraries.value_or(std::vector<dd::LibraryUse> { });
@@ -753,6 +784,9 @@ dd::Json pages_to_json(const std::vector<dd::io::DrawioPage>& pages)
         }
         if (page.sequence) {
             entry.emplace_back("sequence", dd::to_json(*page.sequence));
+        }
+        if (!page.decorations.empty()) {
+            entry.emplace_back("decorations", dd::to_json(page.decorations));
         }
         out.emplace_back(std::move(entry));
     }
@@ -805,6 +839,7 @@ EMSCRIPTEN_BINDINGS(diadraw)
     emscripten::function("expandFragment", &expand_fragment);
     emscripten::function("buildLibrary", &build_library);
     emscripten::function("foldRanges", &fold_ranges);
+    emscripten::function("namedColors", &named_colors);
     emscripten::function("highlight", &highlight);
     emscripten::function("formatSource", &format_source);
     emscripten::function("importDiagram", &import_diagram);

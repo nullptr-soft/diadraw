@@ -30,7 +30,7 @@ view with all its hints honoured.
 
 DiaDraw has no separate UML or BPMN diagram types; the examples use the ordinary DSL:
 
-- **Class diagrams** use the uml library's `uml:class` kind (`use "uml@^1"`) with an
+- **Class diagrams** use the uml library's `uml:class` kind (`import "uml"`) with an
   `attribute "…"` or `method "…"` line in its compartments for each member and `classifier "…"`
   for the stereotype. An association's ends are clauses under the line, `source "owner"
 multiplicity "1"` and `target multiplicity "0..*" navigable`. The kinds of line are the
@@ -41,7 +41,7 @@ multiplicity "1"` and `target multiplicity "0..*" navigable`. The kinds of line 
   `uml:fork` and `uml:join` bars and `uml:state` boxes, with `decision` for decisions and merges.
 - **Use case diagrams** use `uml:actor` and `uml:usecase` inside a `system` element, which is
   drawn as the system boundary.
-- **BPMN** uses the built-in `bpmn` library (`use "bpmn@^1" as bpmn`): one kind per BPMN element
+- **BPMN** uses the built-in `bpmn` library (`import "bpmn"`): one kind per BPMN element
   (`bpmn:usertask "Check"`, `bpmn:exclusive "Valid?"`), with what BPMN draws as a marker written as
   a fact (`bpmn:start "Order received" trigger message`), and its `bpmn:pool` and `bpmn:lane` kinds
   draw as swimlanes in a [fixed view](fixed-views.md), which is how BPMN tools lay a process out.

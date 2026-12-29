@@ -1,7 +1,7 @@
 // UML sequence diagram: paying for an order, with activations, an alt frame, a loop, notes
 // and asynchronous messages. The steps are a scenario in the model, beside who talks to whom; the
 // view sets the order of the lifelines and numbers the messages.
-use "uml@^1"
+import "uml"
 
 model {
   shopper = uml:actor "Shopper"
@@ -45,6 +45,5 @@ model {
 }
 
 view checkout of checkout {
-  layout sequence
   autonumber
 }

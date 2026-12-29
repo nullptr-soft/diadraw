@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { canvasHelp, isApple, parseCanvasHelp } from './canvas-help';
 
-// The same samples as the C++ reader's tests (src/host/tests/canvas_help_test.cpp).
 const SAMPLE =
   '// a comment\n' +
   '\n' +

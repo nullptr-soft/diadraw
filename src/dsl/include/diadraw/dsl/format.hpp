@@ -59,8 +59,8 @@ struct FormatOptions {
 /// - trailing whitespace goes (an unclosed string keeps its own, to the end of its line), runs of
 ///   blank lines become one, and blank lines at the start, right
 ///   after a `{` and right before a `}` go; the text ends with one line break;
-/// - the lines inside a block string (`"""`) or a block comment move with the line they start on
-///   and are otherwise kept as they are, so a block string reads back the same text.
+/// - the lines inside a block string (in triple quotes) or a block comment move with the line
+///   they start on and are otherwise kept as they are, so a block string reads back the same text.
 ///
 /// With `group`, the statements of a model body are put in group order first, with one blank line
 /// between two groups. A statement moves with the comments between it and the statement before

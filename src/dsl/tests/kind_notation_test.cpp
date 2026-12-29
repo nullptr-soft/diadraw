@@ -47,7 +47,7 @@ namespace {
         return io::export_drawio(model, { page(model, view_id) }, test::builtin_art(model));
     }
 
-    const char* const kPool = R"(use "bpmn@^1" as bpmn
+    const char* const kPool = R"(import "bpmn" as bpmn
 model {
   shop = bpmn:pool "Shop" {
     sales = bpmn:lane "Sales"
@@ -134,7 +134,7 @@ TEST(KindNotation, HorizontalOnePutsAPoolsNameBackOnTop)
 
 TEST(KindNotation, ARelationshipsClassifiersAreDrawnWithoutALabel)
 {
-    Model model = test::parsed_model(R"(use "uml@^1" as uml
+    Model model = test::parsed_model(R"(import "uml" as uml
 kind uses = uml:depends { }
 model {
   a = uml:usecase "A"
@@ -169,7 +169,7 @@ model {
 
 TEST(KindNotation, TheAngleQuotesGoByTheLibraryWhateverItsAlias)
 {
-    Model model = test::parsed_model(R"(use "uml@^1" as u
+    Model model = test::parsed_model(R"(import "uml" as u
 model {
   a = u:usecase "A"
   b = u:usecase "B"
@@ -213,7 +213,7 @@ view v {
 
 TEST(KindNotation, ALibraryKindHasItsOwnSize)
 {
-    Model model = test::parsed_model(R"(use "uml@^1" as uml
+    Model model = test::parsed_model(R"(import "uml" as uml
 model {
   api = uml:interface "API"
   user = uml:actor "User"
@@ -238,7 +238,7 @@ view v {
 
 TEST(KindNotation, ActivityNodesDrawNoNameUnlessGivenOne)
 {
-    Model model = test::parsed_model(R"(use "uml@^1" as uml
+    Model model = test::parsed_model(R"(import "uml" as uml
 model {
   begin = uml:initial
   named = uml:initial "Start"
@@ -323,7 +323,7 @@ TEST(KindNotation, ABpmnFilesHorizontalPoolStaysHorizontal)
 
 TEST(KindNotation, ADeclaredKindsHorizontalReachesTheBpmnExport)
 {
-    Model model = test::parsed_model(R"(use "bpmn@^1" as bpmn
+    Model model = test::parsed_model(R"(import "bpmn" as bpmn
 kind team = bpmn:pool { horizontal true }
 model {
   shop = team "Shop" {
@@ -342,7 +342,7 @@ model {
 
 TEST(KindNotation, ADeclaredKindOnAnInitialNodeDrawsNoNameEither)
 {
-    Model model = test::parsed_model(R"(use "uml@^1" as uml
+    Model model = test::parsed_model(R"(import "uml" as uml
 kind go = uml:initial { }
 model {
   begin = go
@@ -358,7 +358,7 @@ TEST(KindNotation, AMovedTaskRefitsItsPoolRoundItsSideHeader)
 {
     // `a below b` moves a when the layout put it elsewhere; the constraints then refit the lane and
     // the pool round their children, leaving room for the names down their sides.
-    Model model = test::parsed_model(R"(use "bpmn@^1" as bpmn
+    Model model = test::parsed_model(R"(import "bpmn" as bpmn
 model {
   shop = bpmn:pool "Shop" {
     sales = bpmn:lane "Sales"

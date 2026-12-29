@@ -11,6 +11,6 @@ model {
 
 view checkout of shop {
   include *
-  layout layered direction right
+  layout direction right
   pin shop.db below shop.web    // written by a canvas drag
 }

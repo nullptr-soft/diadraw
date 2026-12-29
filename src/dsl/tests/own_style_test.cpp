@@ -71,19 +71,24 @@ TEST(OwnLooks, ALineNeedsANameForItsLook)
         errors(unnamed), "A look goes in a style rule, not on the line: name the line"));
 }
 
-TEST(OwnLooks, DrawIoImportsKeepTheirLookInline)
+TEST(OwnLooks, DrawIoImportsKeepTheirLooksInBlocksToo)
 {
-    auto r = parse(R"(model {
-  a = process "A" shape ellipse style "fill=#fff" prop "drawio.id" "2"
+    auto r = parse(R"(theme drawio
+model {
+  a = process "A" prop "drawio.id" "2"
   b = process "B" prop "drawio.id" "3"
-  a -> b style "dashed=1" prop "drawio.id" "4"
+  a_b = a -> b prop "drawio.id" "4"
 }
+style a { shape ellipse fill "#fff" }
+style a_b { dashed true }
 )");
     EXPECT_TRUE(errors(r).empty()) << errors(r).front();
-    EXPECT_EQ(r.model.elements.find("a")->shape, "ellipse");
-    EXPECT_EQ(*r.model.elements.find("a")->style->find("fill"), "#fff");
-    EXPECT_EQ(
-        *r.model.relationships.find(relationship_id({ "a" }, { "b" }))->style->find("dashed"), "1");
+    EXPECT_FALSE(r.model.elements.find("a")->shape);
+    EXPECT_FALSE(r.model.elements.find("a")->style);
+    const Model drawn = test::as_drawn(r.model);
+    EXPECT_EQ(drawn.elements.find("a")->shape, "ellipse");
+    EXPECT_EQ(drawn.elements.find("a")->style, (Style { { "fill", "#fff" } }));
+    EXPECT_EQ(drawn.relationships.find("a_b")->style, (Style { { "dashed", "1" } }));
 }
 
 TEST(OwnLooks, AStyleBlockNamesALine)

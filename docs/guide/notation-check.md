@@ -14,7 +14,7 @@ server's `check` tool.
 ## What it looks at
 
 For each view, the check counts the boxes it draws by the library their kinds come from (`uml`,
-`c4`, `bpmn`, `er`, `flowchart`, `aws`, `gcp` or a library of your own, whatever alias your `use`
+`c4`, `bpmn`, `er`, `flowchart`, `aws`, `gcp` or a library of your own, whatever alias your `import`
 gives it), and takes the one with the most. When several are level, the library of the view's
 [`notation`](../dsl/libraries-and-facts.md#notations) breaks the tie; otherwise the view is not checked. Then it warns
 about:
@@ -26,7 +26,7 @@ about:
   `style order { shape c4:person }` on a UML class.
 
 ```
-use "uml@^1"
+import "uml"
 
 model {
   customer = person "Customer"
@@ -42,8 +42,8 @@ view context { include * }
 
 Each warning names every view the element or line is off in. Of the built-in kinds, `person`,
 `system`, `container` and `component` count as C4's. A kind you declare counts as its base does.
-The other built-in kinds (`process`, `decision`, `start`, `end`, `note`, `group`, `port`,
-`database`, `queue`) and the base shapes (`cloud`, `ellipse`, …) belong to no notation: they are
+The other built-in kinds (`process`, `decision`, `start`, `end`, `group`, `port`,
+`database`, `queue`), the kinds built on the base `note`, and the base shapes (`cloud`, `ellipse`, …) belong to no notation: they are
 not counted and never warn. A sequence view is not checked, since its lifelines are whatever takes
 part in the scenario, and neither is the outline `include **` draws round a neighbour. An element
 imported from draw.io keeps draw.io's look, so its shape is not checked (its kind is).

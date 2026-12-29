@@ -145,54 +145,33 @@ namespace {
         return s.substr(p.from, p.to - p.from).find('\n') != std::string_view::npos;
     }
 
-    /// The pieces of the syntax tree's statements that continue a statement begun on an earlier
-    /// line: a node (other than the document and skipped input) starts before the piece, on an
-    /// earlier line, at the same brace depth, and runs past it.
-    std::vector<bool> continuations(std::string_view s, const Tree& tree,
-        const std::vector<Piece>& pieces, const std::vector<std::size_t>& line_starts)
+    /// The lines that continue a statement begun on an earlier line, as the parser read them (the
+    /// tree's continued_lines: by indentation, mistakes or not), so that formatting never moves a
+    /// line from one statement to another. A line of comments goes with the line after it.
+    std::vector<bool> continuations(const Tree& tree, const std::vector<Piece>& pieces,
+        const std::vector<std::size_t>& line_starts)
     {
         std::vector<bool> out(line_starts.size(), false);
-        if (line_starts.empty()) {
-            return out;
+        const auto& continued = tree.continued_lines;
+        std::vector<std::size_t> comment_lines; // comment-only lines waiting for the next line
+        for (std::size_t line = 0; line < line_starts.size(); ++line) {
+            const std::size_t begin = line_starts[line];
+            const std::size_t end
+                = line + 1 < line_starts.size() ? line_starts[line + 1] : pieces.size();
+            std::size_t code = begin;
+            while (code < end && is_comment(pieces[code])) {
+                ++code;
+            }
+            if (code == end) {
+                comment_lines.push_back(line);
+                continue;
+            }
+            out[line] = std::binary_search(continued.begin(), continued.end(), pieces[code].from);
+            for (std::size_t l : comment_lines) {
+                out[l] = out[line];
+            }
+            comment_lines.clear();
         }
-        const PieceIndex index(pieces);
-        auto piece_at = [&](std::uint32_t offset) -> const Piece* {
-            const std::size_t i = index.first_at(offset);
-            return i < pieces.size() && pieces[i].from == offset ? &pieces[i] : nullptr;
-        };
-        // Line starts in source order, for a range lookup.
-        std::vector<std::uint32_t> firsts;
-        firsts.reserve(line_starts.size());
-        for (std::size_t l : line_starts) {
-            firsts.push_back(pieces[l].from);
-        }
-
-        walk(tree.root, [&](const Node& node) {
-            if (node.type == NodeType::Error) {
-                return false;
-            }
-            if (node.type == NodeType::Document || node.children.empty()) {
-                return true;
-            }
-            const Piece* head = piece_at(node.from);
-            if (!head) {
-                return true;
-            }
-            auto lo = std::upper_bound(firsts.begin(), firsts.end(), node.from);
-            auto hi = std::lower_bound(lo, firsts.end(), node.to);
-            for (auto it = lo; it != hi; ++it) {
-                auto line = static_cast<std::size_t>(it - firsts.begin());
-                const Piece& first = pieces[line_starts[line]];
-                // A line that opens or closes a block sits at the block's depth, not as a
-                // continuation.
-                bool brace = first.kind == Kind::Punct && first.to - first.from == 1
-                    && (s[first.from] == '{' || s[first.from] == '}');
-                if (!brace && first.depth == head->depth) {
-                    out[line] = true;
-                }
-            }
-            return true;
-        });
         return out;
     }
 
@@ -342,7 +321,7 @@ namespace {
                 line_starts.push_back(i);
             }
         }
-        const std::vector<bool> continued = continuations(s, tree, pieces, line_starts);
+        const std::vector<bool> continued = continuations(tree, pieces, line_starts);
 
         out.reserve(out.size() + s.size() + s.size() / 8);
         auto is_open = [&](const Piece& p) { return is_punct(s, p, "{"); };
@@ -681,7 +660,8 @@ namespace {
     /// groups, outermost first, each with its statements as chunks: a statement, the comments
     /// between it and the statement before (or the line of the `{`) and the comments after it on
     /// its last line. A body is left as it is when it holds text that does not parse, is not
-    /// closed, or has a statement or a `}` that does not start a line of its own; and when a line
+    /// closed, has a statement or a `}` that does not start a line of its own, or has statements
+    /// at different indentations (moved, one would continue another); and when a line
     /// or a scenario would move past an element whose body holds lines or scenarios, since the
     /// model lists them in the order the text writes them (that order is what draws one line over
     /// another).
@@ -706,6 +686,9 @@ namespace {
             Regrouped r;
             bool sorted = true;
             auto latest = StatementGroup::Elements; // the last group of the statements so far
+            // The indentation the statements start at: a statement moved under one indented less
+            // would continue it (the line rules), so a body whose statements differ stays.
+            std::optional<std::size_t> column;
             // The piece after the `{` and the comments on its line.
             std::size_t next = index.first_at(kids.front().from) + 1;
             while (next < pieces.size() && pieces[next].breaks == 0 && is_comment(pieces[next])) {
@@ -730,6 +713,11 @@ namespace {
                 if (first.breaks == 0) {
                     return true; // shares a line with what comes before it
                 }
+                const std::size_t at = line_indentation(s, statement.from);
+                if (column.value_or(at) != at) {
+                    return true;
+                }
+                column = at;
                 std::size_t last
                     = index.first_at(statement.to); // one past the statement's last piece
                 while (
@@ -831,6 +819,13 @@ namespace {
         std::string_view eol_;
     };
 
+    /// Whether the tree holds an error anywhere.
+    bool has_error(const Node& node)
+    {
+        return node.type == NodeType::Error
+            || std::ranges::any_of(node.children, [](const Node& c) { return has_error(c); });
+    }
+
 } // namespace
 
 std::string format_source(std::string_view source, const FormatOptions& options)
@@ -849,9 +844,20 @@ std::string format_source(std::string_view source, const FormatOptions& options)
         return out;
     }
     Tree tree = parse_syntax(s);
-    // Grouping moves whole lines; the text it gives is then formatted as any other.
-    std::string grouped;
+    // Grouping moves whole lines; the text it gives is then formatted as any other. It reads the
+    // text indented first, so that a body's statements start at one column: a statement moved
+    // under one indented less would continue it (the line rules), and such a body is not grouped.
+    std::string indented, grouped;
     if (options.group) {
+        FormatOptions plain = options;
+        plain.group = false;
+        plain.wrap = Wrap::Never;
+        indented = format_source(s, plain);
+        if (indented != s) {
+            s = indented;
+            pieces = scan(s);
+            tree = parse_syntax(s);
+        }
         if (const std::vector<Regrouped> bodies = plan_groups(s, pieces, tree); !bodies.empty()) {
             grouped.reserve(s.size());
             Regrouper(s, bodies, line_ending(s, pieces))
@@ -868,8 +874,20 @@ std::string format_source(std::string_view source, const FormatOptions& options)
     // Moving a line break can make the parser read a statement differently (a fact's value, an
     // end's facts and a name at a line's start depend on lines): the formatted text is parsed
     // again, and every statement that overlaps a node that reads differently keeps its lines. When
-    // no statement overlaps one, or after a few tries, none is wrapped.
+    // no statement overlaps one, or after a few tries, none is wrapped; and when the text still
+    // reads differently, every line keeps its indentation.
     constexpr int kTries = 4;
+    // Text with mistakes may pair its braces differently from the brace count here, and a block
+    // comment over several lines moves its last line with its first, re-indenting the token after
+    // it: only a parse of the output tells whether those still read the same.
+    const bool checks = tree.unclosed_block_string.has_value() || has_error(tree.root)
+        || std::ranges::any_of(pieces, [&](const Piece& p) {
+               // Only a piece after it on its last line is re-indented (a header comment is not).
+               const std::size_t next = static_cast<std::size_t>(&p - pieces.data()) + 1;
+               return p.kind == Kind::BlockComment && next < pieces.size()
+                   && pieces[next].breaks == 0
+                   && s.substr(p.from, p.to - p.from).find('\n') != std::string_view::npos;
+           });
     std::vector<Mismatch> wrong;
     for (int attempt = 0;; ++attempt) {
         std::vector<Piece> laid = pieces;
@@ -887,7 +905,10 @@ std::string format_source(std::string_view source, const FormatOptions& options)
             }
         }
         layout(out, s, laid, tree, indent_size, columns);
-        if (wraps.empty()) {
+        // Without wraps no line break moves; and in text with no mistakes and no block comment over
+        // several lines with a piece after it on its last line, each line's indentation follows
+        // the parser's lines: it reads the same, so it is not parsed again.
+        if (wraps.empty() && !checks) {
             return out;
         }
         wrong.clear();
@@ -896,6 +917,18 @@ std::string format_source(std::string_view source, const FormatOptions& options)
             return out;
         }
         out.resize(bom);
+        if (wraps.empty()) {
+            // Indentation alone read differently: a block whose braces the parser and the brace
+            // count here pair differently, in text with mistakes. Every line keeps the column it
+            // started at (in spaces: a tab, which the parser counts as one column, becomes one).
+            for (std::size_t i = 0; i < pieces.size(); ++i) {
+                if (i == 0 || pieces[i].breaks > 0) {
+                    columns[i] = line_indentation(s, pieces[i].from);
+                }
+            }
+            layout(out, s, pieces, tree, indent_size, columns);
+            return out;
+        }
         if (attempt + 1 >= kTries) {
             wraps.clear();
             continue;

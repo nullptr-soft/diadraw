@@ -187,7 +187,7 @@ TEST(Builtin, LibrariesParseOnceFromManyThreads)
 {
     std::vector<const Json*> seen(8);
     std::vector<std::size_t> kinds(8);
-    // std::thread, as cloud_test.cpp does: std::jthread is experimental in Apple's libc++.
+    // std::thread, not std::jthread: std::jthread is experimental in Apple's libc++.
     std::vector<std::thread> threads;
     for (std::size_t i = 0; i < seen.size(); ++i) {
         threads.emplace_back([&, i] {
@@ -251,10 +251,10 @@ TEST(Builtin, TheBpmnKindTableMatchesTheLibrary)
     }
 }
 
-TEST(NewLibraryUse, TakesTheRangeFromTheBundleAndAFreeAlias)
+TEST(NewLibraryUse, WritesNoRangeAndAFreeAlias)
 {
     Model model;
-    EXPECT_EQ(new_library_use(model, "flowchart"), (LibraryUse { "flowchart", "^1", "fc" }));
+    EXPECT_EQ(new_library_use(model, "flowchart"), (LibraryUse { "flowchart", "*", "fc" }));
     EXPECT_EQ(new_library_use(model, "uml").alias, "uml");
     EXPECT_EQ(
         new_library_use(model, "drawio-aws4").alias, "aws4"); // as the draw.io importer writes it

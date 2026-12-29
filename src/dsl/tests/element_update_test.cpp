@@ -1,7 +1,6 @@
 // Inspector edits (op::UpdateElement): the model operation and the text it writes. Each changed
 // property becomes the smallest edit of its own clause, so comments, the order clauses were
-// written in and the element's body stay as they were. The two elements with a `shape` and a
-// `style "…"` are draw.io's (`prop "drawio.id"`), the only ones that write their look inline.
+// written in and the element's body stay as they were.
 
 #include <gtest/gtest.h>
 
@@ -17,14 +16,17 @@ using namespace dd::dsl;
 
 namespace {
 
-    const std::string kSource = R"(model {
+    const std::string kSource = R"(theme drawio
+model {
   customer = person "Customer"   // the buyer
   shop = system "Shop" {
-    web = container "Web app" shape rect classifier "React" tag "edge" prop "drawio.id" "2" prop "owner" "Ann"  // storefront
-    db  = container classifier "Postgres" tag "a" tag "b" tag "c" style "fill=#eee" prop "drawio.id" "3"
+    web = container "Web app" classifier "React" tag "edge" prop "drawio.id" "2" prop "owner" "Ann"  // storefront
+    db  = container classifier "Postgres" tag "a" tag "b" tag "c" prop "drawio.id" "3"
   }
   customer -> shop.web "places order"
 }
+style shop.web { shape rect }
+style shop.db { fill "#eee" }
 )";
 
     Element element(const std::string& source, const std::string& id)
@@ -66,7 +68,7 @@ TEST(UpdateElement, ChangesOnlyTheClausesThatChanged)
     ASSERT_EQ(r.edits.size(), 1u);
     EXPECT_EQ(r.edits[0].insert, "classifier \"Vue\"");
     EXPECT_EQ(line_of(r.source, "web ="),
-        R"(    web = container "Web app" shape rect classifier "Vue" tag "edge" prop "drawio.id" "2" prop "owner" "Ann"  // storefront)");
+        R"(    web = container "Web app" classifier "Vue" tag "edge" prop "drawio.id" "2" prop "owner" "Ann"  // storefront)");
 }
 
 TEST(UpdateElement, AppendsNewClausesAfterTheLastOneAndKeepsTheComment)
@@ -85,8 +87,7 @@ TEST(UpdateElement, AppendsNewClausesAfterTheLastOneAndKeepsTheComment)
 TEST(UpdateElement, RemovesClausesWithTheSpaceBeforeThem)
 {
     Element e = element(kSource, "shop.web");
-    e.shape.reset();
-    e.properties = { }; // no longer draw.io's, so without a shape
+    e.properties = { };
     auto r = update(e);
     EXPECT_TRUE(r.minimal);
     EXPECT_EQ(line_of(r.source, "web ="),
@@ -100,19 +101,18 @@ TEST(UpdateElement, KeepsTagsThatStayAndAddsNewOnesAtTheEnd)
     auto r = update(e);
     EXPECT_TRUE(r.minimal);
     EXPECT_EQ(line_of(r.source, "db  ="),
-        R"(    db  = container classifier "Postgres" tag "a" tag "c" style "fill=#eee" prop "drawio.id" "3" tag "d")");
+        R"(    db  = container classifier "Postgres" tag "a" tag "c" prop "drawio.id" "3" tag "d")");
 }
 
-TEST(UpdateElement, RewritesKindNameAndStyleInPlace)
+TEST(UpdateElement, RewritesKindAndNameInPlace)
 {
     Element e = element(kSource, "shop.db");
     e.kind = "database";
     e.name = "Orders";
-    e.style = Style { { "fill", "#dae8fc" }, { "stroke", "#6c8ebf" } };
     auto r = update(e);
     EXPECT_TRUE(r.minimal);
     EXPECT_EQ(line_of(r.source, "db  ="),
-        R"(    db  = database "Orders" classifier "Postgres" tag "a" tag "b" tag "c" style "fill=#dae8fc;stroke=#6c8ebf" prop "drawio.id" "3")");
+        R"(    db  = database "Orders" classifier "Postgres" tag "a" tag "b" tag "c" prop "drawio.id" "3")");
 }
 
 TEST(UpdateElement, ChangesAPropertyValueInPlace)
@@ -123,7 +123,7 @@ TEST(UpdateElement, ChangesAPropertyValueInPlace)
     auto r = update(e);
     EXPECT_TRUE(r.minimal);
     EXPECT_EQ(line_of(r.source, "web ="),
-        R"(    web = container "Web app" shape rect classifier "React" tag "edge" prop "drawio.id" "2" prop "owner" "Bob" prop "tier" "1"  // storefront)");
+        R"(    web = container "Web app" classifier "React" tag "edge" prop "drawio.id" "2" prop "owner" "Bob" prop "tier" "1"  // storefront)");
 }
 
 TEST(UpdateElement, KeepsTheBodyOfAContainer)
@@ -193,11 +193,12 @@ TEST(UpdateElement, SessionSkipsAnEditThatChangesNothing)
     auto same = session.update_element(e);
     ASSERT_TRUE(same.ok());
     EXPECT_FALSE(same->has_value());
-    e.shape = "hexagon";
+    e.classifiers = { "Vue" };
     auto changed = session.update_element(e);
     ASSERT_TRUE(changed.ok());
     ASSERT_TRUE(changed->has_value());
-    EXPECT_NE(session.source().find("shape hexagon classifier \"React\""), std::string::npos);
+    EXPECT_NE(
+        session.source().find("web = container \"Web app\" classifier \"Vue\""), std::string::npos);
 }
 
 TEST(UpdateElement, WritesADescriptionThatSpansLinesAsABlockString)
@@ -219,7 +220,7 @@ TEST(UpdateElement, WritesADescriptionThatSpansLinesAsABlockString)
     again.description = "One line";
     auto r2 = update(again, r.source);
     EXPECT_EQ(line_of(r2.source, "web ="),
-        R"(    web = container "Web app" shape rect classifier "React" tag "edge" prop "drawio.id" "2" prop "owner" "Ann" description "One line"  // storefront)");
+        R"(    web = container "Web app" classifier "React" tag "edge" prop "drawio.id" "2" prop "owner" "Ann" description "One line"  // storefront)");
 }
 
 TEST(UpdateElement, AddsAnElementWithABlockDescriptionInsideABody)

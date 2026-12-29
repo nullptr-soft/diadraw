@@ -38,7 +38,6 @@ other one. Lining up with a box that is off the grid puts yours off the grid on 
 Hold Command (Ctrl on Windows and Linux) while you drag to drop a box exactly where you let go,
 lined up with neither the guides nor the grid.
 
-To turn guides off for good, choose **View ▸ Snap to Guides** on macOS, **Snap to Guides** in the
-menu on Windows and Linux, or **View ▸ Snap to guides** in the web app. Like the grid, it is a
+To turn guides off for good, choose **View ▸ Snap to guides**. Like the grid, it is a
 setting of the app, not of the drawing: it writes nothing into your text. DiaDraw remembers this choice
 when you restart. Guides are on by default.

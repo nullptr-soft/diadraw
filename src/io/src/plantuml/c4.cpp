@@ -7,6 +7,7 @@
 
 #include "../aws_import.hpp"
 #include "../gcp_import.hpp"
+#include "diadraw/base/color.hpp"
 #include "diadraw/base/text.hpp"
 #include "plantuml.hpp"
 
@@ -357,7 +358,7 @@ void Parser::parse_c4()
                 node.try_emplace("$techn", techn->second);
                 node.erase(techn);
             }
-            const std::string kind = b.use_library("c4", "^1", "c4") + ":node";
+            const std::string kind = b.use_library("c4", "*", "c4") + ":node";
             std::string key = element(get(args, "$alias").value_or("n" + ln), kind, node);
             if (opens) {
                 stack.emplace_back(C4ElementFrame { key });
@@ -463,13 +464,13 @@ void Parser::parse_c4()
             std::string tag = get(args, "$tagStereo").value_or("");
             Style style;
             if (has(args, "$bgColor")) {
-                style.set("fill", *arg(args, "$bgColor"));
+                style.set("fill", written_color(*arg(args, "$bgColor")));
             }
             if (has(args, "$fontColor")) {
-                style.set("fontColor", *arg(args, "$fontColor"));
+                style.set("fontColor", written_color(*arg(args, "$fontColor")));
             }
             if (has(args, "$borderColor")) {
-                style.set("stroke", *arg(args, "$borderColor"));
+                style.set("stroke", written_color(*arg(args, "$borderColor")));
             }
             if (has(args, "$shape") && kRounded.test(*arg(args, "$shape"))) {
                 style.set("rounded", "1");

@@ -10,6 +10,7 @@ target_sources(diadraw PRIVATE
   src/lower_facts.cpp
   src/lower_views.cpp
   src/lower_sequence.cpp
+  src/lower_imports.cpp
   src/print.cpp
   src/format.cpp
   src/names.cpp
@@ -18,6 +19,7 @@ target_sources(diadraw PRIVATE
   src/patch_elements.cpp
   src/patch_styles.cpp
   src/patch_relationships.cpp
+  src/patch_views.cpp
   src/patch_move.cpp
   src/json.cpp
   src/notation_check.cpp

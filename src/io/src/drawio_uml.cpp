@@ -4,6 +4,9 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <set>
+#include <string>
+#include <vector>
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/library/builtin.hpp"
@@ -224,6 +227,23 @@ Page page_of(const std::vector<Vertex>& vertices)
     }
     page.use_case = actors && ellipses;
     return page;
+}
+
+bool is_port(std::string_view kind)
+{
+    // As the library's manifest says it: the kinds it builds on `port`.
+    static const std::set<std::string, std::less<>> kPorts = [] {
+        std::set<std::string, std::less<>> ports;
+        const KindBaseResolver bases = library::builtin_kind_bases(
+            std::vector<LibraryUse> { { .name = "uml", .range = "*", .alias = "uml" } });
+        for (const std::string& id : library::builtin_kind_ids("uml")) {
+            if (is_port_kind({ }, "uml:" + id, bases)) {
+                ports.insert(id);
+            }
+        }
+        return ports;
+    }();
+    return kPorts.contains(kind);
 }
 
 std::optional<Kind> vertex_kind(const Vertex& v, const Page& page)

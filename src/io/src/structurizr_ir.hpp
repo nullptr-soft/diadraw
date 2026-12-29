@@ -161,8 +161,6 @@ ImportResult build_model(const Workspace& ws, ModelBuilder& b, const Structurizr
 
 /// `s.split(sep).map(trim).filter(Boolean)`.
 std::vector<std::string> split_list(std::string_view s, char sep = ',');
-/// JavaScript `s.toLowerCase()` for the ASCII letters.
-std::string ascii_lower(std::string_view s);
 /// `s.slice(0, n)` in UTF-16 code units.
 std::string utf16_prefix(std::string_view s, std::size_t n);
 

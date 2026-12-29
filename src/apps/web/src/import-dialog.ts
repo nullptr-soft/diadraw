@@ -1,3 +1,4 @@
+import { formats } from './import-formats';
 import { html } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
@@ -9,15 +10,7 @@ import { LightElement } from './lit-field';
 // File › Import… in the web app: what it reads, and whether a draw.io file keeps its drawio.*
 // properties, then the file picker. The choice is the person's preference, kept in the browser.
 
-export const formats = {
-  Mermaid: ['.mmd', '.mermaid'],
-  PlantUML: ['.puml', '.plantuml'],
-  Structurizr: ['.dsl', '.json'],
-  'draw.io': ['.drawio', '.xml', '.svg', '.png'],
-  BPMN: ['.bpmn', '.xml'],
-  DMN: ['.dmn', '.xml'],
-  CMMN: ['.cmmn', '.xml'],
-};
+export { formats } from './import-formats';
 
 type Format = keyof typeof formats;
 
@@ -105,8 +98,8 @@ export class ImportDialog extends LightElement {
             Keep draw.io properties
           </label>
           <p>
-            Keep styles and layers as <code>drawio.*</code> properties. Always retain
-            <code>drawio.id</code>.
+            Keep cell ids, styles and layers as <code>drawio.*</code> properties for a
+            trip back to draw.io.
           </p>
         </div>
         <div class="file-actions">

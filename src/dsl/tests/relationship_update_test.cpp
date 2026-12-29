@@ -16,7 +16,8 @@ using namespace dd::dsl;
 
 namespace {
 
-    const std::string kSource = R"(model {
+    const std::string kSource = R"(theme drawio
+model {
   customer = person "Customer"
   shop = system "Shop" {
     web = container "Web app"
@@ -24,7 +25,7 @@ namespace {
     web -> db "writes" tag "sql" classifier "JDBC" prop "pool" "8"  // hot path
   }
   customer -> shop.web
-  calls = customer -> shop.web "browses" style "stroke=#f00" prop "drawio.id" "7"
+  calls = customer -> shop.web "browses" prop "drawio.id" "7"
   pays = customer -> shop.web "pays"
 }
 
@@ -33,6 +34,7 @@ view main {
   route pays via 10, 20
   route calls via 30, 40
 }
+style calls { stroke "#f00" }
 )";
 
     Relationship relationship(const std::string& source, const std::string& id)
@@ -139,10 +141,9 @@ TEST(UpdateRelationship, AddsALabelAfterTheTargetAndNewClausesAtTheEnd)
         R"(    web -> db "reads" tag "sql" classifier "JDBC" prop "pool" "8"  // hot path)");
 }
 
-TEST(UpdateRelationship, RemovesClausesAndRewritesStyleAndProps)
+TEST(UpdateRelationship, RemovesClausesAndRewritesProps)
 {
     Relationship r = relationship(kSource, "calls");
-    r.style.reset();
     r.properties.set("retries", "3");
     auto u = update(op::UpdateRelationship { r });
     EXPECT_TRUE(u.minimal);
@@ -152,12 +153,10 @@ TEST(UpdateRelationship, RemovesClausesAndRewritesStyleAndProps)
     Relationship db = relationship(kSource, "shop.web->shop.db");
     db.tags.clear();
     db.properties.set("pool", "16");
-    db.properties.set("drawio.id", "6");
-    db.style = Style { { "dashed", "1" } };
     u = update(op::UpdateRelationship { db });
     EXPECT_TRUE(u.minimal);
     EXPECT_EQ(line_of(u.source, "web -> db"),
-        R"(    web -> db "writes" classifier "JDBC" prop "pool" "16" style "dashed=1" prop "drawio.id" "6"  // hot path)");
+        R"(    web -> db "writes" classifier "JDBC" prop "pool" "16"  // hot path)");
 }
 
 TEST(UpdateRelationship, UndoesWithItsInverseAndRefusesToReconnect)
@@ -284,7 +283,9 @@ TEST(InspectRelationship, RenamesAndEditsInOneGo)
     EXPECT_EQ(renamed, "shopping");
     EXPECT_TRUE(u.minimal);
     EXPECT_EQ(line_of(u.source, "shopping ="),
-        R"(  shopping = customer ->> shop.web "shops" style "stroke=#f00" prop "drawio.id" "7")");
+        R"(  shopping = customer ->> shop.web "shops" prop "drawio.id" "7")");
+    // The block that names the line follows its name.
+    EXPECT_TRUE(test::contains(u.source, "style shopping { stroke \"#f00\" }")) << u.source;
     EXPECT_EQ(line_of(u.source, "via 30"), R"(  route shopping via 30, 40)");
 }
 

@@ -147,13 +147,17 @@ Json source_map_json(const SourceMap& map, std::string_view source)
 
 Json to_json(const ParseResult& result, std::string_view source)
 {
-    Json ops = Json::array();
-    for (const auto& op : result.operations) {
-        ops.push(dd::to_json(op));
-    }
-    return Json(Json::Object { { "model", dd::to_json(result.model) },
+    Json out(Json::Object { { "model", dd::to_json(result.model) },
         { "diagnostics", diagnostics_json(result.diagnostics, source) },
-        { "sourceMap", source_map_json(result.source_map, source) }, { "operations", ops } });
+        { "sourceMap", source_map_json(result.source_map, source) } });
+    if (result.options.keep_operations) {
+        Json ops = Json::array();
+        for (const auto& op : result.operations) {
+            ops.push(dd::to_json(op));
+        }
+        out.set("operations", std::move(ops));
+    }
+    return out;
 }
 
 Json to_json(const SourceUpdate& update, std::string_view before)

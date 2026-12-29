@@ -60,7 +60,7 @@ A UML interface goes on an element or a port the same way. Select it and choose 
 Provided Interface** for a ball, or **Edit > Add Required Interface** for a socket (in the web app,
 **Edit ▸ Add provided interface** and **Add required interface**). The new interface is written
 beside the element, or beside a port's owner, with its line (`interface1 = uml:interface "New
-interface"` and `api -[uml:provides]-> interface1`), and the document gets `use "uml@^1"` if it
+interface"` and `api -[uml:provides]-> interface1`), and the document gets `import "uml"` if it
 had no uml library yet. To turn a ball into a socket or back, select its line and choose **Edit >
 Provided ⇄ Required**. A line you draw on the canvas between an interface and a port, or a uml class, component, part,
 node, device, execution environment or artifact, is written as that element providing it; between

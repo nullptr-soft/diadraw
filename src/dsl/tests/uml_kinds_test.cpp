@@ -81,7 +81,7 @@ TEST(UmlKinds, EveryKindIsInTheLibrary)
 
 TEST(UmlKinds, ClassifierKindsAreClassBoxesHeadedByTheirKeyword)
 {
-    std::string svg = svg_of(R"(use "uml@^1" as u
+    std::string svg = svg_of(R"(import "uml" as u
 model {
   money = u:datatype "Money"
   colour = u:enumeration "Colour" classifier "flags"
@@ -97,7 +97,7 @@ model {
 
 TEST(UmlKinds, EveryUmlKindWritesItsKeywordAndClassifiersOverTheName)
 {
-    std::string svg = svg_of(R"(use "uml@^1" as uml
+    std::string svg = svg_of(R"(import "uml" as uml
 model {
   war = uml:artifact "shop.war"
   phone = uml:device "Phone" classifier "iOS"
@@ -121,7 +121,7 @@ model {
 
 TEST(UmlKinds, AContainerDrawsItsClassifiersAsALeafDoes)
 {
-    std::string svg = svg_of(R"(use "uml@^1" as uml
+    std::string svg = svg_of(R"(import "uml" as uml
 model {
   leaf = uml:package "Leaf" classifier "framework"
   shop = uml:package "Shop" classifier "framework" {
@@ -171,7 +171,7 @@ TEST(UmlKinds, APackageKeepsItsPaddingBelowItsTab)
 {
     // With a keyword line («profile») in the tab as without one, and with its name in a larger
     // font.
-    const std::string model = R"(use "uml@^1" as uml
+    const std::string model = R"(import "uml" as uml
 model {
   shop = uml:package "Shop" {
     c = uml:class "Cart"
@@ -202,7 +202,7 @@ style big { fontSize 28 }
 
 TEST(UmlKinds, AContainersBodyTakesItsBodyFill)
 {
-    std::string svg = svg_of(R"(use "uml@^1" as uml
+    std::string svg = svg_of(R"(import "uml" as uml
 model {
   plain = uml:package "Plain" {
     a = uml:class "A"
@@ -261,7 +261,7 @@ style bare {
 
 TEST(UmlKinds, PseudostatesAndActionsDrawTheirMarks)
 {
-    std::string svg = svg_of(R"(use "uml@^1" as uml
+    std::string svg = svg_of(R"(import "uml" as uml
 model {
   h = uml:shallowhistory
   hh = uml:deephistory
@@ -291,7 +291,7 @@ model {
 
 TEST(UmlKinds, MarksStayOutOfTinyBoxes)
 {
-    std::string tiny = test::render_with_libraries(test::parsed_model(R"(use "uml@^1" as uml
+    std::string tiny = test::render_with_libraries(test::parsed_model(R"(import "uml" as uml
 model {
   c = uml:component "C"
   r = uml:callbehavior "R"
@@ -314,7 +314,7 @@ view tiny {
 
 TEST(UmlKinds, AShapeOfItsOwnDrawsWithoutTheKindsMarks)
 {
-    std::string svg = svg_of(R"(use "uml@^1" as uml
+    std::string svg = svg_of(R"(import "uml" as uml
 model {
   send = uml:sendsignal "Notify"
 }
@@ -327,19 +327,19 @@ style send { shape rect }
 
 TEST(UmlKinds, AStyleBlockPlacesTheLabelAsAnInlineStyleDoes)
 {
-    Model model = test::parsed_model(R"(use "uml@^1" as uml
+    Model model = test::parsed_model(R"(import "uml" as uml
 model {
-  pin = uml:inputpin "items"
-  over = uml:inputpin "over"
+  mark = uml:accepttime "stop"
+  late = uml:accepttime "over"
   box = process "Box"
 }
-style over { verticalLabelPosition top }
+style late { verticalLabelPosition top }
 style box { verticalLabelPosition bottom }
 view v {
   include *
   layout fixed
-  pin pin at 0, 100
-  pin over at 100, 100
+  pin mark at 0, 100
+  pin late at 100, 100
   pin box at 200, 100 size 120, 40
 }
 )");
@@ -347,16 +347,121 @@ view v {
     auto text_y = [&](const std::string& id, const std::string& name) {
         return text_coord(node(svg, id), name, 'y');
     };
-    // The pin's kind puts its name under it; a block puts another one over it, and a box's under
-    // it.
-    EXPECT_GT(text_y("pin", "items"), 112);
-    EXPECT_LT(text_y("over", "over"), 100);
+    // The time event's kind puts its name under it, 32 high; a block puts another one over it, and
+    // a box's under it.
+    EXPECT_GT(text_y("mark", "stop"), 132);
+    EXPECT_LT(text_y("late", "over"), 100);
     EXPECT_GT(text_y("box", "Box"), 140);
+}
+
+// A pin and an entry or exit point are ports: drawn on their owner's edge with their name outside
+// it, and their owner stays the box it is.
+TEST(UmlKinds, PinsAndEntryAndExitPointsArePorts)
+{
+    Model model = test::parsed_model(R"(import "uml" as uml
+model {
+  ship = uml:action "Ship" {
+    order = uml:inputpin "order"
+    parcel = uml:outputpin "parcel"
+  }
+  idle = uml:state "Idle" {
+    wake = uml:entrypoint "wake"
+    leave = uml:exitpoint "leave"
+  }
+}
+style ship.order { side west }
+style ship.parcel { side east }
+style idle.wake { side west }
+style idle.leave { side east }
+view v {
+  include *
+  layout fixed
+  pin ship at 100, 100 size 120, 60
+  pin idle at 100, 300 size 120, 60
+}
+)");
+    const std::string svg = test::render_with_libraries(model, "v");
+    EXPECT_FALSE(test::contains(node(svg, "ship"), "stroke-dasharray")) << node(svg, "ship");
+    auto text_x = [&](const std::string& id, const std::string& name) {
+        return text_coord(node(svg, id), name, 'x');
+    };
+    EXPECT_LT(text_x("ship.order", "order"), 95);
+    EXPECT_GT(text_x("ship.parcel", "parcel"), 225);
+    EXPECT_LT(text_x("idle.wake", "wake"), 95);
+    EXPECT_GT(text_x("idle.leave", "leave"), 225);
+    // Each keeps its kind's drawing: 12 across the edge, a circle, an arrow or a cross.
+    EXPECT_TRUE(test::contains(node(svg, "ship.order"), "x=\"94\"")) << node(svg, "ship.order");
+    EXPECT_TRUE(test::contains(node(svg, "ship.parcel"), "<path")) << node(svg, "ship.parcel");
+    EXPECT_TRUE(test::contains(node(svg, "idle.wake"), "<ellipse")
+        || test::contains(node(svg, "idle.wake"), "<circle"))
+        << node(svg, "idle.wake");
+    EXPECT_TRUE(test::contains(node(svg, "idle.leave"), "<path")) << node(svg, "idle.leave");
+}
+
+TEST(UmlKinds, APinOrAPointOutsideAnElementOrHoldingOneIsAnError)
+{
+    const auto first = [](const std::string& body) {
+        const auto parsed = dsl::parse("import \"uml\"\nmodel {\n" + body + "}\n");
+        return parsed.diagnostics.empty() ? std::string() : parsed.diagnostics[0].message;
+    };
+    for (const std::string kind :
+        { "uml:inputpin", "uml:outputpin", "uml:entrypoint", "uml:exitpoint" }) {
+        EXPECT_EQ(first("p = " + kind + "\n"),
+            "\"" + kind
+                + "\" is a kind of port, which sits on an element's edge: declare it in that "
+                  "element's body, as `api = component { p = "
+                + kind + " }`");
+        EXPECT_EQ(first("a = process { p = " + kind + " { q = process } }\n"),
+            "A port holds nothing: declare what is in its braces beside it");
+    }
+}
+
+TEST(UmlKinds, AKeyThatPlacesAShapesLabelWarnsOnAPort)
+{
+    const auto said = [](const std::string& blocks) {
+        std::vector<std::string> out;
+        for (const auto& d :
+            dsl::parse("import \"uml\"\nkind mine = uml:inputpin { }\nmodel {\n"
+                       "  a = uml:action { p = uml:inputpin\n q = port\n m = mine }\n}\n"
+                + blocks)
+                .diagnostics) {
+            out.push_back(d.message);
+        }
+        return out;
+    };
+    const auto warns = [](const std::string& name, const std::string& key) {
+        return std::vector<std::string> { "\"" + name + "\" is a port, so its name does not go by "
+            + key + ": it is beside the port, or inside its owner with `labelAt inside`" };
+    };
+    EXPECT_EQ(said("style uml:inputpin { verticalLabelPosition top }\n"),
+        warns("uml:inputpin", "verticalLabelPosition"));
+    EXPECT_EQ(said("style a.p { labelPosition left }\n"), warns("a.p", "labelPosition"));
+    EXPECT_EQ(said("style a.q { labelPosition left }\n"), warns("a.q", "labelPosition"));
+    EXPECT_EQ(said("style mine { labelPosition left }\n"), warns("mine", "labelPosition"));
+    // One drawn as another shape keeps a port's size and its name beside it; an action is no port.
+    EXPECT_EQ(said("style a.q {\n shape ellipse\n verticalLabelPosition top\n}\n"),
+        warns("a.q", "verticalLabelPosition"));
+    EXPECT_EQ(said("style a { verticalLabelPosition top }\n").size(), 0U);
+    for (const std::string key : { "align left", "verticalAlign top", "spacingLeft 20" }) {
+        EXPECT_EQ(said("style a.p { " + key + " }\n"), warns("a.p", key.substr(0, key.find(' '))));
+    }
+    EXPECT_EQ(said("theme t { style uml:inputpin { labelPosition left } }\n"),
+        warns("uml:inputpin", "labelPosition"));
+    EXPECT_EQ(said("style port { labelPosition left }\n"),
+        (std::vector<std::string> { "A port's name does not go by labelPosition: it is beside the "
+                                    "port, or inside its owner with `labelAt inside`" }));
+    // Nor does a kind's block place the label of a port it, or a block of its own, gives a shape.
+    const std::vector<std::string> port_warning { "A port's name does not go by labelPosition: it "
+                                                  "is beside the port, or inside its owner with "
+                                                  "`labelAt inside`" };
+    EXPECT_EQ(said("style port {\n shape ellipse\n labelPosition left\n}\n"), port_warning);
+    EXPECT_EQ(
+        said("style port { labelPosition left }\nstyle a.q { shape ellipse }\n"), port_warning);
 }
 
 TEST(UmlKinds, KeywordDependenciesWriteTheirKeywordThenTheirClassifiers)
 {
-    std::string svg = svg_of(R"(use "uml@^1" as uml
+    std::string svg = svg_of(R"(import "uml" as uml
 model {
   a = uml:package "A"
   b = uml:package "B"
@@ -380,7 +485,7 @@ model {
 
 TEST(UmlKinds, LayoutMakesRoomForAKeyword)
 {
-    Model model = test::parsed_model(R"(use "uml@^1" as uml
+    Model model = test::parsed_model(R"(import "uml" as uml
 model {
   c = uml:usecase "C"
   d = uml:usecase "D"
@@ -396,7 +501,7 @@ model {
 
 TEST(UmlKinds, LayoutMakesRoomForTheKeywordOfALineOnALine)
 {
-    Model model = test::parsed_model(R"(use "uml@^1" as uml
+    Model model = test::parsed_model(R"(import "uml" as uml
 model {
   c = uml:usecase "C"
   d = uml:usecase "D"
@@ -425,7 +530,7 @@ model {
 
 TEST(UmlKinds, AnInterruptingEdgeHasALightningBolt)
 {
-    std::string svg = svg_of(R"(use "uml@^1" as uml
+    std::string svg = svg_of(R"(import "uml" as uml
 model {
   a = uml:action "A"
   b = uml:flowfinal
@@ -445,7 +550,7 @@ model {
 
 TEST(UmlKinds, AClassifierThatAKindSaysIsTheOldSpelling)
 {
-    auto r = dsl::parse(R"(use "uml@^1" as u
+    auto r = dsl::parse(R"(import "uml" as u
 model {
   colour = u:class "Colour" classifier "enumeration"
   money = u:class "Money" classifier "entity"
@@ -469,7 +574,7 @@ model {
 
 TEST(UmlKinds, AKindDeclaredOnAUmlKindIsCheckedAsItsRoot)
 {
-    auto r = dsl::parse(R"(use "uml@^1" as uml
+    auto r = dsl::parse(R"(import "uml" as uml
 kind phone = uml:node { }
 kind dev = uml:device { }
 kind uses = uml:depends { }
@@ -503,7 +608,7 @@ TEST(UmlKinds, AClassifierOnAKindOfAnUnusedLibraryIsLeftToTheUnknownKindWarning)
 
 TEST(UmlKinds, AnEmptyPartitionHasItsNameInItsHeader)
 {
-    std::string svg = test::render_with_libraries(test::parsed_model(R"(use "uml@^1" as uml
+    std::string svg = test::render_with_libraries(test::parsed_model(R"(import "uml" as uml
 model {
   lane = uml:partition "Warehouse"
 }
@@ -520,7 +625,7 @@ view v {
 
 TEST(UmlKinds, SignalActionsKeepTheirTextOffThePointAndTheNotch)
 {
-    std::string svg = test::render_with_libraries(test::parsed_model(R"(use "uml@^1" as uml
+    std::string svg = test::render_with_libraries(test::parsed_model(R"(import "uml" as uml
 model {
   send = uml:sendsignal "S"
   wait = uml:acceptevent "W"
@@ -542,7 +647,7 @@ view v {
 
 // ── Provided and required interfaces: a ball, a socket, a ball in a socket ──
 
-constexpr const char* kAssembly = R"dd(use "uml@^1" as uml
+constexpr const char* kAssembly = R"dd(import "uml" as uml
 
 model {
   shop = component "Shop" {
@@ -594,7 +699,7 @@ TEST(UmlInterfaces, TheBallInASocketComesBetweenItsTwoEnds)
 
 TEST(UmlInterfaces, ASocketAloneWhenOnlyRequired)
 {
-    const std::string svg = svg_of(R"dd(use "uml@^1" as uml
+    const std::string svg = svg_of(R"dd(import "uml" as uml
 
 model {
   shop = component "Shop"
@@ -610,7 +715,7 @@ model {
 
 TEST(UmlInterfaces, AnInterfaceDrawnAsABoxIsRealized)
 {
-    const std::string svg = svg_of(R"dd(use "uml@^1" as uml
+    const std::string svg = svg_of(R"dd(import "uml" as uml
 
 model {
   billing = component "Billing"
@@ -627,7 +732,7 @@ model {
 
 TEST(UmlInterfaces, ALineThatProvidesOrRequiresEndsAtAnInterface)
 {
-    const auto r = dsl::parse(R"dd(use "uml@^1" as uml
+    const auto r = dsl::parse(R"dd(import "uml" as uml
 
 kind api = uml:interface {}
 kind offers = uml:provides {}
@@ -657,7 +762,7 @@ model {
 TEST(UmlInterfaces, RequirersFromOneSideShareASocket)
 {
     // Two requirers under the ball share one socket; one above it has its own.
-    const std::string svg = test::render_with_libraries(test::parsed_model(R"dd(use "uml@^1" as uml
+    const std::string svg = test::render_with_libraries(test::parsed_model(R"dd(import "uml" as uml
 
 model {
   billing = component "Billing"
@@ -708,7 +813,7 @@ TEST(UmlInterfaces, ALineToABoxIsLaidOutAsWritten)
 {
     // Only a line to a ball or a socket is laid out from the interface: a box is ranked as the line
     // runs.
-    const Geometry g = test::layout_with_libraries(test::parsed_model(R"dd(use "uml@^1" as uml
+    const Geometry g = test::layout_with_libraries(test::parsed_model(R"dd(import "uml" as uml
 
 model {
   shop = component "Shop"
@@ -733,7 +838,7 @@ view main {
 
 TEST(UmlInterfaces, ADeclaredKindsKeysGoOverTheInterfacesLook)
 {
-    const std::string svg = svg_of(R"dd(use "uml@^1" as uml
+    const std::string svg = svg_of(R"dd(import "uml" as uml
 
 kind uses = uml:requires { dashed true }
 

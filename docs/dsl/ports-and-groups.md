@@ -20,11 +20,14 @@ style api.http { side north }
 - `api.http` names the port as it names any child: as a line's end, in a selector, a style block
   or a hint. Being an element, a port has the clauses an element has (a `classifier` for its type,
   tags, a description). A port outside an element, or with children of its own, is an error.
-- It is drawn as a small square across its owner's edge, with its name outside, beside it. A port
+- It is drawn as a small square across its owner's edge, with its name outside, beside it, or
+  inside its owner next to the port with `labelAt inside` in a style block
+  (`style api.http { labelAt inside }`; `outside` is the default), where an owner whose size is
+  not written grows to make room for the name (measured in the theme's default type size). A port
   labelled `""` draws no text beside it, as UML allows an unnamed port. Its
-  owner stays a box: ports do not make it a container. A view that draws the owner draws its
-  ports too, unless it excludes them (`exclude api.http`, or `exclude port` for all of them); a
-  view that names a port (`include api.http`, `include port`) draws its owner with it. A port
+  owner stays a box: ports do not make it a [container](containers.md). A view that draws the
+  owner draws its ports too, unless it excludes them (`exclude api.http`, or `exclude port` for
+  all of them); a view that names a port (`include api.http`, `include port`) draws its owner with it. A port
   whose owner the view excludes, or draws only as a neighbour's outline, is left out, and a line
   to it goes to an element the view does draw, as for any child. In a sequence a port is a
   lifeline only when a step names it; named in the view alone, it stands for its owner's.
@@ -43,11 +46,37 @@ style api.http { side north }
   boxes, not ports. Ports on one side are kept apart. A port with more lines than it holds 2 px
   apart grows along its side, unless its size is written (`size`, or `pin … at … size`) (see
   [Freeform diagrams](freeform.md)).
-- A kind built on `port` makes ports too: `kind socket = port { … }`, or a library's kind built
-  on it.
+- A kind built on `port` makes ports too: `kind socket = port { … }` (whose look may say
+  `labelAt inside` for all its ports), or a library's kind built
+  on it. The `uml` library's pins (`uml:inputpin`, `uml:outputpin`) and `uml:entrypoint` and
+  `uml:exitpoint` are such kinds, so an action with pins stays the box it is:
+
+  ```
+  import "uml"
+
+  model {
+    ship = uml:action "Ship order" {
+      order = uml:inputpin "order"
+      parcel = uml:outputpin "parcel"
+    }
+  }
+  ```
+
+  Each keeps the symbol its kind gives it (a pin's box, an entry point's circle), with its name
+  where a port's goes. A port the document gives another `shape` (in a style block, or in a kind
+  built on `port`) is drawn as that shape at the port's size, or its kind's, with its name where a
+  port's goes too: the shape changes how the port looks, not how large it is, and a view's
+  `size api.http 20, 20` is how to make it larger. (A library's kind built on `port` without a
+  size holds its name, as [libraries](../libraries.md) say.) The keys that place a shape's label
+  (`labelPosition`, `verticalAlign`, `spacingLeft`, …) move no port's name, so in a look that names
+  a port or a kind of port they are a warning.
+
 - The `port http north` clause it replaces is an error that shows the child to write,
   `http = port`, and the style block for its side.
 - The PlantUML importer writes `port`, `portin` and `portout` inside a component as its ports.
+  The draw.io importer writes a pin or an entry or exit point as a port of the shape whose edge it
+  is drawn on; on no shape's edge, or holding a shape, it is a plain shape, with a note in the
+  import report.
 
 ### Provided and required interfaces
 
@@ -56,7 +85,7 @@ it, one that it requires as a socket (a half circle), and a ball in a socket whe
 gets the interface from another. DiaDraw draws them from the lines to a `uml:interface`:
 
 ```
-use "uml@^1" as uml
+import "uml"
 
 model {
   shop = component "Shop" {
@@ -126,15 +155,44 @@ model {
   that repeats one already there word for word, with no name and nothing on it, which goes; then
   the dragged interface goes too, unless something else still names it or it says more than its
   name (for example a description, tags, a style block, a note or hint by it, a line of another kind, or another view that includes it by name).
-  Nothing drags them apart again.
+  Nothing drags them apart again. Two that the view draws as balls (both only provided) or as
+  sockets (both only required) do not join, since that connects nothing: the drop moves the
+  interface instead. Several elements may still provide or require one interface, written in the
+  text or by dragging a line's end.
 - In the SVG the ball is the interface's, and so is a socket on its own; a socket round a ball is
   the requiring line's (class `dd-socket`, in the line's group), so clicking it picks the line.
 
+## What can contain other elements
+
+An element's body declares what the element contains, but not every element can contain others: a
+person, a decision or a task is one thing. Its kind says so, and declaring an element in the body
+of one that can't is an error, which leaves out that element and what is in its own braces:
+
+```
+model {
+  alice = person "Alice" {
+    phone = component "Phone"   // error: "alice" (person) can't contain other elements
+  }
+}
+```
+
+- `person`, `decision`, `start` and `end` can't contain other elements, nor can a library kind whose
+  manifest says so with `canContain: false` ([Kinds](../libraries.md#element-kinds) lists the ones in
+  the libraries that come with DiaDraw), nor a kind built on one of these, unless its
+  own manifest says it can. `kind buyer = person { }`
+  makes a kind that can't either.
+- A port is not contained: it sits on its owner's edge, so any element but a port can have ports,
+  a person too.
+- What goes for the body goes for `in`: an element can't be `in` one that can't contain others.
+- A line or a scenario written in the body is not an element, so it can stay there.
+- The importers write a shape drawn inside such an element beside it, in the same container and
+  at the same place on the page, and name them in a note.
+
 ## Belonging to groups: `in`
 
-Some groups cut across the tree of elements: an activity's partitions (swimlanes), an
-interruptible region, a generalization set. An element or a line names the groups it belongs to
-with `in`, and stays where it is declared:
+Some groups cut across the tree of elements: an activity's partitions (swimlanes) or an
+interruptible region. A generalization set groups lines only. An element or a line names the
+groups it belongs to with `in`, and stays where it is declared:
 
 ```
 kind partition = group { shape swimlane }
@@ -161,7 +219,9 @@ model {
   written there by a path with a `.` (`p.source`), or from the top level (`.source`; see
   [References](references-and-diagnostics.md#references)) when it is top-level or an element there
   takes every such path.
-- A group is any element but a port, and a line is never one. It cannot be the element itself,
+- An element's group is any element that can contain others
+  ([above](#what-can-contain-other-elements)), and a line's any element but a port; a line is never
+  a group. It cannot be the element itself,
   what contains it, or what it contains; naming one twice is a warning. A port is in no group
   either: it sits on its owner's edge, so `in` goes on its owner. Removing a group takes it off
   its members, and renaming it rewrites their `in`.
@@ -181,7 +241,7 @@ BPMN's lanes and groups are groups of this kind. A flow node belongs to its pool
 lane lists it, so moving it to another lane changes one clause, not its id:
 
 ```
-use "bpmn@^1" as bpmn
+import "bpmn"
 
 model {
   shop = bpmn:pool "Shop" {
@@ -256,8 +316,10 @@ model {
   a dot on each: for each instance, one of the lines holds. It takes no room in the layout, and
   its name is not drawn. An arc whose lines share no element, or that has one line, is not drawn,
   with a warning.
-- Both hold lines: an element `in` one, a line that ends on an arc, and a line `in` the set it
-  ends on get a warning. One with elements inside it is drawn as their container, with a warning.
+- Both hold lines: a line that ends on an arc and a line `in` the set it ends on get a warning.
+  An element inside or `in` an `er:category` or `er:arc`, which can't contain other elements, is
+  an error. For a kind of your own on another base that has one of these shapes, it is a warning,
+  and one with elements inside it is drawn as their container.
 - A line in a set can end on a row or a port: the stem then ends at that row's side of its table,
   or at the port. A line in a set drawn with `connector` reaches the circle by its connector at
   the end the set's lines share.

@@ -1,6 +1,6 @@
 // UML state machine: the life of an order. Transitions read "event [guard] / action"; a
 // composite state groups the states of fulfilment.
-use "uml@^1" as uml
+import "uml"
 
 model {
   initial = uml:initial
@@ -28,5 +28,5 @@ model {
 
 view lifecycle {
   include *
-  layout layered direction right
+  layout direction right
 }

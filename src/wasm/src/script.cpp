@@ -208,6 +208,10 @@ public:
     void redo() override { call("redo"); }
     bool add_element(const std::string& kind) override { return truth(call("addElement", kind)); }
     bool add_port(const std::string& element) override { return truth(call("addPort", element)); }
+    bool remove_from_view(const std::string& element) override
+    {
+        return truth(call("removeFromView", element));
+    }
     bool add_interface(const std::string& element, bool provided) override
     {
         return truth(call("addInterface", element, provided));

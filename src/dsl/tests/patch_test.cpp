@@ -81,11 +81,10 @@ TEST(UpdateSource, AddsTopLevelAndNestedElementsAtTheRightIndentation)
 
 TEST(UpdateSource, OpensABodyWhenAddingTheFirstChild)
 {
-    auto r
-        = update(op::AddElement { make_element("customer.app", "component", "App", "customer") });
+    auto r = update(op::AddElement { make_element("customer.app", "port", "App", "customer") });
     EXPECT_TRUE(r.minimal);
-    EXPECT_TRUE((has(r.source,
-        "customer = person \"Customer\" {\n    app = component \"App\"\n  }   // the buyer")));
+    EXPECT_TRUE((has(
+        r.source, "customer = person \"Customer\" {\n    app = port \"App\"\n  }   // the buyer")));
 }
 
 TEST(UpdateSource, RemovesAnElementWithItsRelationshipsAndHintsKeepingComments)
@@ -138,11 +137,26 @@ TEST(UpdateSource, WritesHintsAndLayoutIntoTheView)
         "vertically\n}"));
     r = update(op::RemoveHint { "checkout", 0 });
     EXPECT_FALSE(has(r.source, "pin db"));
+    // The defaults are not written: a layout that is all defaults takes its line away.
     r = update(op::SetLayout { "checkout", { "layered", Direction::Down, { } } });
-    EXPECT_TRUE(has(r.source, "  layout layered direction down\n"));
+    EXPECT_FALSE(has(r.source, "layout")) << r.source;
+    r = update(op::SetLayout { "checkout", { "tree", Direction::Down, 40.0 } });
+    EXPECT_TRUE(has(r.source, "  layout tree spacing 40\n")) << r.source;
     r = update(op::SetLayout { "everything", { "layered", Direction::Up, { } } });
+    // A one-line body takes a second statement on a line of its own; the default layered
+    // direction is not written.
     EXPECT_TRUE(
-        (has(r.source, "view everything { include customer shop layout layered direction up }")));
+        (has(r.source, "view everything {\n  include customer shop\n  layout direction up\n}")))
+        << r.source;
+    r = update(op::SetLayout { "everything", { "layered", Direction::Down, { } } });
+    EXPECT_TRUE((has(r.source, "view everything { include customer shop }"))) << r.source;
+    // A body over several lines whose `}` ends the last statement's line keeps its text, and the
+    // `}` moves to a line of its own.
+    r = update(op::SetLayout { "v", { "layered", Direction::Up, { } } },
+        "model {\n  a = process\n  b = process\n}\nview v {\n  include a\n  exclude b }\n");
+    EXPECT_EQ(r.source,
+        "model {\n  a = process\n  b = process\n}\nview v {\n  include a\n  exclude b\n  layout "
+        "direction up\n}\n");
 }
 
 TEST(UpdateSource, AddsAndRemovesViews)
@@ -191,16 +205,16 @@ TEST(UpdateSource, RejectsInvalidOperations)
 TEST(UpdateSource, PatchesAddingAndRemovingAUseInPlace)
 {
     const std::string src
-        = "// Libraries first.\nuse \"c4@^1\"\nuse \"aws-icons@^2.1\" as aws\n\nmodel {\n}\n";
+        = "// Libraries first.\nimport \"c4\"\nimport \"aws-icons@^2.1\" as aws\n\nmodel {\n}\n";
     auto added = update(op::UseLibrary { { "plantuml-gcp", "^1", "gcp" }, { } }, src);
     EXPECT_TRUE(added.minimal);
     EXPECT_TRUE(
-        has(added.source, "use \"aws-icons@^2.1\" as aws\nuse \"plantuml-gcp@^1\" as gcp\n"));
+        has(added.source, "import \"aws-icons@^2.1\" as aws\nimport \"plantuml-gcp@^1\" as gcp\n"));
     auto removed = update(op::UnuseLibrary { "aws" }, added.source);
     EXPECT_TRUE(removed.minimal);
     EXPECT_TRUE(removed.model.libraries->size() == 2);
-    auto first = update(op::UseLibrary { { "c4", "^1", "c4" }, { } }, "model {\n}\n");
-    EXPECT_TRUE((first.source == "use \"c4@^1\"\n\nmodel {\n}\n"));
+    auto first = update(op::UseLibrary { { "c4", "*", "c4" }, { } }, "model {\n}\n");
+    EXPECT_TRUE((first.source == "import \"c4\"\n\nmodel {\n}\n"));
 }
 
 TEST(Patch, DiffEditNeverSplitsAUTF8Character)
@@ -225,7 +239,8 @@ namespace {
 
 view v {
   include *
-  pin b below a pin c below b
+  pin b below a
+  pin c below b
 }
 
 view w { include * }
@@ -238,7 +253,7 @@ view w { include * }
 
 } // namespace
 
-TEST(UpdateSource, RemovingEveryHintOnALineTakesTheLine)
+TEST(UpdateSource, RemovingNeighbouringHintsTakesTheirLines)
 {
     auto r = update(remove_both(), kHints);
     EXPECT_TRUE(r.minimal);
@@ -251,37 +266,19 @@ namespace {
     std::string with_body(const std::string& body)
     {
         std::string source = kHints;
-        const std::string from = "  include *\n  pin b below a pin c below b\n";
+        const std::string from = "  include *\n  pin b below a\n  pin c below b\n";
         source.replace(source.find(from), from.size(), body);
         return source;
     }
 
 } // namespace
 
-TEST(UpdateSource, RemovingHintsAfterAStatementLeavesTheStatementTidy)
+TEST(UpdateSource, RemovingHintsKeepsTheLinesBetweenThem)
 {
-    auto r = update(remove_both(), with_body("  include * pin b below a pin c below b\n"));
-    EXPECT_TRUE(r.minimal);
-    EXPECT_TRUE(has(r.source, "view v {\n  include *\n}\n")) << r.source;
-}
-
-TEST(UpdateSource, RemovingHintsOnNeighbouringLinesTakesThoseLines)
-{
-    auto r = update(remove_both(), with_body("  include *\n  pin b below a\n  pin c below b\n"));
-    EXPECT_TRUE(r.minimal);
-    EXPECT_TRUE(has(r.source, "view v {\n  include *\n}\n")) << r.source;
-}
-
-TEST(UpdateSource, RemovingHintsOnTwoLinesKeepsEachLineItsOwnRest)
-{
-    // What stays on each line stays on that line, with its own comment.
-    auto r = update(
-        remove_both(), with_body("  include * pin b below a\n  pin c below b pin a below c\n"));
+    auto r = update(remove_both(),
+        with_body("  include *\n  pin b below a\n  pin c below b // gone\n  pin a below c\n"));
     EXPECT_TRUE(r.minimal);
     EXPECT_TRUE(has(r.source, "view v {\n  include *\n  pin a below c\n}\n")) << r.source;
-    r = update(remove_both(), with_body("  include * pin b below a\n  pin c below b // keep?\n"));
-    EXPECT_TRUE(r.minimal);
-    EXPECT_TRUE(has(r.source, "view v {\n  include *\n}\n")) << r.source;
 }
 
 TEST(UpdateSource, HintsAppendedTogetherKeepTheirOrder)
@@ -295,7 +292,7 @@ TEST(UpdateSource, HintsAppendedTogetherKeepTheirOrder)
         kHints);
     EXPECT_TRUE(r.minimal);
     EXPECT_TRUE(
-        has(r.source, "  pin b below a pin c below b\n  pin a at 1, 0\n  pin b at 2, 0\n}\n"))
+        has(r.source, "  pin b below a\n  pin c below b\n  pin a at 1, 0\n  pin b at 2, 0\n}\n"))
         << r.source;
     EXPECT_TRUE(has(r.source, "view w {\n  include *\n  pin a at 3, 0\n  pin c at 4, 0\n}\n"))
         << r.source;

@@ -84,7 +84,14 @@ describe('<dd-storage>', () => {
     expect(el.querySelector<HTMLElement>('.library-empty')!.hidden).toBe(false);
     const tiles = el.querySelectorAll<HTMLButtonElement>('.tiles button');
     expect(tiles).toHaveLength(5);
-    expect(tiles[4]!.value).toBe('url');
+    expect([...tiles].map((t) => t.value)).toEqual([
+      'browser',
+      'device',
+      'gdrive',
+      'onedrive',
+      'url',
+    ]);
+    expect(tiles[1]!.textContent!.trim()).toBe('This computer');
     expect(el.querySelector('form.address')).toBeNull();
     tiles[4]!.click();
     await flush(el);

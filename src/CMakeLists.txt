@@ -15,15 +15,3 @@ add_subdirectory(render)
 if(NOT EMSCRIPTEN)
   add_subdirectory(host "${CMAKE_BINARY_DIR}/host")
 endif()
-
-if(DIADRAW_BUILD_WINUI AND WIN32 AND MSVC)
-  add_subdirectory(apps/winui "${CMAKE_BINARY_DIR}/apps/winui")
-endif()
-
-if(DIADRAW_BUILD_GTK AND NOT EMSCRIPTEN)
-  add_subdirectory(apps/gtk "${CMAKE_BINARY_DIR}/apps/gtk")
-endif()
-
-if(DIADRAW_BUILD_MACOS AND APPLE AND NOT EMSCRIPTEN)
-  add_subdirectory(apps/macos "${CMAKE_BINARY_DIR}/apps/macos")
-endif()

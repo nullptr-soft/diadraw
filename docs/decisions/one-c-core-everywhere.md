@@ -1,5 +1,9 @@
 # One C++ core everywhere
 
+(Note, December 2026: the native shells are retired for the desktop app ([the desktop app
+decision](the-desktop-app-is-the-web-app-in-tauri.md)). The core now runs directly in the CLI, the C
+ABI and the Python and Node bindings, and everywhere else through the WebAssembly module.)
+
 - **The TypeScript engine is gone.** Every host runs the C++ core: native shells and the CLI
   directly, JavaScript hosts (the web app, VS Code, the Tauri app) through one WebAssembly module,
   `@diadraw/wasm`. JavaScript keeps only glue: the typed wrapper, Node's file system and LSP

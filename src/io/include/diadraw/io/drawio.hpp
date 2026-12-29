@@ -44,13 +44,14 @@ struct DrawioOptions {
     /// and its compressed pages together. Pages past it are dropped with a message; a file that
     /// passes it alone imports nothing and says why.
     std::size_t max_inflated = kMaxInflatedSize;
-    /// Keep the `drawio.*` properties the export reads back (draw.io's own style string, HTML
-    /// label, layer, anchors and the like). Off, every item keeps only `drawio.id`, the marker
-    /// that it is drawn with draw.io's look (keeps_inline_look); the cell's own data stays.
+    /// Keep the draw.io properties (`drawio.id`, `drawio.style`…) the export reads back (the cell's
+    /// id, draw.io's own style string, HTML label, layer, anchors and the like). Off, every one
+    /// goes; the cell's own data stays. Its look is the drawio theme's either way; only a C4
+    /// palette cell's type line still reads `drawio.style` (io::from_c4_palette).
     bool keep_properties = true;
 };
 
-/// Takes the `drawio.*` properties other than `drawio.id` off every element and line.
+/// Takes the `drawio.*` properties off every element and line.
 void drop_drawio_properties(Model& model);
 
 /// The draw.io XML in a file of any supported form (plain, compressed, `.drawio.svg`,
@@ -75,9 +76,9 @@ Result<std::string> inflate_page(
 std::string html_to_text(std::string_view html);
 
 /// draw.io's fontStyle bits (bold 1, italic 2, underline 4, strike-through 8) of each line
-/// html_to_text gives for `html`: `base` (the cell's fontStyle) with the bits of the <b>/<strong>,
-/// <i>/<em>, <u> and <s>/<strike>/<del> elements around all of the line's text. Empty when the
-/// lines cannot be matched up.
+/// html_to_text gives for `html`: `base` (the cell's fontStyle) with the bits of the
+/// `<b>`/`<strong>`, `<i>`/`<em>`, `<u>` and `<s>`/`<strike>`/`<del>` elements around all of the
+/// line's text. Empty when the lines cannot be matched up.
 std::vector<int> html_line_font_styles(std::string_view html, int base);
 
 /// A run of `count` code points of a label in the fontStyle bits `bits`.
@@ -134,6 +135,12 @@ struct DrawioPage {
     /// A view of a scenario (Geometry::sequence): its lifelines, bars, messages, destructions,
     /// frames, notes and refs, written as draw.io draws a UML sequence diagram.
     std::optional<SequenceGeometry> sequence = { };
+    /// Where the view's notes, texts and boxes landed (Geometry::decorations), written as draw.io
+    /// cells: a box behind the elements, a note (with its dashed line to the element it is
+    /// attached to) and a text above them. A legend is left out, since draw.io has no shape that
+    /// lists what a page draws. A scenario's view (with `sequence`) is written without them, since
+    /// the import would no longer read it back as the scenario.
+    std::vector<DecorationGeometry> decorations = { };
 };
 
 /// Exports views as a draw.io file, one page per view (a port of drawio-export.ts). Elements and

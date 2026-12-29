@@ -183,11 +183,11 @@ std::optional<LayoutHint> hint_for_drop(const Geometry& geometry, const ElementI
     return PinHint { id, placement, nearest.id };
 }
 
-AdornmentMove adornment_move(
-    const Model& model, const Geometry& geometry, const ElementId& id, Point to)
+AdornmentMove adornment_move(const Model& model, const NamedLooks& looks, const Geometry& geometry,
+    const ElementId& id, Point to)
 {
     const Element* e = model.elements.find(id);
-    std::optional<Anchor> anchor = e ? anchor_of(*e) : std::nullopt;
+    std::optional<Anchor> anchor = e ? anchor_of(*e, looks) : std::nullopt;
     const Box* parent = anchor ? geometry.nodes.find(*e->parent) : nullptr;
     if (!parent || !geometry.nodes.contains(id)) {
         return { };
@@ -199,10 +199,24 @@ AdornmentMove adornment_move(
         || (std::fabs(dx - anchor->offset.x) < 0.5 && std::fabs(dy - anchor->offset.y) < 0.5)) {
         return { true, std::nullopt };
     }
-    Element changed = *e;
-    changed.style->set(
-        "anchorOffset", js_number_string(js_round(dx)) + "," + js_number_string(js_round(dy)));
-    return { true, Operation { op::UpdateElement { std::move(changed) } } };
+    const std::string offset
+        = js_number_string(js_round(dx)) + "," + js_number_string(js_round(dy));
+    if (e->style && e->style->find("anchor")) { // a model made without a text
+        Element changed = *e;
+        changed.style->set("anchorOffset", offset);
+        return { true, Operation { op::UpdateElement { std::move(changed) } } };
+    }
+    // Written in the block that says the offset, or else in the one that says the anchor.
+    std::optional<std::size_t> block = looks.block(*e, "anchorOffset");
+    if (!block) {
+        block = looks.block(*e, "anchor");
+    }
+    if (!block) {
+        return { true, std::nullopt };
+    }
+    StyleRule changed = model.styles[*block];
+    changed.style.set("anchorOffset", offset);
+    return { true, Operation { op::UpdateStyleRule { *block, std::move(changed) } } };
 }
 
 ViewEdit::ViewEdit(const Model& model, std::string_view view_id)
@@ -226,8 +240,8 @@ Result<std::optional<Operation>> ViewEdit::move_decoration(std::size_t index, Po
     if (!std::isfinite(at.x) || !std::isfinite(at.y)) {
         return fail("A decoration cannot move to a point that is not finite");
     }
-    if (!d.around.empty()) {
-        return std::optional<Operation> { };
+    if (!d.around.empty() || d.kind == DecorationKind::Arrow) {
+        return std::optional<Operation> { }; // drawn where what it is placed by is
     }
     Decoration moved = d;
     moved.at = Point { js_round(at.x), js_round(at.y) };
@@ -238,6 +252,151 @@ Result<std::optional<Operation>> ViewEdit::move_decoration(std::size_t index, Po
     }
     return std::optional<Operation> { op::ReplaceDecoration {
         view_->id, index, std::move(moved) } };
+}
+
+namespace {
+
+    /// A name for an unnamed decoration of `view` that is to be an arrow's end: its word and a
+    /// number (`note1`, `text2`), taken by no decoration of the view and no element, whose ids
+    /// share the view's names.
+    std::string fresh_decoration_name(
+        const Model& model, const std::vector<Decoration>& decorations, DecorationKind kind)
+    {
+        const std::string word(decoration_word(kind));
+        auto taken = [&](const std::string& name) {
+            if (std::any_of(decorations.begin(), decorations.end(),
+                    [&](const Decoration& d) { return d.name == name; })) {
+                return true;
+            }
+            // An element named so anywhere, at the top level or inside another (`shop.note1`),
+            // which a view of its parent would read the name as.
+            for (const Element& e : model.elements) {
+                const std::string& id = e.id;
+                const auto dot = id.rfind('.');
+                if (std::string_view(id).substr(dot == std::string::npos ? 0 : dot + 1) == name) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (std::size_t n = 1;; ++n) {
+            std::string name = word + std::to_string(n);
+            if (!taken(name)) {
+                return name;
+            }
+        }
+    }
+
+    /// `target` as an arrow's end in `view`: an element, or a decoration by its name, which an
+    /// unnamed one is given first (a ReplaceDecoration in `steps`; `named` keeps the names given
+    /// so far, so that both ends of one arrow are not given the same).
+    Result<DecorationEnd> arrow_end(const Model& model, const View& view, const ArrowTarget& target,
+        std::vector<Operation>& steps, std::vector<Decoration>& named)
+    {
+        if (!target.decoration) {
+            if (!model.elements.contains(target.element)) {
+                return fail("Element \"", target.element, "\" not found");
+            }
+            return DecorationEnd { target.element, false };
+        }
+        const std::size_t index = *target.decoration;
+        if (index >= named.size()) {
+            return fail("The view has no decoration ", std::to_string(index));
+        }
+        Decoration& d = named[index];
+        if (d.kind == DecorationKind::Arrow) {
+            return fail("An arrow ends at a note, text, box or legend, not at another arrow");
+        }
+        if (!d.name) {
+            d.name = fresh_decoration_name(model, named, d.kind);
+            steps.emplace_back(op::ReplaceDecoration { view.id, index, d });
+        }
+        return DecorationEnd { *d.name, true };
+    }
+
+    Result<std::pair<DecorationEnd, DecorationEnd>> arrow_ends(
+        const DecorationEnd& from, const DecorationEnd& to)
+    {
+        if (!from.decoration && !to.decoration) {
+            return fail("An arrow ends at a note, text, box or legend: between two elements, add a "
+                        "relationship");
+        }
+        if (from == to) {
+            return fail("An arrow joins two different things");
+        }
+        return std::pair { from, to };
+    }
+
+    Operation one_or_batch(std::vector<Operation> steps)
+    {
+        if (steps.size() == 1) {
+            return std::move(steps.front());
+        }
+        return op::Batch { std::move(steps) };
+    }
+
+} // namespace
+
+Result<Operation> ViewEdit::draw_arrow(const ArrowTarget& from, const ArrowTarget& to) const
+{
+    if (!view_) {
+        return missing();
+    }
+    const Model& model = model_;
+    const View* view = view_;
+    std::vector<Operation> steps;
+    std::vector<Decoration> named = view->decorations;
+    auto start = arrow_end(model, *view, from, steps, named);
+    if (!start) {
+        return start.error();
+    }
+    auto end = arrow_end(model, *view, to, steps, named);
+    if (!end) {
+        return end.error();
+    }
+    auto ends = arrow_ends(*start, *end);
+    if (!ends) {
+        return ends.error();
+    }
+    Decoration arrow { .kind = DecorationKind::Arrow };
+    arrow.from = std::move(ends->first);
+    arrow.to = std::move(ends->second);
+    steps.emplace_back(op::AddDecoration { view->id, std::move(arrow), std::nullopt });
+    return one_or_batch(std::move(steps));
+}
+
+Result<std::optional<Operation>> ViewEdit::reconnect_arrow(
+    std::size_t index, End end, const ArrowTarget& onto) const
+{
+    if (!view_) {
+        return missing();
+    }
+    const Model& model = model_;
+    const View* view = view_;
+    if (index >= view->decorations.size()
+        || view->decorations[index].kind != DecorationKind::Arrow) {
+        return fail("The view has no arrow ", std::to_string(index));
+    }
+    std::vector<Operation> steps;
+    std::vector<Decoration> named = view->decorations;
+    auto moved = arrow_end(model, *view, onto, steps, named);
+    if (!moved) {
+        return moved.error();
+    }
+    Decoration arrow = view->decorations[index];
+    if (!arrow.from || !arrow.to) {
+        return fail("The arrow ", std::to_string(index), " has no ends");
+    }
+    (end == End::Source ? arrow.from : arrow.to) = *moved;
+    if (arrow == view->decorations[index]) {
+        return std::optional<Operation> { };
+    }
+    auto ends = arrow_ends(*arrow.from, *arrow.to);
+    if (!ends) {
+        return ends.error();
+    }
+    steps.emplace_back(op::ReplaceDecoration { view->id, index, std::move(arrow) });
+    return std::optional<Operation> { one_or_batch(std::move(steps)) };
 }
 
 namespace {
@@ -541,10 +700,11 @@ Result<std::optional<Operation>> ViewEdit::move(
     std::map<std::string_view, std::vector<std::string_view>, std::less<>> children;
     // Adornments ride on their parents and do not count: they neither make nor size a container.
     // Nor do ports, which sit on their owner's edge and follow it.
+    const NamedLooks looks(model_.styles);
     if (fixed) {
         const KindBaseResolver library = library::builtin_kind_bases(model_.libraries);
         for (const auto& e : model_.elements) {
-            if (e.parent && !anchor_of(e) && geometry.nodes.contains(e.id)
+            if (e.parent && !anchor_of(e, looks) && geometry.nodes.contains(e.id)
                 && geometry.nodes.contains(*e.parent)
                 && !is_port_kind(model_.kinds, e.kind, library)) {
                 children[*e.parent].push_back(e.id);
@@ -560,8 +720,8 @@ Result<std::optional<Operation>> ViewEdit::move(
         if (fixed) {
             // An adornment rides on its parent: moved with it, it needs nothing; moved alone, it
             // keeps its parent and its spot on it, offset to where it was dropped.
-            AdornmentMove adorned
-                = adornment_move(model_, geometry, id, { box->x + offset.x, box->y + offset.y });
+            AdornmentMove adorned = adornment_move(
+                model_, looks, geometry, id, { box->x + offset.x, box->y + offset.y });
             if (adorned.adornment) {
                 // An adornment exists and has a drawn parent.
                 const Element* e = model_.elements.find(id);
@@ -725,9 +885,10 @@ Result<std::optional<Operation>> ViewEdit::fit(
         if (!resolved) {
             return resolved.error();
         }
+        const NamedLooks looks(resolved->styles);
         // An adornment or a port does not make its parent a container.
         for (const auto& e : resolved->elements) {
-            if (e.parent && !anchor_of(e) && !resolved->is_port(e.id)
+            if (e.parent && !anchor_of(e, looks) && !resolved->is_port(e.id)
                 && fitted.contains(*e.parent)) {
                 containers.insert(*e.parent);
             }

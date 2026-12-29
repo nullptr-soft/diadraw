@@ -31,6 +31,7 @@ import { readCheckNotation, writeCheckNotation } from './check-settings';
 import { completion, type CompletionDriver } from './completion';
 import { diadraw } from './language';
 import { changedRanges, type Range, setFlash, setLinked, sourceMarks } from './source-marks';
+import { tabKey } from './tab-key';
 
 /**
  * The selection, distinct from the other places its word appears: the selection (a declaration
@@ -225,6 +226,8 @@ export class TextPane extends HTMLElement {
   #hoverSent: number | undefined;
   /** Light (CodeMirror's own colours) or dark (`DARK`); see `dark`. */
   #colours = new Compartment();
+  /** Tab's indentation level, the indent size Format uses. */
+  #tab = new Compartment();
   #dark = false;
 
   /** Supplies diagnostics for the current text; set by the app before `load`. */
@@ -286,7 +289,10 @@ export class TextPane extends HTMLElement {
         ),
     );
     indent.value = String(chosen);
-    indent.addEventListener('change', () => writeIndentSize(Number(indent.value)));
+    indent.addEventListener('change', () => {
+      writeIndentSize(Number(indent.value));
+      this.#view?.dispatch({ effects: this.#tab.reconfigure(tabKey(this.indentSize)) });
+    });
     const wrap = root.querySelector<HTMLSelectElement>('[data-role="wrap"]')!;
     wrap.append(
       ...WRAP_CHOICES.map((c) =>
@@ -569,6 +575,7 @@ export class TextPane extends HTMLElement {
           MARKS,
           sourceMarks,
           this.#colours.of(this.#dark ? DARK : []),
+          this.#tab.of(tabKey(this.indentSize)),
           EditorView.contentAttributes.of({ id: TEXT_PANE_ID }),
           diadraw(
             (t) => {

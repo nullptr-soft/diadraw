@@ -59,6 +59,13 @@ TEST(Json, PrintsNumbersAsJavaScriptDoes)
     EXPECT_EQ(js_number_string(1e-7), "1e-7");
     EXPECT_EQ(js_number_string(123456789012345680000.0), "123456789012345680000");
     EXPECT_EQ(js_number_string(-1.5e300), "-1.5e+300");
+    // Whole numbers, on both sides of 2^53, where doubles stop holding every one.
+    EXPECT_EQ(js_number_string(-0.0), "0");
+    EXPECT_EQ(js_number_string(-1), "-1");
+    EXPECT_EQ(js_number_string(1200), "1200");
+    EXPECT_EQ(js_number_string(-9007199254740991.0), "-9007199254740991");
+    EXPECT_EQ(js_number_string(9007199254740992.0), "9007199254740992");
+    EXPECT_EQ(js_number_string(9007199254740994.0), "9007199254740994");
     EXPECT_EQ(js_number_string(std::nan("")), "NaN");
     EXPECT_EQ(js_round(-2.5), -2);
     EXPECT_EQ(js_round(2.5), 3);
@@ -191,6 +198,8 @@ TEST(ModelJSON, EveryOperationSurvivesARoundTrip)
         op::RenameView { "v", "w" },
         op::ReplaceView { make_view("v", "a") },
         op::SetLayout { "v", { "layered", Direction::Up, { } } },
+        op::SetSelectors { "v", { "**", "a", "kind:db tag:x" }, { "tag:y" } },
+        op::SetSelectors { "v", { }, { } },
         op::AddHint { "v", OrderHint { { "a" } }, 2 },
         op::AddHint { "v", OrderHint { { "a" } }, { } },
         op::RemoveHint { "v", 0 },

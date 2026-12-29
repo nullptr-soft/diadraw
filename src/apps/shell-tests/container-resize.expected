@@ -1,0 +1,18 @@
+ok   resize shop 60 40
+--- text
+model {
+  user = person "Customer"
+  shop = system "Shop" {
+    web = container "Web app"
+    api = container "API"
+    web -> api "calls"
+  }
+  user -> shop.web "browses"
+}
+
+view main {
+  include *
+  size shop 220, 276
+}
+--- status
+

@@ -29,9 +29,7 @@ describe('writtenPoints', () => {
   });
 });
 
-// The same cases as the shared C++ canvas's tests (src/canvas/tests/canvas_test.cpp), so the web
-// canvas writes what the native shells write. One difference: the web grid is dots, not lines
-// (see gridDots in canvas-geometry.ts).
+// The web grid is dots, not lines (see gridDots in canvas-geometry.ts).
 
 const a = { x: 0, y: 0, width: 100, height: 50 };
 const rounded = (b: { x: number; y: number; width: number; height: number }) =>
@@ -122,7 +120,7 @@ describe('turning', () => {
   });
 });
 
-// With a grid: the C++ canvas's grid tests (CanvasTest.*Grid*, FixedCanvasTest.*Grid*).
+// With a grid.
 describe('the grid', () => {
   const fixed = { step: 10, fixed: true };
   const laidOut = { step: 10, fixed: false };
@@ -218,7 +216,6 @@ describe('ports', () => {
 });
 
 describe('moving a node between containers', () => {
-  // The view of ReparentTest in src/canvas/tests/canvas_test.cpp.
   const view = {
     algorithm: 'fixed',
     nodes: {
@@ -230,18 +227,81 @@ describe('moving a node between containers', () => {
       'edge.cdn': { x: 450, y: 60, width: 110, height: 60 },
       loose: { x: 0, y: 400, width: 66, height: 94 },
     },
+    elements: ['shop', 'shop.web', 'shop.db', 'shop.door', 'edge', 'edge.cdn', 'loose'],
     holders: ['shop', 'edge'],
     ports: { 'shop.door': 'shop' },
     parents: { 'shop.web': 'shop', 'shop.db': 'shop', 'shop.door': 'shop', 'edge.cdn': 'edge' },
     scope: null,
     attached: [],
     rowTables: {},
+    closedToDrops: ['shop.door'],
   };
   const upright = () => 0;
 
   it('goes into the container under the pointer', () => {
     expect(reparentTarget(view, 'shop.web', { x: 515, y: 170 }, upright)).toBe('edge');
-    expect(reparentTarget(view, 'loose', { x: 560, y: 110 }, upright)).toBe('edge');
+    expect(reparentTarget(view, 'loose', { x: 600, y: 170 }, upright)).toBe('edge');
+  });
+
+  it('goes into a box that holds nothing yet, the smallest under the pointer', () => {
+    expect(reparentTarget(view, 'loose', { x: 500, y: 90 }, upright)).toBe('edge.cdn');
+    expect(reparentTarget(view, 'shop.web', { x: 230, y: 90 }, upright)).toBe('shop.db');
+    expect(reparentTarget(view, 'shop.web', { x: 30, y: 420 }, upright)).toBe('loose');
+  });
+
+  it('never goes into a port, a table or its row, an attached box or a box drawn for a line', () => {
+    const more = {
+      ...view,
+      nodes: {
+        ...view.nodes,
+        orders: { x: 0, y: 600, width: 200, height: 100 },
+        'orders.id': { x: 0, y: 630, width: 200, height: 20 },
+        'shop.badge': { x: 280, y: -10, width: 30, height: 30 },
+        '~choice': { x: 800, y: 0, width: 40, height: 40 },
+      },
+      elements: [...view.elements, 'orders', 'orders.id', 'shop.badge', '~choice'],
+      parents: { ...view.parents, 'orders.id': 'orders', 'shop.badge': 'shop' },
+      attached: ['shop.badge'],
+      rowTables: { 'orders.id': 'orders' },
+    };
+    expect(reparentTarget(more, 'loose', { x: 100, y: 640 }, upright)).toBeUndefined();
+    expect(reparentTarget(more, 'loose', { x: 100, y: 680 }, upright)).toBeUndefined();
+    expect(reparentTarget(more, 'loose', { x: 295, y: 5 }, upright)).toBe('shop');
+    expect(reparentTarget(more, 'loose', { x: 820, y: 20 }, upright)).toBeUndefined();
+    expect(reparentTarget(more, 'loose', { x: 3, y: 100 }, upright)).toBe('shop');
+  });
+
+  it("never goes into an element that can't contain others, but into the container round it", () => {
+    const actors = {
+      ...view,
+      nodes: {
+        ...view.nodes,
+        alice: { x: 900, y: 300, width: 40, height: 80 },
+        'edge.bob': { x: 620, y: 60, width: 40, height: 80 },
+      },
+      elements: [...view.elements, 'alice', 'edge.bob'],
+      parents: { ...view.parents, 'edge.bob': 'edge' },
+      closedToDrops: [...view.closedToDrops, 'alice', 'edge.bob'],
+    };
+    expect(reparentTarget(actors, 'loose', { x: 910, y: 310 }, upright)).toBeUndefined();
+    expect(reparentTarget(actors, 'loose', { x: 630, y: 90 }, upright)).toBe('edge');
+  });
+
+  it("never goes into a group's frame or a connector's circle, which are no elements", () => {
+    const framed = {
+      ...view,
+      nodes: {
+        ...view.nodes,
+        'group:Backend': { x: 800, y: 300, width: 200, height: 200 },
+        'group:shop/Data': { x: 170, y: 40, width: 130, height: 90 },
+        'connector:source:loose->edge': { x: 70, y: 430, width: 30, height: 30 },
+      },
+    };
+    expect(reparentTarget(framed, 'loose', { x: 810, y: 310 }, upright)).toBeUndefined();
+    expect(reparentTarget(framed, 'loose', { x: 85, y: 445 }, upright)).toBeUndefined();
+    // Over a group's frame inside a container, it goes into the container, as beside the frame.
+    expect(reparentTarget(framed, 'loose', { x: 175, y: 45 }, upright)).toBe('shop');
+    expect(reparentTarget(framed, 'edge.cdn', { x: 810, y: 310 }, upright)).toBe('');
   });
 
   it('goes out of its container onto empty canvas, and stays inside it', () => {

@@ -42,8 +42,8 @@ names the port `http` of `api` as it names any child.
 ## Diagnostics
 
 Parsing never throws. The parser recovers from syntax errors on its own: a statement that does
-not parse is marked, and input is skipped up to the end of its block or the next line that starts
-a valid statement there, so the rest of the file still lowers. A line that starts a top-level
+not parse is marked, and input is skipped up to the end of its lines (see
+[Lines and statements](syntax.md#lines-and-statements)), so the rest of the file still lowers. A line that starts a top-level
 statement (`view v {`, `style …`) inside a block ends that block, so a missing `}` costs one
 message and the next block still parses.
 
@@ -52,36 +52,49 @@ after =, such as container, found "}"`), with skipped input quoted once and whol
 (`Unexpected text "Handles orders"`). A line gets one syntax error, for its first mistake. Habits
 from other languages get a hint: a colon before a label, `#` comments, `fill #fff` and `fill:` in
 style blocks, commas in lists, `person a "A"` for `a = person "A"`, `tech` or `technology` for `classifier`, a
-hyphen in a name, `<-` and `--` arrows, `a -> b -> c`, `a -> b` outside `model`, a view title,
+hyphen in a name, `<-` and `--` for `->`, `a -> b -> c`, `a -> b` outside `model`, a view title,
 `layout layered right`, `end`-terminated frames, a clause other than the title and `description`
 in the head of `model` (`model "Shop" tag "x" {`), a second string there
 (`model "Shop" "About" {`, which shows the `description` to write), and a look written in an element's body
-(`a = process { fill "#f00" }`), which points to a style rule.
+(`a = process { fill "#f00" }`), which points to a style rule. A line that breaks
+[the line rules](syntax.md#lines-and-statements) says which: a second statement on a line (`a line holds
+one statement: start b on a line of its own`), a line indented under a statement that does not go
+on with it, and a clause written under its statement without being indented (`a clause goes on a
+line indented under its statement`).
 
-A `shape` or `style "…"` on a declaration that is not a draw.io import is an error that names the
+A `shape` or `style "…"` on a declaration is an error that names the
 block to write instead (`style ID { shape X k v … }`, reading the string's `k=v` and CSS-like
-`k: v` parts); on a line without a name it says to name
-the line first. On a note, text or box it is an error that shows the decoration's own block
+`k: v` parts); on a line without a name it says to name the line first. A file imported from draw.io when looks were still on its declarations reports one error for all of them. On a note, text, box or arrow it is an error that shows the decoration's own block
 (`{ fontSize 18 bold true }`).
 
 Model errors come from the core operations and from reference resolution, at the offending span:
 unknown elements (with the element a name likely misspells, or how to declare it), unknown
 relationships in `route` and `connector`, duplicate ids, an element, line or scenario named after a kind, a line
-named after an element, a port outside an element or with children of its own, the removed
-`port http north` clause (the error shows the child to write and its style block), and bad
-`use` names, repeated aliases or an alias `tag` or `relationship`, and an old name of a built-in
-library's kind (the error shows the new one).
+named after an element, a port outside an element or with children of its own, an element inside (or `in`) one
+[that can't contain others](ports-and-groups.md#what-can-contain-other-elements), the removed
+`port http north` clause (the error shows the child to write and its style block), the removed
+`use` line (the error shows the `import` to write), bad library names in an `import`, repeated
+aliases or an alias `tag` or `relationship`, an `as` on a file's `import`, and an old name of a
+built-in library's kind (the error shows the new one). An `import` of a file that cannot be read
+or comes back to its own file, a name declared in two files, and an error inside an imported file are errors at the
+import's path (see [Models in several files](libraries-and-facts.md#models-in-several-files)).
+An arrow in a view (`memo -> api`) is an error when it is written with anything but `->` (`<->` shows
+`{ startArrow classic }`), when both its ends are elements (it shows the relationship to write),
+when it joins a thing to itself, and when an end names another arrow, a line, or neither a
+decoration of the view nor an element (an element the view does not draw is a warning; see [Arrows](decorations-and-connectors.md#arrows)).
 
 Warnings, for lines that would otherwise do nothing or something else than they say:
 
 - an unknown element kind (with the kind it likely means, or the kind that draws a shape used as
-  one), a library kind whose alias no `use` declares, a built-in library's kind that its library
+  one), a library kind whose alias no `import` declares, a built-in library's kind that its library
   does not have (with the closest one, or what to write for its relationship kind or its shape),
   and a `shape` that contradicts its kind;
-- a style key close to a known one, a word where a style key takes a number, `1` or `0` for an
-  on-off key in a block, a key a note, text or box does not draw, a style block for a kind
-  no element has, a port's `side` that is not `north`, `south`, `east` or `west`, and a `side` in
-  a block for an element or kind that is not a port;
+- a style key close to a known one, a colour that is neither hex nor a web colour name (with the
+  name it likely misspells, the `#` hex needs, or the name a `#` stands before), and a colour name
+  in a block not in lower case, a word where a style key takes a number, `1` or `0` for an on-off
+  key in a block, a key a note, text, box or arrow does not draw, a style block for a kind no
+  element has, a port's `side` that is not `north`, `south`, `east` or `west`, and a `side` in a
+  block for an element or kind that is not a port;
 - a clause that holds one value written twice (the last valid one wins; see
   [A clause written twice](semantics.md#a-clause-written-twice)): `description`, `shape`, `style`, `on`, `in`
   or a `prop` key on one declaration, a fact of one value, a key in one block, `layout`, `theme`,
@@ -91,12 +104,15 @@ Warnings, for lines that would otherwise do nothing or something else than they 
 - a `layout of` that moves nothing: in a view whose layout is not `layered`, for the view's own
   scope (with the `layout` line to write instead), for an element the view does not draw or
   draws nothing inside, and with a `spacing`, which is the view's;
-- a view's `notation` whose alias no `use` declares, or one its library does not have;
+- a view's `notation` whose alias no `import` declares, or one its library does not have;
+- a file imported twice by one file, and one library that two files use in two ranges;
 - a participant a sequence view excludes or its `include` does not pick, an `include` there that
   lists lifelines in another order than they are drawn (with the `order` to write), `autonumber` in a view that draws no scenario, and,
   in a view that draws its scenario on the boxes, `autonumber` (always numbered there), a
   `connector` or a `route`, and each message with an end the view does not draw;
 - a scoped view that can show nothing;
+- an element `include` names that is inside one the view's `exclude` leaves out, and a kind or a tag
+  there when everything it picks is left out and some of it only because of what it is inside;
 - a closed element with children (a predefined process) that no view draws inside (no
   `view … of` it, and no view naming a step in it), and a line between an `fc:loop` and a step
   inside it;
@@ -104,6 +120,11 @@ Warnings, for lines that would otherwise do nothing or something else than they 
   draws as connectors, a connector with an empty label or with a label that lines to other
   elements already have, a connector the view cannot draw, and one on a line that ends on a line
   (see [Connectors](decorations-and-connectors.md#connectors));
+- an arrow between decorations at an element the view does not draw, the same arrow written twice
+  or the other way round (which a `{ startArrow classic }` says once), an arrow from a note to
+  the element it is placed beside (which draws that line already), and one between a box and an
+  element it is drawn around, which has no room to be drawn
+  (see [Arrows](decorations-and-connectors.md#arrows));
 - `shape` or `description` on a relationship (ignored).
 
 On request, the notation check adds warnings for an element, a line or a shape that is not of the
@@ -129,7 +150,7 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
    a changed value is replaced where it is written, a cleared one is deleted, and a new one is
    appended after the declaration's last clause, so comments, clause order and the element's
    body stay as they were (see [the user guide](../guide/element-properties.md)). A relationship's
-   label, `classifier`, arrow, `tag` and `prop` are edited the same way, and its style is the block
+   label, `classifier`, `->` and its kind, `tag` and `prop` are edited the same way, and its style is the block
    that names it (a line without a name is named first, as above); a new name is written
    as `name = ` before the line (or deleted with it), and every `route` of the line follows: a new
    name is written as the route's, and a route by a name that goes is written by the line's
@@ -153,6 +174,9 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
    place this way (a view names a scenario inside it), the move is refused rather than printing
    the whole file (see
    [the guide](../guide/moving.md#moving-a-box-into-a-container)).
+   Imported items are not written into the file: an edit that would change one is refused,
+   naming the file that declares it (see
+   [Models in several files](libraries-and-facts.md#models-in-several-files)).
 3. **Geometric edits become hints, not coordinates.** A drag writes `pin`, `align` or `order`.
    A drag along a box's own layer writes `order` with the boxes it passed and the one it now lies
    beside; it keeps the pins along the flow and the alignments along the layer, takes the box out
@@ -161,8 +185,8 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
    [the guide](../guide/moving.md#placing-by-the-neighbours)).
    A note, text or legend, or a box placed at a point, is the exception: it is placed after the layout,
    so a drag pins it with its own `at X, Y` (see [Notes and decorations](decorations-and-connectors.md#notes-and-decorations)).
-4. **Freeform items still live in text.** Notes, text, boxes and legends are view-level items
-   (`note`, `text`, `box`, `legend`; see [Notes and decorations](decorations-and-connectors.md#notes-and-decorations)).
+4. **Freeform items still live in text.** Notes, text, boxes, legends and the arrows between them
+   are view-level items (`note`, `text`, `box`, `legend`, and `memo -> api`; see [Notes and decorations](decorations-and-connectors.md#notes-and-decorations)).
 5. **Importers, not compatibility.** PlantUML, Mermaid, Structurizr and draw.io are imported into
    the model; their syntax is not parsed natively.
 
@@ -174,6 +198,8 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
 - **A neighbouring system is not one box.** Structurizr draws a system next to a container view
   as one box. DiaDraw draws the neighbour that the line reaches, a container say, inside an
   outline of its system.
+- **`exclude` reaches inside.** `exclude shop` leaves out the shop and everything in it, so its
+  containers need no names of their own.
 - **`softwareSystem` is `system`.** The built-in kinds are `person`, `system`, `container` and
   `component`, with `database` and `queue` beside them; the [c4 library](../libraries.md) adds
   more.

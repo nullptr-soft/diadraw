@@ -4,8 +4,14 @@
  * download).
  */
 
+import type { ImportSource } from './imports';
+
 export interface FileHandle {
   readonly name: string;
+  /** In the desktop app, the file's path on disk. */
+  readonly path?: string;
+  /** Where the files its `import` lines name are read from; none where nothing beside it can be. */
+  readonly imports?: ImportSource;
   save(text: string): Promise<void>;
 
   /** Calls `onChange` with the new text when the file changes on disk; returns a stop function. */
@@ -60,6 +66,9 @@ async function tauriHandle(path: string): Promise<FileHandle> {
   const fs = await import('@tauri-apps/plugin-fs');
   return {
     name: baseName(path),
+    path,
+    // Imports are read from its folder on disk, as the native apps read them.
+    imports: { path: path.replace(/\\/g, '/'), read: (file) => fs.readTextFile(file) },
     save: (text) => fs.writeTextFile(path, text),
     async watch(onChange) {
       const stop = await fs.watch(path, async () => onChange(await fs.readTextFile(path)), {
@@ -71,24 +80,117 @@ async function tauriHandle(path: string): Promise<FileHandle> {
 }
 
 /** Asks for a file; resolves to undefined when the user cancels. */
+/**
+ * In the desktop app, lets the page read, write and watch the file at `path` again (a recent
+ * file, or the one the working copy came from: the permission does not outlast the app).
+ * Rejects when there is no such file.
+ */
+export async function allowPath(path: string): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('allow_path', { path });
+}
+
+/** In the desktop app, the save-in-place handle of the file at `path`. */
+export const pathHandle = (path: string): Promise<FileHandle> => tauriHandle(path);
+
+/** In the desktop app, reads the file at `path`, to be saved back in place and watched. */
+export async function openPath(path: string): Promise<OpenedFile> {
+  const fs = await import('@tauri-apps/plugin-fs');
+  const bytes = await fs.readFile(path);
+  return {
+    name: baseName(path),
+    text: new TextDecoder().decode(bytes),
+    bytes,
+    handle: await tauriHandle(path),
+  };
+}
+
+/**
+ * In the desktop app, the files the system asked it to open (a double-click, `open -a`, the
+ * command line) that have not been taken yet, oldest first. Each is handed over once.
+ */
+export async function takeOpenedFiles(): Promise<string[]> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return invoke<string[]>('opened_files');
+}
+
+/**
+ * Answers to the questions `ask` puts, for the test build's scripts (script-shell.ts), which give
+ * every confirmation: the desktop app's dialog is the system's, which a script cannot answer.
+ */
+export const answers: { ask?: (message: string) => Promise<boolean> } = {};
+
+/**
+ * Asks a yes-or-no question and resolves to the answer. In the desktop app `window.confirm` is
+ * the dialog plugin's, which returns a promise (always truthy) instead of the answer, so this
+ * asks through the plugin and waits.
+ */
+export async function ask(message: string): Promise<boolean> {
+  if (answers.ask) {
+    return answers.ask(message);
+  }
+  if (!isTauri()) {
+    return confirm(message);
+  }
+  const dialog = await import('@tauri-apps/plugin-dialog');
+  return dialog.ask(message, { title: 'DiaDraw', kind: 'warning' });
+}
+
+/** In the desktop app, opens a new window: with the file at `path`, else an empty diagram. */
+export async function openWindow(path?: string): Promise<void> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  await invoke('open_window', { path: path ?? null });
+}
+
+/** In the desktop app, the label of this window: `main` for the first one. */
+export async function windowLabel(): Promise<string> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  return getCurrentWindow().label;
+}
+
+/** In the desktop app, names this window. */
+export async function setWindowTitle(title: string): Promise<void> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  await getCurrentWindow().setTitle(title);
+}
+
+/**
+ * In the desktop app, asks `allow` before this window closes; it stays open on false. The window
+ * waits for the answer, so `allow` may ask the user.
+ */
+export async function onWindowClose(allow: () => Promise<boolean>): Promise<void> {
+  const { getCurrentWindow } = await import('@tauri-apps/api/window');
+  const window = getCurrentWindow();
+  await window.onCloseRequested(async (event) => {
+    // The close goes ahead unless it is prevented before this handler first awaits, so prevent
+    // it and close the window ourselves once the answer is yes.
+    event.preventDefault();
+    if (await allow()) {
+      await window.destroy();
+    }
+  });
+}
+
+/** In the desktop app, asks for a file to open and returns its path, or undefined. */
+export async function pickPath(extensions: readonly string[]): Promise<string | undefined> {
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const path = await open({
+    multiple: false,
+    filters: [{ name: 'Diagrams', extensions: extensions.map((e) => e.replace(/^\./, '')) }],
+  });
+  return typeof path === 'string' ? path : undefined;
+}
+
+/** In the desktop app, calls `onOpen` whenever the system asks it to open a file. */
+export async function onFileOpened(onOpen: () => void): Promise<void> {
+  const { listen } = await import('@tauri-apps/api/event');
+  await listen('open-file', () => onOpen());
+}
+
 export async function openFile(extensions: readonly string[]): Promise<OpenedFile | undefined> {
   if (isTauri()) {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const fs = await import('@tauri-apps/plugin-fs');
-    const path = await open({
-      multiple: false,
-      filters: [{ name: 'Diagrams', extensions: extensions.map((e) => e.replace(/^\./, '')) }],
-    });
-    if (typeof path !== 'string') {
-      return undefined;
-    }
-    const bytes = await fs.readFile(path);
-    return {
-      name: baseName(path),
-      text: new TextDecoder().decode(bytes),
-      bytes,
-      handle: await tauriHandle(path),
-    };
+    const path = await pickPath(extensions);
+    return path === undefined ? undefined : openPath(path);
   }
   const picker = fsWindow().showOpenFilePicker;
   if (picker) {

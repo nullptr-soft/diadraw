@@ -16,12 +16,16 @@ using namespace dd;
 namespace {
 
     /// The SVG of a fixed view of two boxes and a line between them labelled `label` (as the DSL
-    /// writes it), with `look` after the label.
-    std::string drawn(const std::string& label, const std::string& look = "")
+    /// writes it), drawn with the drawio theme and `look` as the keys of its tag's block, if any.
+    std::string drawn(
+        const std::string& label, const std::string& look = "", const std::string& view_theme = "")
     {
         const Model m = test::parse_clean(
-            "model {\n  a = process \"A\"\n  b = process \"B\"\n  a -> b \"" + label + "\"" + look
-            + "\n}\n\nview v {\n  include *\n  layout fixed\n  pin a at 0, 0 size 80, 40\n"
+            (look.empty() ? std::string()
+                          : "theme drawio\nstyle relationship tag \"line\" { " + look + " }\n")
+            + "model {\n  a = process \"A\"\n  b = process \"B\"\n  ab = a -> b \"" + label + "\""
+            + (look.empty() ? "" : " tag \"line\"") + "\n}\n\nview v {\n" + view_theme
+            + "  include *\n  layout fixed\n  pin a at 0, 0 size 80, 40\n"
               "  pin b at 0, 300 size 80, 40\n}\n")
                             .model;
         return test::render(m, "v");
@@ -53,20 +57,17 @@ TEST(LineLabel, DrawsEachLineOfALabelOnItsOwn)
 
 TEST(LineLabel, DrawsAnImportedLinesLabelInBlack)
 {
-    const std::string svg
-        = drawn("x", " style \"edgeStyle=orthogonalEdgeStyle\" prop \"drawio.id\" \"e\"");
+    const std::string svg = drawn("x", "edgeStyle orthogonalEdgeStyle");
     EXPECT_TRUE(test::contains(svg, "fill=\"#000000\">x</text>"));
 }
 
 TEST(LineLabel, DrawsALabelInItsFontFamilyOnABoxForItsColours)
 {
     // An imported line's family falls back on draw.io's fonts.
-    EXPECT_TRUE(
-        test::contains(drawn("x", " style \"fontFamily=Courier New\" prop \"drawio.id\" \"e\""),
-            "font-family=\"Courier New, Helvetica"));
+    EXPECT_TRUE(test::contains(
+        drawn("x", "fontFamily \"Courier New\""), "font-family=\"Courier New, Helvetica"));
     // An imported line's black label sits on draw.io's white, whatever the theme.
-    const std::string svg
-        = drawn("x", " style \"edgeStyle=orthogonalEdgeStyle\" prop \"drawio.id\" \"e\"");
+    const std::string svg = drawn("x", "edgeStyle orthogonalEdgeStyle", "  theme dark\n");
     EXPECT_TRUE(test::contains(svg, "fill=\"#ffffff\" fill-opacity=\"0.85\"")) << svg;
 }
 

@@ -5,7 +5,9 @@
 
 #include <gtest/gtest.h>
 
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "diadraw/dsl/parse.hpp"
@@ -21,29 +23,42 @@ using namespace dd;
 namespace {
 
     /// Breaks out of a double-quoted attribute, adds a handler and opens a script element. No `;`,
-    /// so it stays one value in an inline `style "k=v;k=v"`.
-    const std::string kPayload = R"dd(#f00"/><script>alert(1)</script><g onload="alert(2))dd";
+    /// so it stays one value in an inline `style "k=v;k=v"`, and no `(`, so it stays a paint.
+    const std::string kPayload = R"dd(#f00"/><script>alert`1`</script><g onload="alert`2`)dd";
     /// The payload as a DSL string literal.
-    const std::string kQuoted = R"dd("#f00\"/><script>alert(1)</script><g onload=\"alert(2)")dd";
+    const std::string kQuoted = R"dd("#f00\"/><script>alert`1`</script><g onload=\"alert`2`")dd";
 
     using dd::test::contains;
     using dd::test::render;
 
-    Model parse_ok(const std::string& text) { return dd::test::parse_clean(text).model; }
+    /// The model `text` declares. The payload is no colour, so a colour key that holds it warns
+    /// (and an inline style keeps it all the same); any other diagnostic fails the test.
+    Model parse_ok(const std::string& text)
+    {
+        auto r = dsl::parse(text);
+        for (const auto& d : r.diagnostics) {
+            if (d.severity != dsl::Severity::Warning || !d.message.starts_with("\"#f00\"")) {
+                ADD_FAILURE() << d.line << ":" << d.column << " " << d.message;
+            }
+        }
+        return r.model;
+    }
+
+    std::string replaced(std::string text, std::string_view mark, const std::string& with)
+    {
+        for (auto at = text.find(mark); at != std::string::npos;
+            at = text.find(mark, at + with.size())) {
+            text.replace(at, mark.size(), with);
+        }
+        return text;
+    }
 
     /// Replaces every `$P` in a DSL template with the payload as a string literal, and every `$I`
     /// with it escaped for the inside of one (an inline `style "k=v"`).
     std::string with_payload(std::string text)
     {
         const std::string inner = kQuoted.substr(1, kQuoted.size() - 2);
-        for (const auto& [mark, with] :
-            { std::pair { "$P", kQuoted }, std::pair { "$I", inner } }) {
-            for (auto at = text.find(mark); at != std::string::npos;
-                at = text.find(mark, at + with.size())) {
-                text.replace(at, 2, with);
-            }
-        }
-        return text;
+        return replaced(replaced(std::move(text), "$P", kQuoted), "$I", inner);
     }
 
     /// Parses `svg` and checks that it holds nothing but the markup the renderer writes: no script
@@ -77,30 +92,39 @@ namespace {
 TEST(SvgEscaping, InlineElementStyles)
 {
     // Base shapes, a person, a styled container and a sideways swimlane all draw from Paint.
-    auto model = parse_ok(with_payload(R"dd(model {
-  a = system "A" style "fill=$I;stroke=$I;fontColor=$I;dashed=1;dashPattern=$I" prop "drawio.id" "d1"
-  p = person "P" style "fill=$I;stroke=$I;fontColor=$I" prop "drawio.id" "d2"
-  c = container "C" style "fill=$I;stroke=$I;fontColor=$I;shape=swimlane" prop "drawio.id" "d3" {
-    inner = component "Inner" style "fill=$I;fontColor=$I;shape=cylinder" prop "drawio.id" "d4"
+    auto model = parse_ok(with_payload(R"dd(theme drawio
+model {
+  a = system "A" prop "drawio.id" "d1"
+  p = person "P" prop "drawio.id" "d2"
+  c = container "C" prop "drawio.id" "d3" {
+    inner = component "Inner" prop "drawio.id" "d4"
   }
-  pool = process "Pool" style "shape=swimlane;horizontal=0;fill=$I;stroke=$I;fontColor=$I" prop "drawio.id" "d5" {
+  pool = process "Pool" prop "drawio.id" "d5" {
     step = process "Step"
   }
 }
-view all { include * })dd"));
+view all { include * }
+style a { fill "$I" stroke "$I" fontColor "$I" dashed true dashPattern "$I" }
+style p { fill "$I" stroke "$I" fontColor "$I" }
+style c { fill "$I" stroke "$I" fontColor "$I" shape swimlane }
+style c.inner { fill "$I" fontColor "$I" shape cylinder }
+style pool { shape swimlane horizontal false fill "$I" stroke "$I" fontColor "$I" })dd"));
     EXPECT_GE(checked_payload_attributes(render(model, "all")), 10);
 }
 
 TEST(SvgEscaping, RelationshipStylesAndTheirEnds)
 {
-    auto model = parse_ok(with_payload(R"dd(model {
+    auto model = parse_ok(with_payload(R"dd(theme drawio
+model {
   a = system "A"
   b = system "B"
   c = system "C"
-  a -> b "calls" style "stroke=$I;fontColor=$I;dashed=1;dashPattern=$I;startArrow=diamond;endArrow=oval;double=1" prop "drawio.id" "d6"
-  b -> c "next" style "stroke=$I;endArrow=ERzeroToMany;startArrow=circlePlus;startFill=0" prop "drawio.id" "d7"
+  a_b = a -> b "calls" prop "drawio.id" "d6"
+  b_c = b -> c "next" prop "drawio.id" "d7"
 }
-view all { include * })dd"));
+view all { include * }
+style a_b { stroke "$I" fontColor "$I" dashed true dashPattern "$I" startArrow diamond endArrow oval double true }
+style b_c { stroke "$I" endArrow ERzeroToMany startArrow circlePlus startFill false })dd"));
     std::string svg = render(model, "all");
     EXPECT_GE(checked_payload_attributes(svg), 6);
     // Every end a line points at is a marker the SVG defines.
@@ -134,7 +158,7 @@ view all { include * })dd"));
 
 TEST(SvgEscaping, DeclaredThemes)
 {
-    auto model = parse_ok(with_payload(R"dd(theme evil {
+    auto model = parse_ok(with_payload(R"dd(theme evil extends drawio {
   background $P
   fontFamily $P
   boundary $P
@@ -156,7 +180,7 @@ model {
     api = container "API"
   }
   ext = system "Ext" tag "external"
-  user -> s.web "visits" style "endArrow=block;endFill=0" prop "drawio.id" "d8"
+  user_web = user -> s.web "visits" prop "drawio.id" "d8"
   s.web -> s.api "calls"
   s.api -> ext "pays"
   login = scenario {
@@ -181,7 +205,8 @@ view all {
 view seq of login {
   include user s.web s.api
   layout sequence
-})dd"));
+}
+style user_web { endArrow block endFill false })dd"));
     EXPECT_GE(checked_payload_attributes(render(model, "all")), 10);
     EXPECT_GE(checked_payload_attributes(render(model, "seq")), 8);
 }
@@ -269,18 +294,105 @@ TEST(SvgEscaping, DrawioStencils)
     // drawing.
     auto set = io::convert_stencil_set(R"dd(<shapes name="mxgraph.Evil">
     <shape name="Box" w="20" h="10"><foreground>
-      <fillcolor color="#f00&quot;/&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;g onload=&quot;alert(2)"/>
-      <strokecolor color="#f00&quot;/&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;g onload=&quot;alert(2)"/>
+      <fillcolor color="#f00&quot;/&gt;&lt;script&gt;alert`1`&lt;/script&gt;&lt;g onload=&quot;alert`2`"/>
+      <strokecolor color="#f00&quot;/&gt;&lt;script&gt;alert`1`&lt;/script&gt;&lt;g onload=&quot;alert`2`"/>
       <dashed dashed="1"/>
-      <dashpattern pattern="#f00&quot;/&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;g onload=&quot;alert(2)"/>
-      <linejoin join="#f00&quot;/&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;g onload=&quot;alert(2)"/>
-      <linecap cap="#f00&quot;/&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;g onload=&quot;alert(2)"/>
+      <dashpattern pattern="#f00&quot;/&gt;&lt;script&gt;alert`1`&lt;/script&gt;&lt;g onload=&quot;alert`2`"/>
+      <linejoin join="#f00&quot;/&gt;&lt;script&gt;alert`1`&lt;/script&gt;&lt;g onload=&quot;alert`2`"/>
+      <linecap cap="#f00&quot;/&gt;&lt;script&gt;alert`1`&lt;/script&gt;&lt;g onload=&quot;alert`2`"/>
       <rect x="0" y="0" w="20" h="10"/><fillstroke/>
     </foreground></shape>
   </shapes>)dd",
         "evil.xml");
     ASSERT_EQ(set.shapes.size(), 1u);
     EXPECT_EQ(checked_payload_attributes("<svg>" + set.shapes[0].body + "</svg>"), 5);
+}
+
+// A paint may name a picture to fetch (`url(…)`): the page that shows the SVG would ask for it.
+TEST(SvgPaints, NothingIsFetchedForAStyle)
+{
+    for (const char* paint : { "url(https://x.test/a.svg#p)", "URL('https://x.test/a')",
+             "light-dark(#fff, url(//x.test/a))", "image-set(url(//x.test/a) 1x)",
+             "u\\\\72l(//x.test/a)" }) {
+        const std::string text = R"dd(theme evil extends drawio {
+  background "$U"
+  boundary "$U"
+  labelText "$U"
+  style * { fill "$U" stroke "$U" fontColor "$U" }
+}
+theme evil
+model {
+  a = system "A" prop "drawio.id" "d1"
+  c = system "C" { inner = container "Inner" }
+  a -> c.inner "uses"
+}
+view all {
+  include *
+  legend
+  note n "Note" below a { fill "$U" stroke "$U" fontColor "$U" }
+}
+style a { fill "$U" stroke "$U" fontColor "$U" iconBackground "$U" }
+style c { shape swimlane bodyFill "$U" }
+style relationship { stroke "$U" fontColor "$U" })dd";
+        const std::string svg = render(dsl::parse(replaced(text, "$U", paint)).model, "all");
+        EXPECT_TRUE(contains(svg, "Inner") && contains(svg, "dd-legend")) << svg;
+        EXPECT_FALSE(contains(svg, "x.test")) << svg;
+    }
+}
+
+TEST(SvgPaints, NothingIsFetchedForALibrarysDrawing)
+{
+    RenderOptions options;
+    options.shapes = [](const std::string&) -> std::optional<ShapeArt> {
+        ShapeArt art;
+        art.body = R"(<rect width="9" height="9" fill="#111" stroke="#222"/>)";
+        art.fill_colors = { "#111" };
+        art.stroke_colors = { "#222" };
+        return art;
+    };
+    // An imported element's own style colours the drawing.
+    auto drawn = [&](const std::string& fill) {
+        Model model = parse_ok("model { a = system \"A\" }\nview all { include * }");
+        Style style;
+        style.set("fill", fill);
+        style.set("stroke", "light-dark(#fff, url(//x.test/a))");
+        Element box = *model.elements.find("a");
+        box.shape = "x:box";
+        box.style = std::move(style);
+        model.elements.set("a", std::move(box));
+        return render(model, "all", options);
+    };
+    EXPECT_TRUE(contains(drawn("#abcdef"), "fill=\"#abcdef\" stroke=\"#222\"")) << drawn("#abcdef");
+    EXPECT_FALSE(contains(drawn("rgb(1) url(//x.test/a)"), "x.test"));
+}
+
+TEST(SvgPaints, NothingIsFetchedForAHostsThemeOrAStencil)
+{
+    const std::string paint = "url(https://x.test/a)";
+    Theme theme = default_theme();
+    theme.background = paint;
+    theme.base.fill = paint;
+    theme.note.text = paint;
+    Style style;
+    style.set("stroke", paint);
+    const std::string line = line_sample_svg(style, 60, 20, theme);
+    EXPECT_FALSE(contains(line, "x.test")) << line;
+    RenderOptions options;
+    options.theme = &theme;
+    const auto model = parse_ok("model { a = system \"A\" }\nview all { include * }");
+    const std::string svg = render(model, "all", options);
+    EXPECT_FALSE(contains(svg, "x.test")) << svg;
+    EXPECT_TRUE(contains(svg, "fill=\"" + default_theme().background + "\"")) << svg;
+
+    const auto set = io::convert_stencil_set(R"dd(<shapes name="mxgraph.Evil">
+    <shape name="Box" w="20" h="10"><foreground>
+      <fillcolor color="url(https://x.test/a)"/><strokecolor color="url(https://x.test/a)"/>
+      <rect x="0" y="0" w="20" h="10"/><fillstroke/>
+    </foreground></shape>
+  </shapes>)dd",
+        "evil.xml");
+    ASSERT_EQ(set.shapes.size(), 1u);
+    EXPECT_FALSE(contains(set.shapes[0].body, "x.test")) << set.shapes[0].body;
 }
 
 } // namespace svg_escape_test

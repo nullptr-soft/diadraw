@@ -118,7 +118,8 @@
           { "part": "manual", "if": { "manual": "true" }, "row": true },
           { "part": "repetition", "if": { "repetition": "true" }, "row": true }
         ]
-      }
+      },
+      "canContain": false
     },
     "humantask": {
       "kind": "task",
@@ -243,7 +244,8 @@
           { "part": "required_milestone", "if": { "required": "true" }, "row": true },
           { "part": "repetition_milestone", "if": { "repetition": "true" }, "row": true }
         ]
-      }
+      },
+      "canContain": false
     },
     "eventlistener": {
       "label": "Event listener",
@@ -251,7 +253,8 @@
       "category": "Milestones and events",
       "keywords": ["event listener", "event"],
       "base": "circle",
-      "drawing": { "width": 36, "height": 36, "layers": [{ "part": "listener" }] }
+      "drawing": { "width": 36, "height": 36, "layers": [{ "part": "listener" }] },
+      "canContain": false
     },
     "timereventlistener": {
       "kind": "eventlistener",
@@ -301,7 +304,8 @@
           "description": "The sentry's condition (its if part), which must also hold"
         }
       },
-      "drawing": { "width": 20, "height": 28, "layers": [{ "part": "entry" }] }
+      "drawing": { "width": 20, "height": 28, "layers": [{ "part": "entry" }] },
+      "canContain": false
     },
     "exitcriterion": {
       "label": "Exit criterion",
@@ -317,7 +321,8 @@
           "description": "The sentry's condition (its if part), which must also hold"
         }
       },
-      "drawing": { "width": 20, "height": 28, "layers": [{ "part": "exit" }] }
+      "drawing": { "width": 20, "height": 28, "layers": [{ "part": "exit" }] },
+      "canContain": false
     },
     "annotation": {
       "label": "Text annotation",
@@ -329,7 +334,8 @@
         "height": 30,
         "labelPosition": "inside",
         "layers": [{ "part": "annotation" }]
-      }
+      },
+      "canContain": false
     }
   },
   "parts": {

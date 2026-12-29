@@ -149,19 +149,59 @@ std::optional<PortSide> port_side_of(std::string_view side)
     return std::nullopt;
 }
 
-std::optional<Anchor> anchor_of(const Element& element)
+std::optional<Anchor> anchor_of(const Element& element, const NamedLooks& looks)
 {
     // In a group, an element is laid out with the group's other members.
-    if (!element.parent || element.group || !element.style) {
+    if (!element.parent || element.group) {
         return std::nullopt;
     }
     // Fractions of the parent's box and pixels, within bounds that keep every box finite.
-    auto at = number_pair(element.style->find("anchor"), 1e3);
+    auto at = number_pair(looks.find(element, "anchor"), kMaxAnchor);
     if (!at) {
         return std::nullopt;
     }
-    return Anchor { *at,
-        number_pair(element.style->find("anchorOffset"), 1e7).value_or(Point { 0, 0 }) };
+    return Anchor {
+        *at,
+        number_pair(looks.find(element, "anchorOffset"), kMaxPlaceOffset).value_or(Point { 0, 0 })
+    };
+}
+
+std::optional<LabelAnchor> label_anchor_of(
+    const Relationship& line, const NamedLooks& looks, const Style* ruled)
+{
+    if (line.style) {
+        // A line's own style: its draw.io look, which holds what its tags' and its own blocks say
+        // already, or a model's made without a text. The wider blocks (`style relationship { align
+        // right }`) say the side where it does not, and without a spot the line's middle is it.
+        std::optional<Style> look = line.style;
+        for (const std::string_view key : { "align", "verticalAlign" }) {
+            const std::string* wider = ruled ? ruled->find(key) : nullptr;
+            if (wider && !look->find(key)) {
+                look->set(std::string(key), *wider);
+            }
+        }
+        return label_anchor_of(look);
+    }
+    std::optional<Style> said;
+    const auto put = [&said](std::string_view key, const std::string* value) {
+        if (value) {
+            if (!said) {
+                said.emplace();
+            }
+            said->set(std::string(key), *value);
+        }
+    };
+    put("labelAt", looks.find(line, "labelAt"));
+    put("labelOffset", looks.find(line, "labelOffset"));
+    // Which side of its spot the label is on: any block may say it, but it gives no spot,
+    // so a line without one (these numbers, or a block's word) has nothing to be beside.
+    const std::string* word = ruled ? ruled->find("labelAt") : nullptr;
+    const auto spot = word ? label_spot_of(*word) : std::nullopt;
+    if (ruled && (said || (spot && is_line_spot(*spot)))) {
+        put("align", ruled->find("align"));
+        put("verticalAlign", ruled->find("verticalAlign"));
+    }
+    return label_anchor_of(said);
 }
 
 std::optional<LabelAnchor> label_anchor_of(const std::optional<Style>& style)
@@ -173,6 +213,9 @@ std::optional<LabelAnchor> label_anchor_of(const std::optional<Style>& style)
     const std::string* offset = style->find("labelOffset");
     const std::string* align = style->find("align");
     const std::string* vertical = style->find("verticalAlign");
+    if (at && is_label_spot(*at)) {
+        at = nullptr; // a word: LayoutEdge::label_spot places it; the rest moves it
+    }
     if (!at && !offset && !align && !vertical) {
         return std::nullopt;
     }
@@ -180,7 +223,7 @@ std::optional<LabelAnchor> label_anchor_of(const std::optional<Style>& style)
     if (at) {
         // ALONG or ALONG,AWAY; along is clamped to the route, away kept within bounds that stay
         // finite.
-        const auto pair = number_pair(at, 1e7);
+        const auto pair = number_pair(at, kMaxPlaceOffset);
         const double along = pair ? pair->x : js_to_number(js_trim(*at));
         if (std::isfinite(along)) {
             a.along = std::clamp(along, -1.0, 1.0);
@@ -189,7 +232,7 @@ std::optional<LabelAnchor> label_anchor_of(const std::optional<Style>& style)
             a.away = pair->y;
         }
     }
-    a.offset = number_pair(offset, 1e7).value_or(Point { 0, 0 });
+    a.offset = number_pair(offset, kMaxPlaceOffset).value_or(Point { 0, 0 });
     if (align) {
         a.side.x = *align == "left" ? 0 : *align == "right" ? 1 : 0.5;
     }
@@ -229,6 +272,36 @@ Box label_at(const std::vector<Point>& points, Size size, const LabelAnchor& anc
     const double gap_y = (1 - 2 * anchor.side.y) * kSpacing;
     return { p.x + anchor.offset.x + gap_x - anchor.side.x * size.width,
         p.y + anchor.offset.y + gap_y - anchor.side.y * size.height, size.width, size.height };
+}
+
+Box label_at_spot(const std::vector<Point>& points, Size size, LabelSpot spot, LabelAnchor from)
+{
+    from.along = 0;
+    from.away = 0;
+    if (spot == LabelSpot::Middle || points.size() < 2) {
+        return label_at(points, size, from);
+    }
+    double total = 0;
+    for (std::size_t i = 1; i < points.size(); ++i) {
+        total += std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    }
+    // The end's own segment says how far the label reaches along the line from its middle.
+    const bool start = spot == LabelSpot::Start;
+    const Point& a = start ? points[0] : points[points.size() - 1];
+    const Point& b = start ? points[1] : points[points.size() - 2];
+    const double length = std::hypot(b.x - a.x, b.y - a.y);
+    const double ux = length > 0 ? std::fabs(b.x - a.x) / length : 1;
+    const double uy = length > 0 ? std::fabs(b.y - a.y) / length : 0;
+    // An end's multiplicity and role sit 14 px along it (render's end texts), an arrowhead about
+    // as far: the label starts past them.
+    constexpr double kClear = 24;
+    const double distance = kClear + (ux * size.width + uy * size.height) / 2;
+    if (!(total > 0) || distance >= total / 2) {
+        return label_at(points, size, from);
+    }
+    // label_at measures `along` from -1 (the first point) to 1 (the last), centred on the point.
+    from.along = (2 * distance / total - 1) * (start ? 1 : -1);
+    return label_at(points, size, from);
 }
 
 Box anchored_box(const Anchor& anchor, const Box& parent, Size size)
@@ -364,6 +437,23 @@ std::map<std::string, TableRow, std::less<>> table_rows(const std::vector<Elemen
     return out;
 }
 
+namespace {
+    /// A port's size: as its kind draws it, whatever shape the document gives it (a block's
+    /// `shape`, or a declared kind's), so that a shape changes how a port looks and not how large
+    /// it is. Its kind is `port` or a library kind built on it (a UML pin), which keeps the size
+    /// the library gives it, or without one is as large as its name (resolve_view's
+    /// apply_declared_kind writes a declared kind's base).
+    Size port_size(const Element& port, const Measure& measure)
+    {
+        if (!port.shape) {
+            return measure.node(port);
+        }
+        Element bare = port;
+        bare.shape.reset();
+        return measure.node(bare);
+    }
+} // namespace
+
 LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
 {
     std::set<std::string, std::less<>> visible;
@@ -420,10 +510,15 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
     }
 
     std::optional<RuleIndex> rules;
-    // Where a container's name goes, and the height of the tab it is drawn in.
+    const NamedLooks named_looks(view.styles); // where a block puts one item's label or box
+    // Where a container's name goes, the depth of the header it is drawn in at its top (a UML
+    // element's, LayoutNode::tab), the room its outline's depth takes, and the least width that
+    // holds its header.
     struct Header {
         ContainerHeader at = ContainerHeader::Top;
         double tab = 0;
+        ContainerPadding depth = { };
+        double least_width = 0;
     };
     auto header = [&](const Element& e) -> Header {
         if (!parents.count(e.id) && !groupings.count(e.id)) {
@@ -451,8 +546,34 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
                     size = n;
                 }
             }
-            return { ContainerHeader::Top,
-                std::max(kFolderTabMin, drawn.tab + kLineHeight * (size - drawn.tab_name_size)) };
+            // Without its kind's stereotype when its blocks turn the kind's text off.
+            const std::string* kind_text = look.find("kindText");
+            const double tab
+                = kind_text && *kind_text == "0" ? drawn.tab - drawn.tab_kind_text : drawn.tab;
+            Header out { ContainerHeader::Top,
+                std::max(drawn.tab_least, tab + kLineHeight * (size - drawn.tab_name_size)) };
+            if (drawn.shape == "cube") {
+                out.depth = cube_face_inset(look);
+            }
+            // Wide enough for the name in that size, its keyword line unless the kind's text is
+            // off, and the room beside them.
+            const double name = drawn.tab_name_size > 0
+                ? drawn.head_name * size / drawn.tab_name_size
+                : drawn.head_name;
+            const double keyword
+                = kind_text && *kind_text == "0" ? drawn.head_keyword_plain : drawn.head_keyword;
+            out.least_width = std::ceil(
+                std::max(name, keyword) + drawn.head_room + out.depth.left + out.depth.right);
+            return out;
+        }
+        if (drawn.head_room > 0) {
+            // A boundary's title on one line, with its miniature beside it when it shows one
+            // (ContainerLook::head_name): without the kind's text when its blocks turn it off.
+            const Style look = resolved();
+            const std::string* kind_text = look.find("kindText");
+            const double title
+                = kind_text && *kind_text == "0" ? drawn.head_keyword_plain : drawn.head_name;
+            return { ContainerHeader::Top, 0, { }, std::ceil(title + drawn.head_room) };
         }
         if (drawn.shape != "swimlane") {
             return { };
@@ -471,6 +592,13 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
     // owner, on the port's side when its style names one (`side north`).
     std::map<std::string, std::string, std::less<>> port_owner;
     std::map<std::string, std::vector<Port>, std::less<>> owner_ports;
+    // The room the names of an owner's ports take inside it (`labelAt inside`): a line of text
+    // above and below, and the widest name beside.
+    struct InsideNames {
+        double top = 0, bottom = 0, beside = 0;
+        double across = 0; // the widest name under or over a port, centred on it
+    };
+    std::map<std::string, InsideNames, std::less<>> inside_names;
     for (const auto& element : view.elements) {
         if (!element.parent || !view.is_port(element.id)) {
             continue;
@@ -484,10 +612,42 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
             side = look.find("side");
         }
         auto given = sized.find(element.id);
-        const Size size = given != sized.end() ? given->second : measure.node(element);
-        owner_ports[*element.parent].push_back(
-            { element.id, side ? port_side_of(*side) : std::nullopt, size.width, size.height });
+        const Size size = given != sized.end() ? given->second : port_size(element, measure);
+        const std::optional<PortSide> on = side ? port_side_of(*side) : std::nullopt;
+        owner_ports[*element.parent].push_back({ element.id, on, size.width, size.height });
         port_owner.emplace(element.id, *element.parent);
+        // A name drawn inside the owner (`labelAt inside`) takes room in it, as the renderer
+        // draws it: below a north port, above a south one, beside a west or east one (the side
+        // its first line gives it is not known yet, so a port without a `side` counts as beside).
+        const std::string* label_at = element.style ? element.style->find("labelAt") : nullptr;
+        if (!label_at) {
+            label_at = look.find("labelAt");
+        }
+        if (label_at && *label_at == "inside") {
+            if (!element.name.empty()) {
+                InsideNames& room = inside_names[*element.parent];
+                // As the renderer draws a port's name (name_lines): in the theme's type,
+                // semibold, wrapped at 200 px, with the text block's 4 px insets. A port's own
+                // fontSize is not read here.
+                static const double font = default_theme().font_size;
+                const auto lines = wrap_text(element.name, 200, font, Face::InterSemiBold);
+                double widest = 0;
+                for (const auto& line : lines) {
+                    widest = std::max(widest, text_lines(line, Face::InterSemiBold).widest_ems);
+                }
+                const double width = std::min(200.0, std::ceil(widest * font) + 8);
+                const double height = font * 1.25 * static_cast<double>(lines.size()) + 8;
+                if (on == PortSide::North) {
+                    room.top = std::max(room.top, height);
+                    room.across = std::max(room.across, width);
+                } else if (on == PortSide::South) {
+                    room.bottom = std::max(room.bottom, height);
+                    room.across = std::max(room.across, width);
+                } else {
+                    room.beside = std::max(room.beside, width);
+                }
+            }
+        }
     }
 
     // Category sets and exclusive arcs are drawn from the lines `in` them. A category set is a
@@ -615,12 +775,21 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
             }
         }
         // An adornment hangs on its own parent; in a group, it is laid out as any other node.
-        std::optional<Anchor> anchor = element_parent ? anchor_of(element) : std::nullopt;
+        std::optional<Anchor> anchor
+            = element_parent ? anchor_of(element, named_looks) : std::nullopt;
+        // Room for its ports' names inside it, unless its size is written. Its own name stays in
+        // the middle, so a name beside a port takes room on both sides.
+        if (auto room = inside_names.find(element.id);
+            room != inside_names.end() && given == sized.end()) {
+            size.width = std::max(size.width + 2 * room->second.beside, room->second.across + 16);
+            size.height += room->second.top + room->second.bottom;
+        }
         auto ports = owner_ports.find(element.id);
         const Header head = header(element);
         graph.nodes.push_back({ element.id, size.width, size.height, parent,
             ports != owner_ports.end() ? std::move(ports->second) : std::vector<Port> { }, anchor,
-            head.at, head.tab });
+            head.at, head.tab, head.depth, head.least_width });
+        graph.nodes.back().sized = given != sized.end();
         for (const auto& g : element.member_of) {
             if (groupings.count(g)) {
                 graph.nodes.back().in.push_back(g);
@@ -729,10 +898,19 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
         return out;
     };
 
-    // The blocks that set edgeStyle, in order: usually none, so most lines look at none.
+    // The blocks that set edgeStyle or labelAt, in order: usually none, so most lines look at none.
     std::vector<StyleRule> routing;
+    bool any_aligns = false; // whether one of them says the side of a label
     for (const auto& s : view.styles) {
-        if (s.style.find("edgeStyle")) {
+        // A labelAt for a line: a port's inside or outside never moves one, and draw.io's
+        // numbers count only in a fixed view, where a later one goes over a word.
+        const std::string* at = s.style.find("labelAt");
+        const auto spot = at ? label_spot_of(*at) : std::nullopt;
+        // Which side of its spot a line's label is on, in the view that places labels so.
+        const bool aligns = fixed && (s.target == StyleTarget::Relationships || s.kind)
+            && (s.style.find("align") || s.style.find("verticalAlign"));
+        if (s.style.find("edgeStyle") || (at && (spot ? is_line_spot(*spot) : fixed)) || aligns) {
+            any_aligns = any_aligns || aligns;
             routing.push_back(s);
         }
     }
@@ -793,15 +971,31 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
         // The line's own style wins; without an edgeStyle there, the style blocks that apply to it
         // (`style calls { edgeStyle orthogonalEdgeStyle }`) say how it is routed.
         const std::string* own_edge_style = r.style ? r.style->find("edgeStyle") : nullptr;
+        const std::string* own_label_at = r.style ? r.style->find("labelAt") : nullptr;
+        // An imported line's own draw.io numbers place its label only in a fixed view; elsewhere,
+        // and for a word, a block's word may.
+        const bool own_places = own_label_at && (fixed || is_label_spot(*own_label_at));
+        std::optional<Style> ruled;
+        if (!routing.empty() && (!own_edge_style || !own_places || any_aligns)) {
+            ruled = rule_style(*routing_index, r, Style { });
+        }
         if (own_edge_style) {
             e.routing = routing_of(own_edge_style);
-        } else if (!routing.empty()) {
-            e.routing = routing_of(rule_style(*routing_index, r, Style { }).find("edgeStyle"));
+        } else if (ruled) {
+            e.routing = routing_of(ruled->find("edgeStyle"));
+        }
+        // `labelAt start` from the line's own style or, without one there, from its blocks.
+        const std::string* label_at_word = own_places ? own_label_at
+            : ruled                                   ? ruled->find("labelAt")
+                                                      : nullptr;
+        if (const auto spot = label_at_word ? label_spot_of(*label_at_word) : std::nullopt;
+            spot && is_line_spot(*spot)) {
+            e.label_spot = spot;
         }
         e.drawio_bends = own_edge_style != nullptr; // draw.io's own right angles, not a block's
         // Only the fixed engine places labels where the style says.
         if (fixed) {
-            e.label_anchor = label_anchor_of(r.style);
+            e.label_anchor = label_anchor_of(r, named_looks, ruled ? &*ruled : nullptr);
         }
         // A line in a category set runs between the set's circle and its other end, and the stem
         // joins the circle to the end the lines share. A line that does not end on it keeps its own
@@ -957,6 +1151,19 @@ Box around_members(const std::vector<Box>& members, ContainerHeader header, doub
     return { x0 - kPad, y0 - top, x1 - x0 + 2 * kPad, y1 - y0 + kPad + top };
 }
 
+Box around_members(const std::vector<Box>& members, const LayoutNode& node)
+{
+    Box b = around_members(members, node.header, node.tab);
+    if (node.header != ContainerHeader::Top) {
+        return b;
+    }
+    b.x -= node.depth.left;
+    b.y -= node.depth.top;
+    b.width = std::max(b.width + node.depth.left + node.depth.right, node.least_width);
+    b.height += node.depth.top + node.depth.bottom;
+    return b;
+}
+
 void place_groups(Geometry& geometry, const LayoutGraph& graph,
     const std::vector<bool>* boxed_lanes, const std::unordered_set<std::string_view>* keep,
     const std::unordered_set<std::string_view>* only)
@@ -1003,8 +1210,7 @@ void place_groups(Geometry& geometry, const LayoutGraph& graph,
             }
         }
         if (!boxes.empty()) {
-            geometry.nodes.set(graph.nodes[g].id,
-                around_members(boxes, graph.nodes[g].header, graph.nodes[g].tab));
+            geometry.nodes.set(graph.nodes[g].id, around_members(boxes, graph.nodes[g]));
         }
         state[g] = 2;
     };

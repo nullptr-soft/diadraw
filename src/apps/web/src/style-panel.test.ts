@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DocumentFields } from './style-fields';
-import { layoutSummary, type StylePanel } from './style-panel';
+import type { StylePanel } from './style-panel';
 import './style-panel';
+import type { ViewLayout } from './view-layout';
 
 const FIELDS: DocumentFields = {
   title: '',
@@ -47,6 +48,13 @@ describe('<dd-style-panel>', () => {
     expect(field(el, 'themeKeys').value).toBe('background=#ffffff');
     el.fields = undefined;
     expect(el.hidden).toBe(true);
+  });
+
+  it('keeps file renaming and theme suggestions available in the browser', async () => {
+    const { el } = await panel();
+    expect(el.querySelector('[data-action="rename-diagram"]')).not.toBeNull();
+    expect(field(el, 'theme').getAttribute('list')).toBe('dd-themes');
+    expect(el.querySelector('#dd-themes option[value="forest"]')).not.toBeNull();
   });
 
   it('fires the fields as typed when one is committed', async () => {
@@ -105,12 +113,114 @@ describe('<dd-style-panel>', () => {
   });
 });
 
-describe('layoutSummary', () => {
-  it('names the layout, and the direction of a layered one', () => {
-    expect(layoutSummary({ id: 'v', layout: 'layered', direction: 'down' })).toBe(
-      'Layered, top to bottom',
+describe('the View section of <dd-style-panel>', () => {
+  const LAYOUT: ViewLayout = {
+    view: 'main',
+    options: { algorithm: 'layered', direction: 'right' },
+    scenario: false,
+  };
+
+  async function view(layout: Partial<ViewLayout> = {}) {
+    const { el, updates } = await panel();
+    const edits: { field: string; value: string }[] = [];
+    el.addEventListener('dd-layout-update', (e) => edits.push((e as CustomEvent).detail));
+    el.layout = { ...LAYOUT, ...layout };
+    await el.updateComplete;
+    return { el, updates, edits };
+  }
+
+  const part = (el: Element, name: string) =>
+    el.querySelector<HTMLInputElement | HTMLSelectElement>(`[data-layout="${name}"]`);
+  const choices = (el: Element) =>
+    [...el.querySelectorAll<HTMLOptionElement>('[data-layout="algorithm"] option')].map(
+      (o) => o.value,
     );
-    expect(layoutSummary({ id: 'v', layout: 'fixed', direction: 'down' })).toBe('Fixed');
-    expect(layoutSummary({ id: 'v', layout: '', direction: 'down' })).toBe('Automatic');
+
+  function type(control: HTMLElement | null, value: string) {
+    (control as HTMLInputElement).value = value;
+    control!.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  it('comes first and open, and is there only while a view is shown', async () => {
+    const { el } = await view();
+    const first = el.querySelector<HTMLDetailsElement>('.panel-section')!;
+    expect(first.querySelector('summary')!.textContent).toBe('View');
+    expect(first.open).toBe(true);
+    el.layout = undefined;
+    await el.updateComplete;
+    expect(el.querySelector('[data-section="document.view"]')).toBeNull();
+  });
+
+  it('shows the layout, and only the parts that layout reads', async () => {
+    const { el } = await view();
+    expect(part(el, 'algorithm')!.value).toBe('layered');
+    expect(part(el, 'direction')!.value).toBe('right');
+    expect(part(el, 'spacing')!.value).toBe('');
+    el.layout = { ...LAYOUT, options: { algorithm: 'force', direction: 'down', spacing: 25 } };
+    await el.updateComplete;
+    expect(part(el, 'algorithm')!.value).toBe('force');
+    expect(part(el, 'direction')).toBeNull();
+    expect(part(el, 'spacing')!.value).toBe('25');
+    el.layout = { ...LAYOUT, options: { algorithm: 'fixed', direction: 'down' } };
+    await el.updateComplete;
+    expect(part(el, 'direction')).toBeNull();
+    expect(part(el, 'spacing')).toBeNull();
+  });
+
+  it("offers a sequence to a scenario's view, or where the text has it", async () => {
+    const { el } = await view();
+    expect(choices(el)).toEqual(['layered', 'tree', 'grid', 'radial', 'force', 'fixed']);
+    const sequence = { algorithm: 'sequence', direction: 'down' } as const;
+    el.layout = { ...LAYOUT, options: sequence };
+    await el.updateComplete;
+    expect(choices(el)).toContain('sequence');
+    expect(part(el, 'algorithm')!.value).toBe('sequence');
+    el.layout = { ...LAYOUT, scenario: true };
+    await el.updateComplete;
+    expect(choices(el)).toContain('sequence');
+  });
+
+  it('fires the part changed, and no document update', async () => {
+    const { el, updates, edits } = await view();
+    type(part(el, 'algorithm'), 'tree');
+    type(part(el, 'direction'), 'left');
+    type(part(el, 'spacing'), '45');
+    expect(edits).toEqual([
+      { field: 'algorithm', value: 'tree' },
+      { field: 'direction', value: 'left' },
+      { field: 'spacing', value: '45' },
+    ]);
+    expect(updates).toEqual([]);
+  });
+
+  it('writes a spacing on Enter once, and puts it back on Escape', async () => {
+    const { el, edits } = await view({
+      options: { algorithm: 'tree', direction: 'down', spacing: 30 },
+    });
+    const spacing = part(el, 'spacing') as HTMLInputElement;
+    const press = (key: string) =>
+      spacing.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    spacing.focus();
+    spacing.value = '60';
+    press('Enter');
+    expect(edits).toEqual([{ field: 'spacing', value: '60' }]);
+    el.layout = { ...LAYOUT, options: { algorithm: 'tree', direction: 'down', spacing: 60 } };
+    await el.updateComplete;
+    spacing.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(edits).toHaveLength(1);
+    spacing.value = '90';
+    press('Escape');
+    await el.updateComplete;
+    expect(spacing.value).toBe('60');
+    expect(edits).toHaveLength(1);
+  });
+
+  it('puts back a spacing that is not one', async () => {
+    const { el, edits } = await view({
+      options: { algorithm: 'tree', direction: 'down', spacing: 30 },
+    });
+    type(part(el, 'spacing'), '-5');
+    expect(part(el, 'spacing')!.value).toBe('30');
+    expect(edits).toEqual([]);
   });
 });

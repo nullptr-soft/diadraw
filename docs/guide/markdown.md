@@ -29,7 +29,7 @@ model {
 
 view checkout of shop {
   include *
-  layout layered direction right
+  layout direction right
 }
 ```
 

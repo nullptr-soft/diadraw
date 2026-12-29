@@ -3,7 +3,7 @@ ok   add aws:s3bucket
 ok   add aws:region
 FAIL add aws:nosuchkind
 --- text
-use "aws@^1"
+import "aws"
 
 // a comment that must survive
 model {

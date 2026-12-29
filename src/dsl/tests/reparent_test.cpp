@@ -39,6 +39,17 @@ namespace {
         return r;
     }
 
+    /// `source` after element `id` is renamed `to`.
+    std::string renamed_text(const std::string& source, const ElementId& id, std::string_view to)
+    {
+        ParseResult parsed = parse(source);
+        auto op = test::ok(editor::IdRename(parsed).change_element_id(id, to));
+        if (!op) {
+            test::stop("nothing to rename");
+        }
+        return test::ok(update_source(source, *op, &parsed)).source;
+    }
+
     const char* const kShop = R"(// the shop
 model {
   customer = person "Customer"
@@ -467,6 +478,57 @@ model {
 }
 )");
         EXPECT_FALSE(editor::IdRename(clash).move_element("a.x", "b"));
+    }
+
+    TEST(Reparent, ATakenNameSaysHowToMakeTheMove)
+    {
+        const std::string source = R"(model {
+  process1 = process "New process" {
+    person1 = person "New person"
+  }
+  person1 = person "New person"
+}
+)";
+        auto parsed = parse(source);
+        auto into = editor::IdRename(parsed).move_element("person1", "process1");
+        ASSERT_FALSE(into);
+        EXPECT_EQ(into.error().message,
+            "There is already an element \"person1\" in \"New process\". To move \"New "
+            "person\" there, first change its id (for example to \"person2\"), then move it");
+        auto out = editor::IdRename(parsed).move_element("process1.person1", std::nullopt);
+        ASSERT_FALSE(out);
+        EXPECT_EQ(out.error().message,
+            "There is already an element \"person1\" at the top level. To move \"New person\" "
+            "there, first change its id (for example to \"person2\"), then move it");
+        // The suggestion works: renamed so, it moves in.
+        moved_into(renamed_text(source, "person1", "person2"), "person2", "process1");
+    }
+
+    TEST(Reparent, ATakenLineOrScenarioNameSaysHowToMakeTheMove)
+    {
+        auto parsed = parse(R"(model {
+  a = system "A"
+  b = system "B" {
+    x1 = container "X"
+  }
+  x1 = a -> b "uses"
+  t = system "T" {
+    x1 = scenario {
+      a -> b "go"
+    }
+  }
+}
+)");
+        auto line = editor::IdRename(parsed).move_element("b.x1", std::nullopt);
+        ASSERT_FALSE(line);
+        EXPECT_EQ(line.error().message,
+            "A line is already named \"x1\" at the top level. To move \"X\" there, first change "
+            "its id (for example to \"x2\"), then move it");
+        auto scenario = editor::IdRename(parsed).move_element("b.x1", "t");
+        ASSERT_FALSE(scenario);
+        EXPECT_EQ(scenario.error().message,
+            "A scenario is already named \"x1\" in \"T\". To move \"X\" there, first change "
+            "its id (for example to \"x2\"), then move it");
     }
 
     TEST(Reparent, TheInverseMovesItBackInPlace)

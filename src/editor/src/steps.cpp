@@ -443,12 +443,12 @@ namespace {
         dsl::ParseResult parsed;
     };
     Result<ReadBack> read_back(std::string_view source, std::size_t from, std::size_t to,
-        const std::string& text, std::string_view id)
+        const std::string& text, std::string_view id, const dsl::ParseOptions& options)
     {
         ReadBack out;
         out.source.reserve(source.size() + text.size());
         out.source.append(source.substr(0, from)).append(text).append(source.substr(to));
-        out.parsed = dsl::parse(out.source);
+        out.parsed = dsl::parse(out.source, options); // as the text was: its libraries and imports
         const std::size_t end = from + text.size();
         for (const auto& d : out.parsed.diagnostics) {
             if (d.severity == dsl::Severity::Error && d.span.from >= from && d.span.from <= end) {
@@ -552,6 +552,11 @@ namespace {
     {
         const Scenario* scenario = parsed.model.scenarios.find(id);
         auto declared = parsed.source_map.scenarios.find(id);
+        if (scenario && scenario->imported_from) {
+            return fail(
+                dsl::open_imported_file("The scenario \"" + std::string(id) + "\" is declared",
+                    parsed.options.file, *scenario->imported_from));
+        }
         if (!scenario || declared == parsed.source_map.scenarios.end()) {
             return fail("There is no scenario \"", id, "\"");
         }
@@ -581,7 +586,8 @@ namespace {
         const dsl::ParseResult& parsed, std::string_view id, Prepared& p, const Edited& e)
     {
         // The printed lines read back: the scenario the edit makes, and the language's errors.
-        auto printed = read_back(source, p.decl.from, p.decl.to, join(p.lines, "\n"), id);
+        auto printed
+            = read_back(source, p.decl.from, p.decl.to, join(p.lines, "\n"), id, parsed.options);
         if (!printed) {
             return printed.error();
         }
@@ -597,7 +603,8 @@ namespace {
             for (std::size_t i = e.placed_from; i < e.placed_to; ++i) {
                 p.src->slots[i].reindent(p.src->indent_for(level[i]));
             }
-            auto edited = read_back(source, p.src->from, p.src->to, join_slots(p.src->slots), id);
+            auto edited = read_back(
+                source, p.src->from, p.src->to, join_slots(p.src->slots), id, parsed.options);
             if (edited && edited->parsed.model.scenarios.find(id)->steps == made.steps) {
                 written = std::move(*edited);
                 minimal = true;
@@ -612,7 +619,8 @@ namespace {
                     fresh[i] = indent + fresh[i];
                 }
             }
-            auto reprinted = read_back(source, p.decl.from, p.decl.to, join(fresh, "\n"), id);
+            auto reprinted
+                = read_back(source, p.decl.from, p.decl.to, join(fresh, "\n"), id, parsed.options);
             if (!reprinted) {
                 return reprinted.error();
             }
@@ -1013,6 +1021,13 @@ std::string message_step(
     return step_name_in(model, id, from) + " -> " + step_name_in(model, id, to) + " \"message\"";
 }
 
+std::vector<std::string> scenario_message_names(const Scenario& scenario)
+{
+    std::vector<std::string> names;
+    named_messages(scenario.steps, names);
+    return names;
+}
+
 std::vector<StepTemplate> step_templates(const Model& model, std::string_view id)
 {
     const Scenario* scenario = model.scenarios.find(id);
@@ -1020,8 +1035,7 @@ std::vector<StepTemplate> step_templates(const Model& model, std::string_view id
         return { };
     }
     const std::vector<ElementId> taking_part = sequence_participants(scenario->steps);
-    std::vector<std::string> names;
-    named_messages(scenario->steps, names);
+    const auto names = scenario_message_names(*scenario);
     std::string_view scope;
     if (auto dot = id.rfind('.'); dot != std::string_view::npos) {
         scope = id.substr(0, dot);

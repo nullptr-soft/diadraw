@@ -1,0 +1,3 @@
+# A container has resize corners in a layered view too: dragging one writes its size, which the
+# layout keeps round its children.
+resize shop 60 40

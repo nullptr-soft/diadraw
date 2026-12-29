@@ -96,12 +96,12 @@ namespace {
         if (name == "plantuml-gcp") {
             return "Library plantuml-gcp was retired: Google Cloud's products are the kinds of the "
                    "built-in gcp library; "
-                   "write `use \"gcp@^1\"` (`gcp:cloudrun`, `gcp:cloudsql`, …)";
+                   "write `import \"gcp\"` (`gcp:cloudrun`, `gcp:cloudsql`, …)";
         }
         if (name == "plantuml-aws") {
             return "Library plantuml-aws was retired: AWS's services and resources are the kinds "
                    "of the built-in aws library; "
-                   "write `use \"aws@^1\"` (`aws:lambda`, `aws:s3`, …)";
+                   "write `import \"aws\"` (`aws:lambda`, `aws:s3`, …)";
         }
         return std::nullopt;
     }

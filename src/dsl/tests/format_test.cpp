@@ -93,7 +93,7 @@ namespace {
 
     TEST(Format, Comments)
     {
-        EXPECT_EQ(fmt("model {\n// first\n  a = process     // trailing   \n      /* block */ b = "
+        EXPECT_EQ(fmt("model {\n// first\n  a = process     // trailing   \n /* block */ b = "
                       "process\n}\n"),
             "model {\n  // first\n  a = process // trailing\n  /* block */ b = process\n}\n");
         // A block comment's later lines move with its first.
@@ -103,10 +103,22 @@ namespace {
 
     TEST(Format, ContinuedStatementsIndentOneMore)
     {
-        EXPECT_EQ(fmt("model {\n  a = container \"A\"\n  classifier \"T\"\n      tag \"x\"\n  b = "
+        EXPECT_EQ(fmt("model {\n  a = container \"A\"\n   classifier \"T\"\n      tag \"x\"\n  b = "
                       "process\n}\n"),
             "model {\n  a = container \"A\"\n    classifier \"T\"\n    tag \"x\"\n  b = "
             "process\n}\n");
+        // Read from the indentation as written, as the parser reads it: a line indented under a
+        // statement stays under it, mistake or not, and one that is not stays a statement of its
+        // own.
+        EXPECT_EQ(fmt("model {\n    a = container \"A\"\n     b = process\n  tag \"x\"\n}\n"),
+            "model {\n  a = container \"A\"\n    b = process\n  tag \"x\"\n}\n");
+        // The lines after a block's `{` start statements afresh, whatever the line of the `{`.
+        EXPECT_EQ(fmt("model { a = process\n      b = process\n}\n"),
+            "model { a = process\n  b = process\n}\n");
+        // A `{` that starts a line goes on with its declaration, at any indentation, and sits at
+        // the declaration's.
+        EXPECT_EQ(fmt("model {\n  a = system\n      {\n    b = process\n  }\n}\n"),
+            "model {\n  a = system\n  {\n    b = process\n  }\n}\n");
     }
 
     TEST(Format, BlockStringsMoveWithTheirLine)
@@ -235,8 +247,8 @@ namespace {
     TEST(Format, TheGuidesExample)
     {
         // docs/guide/formatting.md shows this before and after.
-        EXPECT_EQ(fmt("model {\ncustomer=person \"Customer\"\n   shop = system \"Shop\" {\n  web = "
-                      "container \"Web app\"   "
+        EXPECT_EQ(fmt("model {\n    customer=person \"Customer\"\n  shop = system \"Shop\" {\n  "
+                      "web = container \"Web app\"   "
                       "classifier \"React\"\n      }\ncustomer->shop.web \"places order\"   // the "
                       "main flow\n}\n"),
             "model {\n  customer = person \"Customer\"\n  shop = system \"Shop\" {\n    web = "
@@ -345,7 +357,7 @@ namespace {
             expect_wrap_safe("model {\n  a -> b\n    source \"order\"\n    target navigable\n  "
                              "shared = process\n}\n",
                 mode, 20);
-            expect_wrap_safe("use \"bpmn@^1\" as bpmn\nmodel {\n  t = bpmn:event \"T\" trigger "
+            expect_wrap_safe("import \"bpmn\" as bpmn\nmodel {\n  t = bpmn:event \"T\" trigger "
                              "timer tag \"x\"\n}\n",
                 mode, 20);
             expect_wrap_safe(
@@ -385,7 +397,7 @@ namespace {
         // wrap.
         const std::string bad = "  t = bpmn:task \"T\" loop\n    tag \"x\"\n";
         const std::string text
-            = "use \"bpmn@^1\" as bpmn\nmodel {\n  z = process \"Z\" tag \"a\" tag \"b\"\n" + bad
+            = "import \"bpmn\" as bpmn\nmodel {\n  z = process \"Z\" tag \"a\" tag \"b\"\n" + bad
             + "  y = process \"Y\" tag \"c\" tag \"d\"\n}\n";
         const std::string wrapped = wrap(text, Wrap::Always);
         EXPECT_NE(wrapped.find("  z = process \"Z\"\n      tag \"a\"\n"), std::string::npos)
@@ -394,7 +406,7 @@ namespace {
             << wrapped;
         expect_wrap_safe(text, Wrap::Always, 100);
         // Many such statements at once.
-        std::string many = "use \"bpmn@^1\" as bpmn\nmodel {\n";
+        std::string many = "import \"bpmn\" as bpmn\nmodel {\n";
         for (int i = 0; i < 12; ++i) {
             many += bad;
         }
@@ -406,13 +418,15 @@ namespace {
 
     TEST(FormatWrap, TextWithMistakes)
     {
-        // With the broken `use`, wrapping `t` makes the parser read the whole model block
-        // differently, so every statement in it keeps its lines.
+        // With the broken `use`, a statement's lines are still its own, so `z` wraps; and `t`'s
+        // fact cut short (`loop`) reads the same on a line indented under it, so `t` wraps too.
         const std::string text = "use bpmn\nmodel {\n  z = process \"Z\" tag \"a\" tag \"b\"\n  t "
                                  "= bpmn:task \"T\" loop\n"
                                  "    tag \"x\"\n}\n";
         expect_wrap_safe(text, Wrap::Always, 100);
-        EXPECT_EQ(wrap(text, Wrap::Always), fmt(text));
+        EXPECT_EQ(wrap(text, Wrap::Always),
+            "use bpmn\nmodel {\n  z = process \"Z\"\n      tag \"a\"\n      tag \"b\"\n"
+            "  t = bpmn:task \"T\"\n      loop\n      tag \"x\"\n}\n");
         // A parse error among the properties: the statement keeps its lines.
         const std::string error = "model {\n  a = process \"A\" tag = \"x\"\n    tag \"y\"\n  b = "
                                   "process tag \"c\" tag \"d\"\n}\n";
@@ -451,6 +465,15 @@ namespace {
                                                                        << formatted;
         EXPECT_EQ(sorted_tokens(formatted), sorted_tokens(text)) << text;
         EXPECT_EQ(grouped(formatted, mode), formatted) << "not idempotent:\n" << formatted;
+    }
+
+    // Statements at different indentations are indented first: moved as they were, under one
+    // indented less, a statement would continue it.
+    TEST(FormatGroup, StatementsAreIndentedBeforeTheyMove)
+    {
+        const std::string text = "model {\n    a -> b\n    b = process\n  a = process\n}\n";
+        expect_group_safe(text);
+        EXPECT_EQ(grouped(text), "model {\n  b = process\n  a = process\n\n  a -> b\n}\n");
     }
 
     TEST(FormatGroup, ElementsThenLinesThenScenarios)

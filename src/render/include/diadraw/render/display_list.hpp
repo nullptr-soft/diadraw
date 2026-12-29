@@ -1,7 +1,6 @@
 #pragma once
 
-// A display list: the rendered diagram as drawing commands, for hosts that paint natively (the
-// AppKit, WinUI and gtkmm shells through Core Graphics, Direct2D or Cairo) and for the PDF writer.
+// A display list: the rendered diagram as drawing commands, for the PDF writer.
 // It is read from the SVG the renderer writes, so every output draws the same picture.
 //
 // Coordinates are SVG user units, y down. Each item carries the id of the diagram item it belongs
@@ -139,7 +138,7 @@ struct DisplayList {
 };
 
 /// Reads the SVG the renderer writes (and the library art inside it) into a display list. Shapes,
-/// all path commands, nested <svg> with view boxes, transforms, colours and opacities, dashes,
+/// all path commands, nested `<svg>` with view boxes, transforms, colours and opacities, dashes,
 /// joins and caps, end markers and text are kept; gradients, filters and images are not.
 std::optional<DisplayList> display_list_from_svg(std::string_view svg);
 

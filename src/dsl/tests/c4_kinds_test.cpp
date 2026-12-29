@@ -33,7 +33,7 @@ namespace {
         return test::unknown_reference_lines(dsl::parse(source).model, c4_set(alias));
     }
 
-    constexpr const char* kDeployment = R"(use "c4@^1"
+    constexpr const char* kDeployment = R"(import "c4"
 
 model {
   bank = system "Internet banking" {
@@ -65,7 +65,7 @@ TEST(C4Kinds, TheLibraryHasItsKindsWithTheirFacts)
     }
     // The browser and mobile apps are containers: a container's style and selector reach them.
     auto web = dsl::parse(
-        "use \"c4@^1\"\nmodel {\n  spa = c4:browserapp \"SPA\"\n  api = container \"API\"\n}\n"
+        "import \"c4\"\nmodel {\n  spa = c4:browserapp \"SPA\"\n  api = container \"API\"\n}\n"
         "view v {\n  include container\n}\n");
     ASSERT_TRUE(web.diagnostics.empty()) << web.diagnostics[0].message;
     auto view
@@ -121,7 +121,7 @@ TEST(C4Kinds, AnInstanceIsDrawnAsWhatItIsAnInstanceOf)
 
 TEST(C4Kinds, AnInstanceOfSomethingCanNotDeployIsAWarning)
 {
-    const auto found = messages_in(R"(use "c4@^1"
+    const auto found = messages_in(R"(import "c4"
 model {
   user = person "User"
   live = c4:environment "Live" {
@@ -174,7 +174,7 @@ TEST(C4Kinds, C4KindsWriteTheirTypeWithTheirTechnology)
 
 TEST(C4Kinds, TheOldShapeKindsAreErrorsThatShowWhatToWrite)
 {
-    const auto found = messages_in(R"(use "c4@^1" as arch
+    const auto found = messages_in(R"(import "c4" as arch
 model {
   a = arch:person_ext "A"
   b = arch:database "B"
@@ -194,7 +194,7 @@ style arch:container_ext { fill "#ff0000" }
             "\"external\"",
         }));
     // A view selector says the kind and the tag.
-    auto r = dsl::parse("use \"c4@^1\"\nmodel {\n  q = queue \"Q\" tag \"external\"\n}\nview v {\n"
+    auto r = dsl::parse("import \"c4\"\nmodel {\n  q = queue \"Q\" tag \"external\"\n}\nview v {\n"
                         "  include c4:queue_ext\n}\n");
     ASSERT_EQ(r.diagnostics.size(), 1U);
     EXPECT_EQ(
@@ -205,7 +205,7 @@ TEST(C4Kinds, AnInstanceIsPickedAsWrittenAndStyledAsItsOwnOverWhatItIsDrawnAs)
 {
     // A selector picks an instance by what was written, its kind and its own tags, so a container
     // view does not draw the deployed copies of its containers.
-    auto r = dsl::parse(R"(use "c4@^1" as dep
+    auto r = dsl::parse(R"(import "c4" as dep
 kind vm = dep:instance {
   stroke "#000000"
 }
@@ -261,7 +261,7 @@ view by_own_tag {
 
 TEST(C4Kinds, AnInstanceIsStyledAsItsElementWithItsOwnBlocksOverIt)
 {
-    auto r = dsl::parse(R"(use "c4@^1"
+    auto r = dsl::parse(R"(import "c4"
 kind vm = c4:instance {
   fill "#000001"
 }
@@ -317,7 +317,7 @@ view deployed {
 
 TEST(C4Kinds, AThemeStylesAnInstanceAsItsElementWithItsOwnBlocksOverIt)
 {
-    auto r = dsl::parse(R"(use "c4@^1"
+    auto r = dsl::parse(R"(import "c4"
 theme brand {
   style container { fill "#111111" strokeWidth 4 }
   style c4:instance tag "hot" { fill "#abcdef" }
@@ -348,7 +348,7 @@ view v {
 
 TEST(C4Kinds, AnInstancesCompartmentsAreInItsOwnKindsOrder)
 {
-    auto r = dsl::parse(R"(use "c4@^1"
+    auto r = dsl::parse(R"(import "c4"
 kind vm = c4:instance {
   compartment beta
   compartment alpha
@@ -379,18 +379,20 @@ view v {
 
 TEST(C4Kinds, AnInstanceThatCanNotBeDrawnAsAnotherIsLeftAsItIs)
 {
-    auto r = dsl::parse(R"(use "c4@^1" as arch
+    auto r = dsl::parse(R"(import "c4" as arch
 kind vm = arch:instance {}
+theme drawio
 model {
   api = container "API" classifier "Go"
   first = vm "First" of api
   second = arch:instance "Second" of first
   third = arch:instance "Third" of nothing
-  imported = arch:instance of api prop "drawio.id" "x"
+  imported = arch:instance of api tag "look" prop "drawio.id" "x"
 }
 view v {
   include *
 }
+style tag "look" { rounded true }
 )");
     auto view
         = test::ok(resolve_view(r.model, "v", library::builtin_kind_bases(r.model.libraries)));
@@ -405,7 +407,7 @@ view v {
     EXPECT_EQ(kind_of("first"), "container"); // a kind declared on the instance, under an alias
     EXPECT_EQ(kind_of("second"), "arch:instance"); // an instance of an instance
     EXPECT_EQ(kind_of("third"), "arch:instance"); // of no element
-    // An imported item keeps the look it came with: no type line.
+    // An imported item with a look of its own keeps the look it came with: no type line.
     const std::string svg = test::render_with_libraries(r.model, "v");
     EXPECT_TRUE(test::contains(test::item_svg(svg, "dd-node", "first"), ">[Container: Go]</text>"))
         << svg;
@@ -414,7 +416,7 @@ view v {
 
 TEST(C4Kinds, ABrowserAppIsAContainerAndABoxWithCompartmentsHasNoType)
 {
-    auto r = dsl::parse(R"(use "c4@^1"
+    auto r = dsl::parse(R"(import "c4"
 kind service = container {
   compartment ops
 }
@@ -437,7 +439,7 @@ view v {
 
 TEST(C4Kinds, AKindDeclarationOnAnOldTaggedKindSaysItTakesNoTag)
 {
-    EXPECT_EQ(messages_in("use \"c4@^1\"\nkind ext = c4:person_ext {}\n"),
+    EXPECT_EQ(messages_in("import \"c4\"\nkind ext = c4:person_ext {}\n"),
         (std::vector<std::string> {
             "E : \"c4:person_ext\" was renamed: write person; a kind declaration takes no tag: "
             "its elements are now written person … tag \"external\"" }));
@@ -460,7 +462,7 @@ TEST(C4Kinds, AnInstancesOfOffersWhatC4Deploys)
 {
     // As the inspector's pop-up does (library::LibraryCheck::element_fact_choices): not a person, a
     // node or itself.
-    const std::string doc = "use \"c4@^1\"\nmodel {\n  user = person\n  shop = system \"Shop\" {\n "
+    const std::string doc = "import \"c4\"\nmodel {\n  user = person\n  shop = system \"Shop\" {\n "
                             "   api = container\n  }\n"
                             "  n = c4:node \"N\" {\n    a = c4:instance of ";
     const std::string text = doc + "s\n  }\n}\n";
@@ -474,7 +476,7 @@ TEST(C4Kinds, AnInstancesOfOffersWhatC4Deploys)
 
 TEST(C4Kinds, AfterAnInstancesOfTheElementsOtherClausesAreOffered)
 {
-    const std::string doc = "use \"c4@^1\"\nmodel {\n  shop = system \"Shop\"\n  n = c4:node \"N\" "
+    const std::string doc = "import \"c4\"\nmodel {\n  shop = system \"Shop\"\n  n = c4:node \"N\" "
                             "{\n    a = c4:instance of ";
     auto at = [&](const std::string& rest, const std::string& tail) {
         const std::string text = doc + rest + tail;

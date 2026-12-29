@@ -137,7 +137,7 @@ TEST(Point, DistanceToSegment)
     EXPECT_NEAR(p.distance_to_segment({ 5, 0 }, { 5, 10 }), 0, 1e-12); // on it
 }
 
-TEST(Box, StrictlyAndTurnedContainment)
+TEST(Box, StrictContainment)
 {
     constexpr Box b { 0, 0, 10, 4 };
     static_assert(b.contains_strictly({ 5, 2 }));
@@ -145,14 +145,7 @@ TEST(Box, StrictlyAndTurnedContainment)
     static_assert(b.spans_x(10) && !b.spans_x(10.5));
     static_assert(b.spans_y(0) && !b.spans_y(-1));
     EXPECT_FALSE(b.contains({ 5, 6 }));
-    EXPECT_TRUE(b.contains_turned({ 5, 6 }, 90)); // turned 90°: x 3..7, y -3..7
-    EXPECT_TRUE(b.contains_turned({ 9, 1 }, 0));
-    // Turned 30° clockwise its right end dips to about (9.3, 4.5): only that way does it hold
-    // (9, 4.4), and its upright top right corner is left out.
-    EXPECT_TRUE(b.contains_turned({ 9, 4.4 }, 30));
-    EXPECT_FALSE(b.contains_turned({ 9, 4.4 }, -30));
     EXPECT_TRUE(b.contains({ 9.9, 0.1 }));
-    EXPECT_FALSE(b.contains_turned({ 9.9, 0.1 }, 30));
 }
 
 TEST(Box, CrossedBySegment)

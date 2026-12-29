@@ -224,4 +224,32 @@ describe('<dd-inspector>', () => {
     expect(el.hidden).toBe(true);
     expect(el.relationship).toBeUndefined();
   });
+
+  it("sets a container's own direction, and has no control for what flows nothing", async () => {
+    const { el, updates } = await inspector();
+    const flows: unknown[] = [];
+    el.addEventListener('dd-flow-update', (e) => flows.push((e as CustomEvent).detail));
+    const picker = () => el.querySelector<HTMLSelectElement>('[id="element.direction"]');
+    el.element = db;
+    await el.updateComplete;
+    expect(picker()).toBeNull();
+    el.flow = { around: 'right', read: true };
+    await el.updateComplete;
+    expect(picker()!.value).toBe('');
+    expect(picker()!.options[0]!.textContent).toBe('Inherited (Right)');
+    expect(el.querySelector<HTMLElement>('.layout-note')!.hidden).toBe(true);
+    picker()!.value = 'up';
+    commit(picker()!);
+    el.flow = { own: 'up', around: 'right', read: false };
+    await el.updateComplete;
+    expect(picker()!.value).toBe('up');
+    expect(el.querySelector<HTMLElement>('.layout-note')!.hidden).toBe(false);
+    picker()!.value = '';
+    commit(picker()!);
+    expect(flows).toEqual([
+      { element: 'shop.db', direction: 'up' },
+      { element: 'shop.db', direction: '' },
+    ]);
+    expect(updates).toEqual([]);
+  });
 });

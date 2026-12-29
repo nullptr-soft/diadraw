@@ -1092,7 +1092,7 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     // An added element that would make an `on` read another element writes it from the top level.
     const char* on_source
         = "model {\n  p = system {\n    x = system\n    s = system {\n      p = system {\n"
-          "        x = process\n      }\n      n = note \"hi\" on x\n    }\n  }\n}\n";
+          "        x = process\n      }\n      n = process \"hi\" on x\n    }\n  }\n}\n";
     ParseResult on_hidden = parse(on_source);
     ASSERT_TRUE(errors(on_hidden).empty()) << errors(on_hidden)[0];
     ASSERT_EQ(on_hidden.model.elements.find("p.s.n")->on, std::optional<ElementId>("p.x"));
@@ -1102,13 +1102,13 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     taker.parent = "p.s";
     auto on_kept = test::ok(update_source(on_source, op::AddElement { taker }, &on_hidden));
     EXPECT_TRUE(on_kept.minimal) << on_kept.source;
-    EXPECT_NE(on_kept.source.find("n = note \"hi\" on .p.x\n"), std::string::npos)
+    EXPECT_NE(on_kept.source.find("n = process \"hi\" on .p.x\n"), std::string::npos)
         << on_kept.source;
 
     // So does `on`: only a message end reads such a word.
     const char* on_new
         = "model {\n  p = system {\n    new = system\n    s = system {\n      p = system {\n"
-          "        new = process\n      }\n      n = note \"hi\" on new\n    }\n  }\n}\n";
+          "        new = process\n      }\n      n = process \"hi\" on new\n    }\n  }\n}\n";
     ParseResult on_parsed = parse(on_new);
     ASSERT_TRUE(errors(on_parsed).empty()) << errors(on_parsed)[0];
     ASSERT_EQ(on_parsed.model.elements.find("p.s.n")->on, std::optional<ElementId>("p.new"));

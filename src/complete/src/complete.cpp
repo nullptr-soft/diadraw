@@ -10,10 +10,13 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <limits>
+#include <map>
 #include <span>
 #include <unordered_set>
 
+#include "diadraw/base/color.hpp"
 #include "diadraw/base/js_regex.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/dsl/keywords.hpp"
@@ -102,7 +105,8 @@ namespace {
     };
     // The keys offered in an element's style block: the common ones. dd::element_style_keys() also
     // lists the keys that imports and notations set (`lineFontStyles`, `tabWidth`, …), too many to
-    // offer; this list is dd::decoration_style_keys(), `double`, `fontFamily` and a port's `side`.
+    // offer; this list is dd::decoration_style_keys(), `double`, `fontFamily`, `kindText` and a
+    // port's `side` and `labelAt`.
     const std::vector<std::string> kElementStyleKeys {
         "align",
         "bold",
@@ -115,6 +119,8 @@ namespace {
         "fontSize",
         "fontStyle",
         "italic",
+        "kindText",
+        "labelAt",
         "opacity",
         "rounded",
         "side",
@@ -133,6 +139,7 @@ namespace {
         "fontColor",
         "fontFamily",
         "fontSize",
+        "labelAt",
         "rounded",
         "startArrow",
         "startFill",
@@ -148,6 +155,9 @@ namespace {
     constexpr auto kAligns = std::to_array<std::string_view>({ "left", "center", "right" });
     constexpr auto kVerticalAligns = std::to_array<std::string_view>({ "top", "middle", "bottom" });
     constexpr auto kSides = std::to_array<std::string_view>({ "north", "south", "east", "west" });
+    // `labelAt` on a line, and on a port.
+    constexpr auto kLineSpots = std::to_array<std::string_view>({ "start", "middle", "end" });
+    constexpr auto kPortSpots = std::to_array<std::string_view>({ "inside", "outside" });
     constexpr auto kBooleans = std::to_array<std::string_view>({ "true", "false" });
 
     /// Values a style key takes, when it takes a fixed set; none when it takes any value.
@@ -169,7 +179,8 @@ namespace {
             return kSides;
         }
         if (key == "dashed" || key == "rounded" || key == "bold" || key == "italic"
-            || key == "startFill" || key == "endFill" || key == "double" || key == "curved") {
+            || key == "startFill" || key == "endFill" || key == "double" || key == "curved"
+            || key == "kindText") {
             return kBooleans;
         }
         return { };
@@ -359,14 +370,27 @@ namespace {
         return out;
     }
 
-    /// Whether what changed between two texts, on either side, holds no line break.
+    /// Whether what changed between two texts, on either side, holds no line break and leaves the
+    /// line's indentation alone: a line indented under the one above goes on with its statement
+    /// (docs/dsl/syntax.md), so a change to the blanks before a line's first word, or to its first
+    /// word's start, may join two statements or split one, and so take a declaration away or add
+    /// one.
     bool within_a_line(std::string_view a, std::string_view b, Common shared)
     {
         const auto changed = [&](std::string_view s) {
             return s.substr(shared.start, s.size() - shared.end - shared.start);
         };
-        return changed(a).find('\n') == std::string_view::npos
-            && changed(b).find('\n') == std::string_view::npos;
+        if (changed(a).find('\n') != std::string_view::npos
+            || changed(b).find('\n') != std::string_view::npos) {
+            return false;
+        }
+        // Both texts are the same before the change.
+        for (std::size_t i = shared.start; i-- > 0 && a[i] != '\n';) {
+            if (a[i] != ' ' && a[i] != '\t') {
+                return true;
+            }
+        }
+        return false;
     }
 
     class Engine {
@@ -415,7 +439,7 @@ namespace {
             lex_line();
             if (!tokens_.empty()) {
                 const auto& last = tokens_.back();
-                // In an unclosed string: `use "…`, `tag "…`.
+                // In an unclosed string: `import "…`, `tag "…`.
                 if (last.kind == dsl::Lexeme::Kind::Invalid && text_[last.from] == '"'
                     && !text_.substr(last.from).starts_with(dsl::kBlockQuote)) {
                     in_string(last.from, result);
@@ -587,7 +611,7 @@ namespace {
 
         // ── Strings ──
 
-        /// In a string being written: a library after `use`, a tag after `tag`.
+        /// In a string being written: a library after `import`, a tag after `tag`.
         void in_string(std::size_t quote, Result& result)
         {
             const std::size_t from = quote + 1;
@@ -612,18 +636,19 @@ namespace {
             }
             const auto& word = tokens_[n - 2];
             const std::string_view keyword = text_.substr(word.from, word.to - word.from);
-            if (keyword == "use") {
+            if (keyword == "import") {
                 if (!libs_) {
                     return finish(result);
                 }
                 // The item writes the closing quote, and the alias the apps' Add gives the library
-                // when no `as` follows: `use "flowchart@^1" as fc`.
+                // when no `as` follows: `import "flowchart" as fc`. A file's path is not offered:
+                // the engine reads no folder.
                 const bool closed = to < text_.size() && text_[to] == '"';
                 if (closed) {
                     result.replace.to = static_cast<std::uint32_t>(to + 1);
                 }
                 const bool aliased = closed && followed_by_as(to + 1);
-                // The document's other `use` lines: the parse holds this one too when its string is
+                // The document's other libraries: the parse holds this one too when its string is
                 // closed.
                 std::vector<LibraryUse> others
                     = model_.libraries.value_or(std::vector<LibraryUse> { });
@@ -639,8 +664,12 @@ namespace {
                     if (!match(l.name, query_)) {
                         continue; // before the alias is worked out
                     }
+                    // A built-in library without a range, as the apps' Add writes it; one on disk
+                    // with its major version.
                     std::string insert
-                        = l.name + "@^" + l.version.substr(0, l.version.find('.')) + '"';
+                        = LibraryUse { l.name, library::new_import_range(l.name, l.version), "" }
+                              .spec()
+                        + '"';
                     if (!aliased && !writes_names_under(default_library_alias(l.name))) {
                         if (std::string alias
                             = library::new_library_use(model_, l.name, others).alias;
@@ -698,7 +727,7 @@ namespace {
                 if (opener == "include" || opener == "exclude") {
                     return finish(result);
                 }
-                // An item's own `style "…"` is no block's selector.
+                // `style "…"` (a look on a declaration, an error) is no block's selector.
                 if (opener == "style" && opened + 1 < words.size()
                     && words[opened + 1].kind == dsl::Lexeme::Kind::String) {
                     opener = { };
@@ -730,9 +759,9 @@ namespace {
         }
 
         /// Whether the document writes names under `alias` (`flowchart:process`): as a kind, a
-        /// kind's base, a style rule's selector or a shape. A `use` of the library under another
-        /// alias would make them unknown. The aliases written are gathered from the whole tree
-        /// once.
+        /// kind's base, a style rule's selector or a shape. An `import` of the library under
+        /// another alias would make them unknown. The aliases written are gathered from the whole
+        /// tree once.
         bool writes_names_under(const std::string& alias)
         {
             if (!written_aliases_) {
@@ -873,14 +902,26 @@ namespace {
                 !statement && last && last->type == NodeType::Error) {
                 statement = last;
             }
-            // A statement on an earlier line is finished: the word starts the next one.
-            const Node* current
-                = statement && !break_before_word(statement->to) ? statement : nullptr;
-            const Node* previous = statement && !current ? statement : nullptr;
+            // A statement on an earlier line is finished, and the word starts the next one, unless
+            // the word's line is indented under it, which goes on with it (docs/dsl/syntax.md,
+            // "Lines and statements"): then its next clause starts there, as a list or a clause on
+            // the line above ends with it.
+            const bool on_its_line = statement && !break_before_word(statement->to);
+            const bool below = statement && !on_its_line && continues_below(*statement);
+            // A line indented under any other statement goes on with it too, and what it may hold
+            // there is not read here: nothing is offered, rather than a statement the parser would
+            // refuse.
+            if (statement && !on_its_line && !below && statement->type != NodeType::Error
+                && dsl::continues_statement(prefix_, tree_.comments, statement->from, word_from_)) {
+                return;
+            }
+            const Node* current = on_its_line || below ? statement : nullptr;
             std::span<const Node* const> inner;
             if (current && current->type == NodeType::Error) {
                 error_ = current;
                 inner = std::span<const Node* const>(&error_, 1);
+            } else if (below) {
+                inner = std::span<const Node* const>(chain).subspan(body + 1, 1);
             } else if (current) {
                 inner = std::span<const Node* const>(chain).subspan(body + 1);
             }
@@ -889,7 +930,7 @@ namespace {
             case NodeType::Document:
                 return document(current, inner);
             case NodeType::ModelBody:
-                return model(chain, body, current, previous, inner);
+                return model(chain, body, current, inner);
             case NodeType::ViewBody:
                 return view(chain, body, current, inner);
             case NodeType::StyleBody:
@@ -917,8 +958,10 @@ namespace {
             }
             const Node* last = last_real(*current);
             switch (current->type) {
-            case NodeType::UseDecl:
-                if (last && last->type == NodeType::String) {
+            case NodeType::ImportDecl:
+                // A library's alias; a file takes none.
+                if (last && last->type == NodeType::String
+                    && !dsl::names_file(dsl::unquote(node_text(*last)))) {
                     add("as", ItemKind::Keyword, "", kLanguageTier);
                 }
                 return;
@@ -960,7 +1003,8 @@ namespace {
                     && last_real(*innermost)->type == NodeType::Punct) {
                     add("relationship", ItemKind::Keyword, "a kind of line", kLanguageTier);
                     relationship_kinds();
-                    kinds(/*scenario=*/false);
+                    kinds(/*scenario=*/false, /*respell=*/true,
+                        [](const std::string&) { return true; }, /*note_base=*/true);
                 }
                 return;
             }
@@ -980,6 +1024,16 @@ namespace {
         }
 
         // ── The model ──
+
+        /// Whether `element` can't contain other elements, a port among them.
+        bool holds_nothing(const Element& element)
+        {
+            const auto [it, first] = holds_nothing_.try_emplace(element.kind, false);
+            if (first) {
+                it->second = !can_contain(model_.kinds, element.kind, kind_bases());
+            }
+            return it->second;
+        }
 
         /// The id of the element whose body is chain[body], or empty for the model block.
         std::string owner_id(std::span<const Node* const> chain, std::size_t body) const
@@ -1040,36 +1094,36 @@ namespace {
         }
 
         void model(std::span<const Node* const> chain, std::size_t body, const Node* current,
-            const Node* previous, std::span<const Node* const> inner)
+            std::span<const Node* const> inner)
         {
             const std::string scope = owner_id(chain, body);
             scope_ = scope;
             if (!current) {
-                return model_statement(previous);
+                return model_statement();
             }
             switch (current->type) {
             case NodeType::ElementDecl:
                 return element_decl(*current, inner);
             case NodeType::Relationship:
-                return relationship(*current, inner, *chain[body]);
+                return relationship(*current, inner);
             default:
                 return;
             }
         }
 
-        /// A new statement in a model body: `group`, a name to start a line from, the fragments,
-        /// and the words of the compartments of the declaration on the line above.
-        void model_statement(const Node* previous)
+        /// A new statement in a model body: `group`, a name to start a line from, and the
+        /// fragments. (A compartment's line goes indented under its declaration, which reads it as
+        /// its clause.)
+        void model_statement()
         {
-            add("group", ItemKind::Keyword, "", kLanguageTier);
-            if (previous && previous->type == NodeType::ElementDecl
-                && declaration_above(*previous)) {
-                if (const Element* e = element_declared_at(previous->from)) {
-                    compartment_words(*e);
-                }
+            // An element that can't contain others takes neither a group of them nor a fragment.
+            const Element* owner = scope_.empty() ? nullptr : model_.elements.find(scope_);
+            const bool takes_none = owner && holds_nothing(*owner);
+            if (!takes_none) {
+                add("group", ItemKind::Keyword, "", kLanguageTier);
             }
             elements(prefixes(), NameUse::Reference);
-            if (libs_) {
+            if (libs_ && !takes_none) {
                 for (const auto& p : libs_->palette) {
                     if (p.type == "fragment"
                         && match(p.ref, query_)) { // before the snippet is built
@@ -1107,16 +1161,20 @@ namespace {
             return out;
         }
 
-        /// Whether `decl` is a declaration with no body that ends on the line right above the word.
-        bool declaration_above(const Node& decl) const
+        /// Whether the word's line, below `statement`, goes on with it as its next clause:
+        /// `statement` is a declaration (without a body) or a relationship, and the word's line is
+        /// indented under it, by the parser's rule.
+        bool continues_below(const Node& statement) const
         {
-            const Node* last = last_real(decl);
+            if (statement.type != NodeType::ElementDecl
+                && statement.type != NodeType::Relationship) {
+                return false;
+            }
+            const Node* last = last_real(statement);
             if (last && last->type == NodeType::ModelBody) {
                 return false;
             }
-            const std::string_view gap = prefix_.substr(decl.to);
-            return std::count(gap.begin(), gap.end(), '\n') == 1
-                && gap.find_first_not_of(" \t\r\n") == std::string_view::npos;
+            return dsl::continues_statement(prefix_, tree_.comments, statement.from, word_from_);
         }
 
         void element_decl(const Node& decl, std::span<const Node* const> inner)
@@ -1128,10 +1186,17 @@ namespace {
             if (last->type == NodeType::Punct && node_text(*last) == "=") {
                 // A relationship kind goes in an arrow, and a port on an element's edge.
                 const auto lines = relationship_kind_names();
+                // In an element that can't contain others, only a port, and nothing in a port.
                 const bool top = scope_.empty();
+                const Element* owner = top ? nullptr : model_.elements.find(scope_);
+                if (owner && is_port_kind(model_.kinds, owner->kind, kind_bases())) {
+                    return;
+                }
+                const bool ports_only = owner && holds_nothing(*owner);
                 return kinds(/*scenario=*/true, /*respell=*/true, [&](const std::string& k) {
                     return declares_elements(k, lines)
-                        && !(top && is_port_kind(model_.kinds, k, kind_bases()));
+                        && ((!top && !ports_only)
+                            || is_port_kind(model_.kinds, k, kind_bases()) == ports_only);
                 });
             }
             if (last->type == NodeType::Name) {
@@ -1144,18 +1209,22 @@ namespace {
             clauses(inner, element, nullptr, kElementClauses);
         }
 
-        void relationship(const Node& line, std::span<const Node* const> inner, const Node& body)
+        void relationship(const Node& line, std::span<const Node* const> inner)
         {
             const Node* last = last_real(line);
             if (!last) {
                 return;
             }
-            const Node& innermost = *inner.back();
-            if (innermost.type == NodeType::Arrow) {
-                const Node* punct = last_real(innermost);
-                const std::string_view arrow = node_text(*innermost.first_child());
-                const bool kinded = arrow == "-[" || arrow == "<-[";
-                if (kinded && punct == innermost.first_child()) {
+            // The arrow being written: the innermost node, or the statement's last when the word's
+            // line is indented under it (its kind may go on there: `a -[` then `flow]-> b` below).
+            const Node* arrow = inner.back()->type == NodeType::Arrow ? inner.back()
+                : last->type == NodeType::Arrow                       ? last
+                                                                      : nullptr;
+            if (arrow) {
+                const Node* punct = last_real(*arrow);
+                const std::string_view written = node_text(*arrow->first_child());
+                const bool kinded = written == "-[" || written == "<-[";
+                if (kinded && punct == arrow->first_child()) {
                     return relationship_kinds();
                 }
                 if (kinded && !(punct->type == NodeType::Punct && node_text(*punct) == "]->")) {
@@ -1163,42 +1232,13 @@ namespace {
                 }
                 return ends();
             }
-            // A single word on a line of its own under a declaration's head: the name of one of its
-            // facts, waiting for its value (`trigger |` under `task = bpmn:task "T"`).
-            if (line.children.size() >= 1 && last->type == NodeType::QualifiedName
-                && last == line.first_child()) {
-                const Node* above = nullptr;
-                for (const auto& c : body.children) {
-                    if (c.to <= line.from && (c.type == NodeType::ElementDecl)) {
-                        above = &c;
-                    } else if (c.to <= line.from && c.type != NodeType::Error) {
-                        above = nullptr;
-                    }
-                }
-                if (above && line_continues(*above, line)) {
-                    if (const Element* e = element_declared_at(above->from)) {
-                        fact_value(*e, nullptr, node_text(*last));
-                    }
-                }
+            // A single word on a line of its own: a statement being typed, `=` or an arrow next. (A
+            // word indented under a declaration is its fact, which the parser reads as one.)
+            if (last->type == NodeType::QualifiedName && last == line.first_child()) {
                 return;
-            }
-            if (last->type == NodeType::Arrow) {
-                return ends();
             }
             const Relationship* r = relationship_declared_at(line.from);
             clauses(inner, nullptr, r, kLineClauses);
-        }
-
-        /// Whether `next` starts on the line right under `decl`, with nothing between.
-        bool line_continues(const Node& decl, const Node& next) const
-        {
-            const Node* last = last_real(decl);
-            if (last && last->type == NodeType::ModelBody) {
-                return false;
-            }
-            const std::string_view gap = prefix_.substr(decl.to, next.from - decl.to);
-            return std::count(gap.begin(), gap.end(), '\n') == 1
-                && gap.find_first_not_of(" \t\r\n") == std::string_view::npos;
         }
 
         /// After a declaration's head, or in one of its clauses: the clause being written, or the
@@ -1392,10 +1432,6 @@ namespace {
                 add(w, ItemKind::Value, w == spec->default_value ? "default" : "", kLanguageTier);
             }
         }
-        void fact_value(const Element& element, const Relationship* line, std::string_view name)
-        {
-            fact_value(&element, line, name);
-        }
 
         // ── Views ──
 
@@ -1419,6 +1455,15 @@ namespace {
                     if (k != "autonumber"
                         || (drawn && drawn->scenario)) { // it numbers a scenario's messages
                         add(std::string(k), ItemKind::Keyword, "", kLanguageTier);
+                    }
+                }
+                // An arrow starts at a named decoration: `memo -> api`.
+                if (drawn) {
+                    for (const auto& d : drawn->decorations) {
+                        if (d.name && d.kind != DecorationKind::Arrow) {
+                            add(*d.name, ItemKind::Element, std::string(decoration_word(d.kind)),
+                                kLanguageTier);
+                        }
                     }
                 }
                 return;
@@ -1447,7 +1492,7 @@ namespace {
                     }
                 }
                 return kinds(/*scenario=*/false, /*respell=*/false,
-                    [&](const std::string& k) { return used.contains(k); });
+                    [&](const std::string& k) { return used.contains(k); }, /*note_base=*/true);
             }
             case NodeType::LayoutStmt:
                 if (current->child(NodeType::QualifiedName)) {
@@ -1469,6 +1514,16 @@ namespace {
                         add(std::string(a), ItemKind::Value, "", kLanguageTier);
                     }
                     add("of", ItemKind::Keyword, "a container's own direction", kLanguageTier);
+                    // `layout direction right`: the view's default algorithm.
+                    add("direction", ItemKind::Keyword, "", kLanguageTier);
+                    add("spacing", ItemKind::Keyword, "", kLanguageTier);
+                } else if (last->type == NodeType::Algorithm && node_text(*last) == "direction") {
+                    // `layout direction` waits for its value before it reads as one.
+                    for (const auto& d : kDirections) {
+                        add(d, ItemKind::Value, "", kLanguageTier);
+                    }
+                } else if (last->type == NodeType::Algorithm && node_text(*last) == "sequence") {
+                    // A sequence takes neither a direction nor a spacing.
                 } else if (last->type == NodeType::Algorithm
                     || last->type == NodeType::DirectionOption
                     || last->type == NodeType::SpacingOption) {
@@ -1539,6 +1594,20 @@ namespace {
                     }
                 }
                 return;
+            case NodeType::ViewArrow:
+                // An end: a named decoration of the view, or an element.
+                if (last->type == NodeType::Punct || last->type == NodeType::Arrow) {
+                    if (drawn) {
+                        for (const auto& d : drawn->decorations) {
+                            if (d.name && d.kind != DecorationKind::Arrow) {
+                                add(*d.name, ItemKind::Element,
+                                    std::string(decoration_word(d.kind)), kLanguageTier);
+                            }
+                        }
+                    }
+                    elements(prefixes(), use);
+                }
+                return;
             case NodeType::ViewBox:
                 if (innermost.type == NodeType::Around) {
                     return elements(prefixes(), use);
@@ -1601,8 +1670,11 @@ namespace {
                 // A relationship kind's rule starts with `relationship`, so a bare one is no
                 // selector.
                 const auto lines = relationship_kind_names();
+                // A theme's `style note` colours every note; a document's, the elements of the
+                // kinds it declares on note.
+                const bool note_rule = in_theme || has_element_drawn_as_note(model_);
                 kinds(/*scenario=*/false, /*respell=*/true,
-                    [&](const std::string& k) { return declares_elements(k, lines); });
+                    [&](const std::string& k) { return declares_elements(k, lines); }, note_rule);
                 // An element's id styles that element alone; a theme's rule names kinds only.
                 if (!in_theme) {
                     elements(prefixes(), NameUse::Reference);
@@ -1633,6 +1705,7 @@ namespace {
             const Node& owner = *chain[body - 1];
             std::vector<std::string> keys;
             bool shapes = false;
+            bool line_keys = false;
             switch (owner.type) {
             case NodeType::StyleBlock: {
                 const Node* selector = owner.child(NodeType::StyleSelector);
@@ -1643,14 +1716,22 @@ namespace {
                         || names_a_line(*first));
                 const bool in_theme = body >= 3 && chain[body - 2]->type == NodeType::ThemeBody;
                 keys = lines ? kRelationshipStyleKeys : kElementStyleKeys;
+                line_keys = lines;
                 shapes = !lines && !in_theme; // a theme colours what the document draws
                 if (!lines && first && !selects_ports(*first)) {
                     std::erase(keys, "side");
+                    std::erase(keys, "labelAt");
+                }
+                if (in_theme) {
+                    std::erase(keys, "labelAt"); // a theme does not place labels
                 }
                 break;
             }
             case NodeType::ViewLegend:
                 keys = legend_style_keys();
+                break;
+            case NodeType::ViewArrow:
+                keys = arrow_style_keys();
                 break;
             case NodeType::ViewNote:
             case NodeType::ViewText:
@@ -1663,7 +1744,7 @@ namespace {
             }
             // A key being given its value; after a whole `key value`, the next key (a look on one
             // line).
-            if (current && style_value(*current, shapes)) {
+            if (current && style_value(*current, shapes, line_keys)) {
                 return;
             }
             if (shapes) {
@@ -1701,13 +1782,16 @@ namespace {
 
         /// The value of a style key being written: `shape |`, `endArrow |`.
         /// False when the key's value is written already, so the next key comes.
-        bool style_value(const Node& decl, bool shapes)
+        bool style_value(const Node& decl, bool shapes, bool lines)
         {
             if (decl.type != NodeType::StyleDecl) {
                 return true;
             }
             const Node* key = decl.first_child();
             const Node* last = last_real(decl);
+            if (last && last->type == NodeType::Punct) {
+                return true; // `labelOffset 0, |`: a number is typed
+            }
             if (!key || last != key) {
                 return false;
             }
@@ -1718,8 +1802,20 @@ namespace {
                 }
                 return true;
             }
-            for (auto v : style_values(name)) {
+            std::span<const std::string_view> values = style_values(name);
+            if (name == "labelAt") {
+                values = lines ? std::span<const std::string_view>(kLineSpots)
+                               : std::span<const std::string_view>(kPortSpots);
+            }
+            for (auto v : values) {
                 add(std::string(v), ItemKind::Value, "", kLanguageTier);
+            }
+            if (color_style_key(name)) {
+                // The web's colour names, with their hex; a hex colour is typed.
+                add("none", ItemKind::Value, "no colour", kLanguageTier);
+                for (const auto& c : named_colors()) {
+                    add(std::string(c.name), ItemKind::Value, hex_color(c.rgb), kLanguageTier);
+                }
             }
             return true;
         }
@@ -1732,12 +1828,15 @@ namespace {
             const auto lines = relationship_kind_names();
             const bool line
                 = name && std::find(lines.begin(), lines.end(), node_text(*name)) != lines.end();
-            if (current && style_value(*current, !line)) {
+            if (current && style_value(*current, !line, line)) {
                 return;
             }
             if (line) {
+                // A line kind's look does not place its label (lowering warns): a block does.
                 for (const auto& k : kRelationshipStyleKeys) {
-                    add(k, ItemKind::StyleKey, "", kLanguageTier);
+                    if (k != "labelAt") {
+                        add(k, ItemKind::StyleKey, "", kLanguageTier);
+                    }
                 }
                 return;
             }
@@ -1747,7 +1846,7 @@ namespace {
             const bool port
                 = name && is_port_kind(model_.kinds, std::string(node_text(*name)), kind_bases());
             for (const auto& k : kElementStyleKeys) {
-                if (k != "side" || port) {
+                if ((k != "side" && k != "labelAt") || port) {
                     add(k, ItemKind::StyleKey, "", kLanguageTier);
                 }
             }
@@ -1765,8 +1864,10 @@ namespace {
             }
             if (current->type == NodeType::StyleBlock && inner.size() >= 1) {
                 style_selector(*current, /*in_theme=*/true);
+                return;
             }
-            // A theme key's value has no list.
+            // A colour key's value: the colour names (another theme key's value has no list).
+            style_value(*current, /*shapes=*/false, /*lines=*/false);
         }
 
         // ── Scenarios ──
@@ -2011,7 +2112,8 @@ namespace {
             }
         }
 
-        /// The elements `in` may name as an element's groups: not a port, and neither the element
+        /// The elements `in` may name as an element's groups: not a port, nor, for an element, one
+        /// that can't contain others (a line may be in one), and neither the element
         /// nor what contains it or what it contains. A group after the first is written so that it
         /// does not read as the next clause.
         void group_elements(const Element* element, const Node& in, NameUse use)
@@ -2025,7 +2127,8 @@ namespace {
                 }
             }
             for (const auto& e : model_.elements) {
-                if (is_port_kind(model_.kinds, e.kind, kind_bases()) || named.contains(e.id)) {
+                if (is_port_kind(model_.kinds, e.kind, kind_bases()) || named.contains(e.id)
+                    || (element && holds_nothing(e))) {
                     continue;
                 }
                 // Neither what contains it nor what it contains, itself included.
@@ -2131,12 +2234,13 @@ namespace {
             return libs_ && (libs_->set.has_kind(root) || libs_->set.has(root));
         }
 
-        /// What the lowering builds a library's kind on, for its selectors and ports: the built-in
-        /// libraries' bases (builtin_kind_bases), read once.
+        /// What the lowering reads of a library's kind (its base, whether it can contain others):
+        /// the host's libraries, then the built-in ones, read once.
         const KindBaseResolver& kind_bases()
         {
             if (!kind_bases_) {
-                kind_bases_ = library::builtin_kind_bases(model_.libraries);
+                kind_bases_ = first_of(libs_ ? libs_->set.kind_bases() : KindBaseResolver { },
+                    library::builtin_kind_bases(model_.libraries));
             }
             return *kind_bases_;
         }
@@ -2156,9 +2260,12 @@ namespace {
 
         /// Element kinds: the built-in ones, the document's, the libraries'; `scenario` where a
         /// declaration takes one.
+        /// With `note_base`, `note` too, where a kind's base or a style rule may name it but no
+        /// element's kind can.
         template <class Keep = bool (*)(const std::string&)>
         void kinds(
-            bool scenario, bool respell = true, Keep keep = [](const std::string&) { return true; })
+            bool scenario, bool respell = true, Keep keep = [](const std::string&) { return true; },
+            bool note_base = false)
         {
             if (respell) {
                 read_old_spelling();
@@ -2167,6 +2274,10 @@ namespace {
                 if (keep(k)) {
                     add(k, ItemKind::Kind, "", kLanguageTier);
                 }
+            }
+            if (note_base && keep(std::string(kNoteBase))) {
+                add(std::string(kNoteBase), ItemKind::Kind, "the base of the kinds drawn as a note",
+                    kLanguageTier);
             }
             for (const auto& k : model_.kinds) {
                 if (keep(k.name)) {
@@ -2364,6 +2475,7 @@ namespace {
         /// asked.
         std::optional<std::unordered_set<std::string_view>> written_aliases_;
         std::optional<KindBaseResolver> kind_bases_;
+        std::map<std::string, bool, std::less<>> holds_nothing_; ///< by kind (holds_nothing)
         std::vector<Candidate> candidates_;
     };
 

@@ -612,7 +612,7 @@ TEST(LayeredStability, AViewWithACategorySetKeepsItsLayers)
 {
     // A category set's stem is not among the layout's lines, yet the view counts as unchanged: it
     // keeps the previous layers as they are (shifted here, which a ranking would undo).
-    auto parsed = dsl::parse(R"(use "er@^1"
+    auto parsed = dsl::parse(R"(import "er"
 model {
   human = er:entity "Person"
   kinds = er:category "kind" complete true

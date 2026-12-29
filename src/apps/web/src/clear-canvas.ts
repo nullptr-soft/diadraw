@@ -1,7 +1,6 @@
-// Clear Canvas: the whole text becomes an empty diagram as one undoable change, as in the native
-// apps (dd::host::Document::clear).
+// Clear Canvas: the whole text becomes an empty diagram as one undoable change.
 
-/** What Clear Canvas leaves: the same empty diagram the native apps leave. */
+/** What Clear Canvas leaves. */
 export const EMPTY_DIAGRAM = 'model {\n}\n';
 
 /** What Clear Canvas does with `text`, given the text last saved (`undefined` when never saved). */

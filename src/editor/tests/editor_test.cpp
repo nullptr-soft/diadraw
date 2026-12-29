@@ -266,7 +266,7 @@ TEST(Gestures, FreshIdsSkipKindsAndMessagesAtAnyLevel)
 {
     // The text refuses a library's alias (`c4`) as an element's last name at any level, and an
     // element named like a message.
-    auto parsed = dsl::parse(R"(use "c4@^1"
+    auto parsed = dsl::parse(R"(import "c4"
 model {
   s = system "S" {
     c1 = container
@@ -279,6 +279,39 @@ model {
 }
 )");
     EXPECT_EQ(parsed.model.fresh_element_id("c", std::string("s")), "s.c6");
+}
+
+TEST(Gestures, FreshIdsCountAcrossTheWholeModel)
+{
+    // A new element's name is no other element's anywhere, so it can later move into any
+    // container: here `person1` inside the process keeps the next top-level one from taking it.
+    auto parsed = dsl::parse(R"(model {
+  process1 = process "New process" {
+    person1 = person "New person"
+  }
+}
+)");
+    EXPECT_EQ(parsed.model.fresh_element_id("person"), "person2");
+    EXPECT_EQ(parsed.model.fresh_element_id("person", std::string("process1")), "process1.person2");
+    EXPECT_EQ(
+        parsed.model.fresh_element_id("process", std::string("process1")), "process1.process2");
+}
+
+TEST(Gestures, FreshIdsSkipLineAndScenarioNamesAnywhere)
+{
+    auto parsed = dsl::parse(R"(model {
+  a = system "A"
+  b = system "B" {
+    person1 = a -> b "uses"
+  }
+  c = system "C" {
+    person2 = scenario {
+      a -> b "go"
+    }
+  }
+}
+)");
+    EXPECT_EQ(parsed.model.fresh_element_id("person"), "person3");
 }
 
 TEST(Gestures, ConnectWithTheIdTheTextWillProduce)
@@ -407,6 +440,118 @@ view v {
     EXPECT_NE(blank.source().find("  note \"\" at 40, 40\n"), std::string::npos) << blank.source();
     EXPECT_FALSE(session.move_decoration("v", 9, { 0, 0 }));
     EXPECT_FALSE(session.move_decoration("v", 0, { std::nan(""), 0 }));
+}
+
+TEST(Session, DrawingAnArrowNamesTheDecorationsItJoins)
+{
+    Session session(R"(model {
+  a = process "A"
+  b = process "B"
+}
+
+view v {
+  include *
+  note "On A" below a
+  note memo "Memo"
+  text "Title"
+}
+)");
+    // From an unnamed note to an element: the note is given a name, then the arrow is added.
+    auto drawn = dd::test::ok(
+        session.draw_arrow("v", ArrowTarget { .decoration = 0 }, ArrowTarget { .element = "b" }));
+    EXPECT_NE(session.source().find("  note note1 \"On A\" below a\n"), std::string::npos)
+        << session.source();
+    EXPECT_NE(session.source().find("  text \"Title\"\n  note1 -> b\n"), std::string::npos)
+        << session.source();
+    // From an element to a named note: its name as it is.
+    dd::test::ok(
+        session.draw_arrow("v", ArrowTarget { .element = "a" }, ArrowTarget { .decoration = 1 }));
+    EXPECT_NE(session.source().find("  a -> memo\n"), std::string::npos) << session.source();
+    // Between two unnamed ones in one go, each with a name of its own.
+    dd::test::ok(
+        session.draw_arrow("v", ArrowTarget { .decoration = 2 }, ArrowTarget { .decoration = 1 }));
+    EXPECT_NE(session.source().find("  text text1 \"Title\"\n"), std::string::npos)
+        << session.source();
+    EXPECT_NE(session.source().find("  text1 -> memo\n"), std::string::npos) << session.source();
+    EXPECT_TRUE(session.parsed().diagnostics.empty());
+    // Not between two elements, to an arrow, or from a decoration to itself.
+    EXPECT_FALSE(
+        session.draw_arrow("v", ArrowTarget { .element = "a" }, ArrowTarget { .element = "b" }));
+    EXPECT_FALSE(
+        session.draw_arrow("v", ArrowTarget { .decoration = 1 }, ArrowTarget { .decoration = 3 }));
+    EXPECT_FALSE(
+        session.draw_arrow("v", ArrowTarget { .decoration = 1 }, ArrowTarget { .decoration = 1 }));
+    // An arrow is not dragged.
+    EXPECT_FALSE(dd::test::ok(session.move_decoration("v", 3, { 10, 10 })).has_value());
+}
+
+TEST(Session, ReconnectingAnArrowRewritesItWhereItStands)
+{
+    Session session(R"(model {
+  a = process "A"
+  b = process "B"
+}
+
+view v {
+  include *
+  note memo "Memo"
+  memo -> a // why
+  text "Title"
+}
+)");
+    auto moved = dd::test::ok(
+        session.reconnect_arrow("v", 1, End::Target, ArrowTarget { .element = "b" }));
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_TRUE(moved->minimal);
+    EXPECT_NE(session.source().find("  memo -> b // why\n"), std::string::npos) << session.source();
+    // Its start onto an unnamed text, which is named.
+    dd::test::ok(session.reconnect_arrow("v", 1, End::Source, ArrowTarget { .decoration = 2 }));
+    EXPECT_NE(session.source().find("  text1 -> b // why\n"), std::string::npos)
+        << session.source();
+    // Onto where it is: nothing. Onto an element at its decoration end: refused, since both ends
+    // would then be elements.
+    EXPECT_FALSE(
+        dd::test::ok(session.reconnect_arrow("v", 1, End::Target, ArrowTarget { .element = "b" }))
+            .has_value());
+    EXPECT_FALSE(session.reconnect_arrow("v", 1, End::Source, ArrowTarget { .element = "a" }));
+    EXPECT_FALSE(session.reconnect_arrow("v", 0, End::Source, ArrowTarget { .element = "a" }));
+}
+
+TEST(Session, DeletingADecorationRemovesTheArrowsAtIt)
+{
+    Session session(R"(model {
+  a = process "A"
+}
+
+view v {
+  include *
+  memo -> a
+  note memo "Memo"
+  text t "Title"
+  t -> memo
+  t -> a
+}
+)");
+    Selection selection;
+    selection.decorations = { 1 };
+    // The arrows go first, so that undoing adds the note back before the arrows that name it.
+    const Model before = session.model();
+    auto op = delete_operation(before, selection, "v");
+    ASSERT_TRUE(op.has_value());
+    auto applied = dd::test::apply_ok(before, *op);
+    EXPECT_EQ(dd::test::apply_ok(applied.model, applied.inverse).model.views.find("v")->decorations,
+        before.views.find("v")->decorations);
+    ASSERT_TRUE(dd::test::ok(session.remove(selection, "v")).has_value());
+    EXPECT_EQ(session.source(), R"(model {
+  a = process "A"
+}
+
+view v {
+  include *
+  text t "Title"
+  t -> a
+}
+)");
 }
 
 TEST(Session, DeletingAGroupRemovesItsBlockWithWhatItDeclares)
@@ -565,10 +710,28 @@ view v {
     EXPECT_EQ(groups[1].members, (std::vector<ElementId> { "y" }));
 }
 
-TEST(Gestures, OfferOnlyLeafNodesAsDropReferences)
+TEST(Gestures, OfferOnlyTheElementsInTheSameBoxAsDropReferences)
 {
-    EXPECT_EQ(drop_candidates(sample_model(), { "s", "s.a", "b" }),
-        (std::vector<ElementId> { "s.a", "b" }));
+    // s holds s.a; g is a group drawn round b.
+    LayoutGraph graph;
+    auto node = [&](std::string id, std::optional<std::string> parent) {
+        LayoutNode n;
+        n.id = std::move(id);
+        n.parent = std::move(parent);
+        graph.nodes.push_back(std::move(n));
+    };
+    node("s", std::nullopt);
+    node("s.a", "s");
+    node("g", std::nullopt);
+    node("b", "g");
+    node("c", std::nullopt);
+    const std::vector<ElementId> visible { "s", "s.a", "b", "c" };
+    // At the top level, a container is a reference and what it holds, or a group holds, is not.
+    EXPECT_EQ(drop_candidates(graph, visible, "c"), (std::vector<ElementId> { "s" }));
+    // Inside it, only what else it holds: here nothing.
+    EXPECT_EQ(drop_candidates(graph, visible, "s.a"), (std::vector<ElementId> { }));
+    // A port is none.
+    EXPECT_EQ(drop_candidates(graph, visible, "c", NameSet { "s" }), (std::vector<ElementId> { }));
 }
 
 TEST(Session, ADragReplacesTheOldPinWithTheNewHint)
@@ -585,7 +748,7 @@ TEST(Session, ADragReplacesTheOldPinWithTheNewHint)
 TEST(Session, CheckNotationAddsAndTakesOutItsWarningsWithoutParsingAgain)
 {
     // The parse's own warning, for the unknown kind, stays throughout.
-    Session session(R"(use "uml@^1"
+    Session session(R"(import "uml"
 model {
   a = container "A"
   b = container "B"
@@ -1548,7 +1711,7 @@ TEST(Session, MovingHundredsOfRelativelyPlacedElementsRemovesEveryOldHint)
     EXPECT_TRUE(dd::test::contains(session.source(), "pin n199 at "));
 }
 
-TEST(Session, RelativeHintsOnOneLineAllGoInAGroupMove)
+TEST(Session, RelativeHintsAllGoInAGroupMove)
 {
     Session session(R"(model {
   a = process "A"
@@ -1556,7 +1719,11 @@ TEST(Session, RelativeHintsOnOneLineAllGoInAGroupMove)
   c = process "C"
 }
 
-view v { include * pin b below a pin c below b }
+view v {
+  include *
+  pin b below a
+  pin c below b
+}
 )");
     dd::test::ok(session.render("v"));
     ASSERT_TRUE(dd::test::ok(session.move("v", { "b", "c" }, Point { 10, 0 })).has_value());
@@ -1611,6 +1778,70 @@ TEST(Views, RefuseBadNamesTakenNamesAndTheLastView)
     EXPECT_FALSE(rename_view_operation(declared, "nope", "w").ok());
     EXPECT_FALSE(remove_view_operation(declared, "v").ok());
     EXPECT_FALSE(remove_view_operation(declared, "nope").ok());
+}
+
+// Annotate: a note beside the one selected element, else at the point it was dropped at, else in
+// its default place; a box around the selection, else at the point in a size of its own; a text and
+// a legend in their default places.
+TEST(Annotate, EachDecorationGoesWhereThePalettePutsIt)
+{
+    const std::string text
+        = "model {\n  a = process\n  b = process\n}\n\nview v {\n  include *\n}\n";
+    auto added = [&](DecorationKind kind, const std::vector<ElementId>& selected,
+                     const std::optional<Point>& at = { }) {
+        Session session(text);
+        (void)dd::test::ok(session.apply(dd::test::ok(
+            add_decoration_operation(session.parsed().model, "v", kind, selected, at))));
+        return session.source();
+    };
+    auto expect = [](const std::string& source, const std::string& line) {
+        EXPECT_TRUE(dd::test::contains(source, line)) << "missing: " << line << "in:\n" << source;
+    };
+    expect(added(DecorationKind::Note, { "a" }), "  note \"Note\" right of a\n");
+    // The same element twice is still one element.
+    expect(added(DecorationKind::Note, { "a", "a" }), "  note \"Note\" right of a\n");
+    // Rounded as a drag rounds: halves towards positive infinity.
+    expect(added(DecorationKind::Note, { }, Point { 40.4, -79.5 }), "  note \"Note\" at 40, -79\n");
+    // Two selected elements: a note is beside one element, so it goes at the point...
+    expect(added(DecorationKind::Note, { "a", "b" }, Point { 3, 4 }), "  note \"Note\" at 3, 4\n");
+    // ...or, without one, stacks in its default place.
+    expect(added(DecorationKind::Note, { "a", "b" }), "  note \"Note\"\n");
+    expect(added(DecorationKind::Box, { "a", "b", "nope" }), "  box \"Box\" around a b\n");
+    expect(added(DecorationKind::Box, { }, Point { 100, 50 }),
+        "  box \"Box\" at 100, 50 size 240, 160\n");
+    expect(added(DecorationKind::Box, { }), "  box \"Box\" at 0, 0 size 240, 160\n");
+    expect(added(DecorationKind::Text, { "a" }), "  text \"Text\"\n");
+    expect(added(DecorationKind::Legend, { "a" }), "  legend\n");
+    Session session(text);
+    const Model& model = session.parsed().model;
+    EXPECT_FALSE(add_decoration_operation(model, "nope", DecorationKind::Note, { }).ok());
+    // A point that is not finite would write a line that does not parse.
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    EXPECT_FALSE(
+        add_decoration_operation(model, "v", DecorationKind::Note, { }, Point { nan, 0 }).ok());
+    EXPECT_FALSE(
+        add_decoration_operation(model, "v", DecorationKind::Box, { }, Point { 0, inf }).ok());
+}
+
+// A view the text does not write is written out with the decoration when the session applies it.
+TEST(Annotate, TheImpliedViewIsWrittenOutInTheSameChange)
+{
+    Session session("model {\n  a = process\n}\n");
+    auto op = dd::test::ok(
+        add_decoration_operation(session.parsed().model, "default", DecorationKind::Note, { "a" }));
+    (void)dd::test::ok(session.apply(op));
+    EXPECT_TRUE(dd::test::contains(
+        session.source(), "view default {\n  include *\n  note \"Note\" right of a\n}\n"))
+        << session.source();
+    // So is a scenario's own view, which no view of the text draws.
+    Session scenario("model {\n  a = person\n  b = system\n  pay = scenario { a -> b \"pay\" "
+                     "}\n}\n\nview v {\n}\n");
+    auto noted = dd::test::ok(
+        add_decoration_operation(scenario.parsed().model, "pay", DecorationKind::Text, { }));
+    (void)dd::test::ok(scenario.apply(noted));
+    EXPECT_TRUE(dd::test::contains(scenario.source(), "view pay of pay {")) << scenario.source();
+    EXPECT_TRUE(dd::test::contains(scenario.source(), "  text \"Text\"\n")) << scenario.source();
 }
 
 TEST(Views, WithoutViewsTheImpliedDefaultIsWrittenOut)
@@ -1703,6 +1934,20 @@ TEST(FieldProblems, NameTheFieldsAnElementEditWouldRefuse)
     EXPECT_NE(element_problems(source, parsed, edited, "web")[0].message.find("is not a kind"),
         std::string::npos);
 
+    // A group whose kind, by its library, can't contain others.
+    const std::string grouped = "import \"uml\"\nmodel {\n  a = process\n  who = uml:actor\n}\n";
+    auto with_actor = dsl::parse(grouped);
+    Element a = *with_actor.model.elements.find("a");
+    a.member_of = { "who" };
+    const KindResolver actor = [](const std::string&) {
+        KindArt out;
+        out.can_contain = false;
+        return std::optional(out);
+    };
+    EXPECT_EQ(element_problems(grouped, with_actor, a, "a", actor),
+        (std::vector<FieldProblem> { { "in",
+            "\"who\" (uml:actor) can't contain other elements, so \"a\" can't be in it" } }));
+
     // An element that is gone has none.
     edited.id = "shop.gone";
     EXPECT_TRUE(element_problems(source, parsed, edited, "9x").empty());
@@ -1732,9 +1977,10 @@ TEST(FieldProblems, NameTheFieldsARelationshipEditWouldRefuse)
 namespace {
 
     // draw.io's fig4: a component icon anchored on its box's top right corner.
-    const char* kAdorned = R"(model {
-  comp = process "Component" style "whiteSpace=wrap" prop "drawio.id" "2" {
-    icon = process "" shape module style "anchor=1,0;anchorOffset=-27,7" prop "drawio.id" "3"
+    const char* kAdorned = R"(theme drawio
+model {
+  comp = process "Component" prop "drawio.id" "2" {
+    icon = process "" prop "drawio.id" "3"
   }
   other = process "Other"
 }
@@ -1746,6 +1992,8 @@ view v {
   size comp.icon 20, 20
   pin other at 600, 180
 }
+style comp { whiteSpace wrap }
+style comp.icon { shape module anchor 1, 0 anchorOffset -27, 7 }
 )";
 
 } // namespace
@@ -1778,7 +2026,7 @@ TEST(FixedView, AnAdornmentDraggedOrResizedKeepsItsParent)
     dd::test::ok(session.render("v"));
     // Dragged to the top left corner: its offset changes, it still hangs on the right edge.
     ASSERT_TRUE(dd::test::ok(session.drop("v", "comp.icon", Box { 175, 185, 20, 20 })).has_value());
-    EXPECT_TRUE(dd::test::contains(session.source(), "anchor=1,0;anchorOffset=-175,5\""))
+    EXPECT_TRUE(dd::test::contains(session.source(), "anchor 1, 0 anchorOffset -175, 5"))
         << session.source();
     EXPECT_FALSE(dd::test::contains(session.source(), "pin comp.icon"));
     // Dropped where it is: nothing to change.
@@ -1787,15 +2035,59 @@ TEST(FixedView, AnAdornmentDraggedOrResizedKeepsItsParent)
         dd::test::ok(session.drop("v", "comp.icon", Box { 175, 185, 20, 20 })).has_value());
     // Moved alone in a group move.
     ASSERT_TRUE(dd::test::ok(session.move("v", { "comp.icon" }, Point { 5, 0 })).has_value());
-    EXPECT_TRUE(dd::test::contains(session.source(), "anchorOffset=-170,5\"")) << session.source();
+    EXPECT_TRUE(dd::test::contains(session.source(), "anchorOffset -170, 5")) << session.source();
     // Resized: the size goes into `size`, the corner into its offset.
     dd::test::ok(session.render("v"));
     ASSERT_TRUE(
         dd::test::ok(session.resize("v", "comp.icon", Box { 178, 185, 30, 24 })).has_value());
-    EXPECT_TRUE(dd::test::contains(session.source(), "anchorOffset=-172,5\"")) << session.source();
+    EXPECT_TRUE(dd::test::contains(session.source(), "anchorOffset -172, 5")) << session.source();
     EXPECT_TRUE(dd::test::contains(session.source(), "size comp.icon 30, 24")) << session.source();
     auto rendered = dd::test::ok(session.render("v"));
     EXPECT_EQ(*rendered.geometry.nodes.find("comp.icon"), (Box { 178, 185, 30, 24 }));
+}
+
+TEST(FixedView, AnAdornmentsOffsetIsWrittenInTheBlockThatSaysIt)
+{
+    // One block says the anchor and a later one the offset: the drag changes the offset that is
+    // read, so the icon goes where it is dropped.
+    std::string source = kAdorned;
+    const std::string both = "anchor 1, 0 anchorOffset -27, 7 }\n";
+    source.replace(
+        source.find(both), both.size(), "anchor 1, 0 }\nstyle comp.icon { anchorOffset -27, 7 }\n");
+    Session session(source);
+    dd::test::ok(session.render("v"));
+    ASSERT_TRUE(dd::test::ok(session.drop("v", "comp.icon", Box { 175, 185, 20, 20 })).has_value());
+    EXPECT_TRUE(dd::test::contains(session.source(), "anchor 1, 0 }\n")) << session.source();
+    EXPECT_TRUE(dd::test::contains(session.source(), "{ anchorOffset -175, 5 }"))
+        << session.source();
+    const auto rendered = dd::test::ok(session.render("v"));
+    EXPECT_EQ(*rendered.geometry.nodes.find("comp.icon"), (Box { 175, 185, 20, 20 }));
+}
+
+TEST(Cost, MovingManyAdornmentsReadsTheStyleBlocksOnce)
+{
+    // As a draw.io import has it: a block that names each of the children, which move together.
+    // Reading every block again for every child made four times the children sixteen times the
+    // work.
+    auto seconds = [](int n) {
+        std::string model = "theme drawio\nmodel {\n", pins, blocks;
+        std::vector<ElementId> ids;
+        for (int i = 0; i < n; ++i) {
+            const std::string k = "b" + std::to_string(i);
+            model += "  " + k + " = process {\n    icon = process \"\"\n  }\n";
+            pins += "  pin " + k + " at " + std::to_string(i * 120) + ", 0 size 100, 60\n";
+            blocks += "style " + k + ".icon { anchor 1, 0 anchorOffset -20, 4 }\n";
+            ids.push_back(k + ".icon");
+        }
+        Session session(
+            model + "}\nview v {\n  include *\n  layout fixed\n" + pins + "}\n" + blocks);
+        const Geometry geometry = dd::test::ok(session.render("v")).geometry;
+        const ViewEdit edit(session.model(), "v");
+        return dd::test::fastest_seconds(
+            [&] { (void)dd::test::ok(edit.move(geometry, ids, { 5, 5 })); });
+    };
+    const double small = seconds(100), large = seconds(400);
+    EXPECT_LT(large, 9 * small + 0.002) << small << " s for 100, " << large << " s for 400";
 }
 
 TEST(FixedView, AnAdornmentDoesNotMakeItsParentAContainer)
@@ -1806,9 +2098,10 @@ TEST(FixedView, AnAdornmentDoesNotMakeItsParentAContainer)
     dd::test::ok(session.fit("v", { "comp" }));
     EXPECT_TRUE(dd::test::contains(session.source(), "pin comp at 170, 180")) << session.source();
     // An unpinned container moved together with its adornment and its child follows them.
-    Session moved(R"(model {
-  sys = system "Sys" style "whiteSpace=wrap" prop "drawio.id" "d1" {
-    icon = process "" style "anchor=1,0;anchorOffset=-24,4" prop "drawio.id" "d2"
+    Session moved(R"(theme drawio
+model {
+  sys = system "Sys" prop "drawio.id" "d1" {
+    icon = process "" prop "drawio.id" "d2"
     a = process "A"
   }
 }
@@ -1819,6 +2112,8 @@ view v {
   pin sys.a at 100, 100 size 100, 40
   size sys.icon 20, 20
 }
+style sys { whiteSpace wrap }
+style sys.icon { anchor 1, 0 anchorOffset -24, 4 }
 )");
     auto before = dd::test::ok(moved.render("v"));
     const Box sys = *before.geometry.nodes.find("sys");
@@ -1846,13 +2141,13 @@ TEST(FixedView, DraggingAnAdornmentPreviewsNoPin)
 TEST(FixedView, AResizeFromTheFarCornerKeepsAFractionalAnchorOffset)
 {
     std::string source = kAdorned;
-    source.replace(source.find("anchorOffset=-27,7"), 18, "anchorOffset=-27.5,7");
+    source.replace(source.find("-27, 7"), 6, "-27.5, 7");
     Session session(source);
     auto rendered = dd::test::ok(session.render("v"));
     const Box icon = *rendered.geometry.nodes.find("comp.icon");
     ASSERT_TRUE(
         dd::test::ok(session.resize("v", "comp.icon", Box { icon.x, icon.y, 30, 30 })).has_value());
-    EXPECT_TRUE(dd::test::contains(session.source(), "anchorOffset=-27.5,7\"")) << session.source();
+    EXPECT_TRUE(dd::test::contains(session.source(), "anchorOffset -27.5, 7")) << session.source();
     EXPECT_TRUE(dd::test::contains(session.source(), "size comp.icon 30, 30")) << session.source();
 }
 
@@ -1869,9 +2164,7 @@ TEST(Views, AScenariosImpliedViewIsWrittenOutWhenChanged)
     layout.algorithm = "sequence";
     layout.direction = Direction::Down;
     (void)dd::test::ok(session.apply(op::SetLayout { "pay", layout }));
-    EXPECT_TRUE(dd::test::contains(
-        session.source(), "view pay of pay {\n  layout sequence direction down\n}"))
-        << session.source();
+    EXPECT_TRUE(dd::test::contains(session.source(), "view pay of pay {\n}")) << session.source();
     EXPECT_TRUE((session.model().views.keys() == std::vector<std::string> { "v", "pay" }));
 
     Session bare("model {\n  a = person\n  b = system\n  pay = scenario { a -> b \"pay\" }\n}\n");
@@ -2072,6 +2365,77 @@ TEST(Ports, AKindALibraryBuildsOnPortHoldsNothingEither)
     EXPECT_NE(r.error().message.find("A port holds nothing"), std::string::npos);
 }
 
+TEST(Containers, AnElementThatCannotContainOthersTakesNoneInTheEditor)
+{
+    // `lib:actor` says so in its library; `lib:crowd`, built on it, says it can.
+    Session session("model {\n  alice = lib:actor\n  all = lib:crowd\n  bob = person\n"
+                    "  shop = system {\n    web = container\n  }\n}\n\nview v {\n  include *\n}\n",
+        [](const Model&) {
+            LibraryArt art;
+            art.kinds = [](const std::string& kind) -> std::optional<KindArt> {
+                KindArt out;
+                if (kind == "lib:actor") {
+                    out.can_contain = false;
+                } else if (kind == "lib:crowd") {
+                    out.base = "lib:actor";
+                    out.can_contain = true;
+                } else {
+                    return std::nullopt;
+                }
+                return out;
+            };
+            return art;
+        });
+    EXPECT_FALSE(session.can_contain("alice"));
+    EXPECT_TRUE(session.can_contain("all"));
+    EXPECT_FALSE(session.can_contain("bob"));
+    EXPECT_FALSE(session.can_contain("nobody"));
+    auto drawn = session.render("v");
+    ASSERT_TRUE(drawn);
+    EXPECT_EQ(session.closed_to_drops(*drawn), (std::vector<ElementId> { "alice", "bob" }));
+
+    const std::string before = session.source();
+    for (const char* owner : { "alice", "bob" }) {
+        auto added = session.create("process", std::string(owner));
+        ASSERT_FALSE(added) << owner;
+        EXPECT_NE(added.error().message.find("can't contain other elements"), std::string::npos);
+        auto moved = session.reparent("v", "shop.web", std::string(owner));
+        ASSERT_FALSE(moved) << owner;
+        EXPECT_NE(moved.error().message.find("can't contain other elements"), std::string::npos);
+    }
+    Element shop = *session.model().elements.find("shop");
+    shop.kind = "lib:actor";
+    auto changed = session.update_element(shop);
+    ASSERT_FALSE(changed);
+    EXPECT_NE(changed.error().message.find("so \"shop.web\" can't be in it: move it out first"),
+        std::string::npos);
+    // Nor is one put in it by `in`.
+    Element inside = *session.model().elements.find("shop");
+    inside.member_of = { "alice" };
+    auto joined = session.update_element(inside);
+    ASSERT_FALSE(joined);
+    EXPECT_NE(joined.error().message.find("so \"shop\" can't be in it"), std::string::npos);
+    EXPECT_EQ(session.source(), before);
+
+    // Nor does a port on one become an element, or what others are `in` such a kind.
+    Session grouped("model {\n  alice = person {\n    p = port\n  }\n  zone = system\n"
+                    "  a = process in zone\n}\n");
+    Element port = *grouped.model().elements.find("alice.p");
+    port.kind = "process";
+    auto freed = grouped.update_element(port);
+    ASSERT_FALSE(freed);
+    EXPECT_EQ(freed.error().message, "\"alice\" (person) can't contain other elements");
+    Element zone = *grouped.model().elements.find("zone");
+    zone.kind = "person";
+    auto closed = grouped.update_element(zone);
+    ASSERT_FALSE(closed);
+    EXPECT_NE(closed.error().message.find("so \"a\" can't be in it"), std::string::npos);
+
+    // A port goes on one, and an element into the kind that says it can.
+    EXPECT_TRUE(session.create("port", std::string("alice")));
+    EXPECT_TRUE(session.reparent("v", "shop.web", std::string("all")));
+}
+
 TEST(Create, ANewLibraryElementIsNamedAsASentenceSaysItsKind)
 {
     EXPECT_EQ(new_element_name("a.initial1", "Initial node", true), "initial1");
@@ -2082,6 +2446,42 @@ TEST(Create, ANewLibraryElementIsNamedAsASentenceSaysItsKind)
     EXPECT_EQ(new_element_name("x1", "A", false), "New a");
     EXPECT_EQ(new_element_name("x1", "loop", false), "New loop");
     EXPECT_EQ(new_element_name("box1", "", false), "New box1"); // no label: the id's last part
+}
+
+namespace {
+
+    /// Two people in a container and one outside it, with `hints` in the view.
+    std::string people(const std::string& hints)
+    {
+        return R"(model {
+  container1 = container "H" {
+    person2 = person "P2"
+    person1 = person "P1"
+  }
+  person3 = person "P3"
+}
+view default {
+  include *
+)" + hints + "}\n";
+    }
+
+} // namespace
+
+TEST(Session, ADropBesideAChildPinsAgainstItsContainer)
+{
+    Session session(people(""));
+    const auto r = dd::test::ok(session.render("default"));
+    ASSERT_TRUE(r.geometry.nodes.contains("container1.person1"));
+    ASSERT_TRUE(r.geometry.nodes.contains("person3"));
+    const Box child = *r.geometry.nodes.find("container1.person1");
+    const Box p = *r.geometry.nodes.find("person3");
+    // Dropped right under the child, far below the container's other child.
+    const Box dropped { child.x, child.y + child.height + 300, p.width, p.height };
+    const auto hint = dd::test::ok(session.drop_hint("default", "person3", dropped, false));
+    ASSERT_TRUE(hint);
+    const auto* pin = std::get_if<PinHint>(&*hint);
+    ASSERT_NE(pin, nullptr);
+    EXPECT_EQ(pin->reference, "container1");
 }
 
 } // namespace editor_test

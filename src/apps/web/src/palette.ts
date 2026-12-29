@@ -2,15 +2,29 @@ import { html, nothing } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { unsafeSVG } from 'lit/directives/unsafe-svg.js';
-import type { DiaDraw, LibraryInfo, Model, PaletteItem } from '@diadraw/wasm';
-import { BASIC_KINDS, iconSource, iconSvg } from './add-menu';
+import type { DiaDraw, PaletteItem } from '@diadraw/wasm';
+import {
+  ANNOTATE_KINDS,
+  ANNOTATE_LABELS,
+  BASIC_KINDS,
+  iconSource,
+  builtInPalette,
+  defaultAlias,
+  drawAnnotateIcon,
+  drawIcon,
+  matchesQuery,
+} from './shape-catalog';
+import type { AnnotateKind } from './add-menu';
+
+export { matchesQuery, using, defaultAlias } from './shape-catalog';
+
 import { ADD_ID, ADD_SEARCH_ID, addId } from './automation-ids';
 import { umlIcon } from './uml-icon';
 import { galleryOrder } from './gallery-order';
 import { LightElement } from './lit-field';
 import { icon, libraryLabel, libraryOrder } from './menus';
 
-/** The library an item comes from, as a `use` line names it. */
+/** The library an item comes from, as its `import` names it. */
 export interface PaletteLibrary {
   readonly name: string;
   readonly version: string;
@@ -26,56 +40,9 @@ export interface AddDetail {
   readonly kind: string;
 }
 
-/** The default alias of a library, as the core derives it. */
-export function defaultAlias(name: string): string {
-  const base = name.split('/').pop() ?? name;
-  return base.replace(/[^A-Za-z0-9_]+/g, '_').replace(/^(\d)/, '_$1') || 'lib';
-}
-
-/** A model that uses the given libraries, for asking the core for their palette. */
-export const using = (
-  libraries: readonly { name: string; version: string; alias: string }[],
-): Model =>
-  ({
-    elements: {},
-    relationships: {},
-    groups: {},
-    views: {},
-    libraries: libraries.map((l) => ({
-      name: l.name,
-      range: `^${l.version.split('.')[0]}`,
-      alias: l.alias,
-    })),
-  }) as unknown as Model;
-
-/**
- * Whether a search matches an Add entry, as the native apps' Add panel matches one
- * (`AddChoice::matches` in src/host/src/add_choices.cpp): the query, trimmed and in any letter case,
- * is part of its label, its kind (`flowchart:terminal`), its library's name or its category; or of
- * one of its keywords. An empty query matches everything.
- */
-export function matchesQuery(
-  entry: {
-    readonly label: string;
-    readonly ref: string;
-    readonly library: string;
-    readonly category: string;
-    readonly keywords?: readonly string[];
-  },
-  query: string,
-): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) {
-    return true;
-  }
-  const holds = (text: string) => text.toLowerCase().includes(q);
-  return (
-    holds(entry.label) ||
-    holds(entry.ref) ||
-    holds(entry.library) ||
-    holds(entry.category) ||
-    (entry.keywords ?? []).some(holds)
-  );
+/** An Annotate entry was clicked: a view's note, text, box or legend. */
+export interface AnnotateDetail {
+  readonly kind: AnnotateKind;
 }
 
 /** The gallery of the built-in kinds; no library has this name. */
@@ -90,8 +57,9 @@ const PLAIN_ICON = html`<span class="palette-icon palette-icon-text">□</span>`
  * `<dd-palette>`, the toolbar's Add Shape button and its pop-up: the libraries down the left
  * (Common shapes, the built-in kinds, first), and the chosen one's kinds, shapes, composites and
  * fragments, by category, on the right.
- * Clicking a Common shapes entry fires `dd-add` with its kind; clicking any other item fires
- * `dd-insert` with the item and its library.
+ * Clicking a Common shapes entry fires `dd-add` with its kind, an Annotate entry (a view's note,
+ * text, box or legend) `dd-annotate`; clicking any other item fires `dd-insert` with the item and
+ * its library.
  */
 export class ShapePalette extends LightElement {
   static override properties: PropertyDeclarations = {
@@ -107,6 +75,8 @@ export class ShapePalette extends LightElement {
   declare private query: string;
   /** The Basic kinds' pictures, drawn by the core as the canvas draws them, by kind. */
   #basicIcons = new Map<string, string>();
+  /** The Annotate entries' pictures, drawn by the core, by kind. */
+  #annotateIcons = new Map<AnnotateKind, string>();
   /** Library kinds' pictures, drawn by the core when a gallery first shows them, by `ref`. */
   #kindIcons = new Map<string, string | undefined>();
   #dd: DiaDraw | undefined;
@@ -134,18 +104,23 @@ export class ShapePalette extends LightElement {
 
   set dd(dd: DiaDraw) {
     this.#dd = dd;
-    const builtins: LibraryInfo[] = dd.libraries().filter((l) => l.builtin);
+    const { libraries: builtins, items } = builtInPalette(dd);
     for (const l of builtins) {
       this.#libraries.set(defaultAlias(l.name), l);
     }
-    const palette = dd.palette(using(builtins.map((l) => ({ ...l, alias: defaultAlias(l.name) }))));
     for (const kind of BASIC_KINDS) {
-      const picture = this.#draw(iconSource(kind));
+      const picture = drawIcon(this.#dd, iconSource(kind));
       if (picture) {
         this.#basicIcons.set(kind, picture);
       }
     }
-    this.builtin = [...palette.items];
+    for (const kind of ANNOTATE_KINDS) {
+      const picture = drawAnnotateIcon(this.#dd, kind);
+      if (picture) {
+        this.#annotateIcons.set(kind, picture);
+      }
+    }
+    this.builtin = [...items];
   }
 
   override connectedCallback(): void {
@@ -218,7 +193,7 @@ export class ShapePalette extends LightElement {
     return html`${tab(
       BASIC,
       'Common shapes',
-      'The built-in kinds: process, decision, person, system, database…',
+      "The built-in kinds, and a view's notes, text, boxes and legends",
     )}
     ${libraryOrder(this.builtin.map((i) => i.library)).map((name) => {
       const count = this.builtin.filter((i) => i.library === name).length;
@@ -235,6 +210,7 @@ export class ShapePalette extends LightElement {
       groups.set(i.category, [...(groups.get(i.category) ?? []), i]);
     }
     const basic = shown.library === BASIC ? BASIC_KINDS : [];
+    const annotate = shown.library === BASIC ? ANNOTATE_KINDS : [];
     return html`${
       basic.length
         ? html`<section>
@@ -242,7 +218,7 @@ export class ShapePalette extends LightElement {
             <div class="palette-grid">${basic.map((kind) => this.#basicItem(kind))}</div>
           </section>`
         : nothing
-    }${[...groups].map(
+    }${this.#annotateSection(annotate)}${[...groups].map(
       ([group, list]) =>
         html`<section>
           <h2>${group} <span>${list.length}</span></h2>
@@ -263,6 +239,31 @@ export class ShapePalette extends LightElement {
       @click=${() => this.#add(kind)}
     >
       ${picture ? markup(picture) : PLAIN_ICON}<span>${kind}</span>
+    </button>`;
+  }
+
+  /** The Annotate group: the view's own note, text, box and legend. */
+  #annotateSection(kinds: readonly AnnotateKind[]) {
+    return kinds.length
+      ? html`<section>
+          <h2>Annotate <span>${kinds.length}</span></h2>
+          <div class="palette-grid">${kinds.map((kind) => this.#annotateItem(kind))}</div>
+        </section>`
+      : nothing;
+  }
+
+  /** An Annotate entry: a decoration of the view shown. */
+  #annotateItem(kind: AnnotateKind) {
+    const picture = this.#annotateIcons.get(kind);
+    const { label, title } = ANNOTATE_LABELS[kind];
+    return html`<button
+      type="button"
+      class="palette-item"
+      title=${title}
+      data-annotate=${kind}
+      @click=${() => this.#annotate(kind)}
+    >
+      ${picture ? markup(picture) : PLAIN_ICON}<span>${label}</span>
     </button>`;
   }
 
@@ -321,6 +322,12 @@ export class ShapePalette extends LightElement {
     const basic = BASIC_KINDS.filter((kind) =>
       matchesQuery({ label: kind, ref: kind, library: 'Common shapes', category: '' }, query),
     );
+    const annotate = ANNOTATE_KINDS.filter((kind) =>
+      matchesQuery(
+        { label: ANNOTATE_LABELS[kind].label, ref: kind, library: 'Annotate', category: '' },
+        query,
+      ),
+    );
     const libraries = libraryOrder(this.builtin.map((i) => i.library))
       .map((name) => ({
         name,
@@ -333,7 +340,7 @@ export class ShapePalette extends LightElement {
         ),
       }))
       .filter((l) => l.items.length > 0);
-    if (basic.length === 0 && libraries.length === 0) {
+    if (basic.length === 0 && annotate.length === 0 && libraries.length === 0) {
       return html`<p class="palette-empty">No shapes match “${query.trim()}”.</p>`;
     }
     return html`${
@@ -343,7 +350,7 @@ export class ShapePalette extends LightElement {
             <div class="palette-grid">${basic.map((kind) => this.#basicItem(kind))}</div>
           </section>`
         : nothing
-    }${libraries.map(
+    }${this.#annotateSection(annotate)}${libraries.map(
       (l) =>
         html`<section>
           <h2>${libraryLabel(l.name)} <span>${l.items.length}</span></h2>
@@ -389,6 +396,13 @@ export class ShapePalette extends LightElement {
     this.dispatchEvent(new CustomEvent<AddDetail>('dd-add', { bubbles: true, detail: { kind } }));
   }
 
+  #annotate(kind: AnnotateKind): void {
+    this.#close();
+    this.dispatchEvent(
+      new CustomEvent<AnnotateDetail>('dd-annotate', { bubbles: true, detail: { kind } }),
+    );
+  }
+
   #insert(item: PaletteItem): void {
     const owner = this.#libraries.get(item.alias);
     if (owner) {
@@ -402,23 +416,6 @@ export class ShapePalette extends LightElement {
     }
   }
 
-  /** An element drawn by the core as the canvas draws it, cropped to its box. */
-  #draw(source: string): string | undefined {
-    const session = this.#dd?.createSession(source);
-    if (!session) {
-      return undefined;
-    }
-    try {
-      const view = session.state().views[0];
-      return view && iconSvg(session.render(view.id));
-    } catch {
-      // A kind that does not lay out keeps a plain square.
-      return undefined;
-    } finally {
-      session.dispose();
-    }
-  }
-
   /** A library kind without a picture of its own, drawn as the canvas draws it. */
   #kindIcon(item: PaletteItem): string | undefined {
     if (!this.#kindIcons.has(item.ref)) {
@@ -426,8 +423,9 @@ export class ShapePalette extends LightElement {
       this.#kindIcons.set(
         item.ref,
         library &&
-          this.#draw(
-            `use "${library.name}@^${library.version.split('.')[0]}" as ${item.alias}\n${iconSource(item.ref)}`,
+          drawIcon(
+            this.#dd,
+            `import "${library.name}@^${library.version.split('.')[0]}" as ${item.alias}\n${iconSource(item.ref)}`,
           ),
       );
     }

@@ -22,6 +22,9 @@ style relationship tag "legacy" { dashed true }
 style shop.db { shape cylinder fill "#f5a623" }
 ```
 
+A colour is hex, as above, or one of the web's named colours: `fill aliceblue` and
+`stroke forestgreen` draw the same as `"#f0f8ff"` and `"#228b22"`.
+
 The [DSL reference](../dsl/styles-and-themes.md) has every selector and key. This chapter is about
 changing them from the canvas: you can edit all of it without leaving the diagram, and every
 change still lands in your text.
@@ -87,6 +90,12 @@ an exported file. Every theme after `mono` keeps each label at a contrast of at 
 | `aurora`    | dark       | Teal and violet on a dark sea-green page                          |
 | `ember`     | dark       | Orange and red on a dark brown page                               |
 | `terminal`  | dark       | Phosphor green on black                                           |
+| `drawio`    | light      | draw.io's defaults, black on white in 12px Helvetica              |
+
+A diagram imported from draw.io picks `drawio`. Under it the blocks the import wrote are
+each item's own look, and it is drawn as draw.io draws it, in every
+view. In a view, `theme drawio` changes only its colours and fonts; see
+[the DSL reference](../dsl/freeform.md).
 
 Pick one in the theme field of the inspector (shown while nothing is selected), or write it:
 `theme ocean` for the whole document, or `theme ocean` inside a view for that view only. A theme
@@ -126,7 +135,8 @@ message in the status line. Edit those with nothing selected (below).
 ## Theme and styles of the document
 
 Click an empty part of the canvas. While nothing is selected, the properties panel beside the
-canvas shows the document: the model's [title and description](element-properties.md#the-models-title-and-description)
+canvas shows the document: the [layout of the view](layouts.md#setting-the-layout-from-the-canvas)
+and the model's [title and description](element-properties.md#the-models-title-and-description)
 first, then
 
 - **Theme**: the document's `theme` statement. Pick or type a [built-in theme](#built-in-themes), a theme you
@@ -182,10 +192,14 @@ The apps show these fields as controls that write the same text:
 In the web app the theme fields suggest the built-in themes and the ones the document declares,
 and a style block's triangle folds it to a one-line summary of its keys. The panel is in sections:
 
-- **View** shows the view's name, which you can change there (as **Rename view…** does), and its
-  layout, such as "Layered, left to right".
+- **View** is how the current view is [laid out](layouts.md#setting-the-layout-from-the-canvas):
+  its layout, direction and spacing.
 - **Appearance** has **Document theme** (the Theme above), **This view's theme** (empty shows
   **Document default**) and **This view's notation** (empty shows **Library default**).
+  It also has **Show kind text**, as the **View ▸ Appearance…** dialog does: unticked, no element
+  writes its kind beside its name (`[Container: Java]` shows `[Java]`), which the text says as
+  `style * { kindText false }`; ticking it again takes that out. A style block for a kind or an
+  element can still turn the text back on or off for just those.
 - **Styles** holds the style blocks, and **Advanced** the declared theme's section. Both start
   folded, and the web app remembers which sections you opened.
 
@@ -193,17 +207,12 @@ Theme keys show by their names, such as **Font family**, **Small text size** and
 **Boundary text**; hover over one to see its key in the text (`fontFamily`, …). A key the theme
 does not set shows **Inherited**: it comes from the theme it extends.
 
-In the Linux (GTK) app, Theme, This view's theme and Extends are entries with a ▾ that lists the
-themes, Style blocks and Rules are lists of blocks with a ▸ that opens the style editor, and Theme keys
-are colour buttons.
-
 ## Applying a change
 
 Fields work as in the element inspector: a field is applied when you press Enter or leave it
 after a change, and Escape puts it back. The multi-line fields (Shared styles, Style blocks,
-Theme keys, Rules) apply when you leave them, or with ⌘Enter / Ctrl+Enter in the web app.
-In the macOS app Return applies Shared styles and ⌥Return starts a new line. In both apps the Theme
-and styles controls apply a picked colour or choice at once.
+Theme keys, Rules) apply when you leave them, or with ⌘Enter / Ctrl+Enter. The Theme and styles
+controls apply a picked colour or choice at once.
 
 Each change is one undo step, shared with the text editor: ⌘Z on either side takes it back.
 
@@ -256,5 +265,4 @@ style container {
   from the panel, since the panel cannot tell which block you meant.
 - **Renaming or deleting a theme declaration** is done in the text; the panel edits the theme the
   view is drawn with.
-- **Where it is available:** the web app, the macOS app and the Linux (GTK) app. The Windows app
-  does not have the inspector yet.
+- **Where it is available:** the web app and the desktop app.

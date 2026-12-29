@@ -124,7 +124,7 @@ namespace {
         if (pseudostates.empty() && transitions.empty()) {
             return;
         }
-        const std::string uml = b.use_library("uml", "^1", "uml");
+        const std::string uml = b.use_library("uml", "*", "uml");
         for (const auto& id : pseudostates) {
             auto key = b.key_of(id);
             if (!key) {

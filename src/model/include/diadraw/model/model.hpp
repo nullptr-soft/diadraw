@@ -12,6 +12,7 @@
 #include <array>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <memory>
@@ -58,6 +59,47 @@ struct Compartment {
 [[nodiscard]] const std::vector<std::string>& element_style_keys();
 /// Whether a word is one of `element_style_keys`.
 [[nodiscard]] bool is_element_style_key(std::string_view word);
+/// Where a style's `labelAt` puts a label, in a block's words: along a line (start, middle, end),
+/// or a port's name inside or outside its owner. draw.io's numbers (`labelAt -0.5, 10`, in a
+/// block that names a line) are none of these.
+enum class LabelSpot : std::uint8_t { Start, Middle, End, Inside, Outside };
+/// The spot `word` names, or nothing.
+[[nodiscard]] std::optional<LabelSpot> label_spot_of(std::string_view word);
+/// Whether `word` names a LabelSpot.
+[[nodiscard]] inline bool is_label_spot(std::string_view word)
+{
+    return label_spot_of(word).has_value();
+}
+/// Whether `key` places or marks one item's own label, letters or box (`labelAt`, `labelOffset`,
+/// `anchor`, `anchorOffset`, `fontRuns`, `lineFontStyles`), so that an import writes it in a block
+/// that names the item.
+[[nodiscard]] bool is_item_style_key(std::string_view key);
+/// Whether `key` says where one item's label or box is (`labelAt` with numbers, `labelOffset`,
+/// `anchor`, `anchorOffset`): only a block that names the item sets it, under any theme. A
+/// `labelAt` word (is_label_spot) goes in any block.
+[[nodiscard]] bool is_place_key(std::string_view key);
+/// The style keys that place a shape's label in or beside it (`labelPosition`, `align`,
+/// `spacingLeft`, …). A port's name goes by `labelAt` instead.
+inline constexpr std::array<std::string_view, 8> kLabelPositionKeys { "labelPosition",
+    "verticalLabelPosition", "align", "verticalAlign", "spacingTop", "spacingLeft", "spacingRight",
+    "spacingBottom" };
+/// Whether `key` takes numbers joined by commas, written bare (`labelOffset 0, 10`): the place keys
+/// and `lineFontStyles`.
+[[nodiscard]] bool is_number_list_key(std::string_view key);
+/// Whether `value` is a word `align` (left, center, right) or `verticalAlign` (top, middle, bottom)
+/// takes.
+[[nodiscard]] bool is_align_word(std::string_view key, std::string_view value);
+/// The largest number an `anchor` takes (fractions of the container's box), and the largest number
+/// of pixels in `anchorOffset`, `labelOffset` and `labelAt`: bounds that keep every box finite.
+inline constexpr double kMaxAnchor = 1e3;
+inline constexpr double kMaxPlaceOffset = 1e7;
+/// A number of a list nearer 0 than this is written as 0: the language has no exponents.
+inline constexpr double kLeastWritten = 1e-6;
+/// Whether a spot is one along a line (start, middle, end) rather than a port's.
+[[nodiscard]] constexpr bool is_line_spot(LabelSpot spot)
+{
+    return spot == LabelSpot::Start || spot == LabelSpot::Middle || spot == LabelSpot::End;
+}
 /// Whether `word` can name a compartment: a name that is not one of an element's or a line's own
 /// clauses (`classifier`, `on`, …), the start of a statement (`group`, `use`, `view`, …),
 /// `compartment` or an element style key (`fill`), so a line under a declaration's head reads one
@@ -188,6 +230,9 @@ struct Element {
     /// (views_c4.cpp): the cascade styles it as that element, then its own blocks over it.
     InstanceOf instance;
 
+    /// The file an `import` brought it from (its path as the host reads it), or nothing for one the
+    /// document declares itself. The printer leaves such items out, and edits may not change them.
+    std::optional<std::string> imported_from { };
     /// The kind the element was declared with: the first declared kind, else `kind`.
     [[nodiscard]] const std::string& written_kind() const
     {
@@ -297,6 +342,9 @@ struct Relationship {
     /// draws from a scenario's messages; never stored in a model.
     bool implied = false;
 
+    /// The file an `import` brought it from (its path as the host reads it), or nothing for one the
+    /// document declares itself. The printer leaves such items out, and edits may not change them.
+    std::optional<std::string> imported_from { };
     bool operator==(const Relationship&) const = default;
 
     /// Whether this is one of the lines in the set or arc `group`: it is `in` it, and does not end
@@ -309,6 +357,9 @@ struct Group {
     GroupId id;
     std::string name;
     std::optional<GroupId> parent;
+    /// The file an `import` brought it from (its path as the host reads it), or nothing for one the
+    /// document declares itself. The printer leaves such items out, and edits may not change them.
+    std::optional<std::string> imported_from { };
     bool operator==(const Group&) const = default;
 };
 
@@ -653,14 +704,18 @@ struct Scenario {
     ElementId id;
     std::string name;
     std::vector<SequenceItem> steps;
+    /// The file an `import` brought it from (its path as the host reads it), or nothing for one the
+    /// document declares itself. The printer leaves such items out, and edits may not change them.
+    std::optional<std::string> imported_from { };
     bool operator==(const Scenario&) const = default;
 };
 
 // ── Decorations ───────────────────────────────────────────────────────────────────────────────
 
-enum class DecorationKind { Note, Text, Box, Legend };
+enum class DecorationKind { Note, Text, Box, Legend, Arrow };
 
-/// The word that writes a decoration of this kind: `note`, `text`, `box`, `legend`.
+/// The word that writes a decoration of this kind: `note`, `text`, `box`, `legend`; an arrow's,
+/// `arrow`, names its kind in JSON (no word writes one in the text: `memo -> db`).
 [[nodiscard]] constexpr std::string_view decoration_word(DecorationKind kind)
 {
     switch (kind) {
@@ -672,15 +727,28 @@ enum class DecorationKind { Note, Text, Box, Legend };
         return "box";
     case DecorationKind::Legend:
         return "legend";
+    case DecorationKind::Arrow:
+        return "arrow";
     }
     return "note";
 }
+
+/// One end of an arrow between decorations: a decoration of the same view, by its name, or an
+/// element, by its id. The two share the view's namespace, so the text writes either as a name.
+struct DecorationEnd {
+    std::string id;
+    /// `id` is a decoration's name in the view, not an element's id.
+    bool decoration = false;
+    bool operator==(const DecorationEnd&) const = default;
+};
 
 /// A view-level item that is not part of the model: a sticky note, a free text label, a box or a
 /// legend. It lives in one view only and is placed after the layout, next to what it annotates.
 ///
 /// `note "text" right of web`, `text "Checkout" at 0, -40`, `box "PCI zone" around web db`,
 /// `legend below db`. A legend has no text: it lists what its view draws (render's legend.cpp).
+/// `memo -> db` in a view is a line between two of them, or between one and an element: it has no
+/// text and no anchor, only its two ends.
 /// Every member defaulted, so `{kind, name, text}` names only what it sets without a
 /// missing-initializer warning.
 struct Decoration {
@@ -698,6 +766,9 @@ struct Decoration {
     std::optional<double> width { };
     std::optional<double> height { };
     std::optional<Style> style { };
+    /// `memo -> db`: where an arrow starts and where it ends, at least one a decoration.
+    std::optional<DecorationEnd> from { };
+    std::optional<DecorationEnd> to { };
 
     bool operator==(const Decoration&) const = default;
 };
@@ -727,7 +798,7 @@ std::optional<KindSelector> parse_kind_selector(std::string_view selector);
 
 struct View {
     ViewId id;
-    /// Diagram type, e.g. `flowchart` or `component`.
+    /// Diagram type, such as `flowchart` or `component`.
     std::optional<std::string> type;
     /// Element whose children the view shows; none for a view of the whole model.
     std::optional<ElementId> scope;
@@ -756,15 +827,33 @@ struct View {
         return scope && !scenario ? std::string_view(*scope) : std::string_view();
     }
 
+    /// The algorithm of a view with no `layout`, or with one that names none: `sequence` for a
+    /// scenario's view, `layered` for the rest.
+    [[nodiscard]] std::string_view default_algorithm() const
+    {
+        return scenario ? "sequence" : "layered";
+    }
+
     bool operator==(const View&) const = default;
 };
 
-/// `use "aws-icons@^1" as aws`: a shape library the document uses.
+/// The indices of `view`'s decorations that go with what goes, in view order: each one
+/// `goes(index, decoration)` picks, and each arrow that ends at one of those (by its name) or at an
+/// element `element_goes(id)` holds for. The model's operations, the text patcher and the editor
+/// all remove decorations by this one rule, so the text and the model stay in step.
+[[nodiscard]] std::vector<std::size_t> decorations_going(const View& view,
+    const std::function<bool(std::size_t, const Decoration&)>& goes,
+    const std::function<bool(std::string_view)>& element_goes);
+
+/// `import "aws-icons" as aws`: a shape library the document uses.
 struct LibraryUse {
     std::string name;
     /// A semver range, `*` when the spec has none.
     std::string range = "*";
     std::string alias;
+    /// The file an `import` brought it from (its path as the host reads it), or nothing for one the
+    /// document declares itself. The printer leaves such items out, and edits may not change them.
+    std::optional<std::string> imported_from { };
     bool operator==(const LibraryUse&) const = default;
 
     /// `name@range`, or just `name` for `*`.
@@ -772,9 +861,9 @@ struct LibraryUse {
 };
 
 /// `alias:id` as its library names it, whatever alias the document gives the library: `uml:class`
-/// for `u:class` after `use "uml@^1" as u`. Other names come back as they are. The name is the one
-/// the `use` gives, which is the manifest's `name` (KindArt::notation's) for registry and built-in
-/// libraries; the exporters only look for built-in ones.
+/// for `u:class` after `import "uml" as u`. Other names come back as they are. The name is the one
+/// the `import` gives, which is the manifest's `name` (KindArt::notation's) for registry and
+/// built-in libraries; the exporters only look for built-in ones.
 std::string library_named(const std::optional<std::vector<LibraryUse>>& uses, std::string_view ref);
 
 /// The id after `library:` in a library's name (`lambda` for `aws:lambda` and `aws`), or empty
@@ -802,9 +891,12 @@ struct StyleRule {
     std::optional<std::string> kind;
     /// Only items with this tag (`style tag "external" { … }`).
     std::optional<std::string> tag;
-    /// Same keys as inline `style "…"`.
+    /// The look, by key (fill, stroke, …).
     Style style;
 
+    /// The file an `import` brought it from (its path as the host reads it), or nothing for one the
+    /// document declares itself. The printer leaves such items out, and edits may not change them.
+    std::optional<std::string> imported_from { };
     bool operator==(const StyleRule&) const = default;
 
     /// Whether the rule's `kind` may be an element's id or a line's name, which follow renames: a
@@ -843,6 +935,9 @@ struct ThemeDef {
     /// without a kind, a tag, or a kind and a tag, never an element's id, and sets no `shape`.
     std::vector<StyleRule> rules;
 
+    /// The file an `import` brought it from (its path as the host reads it), or nothing for one the
+    /// document declares itself. The printer leaves such items out, and edits may not change them.
+    std::optional<std::string> imported_from { };
     bool operator==(const ThemeDef&) const = default;
 };
 
@@ -861,6 +956,9 @@ struct KindDef {
     /// The compartments its elements draw, in order (`compartment risk`), after its base's.
     std::vector<std::string> compartments { };
 
+    /// The file an `import` brought it from (its path as the host reads it), or nothing for one the
+    /// document declares itself. The printer leaves such items out, and edits may not change them.
+    std::optional<std::string> imported_from { };
     bool operator==(const KindDef&) const = default;
 };
 
@@ -905,15 +1003,16 @@ const KindDef* find_kind(const std::vector<KindDef>& kinds, std::string_view nam
 /// are. A cycle of bases stops at the first repeat.
 void apply_declared_kind(const std::vector<KindDef>& kinds, Element& element);
 
-/// What the libraries say about their kinds, for the model: the kind each is built on, and
-/// whether it is closed.
+/// What the libraries say about their kinds, for the model: the kind each is built on, whether it
+/// is closed, and whether its elements can contain others.
 ///
 /// Called, it gives the kind a library's kind is built on: `bpmn:task` for the shape
 /// `bpmn:user_task`, which names the kind it draws. Nothing for a kind built on none, or one the
-/// libraries do not have. A function alone converts to one that knows no closed kinds.
+/// libraries do not have. A function alone converts to one that knows only the bases.
 struct KindBaseResolver {
     using Base = std::function<std::optional<std::string>(const std::string&)>;
     using Closed = std::function<bool(const std::string&)>;
+    using CanContain = std::function<std::optional<bool>(const std::string&)>;
 
     KindBaseResolver() = default;
     template <class F>
@@ -923,9 +1022,10 @@ struct KindBaseResolver {
         : base(std::forward<F>(base_in))
     {
     }
-    KindBaseResolver(Base base_in, Closed closed_in)
+    KindBaseResolver(Base base_in, Closed closed_in, CanContain can_contain_in = { })
         : base(std::move(base_in))
         , closed(std::move(closed_in))
+        , can_contain(std::move(can_contain_in))
     {
     }
 
@@ -935,7 +1035,8 @@ struct KindBaseResolver {
     }
     [[nodiscard]] explicit operator bool() const
     {
-        return static_cast<bool>(base) || static_cast<bool>(closed);
+        return static_cast<bool>(base) || static_cast<bool>(closed)
+            || static_cast<bool>(can_contain);
     }
     /// Whether the library kind `kind` is closed (its manifest's `closed`): its children are its
     /// definition, which a view shows only when it is the view's scope or names them.
@@ -943,7 +1044,14 @@ struct KindBaseResolver {
 
     Base base;
     Closed closed;
+    /// What the library kind itself says of its `canContain`: nothing for one that leaves it to
+    /// the kind it is built on (can_contain asks the whole lineage).
+    CanContain can_contain;
 };
+
+/// What `first` says of a kind, or what `then` does where it says nothing: the libraries a host
+/// read, then the built-in ones. A kind is closed when either says so.
+[[nodiscard]] KindBaseResolver first_of(KindBaseResolver first, KindBaseResolver then);
 
 /// `kind` and every kind it is built on, nearest first: `store`, `container` for `kind store =
 /// container`, and `bpmn:user_task`, `bpmn:task` through the library. A declared relationship
@@ -1081,7 +1189,7 @@ struct Model {
     OrderedMap<View> views;
     /// Scenarios in declaration order.
     OrderedMap<Scenario> scenarios;
-    /// Libraries in `use` order; absent when the document uses none.
+    /// Libraries in `import` order; absent when the document uses none.
     std::optional<std::vector<LibraryUse>> libraries;
     /// `theme dark`: the built-in theme every view is drawn with; the default theme when absent.
     std::optional<std::string> theme;
@@ -1091,6 +1199,9 @@ struct Model {
     std::vector<ThemeDef> themes;
     /// Element kinds the document declares, in order.
     std::vector<KindDef> kinds;
+    /// `import "people.draw"`: the files the document imports, as written, in order. What they
+    /// bring is in the lists above, each item with its `imported_from`.
+    std::vector<std::string> imports;
 
     bool operator==(const Model&) const = default;
 
@@ -1172,23 +1283,25 @@ struct Model {
     /// it, it names a kind or a style block (whose block would start naming the new one too), or a
     /// message of a scenario has its last name (a constraint naming the message would read as it).
     [[nodiscard]] bool id_taken(std::string_view id) const;
-    /// An id for a new child of `parent` (or a top-level element) that is not taken yet.
+    /// An id for a new child of `parent` (or a top-level element) that is not taken yet, numbered
+    /// across the whole model: its last name (`person2`) is no element's, scenario's or line's
+    /// last name anywhere, so the element can move into any container later.
     [[nodiscard]] ElementId fresh_element_id(
         std::string_view base, const std::optional<ElementId>& parent = { }) const;
     /// An id for a new view that no view has yet: `view1`, `view2`, …
     [[nodiscard]] ViewId fresh_view_id() const;
 };
 
-/// A reference that starts with a `.` names an element by its full id from the top level,
-/// wherever it is written: inside `shop { … }`, `.db` is the top-level `db` even when `shop` has a
-/// `db` of its own (docs/decisions/a-reference-can-start-at-the-top-level.md).
 /// The full id a reference anchored at the top level names (`.shop.db` → `shop.db`), or nothing
-/// for one that is not anchored.
+/// for one that is not anchored. A reference that starts with a dot names an element by its full id
+/// from the top level, wherever it is written: inside `shop { … }`, `.db` is the top-level `db`
+/// even when `shop` has a `db` of its own
+/// (docs/decisions/a-reference-can-start-at-the-top-level.md).
 [[nodiscard]] std::optional<std::string_view> root_anchored(std::string_view written);
 /// Whether a reference's parts, as the lowering reads them, are anchored at the top level: an empty
-/// first part (the `.` before the name) and at least one more.
+/// first part (the dot before the name) and at least one more.
 [[nodiscard]] bool is_root_anchored(const std::vector<std::string>& path);
-/// `id` anchored at the top level: `.` and the id.
+/// `id` anchored at the top level: a dot and the id.
 [[nodiscard]] std::string anchored_at_root(std::string_view id);
 
 /// A scope's prefixes, innermost first, as names resolve from it (`a.b` → `a.b`, `a`, ``).
@@ -1203,15 +1316,15 @@ struct LibrarySpec {
 
 /// `aws-icons@^1` → name and range; `@scope/name@1.2` keeps the scope.
 LibrarySpec parse_library_spec(std::string_view spec);
-/// The alias a `use` gets without `as`: the last name segment, as an identifier.
+/// The alias an `import` gets without `as`: the last name segment, as an identifier.
 std::string default_library_alias(std::string_view name);
-/// The alias `model` gives library `name` in its first `use` of it; none when it uses none.
+/// The alias `model` gives library `name` in its first `import` of it; none when it uses none.
 [[nodiscard]] std::optional<std::string> library_alias(const Model& model, std::string_view name);
-/// The same for a list of `use`s (a resolved view's).
+/// The same for a list of library imports (a resolved view's).
 [[nodiscard]] std::optional<std::string> library_alias(
     const std::optional<std::vector<LibraryUse>>& uses, std::string_view name);
-/// A key that changes exactly when the `use` lines do (`spec as alias`, one per line): what a host
-/// caches its resolved libraries by.
+/// A key that changes exactly when the library imports do (`spec as alias`, one per line): what a
+/// host caches its resolved libraries by.
 std::string library_uses_key(const std::optional<std::vector<LibraryUse>>& uses);
 
 inline std::optional<ElementId> Model::element_named_instead(
@@ -1299,12 +1412,21 @@ Relationship make_relationship(
     RelationshipId id, Endpoint source, Endpoint target, std::optional<std::string> label = { });
 View make_view(ViewId id, std::optional<ElementId> scope = { });
 
-/// The property the draw.io importer gives every element and line it writes.
+/// The property the draw.io importer gives every element and line it writes: the id of its cell,
+/// which the draw.io export gives the cell back. It changes nothing in how the item is drawn.
 inline constexpr std::string_view kDrawioIdProperty = "drawio.id";
-/// Whether an item may write its look on its declaration (`shape`, `style "…"`): only one
-/// imported from draw.io (`prop "drawio.id"`), whose look is draw.io's (ImportedLooks). Everywhere
-/// else a look is a style rule.
-bool keeps_inline_look(const Properties& properties);
+/// The built-in theme a draw.io import is drawn with (`theme drawio`): draw.io's own defaults.
+inline constexpr std::string_view kDrawioTheme = "drawio";
+/// How many `extends` a theme is followed through before it counts as a cycle (resolve_theme and
+/// is_drawio_theme).
+inline constexpr int kMaxThemeExtends = 16;
+/// Whether the theme a document picks (`theme`, with the themes it declares) is `drawio` or
+/// extends it. A library's theme (`alias:name`) is not known here and is not. Under that theme
+/// an item that a tag block or a kind-and-tag block styles is drawn as draw.io draws it
+/// (ImportedLooks), in every view, whatever theme the view picks. An item's properties do not
+/// count (`drawio.id` is only its cell's id), so it draws the same with them or without.
+[[nodiscard]] bool is_drawio_theme(
+    const std::optional<std::string>& theme, const std::vector<ThemeDef>& declared);
 
 /// The style an item gets from the rules: `*` rules first, then kind rules, then tag rules, then
 /// rules that name the element (later rules win within each step; of two kind rules, the one
@@ -1379,13 +1501,15 @@ Style rule_style(const RuleIndex& rules, const Relationship& relationship, const
 /// `from` leaves out the blocks under that level of the cascade (1: the `*` blocks).
 void apply_rule_shape(const RuleIndex& rules, Element& element, int from = 0);
 
-/// The draw.io style an item imported from draw.io (keeps_inline_look) is drawn with. The
-/// importer writes each look once, as a `style tag "…"` block (`style relationship tag "…"` for a
-/// line), and tags the items that have it; for such an item the blocks from the tag step of the
-/// cascade on are its own style, in cascade order: tag blocks, kind-and-tag blocks, the blocks
-/// that name it (those with a tag of its too after), then its own inline `style "…"`. The first
-/// two steps are merged once for each kind and tag list, so a view's items cost a lookup each.
-/// Not for use from two threads at once.
+/// The draw.io style an item of a document drawn with the drawio theme (is_drawio_theme) is drawn
+/// with. The importer writes each look once, as a `style tag "…"` block (`style relationship tag
+/// "…"` for a line), and tags the items that have it; for such an item the blocks from the tag step
+/// of the cascade on are its own style, in cascade order: tag blocks, kind-and-tag blocks, the
+/// blocks that name it (those with a tag of its too after), then a style the model gives it. An
+/// item no tag or kind-and-tag block styles (one added by hand, one read as a library's kind) has
+/// none: a block that names it restyles the theme's look, as under any theme. The first two steps
+/// are merged once for each kind and tag list, so a view's items cost a lookup each. Not for use
+/// from two threads at once.
 class ImportedLooks {
 public:
     /// `rules` and `kinds` are the document's, and outlive this; `library` gives library kinds'
@@ -1398,7 +1522,9 @@ public:
     ImportedLooks(const std::vector<StyleRule>&, std::vector<KindDef>&&, KindBaseResolver = { })
         = delete;
 
-    /// The item's style: `own` when no block applies, else the blocks with `own` over them.
+    /// The item's style: `own` when no tag or kind-and-tag block applies, else those and the
+    /// blocks that name it, with `own` over them. None
+    /// when all they say is a library's shape, which is drawn as the library draws it.
     [[nodiscard]] std::optional<Style> look(const Element& element, std::optional<Style> own);
     [[nodiscard]] std::optional<Style> look(
         const Relationship& relationship, std::optional<Style> own);
@@ -1414,10 +1540,43 @@ private:
     std::array<Cache, 2> cache_; // elements, lines
 };
 
-/// The thirteen kinds every document has, in the order of the reference's table (svg's
+/// The blocks that name one item (`style shop.db { … }`), by the name, for what only such a block
+/// says (is_place_key) or an import writes there (is_item_style_key). Refers to `rules`, which must
+/// outlive it.
+class NamedLooks {
+public:
+    explicit NamedLooks(const std::vector<StyleRule>& rules);
+    explicit NamedLooks(std::vector<StyleRule>&&) = delete; // a temporary would dangle
+
+    /// The item's value for `key`: its own style's, else that of the blocks naming it (one with a
+    /// tag it has over one without, then the later), or null.
+    [[nodiscard]] const std::string* find(const Element& element, std::string_view key) const;
+    [[nodiscard]] const std::string* find(
+        const Relationship& relationship, std::string_view key) const;
+    /// The block find reads `key` from, as its index in `rules`; none when the element's own style
+    /// or nothing says it.
+    [[nodiscard]] std::optional<std::size_t> block(
+        const Element& element, std::string_view key) const;
+
+private:
+    template <class Item>
+    [[nodiscard]] const StyleRule* saying(const Item& item, std::string_view key) const;
+    template <class Item>
+    [[nodiscard]] const std::string* value(const Item& item, std::string_view key) const;
+
+    const std::vector<StyleRule>& rules_;
+
+    /// Only the blocks that set such a key: usually none.
+    std::unordered_map<std::string_view, std::vector<const StyleRule*>> by_name_;
+};
+
+/// The twelve kinds every document has, in the order of the reference's table (svg's
 /// kind_shapes gives each its shape).
 inline constexpr std::string_view kBuiltinKinds[] = { "person", "system", "container", "component",
-    "database", "queue", "process", "decision", "start", "end", "note", "group", "port" };
+    "database", "queue", "process", "decision", "start", "end", "group", "port" };
+/// The base of the kinds drawn as a note (UML's comment, BPMN's annotation), and the kind a
+/// theme's `style note` names: no element's own kind, since a note belongs to a view.
+inline constexpr std::string_view kNoteBase = "note";
 /// The built-in kind of a connection point: a child drawn on its owner's edge, where lines to it
 /// end (`http = port` in `api`, and `client -> api.http`).
 inline constexpr std::string_view kPortKind = "port";
@@ -1426,6 +1585,19 @@ inline constexpr std::string_view kPortKind = "port";
 /// kind or a library's kind built on it is one too.
 bool is_port_kind(const std::vector<KindDef>& kinds, std::string_view kind,
     const KindBaseResolver& library = { });
+
+/// Whether an element of `kind` can contain other elements. The nearest kind of its lineage
+/// (kind_lineage) that says so decides: a library's kind by its manifest's `canContain`, and
+/// `person`, `decision`, `start` and `end` cannot. A port never can, whatever its kind says. A kind
+/// none of whose lineage says can. A port in an element is not contained in it: it sits on the
+/// element's edge, so an element of any kind but a port can have ports.
+bool can_contain(const std::vector<KindDef>& kinds, std::string_view kind,
+    const KindBaseResolver& library = { });
+
+/// Whether some element of `model` is of a kind the document declares on `note`, which a
+/// document's `style note` styles. A library's kinds are not followed: a library's comment keeps
+/// its library's look.
+bool has_element_drawn_as_note(const Model& model);
 
 /// The part of a dotted id after its last dot: `database` for `shop.database`.
 [[nodiscard]] inline std::string_view last_name(std::string_view id)

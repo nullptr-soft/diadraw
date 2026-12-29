@@ -8,7 +8,8 @@
 
 namespace dd::dsl {
 
-/// `{ model, diagnostics, sourceMap, operations }` (no tree).
+/// `{ model, diagnostics, sourceMap, operations }` (no tree); no `operations` unless it was parsed
+/// with ParseOptions::keep_operations.
 Json to_json(const ParseResult& result, std::string_view source);
 Json diagnostics_json(const std::vector<Diagnostic>& diagnostics, std::string_view source);
 Json source_map_json(const SourceMap& map, std::string_view source);

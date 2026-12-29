@@ -1,6 +1,6 @@
 // UML class diagram: a lending library, with an interface, an abstract class, inheritance,
 // realization, composition, aggregation and associations with multiplicities.
-use "uml@^1" as uml
+import "uml"
 
 model {
   loanable = uml:class "Loanable" classifier "interface"
@@ -52,5 +52,5 @@ model {
 
 view classes {
   include *
-  layout layered direction up   // superclasses above their subclasses
+  layout direction up   // superclasses above their subclasses
 }

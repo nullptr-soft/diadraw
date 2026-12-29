@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <unordered_map>
@@ -240,8 +241,14 @@ std::string js_number_string(double d)
     if (d == 0) {
         return "0"; // also -0
     }
-    std::string sign = d < 0 ? "-" : "";
     double a = std::fabs(d);
+    // A whole number a double holds exactly (below 2^53), as most coordinates are, is its digits.
+    if (a < 0x1p53 && a == std::floor(a)) {
+        char whole[24];
+        return std::string(
+            whole, std::to_chars(whole, whole + sizeof whole, static_cast<std::int64_t>(d)).ptr);
+    }
+    std::string sign = d < 0 ? "-" : "";
     // Shortest round-trip digits in scientific form: "d.ddde±x".
     char buf[64];
     auto [end, ec] = std::to_chars(buf, buf + sizeof buf, a, std::chars_format::scientific);

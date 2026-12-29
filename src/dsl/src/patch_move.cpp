@@ -80,15 +80,29 @@ namespace {
         return ends_a_group_list(word) && after_an_in_lists_first_group(src, map, at);
     }
 
+    /// Whether `at` is in an arrow of a view that has a note, text, box or legend named `written`.
+    bool names_a_decoration_where_an_arrow_ends(
+        const ParseResult& parsed, const Span& at, std::string_view written)
+    {
+        auto arrow = arrow_at(parsed, at);
+        return arrow && std::ranges::any_of(arrow->view->decorations, [&](const Decoration& d) {
+            return d.kind != DecorationKind::Arrow && d.name == written;
+        });
+    }
+
     /// `written`, a name reference_to gives for `id` at `at`, unless it is a word that reads
     /// otherwise there: a clause's word after an `in` list's first group (it would end the list)
     /// or `lost`, `found` or `new` in a scenario's steps (a message end's words). Then `id` from
-    /// the top level, which reads the same everywhere.
+    /// the top level, which reads the same everywhere. So is an arrow's end that a decoration of
+    /// its view is named, which a bare name reads as first.
     std::string written_there(const ParseResult& parsed, std::string_view src, const Span& at,
         std::string written, const ElementId& id)
     {
         const auto& map = parsed.source_map;
         if (reads_as_a_clause_word(src, map, at, written)) {
+            return anchored_at_root(id);
+        }
+        if (names_a_decoration_where_an_arrow_ends(parsed, at, written)) {
             return anchored_at_root(id);
         }
         if (written == "lost" || written == "found" || written == "new") {
@@ -117,6 +131,29 @@ namespace {
     }
 
 } // namespace
+
+std::optional<ArrowAt> arrow_at(const ParseResult& parsed, const Span& at)
+{
+    for (const auto& [id, source] : parsed.source_map.views) {
+        if (at.from < source.body.from || source.body.to < at.to) {
+            continue;
+        }
+        // Lowering keeps one span per decoration, in order (ViewSource::decorations).
+        const View* view = parsed.model.views.find(id);
+        if (!view || source.decorations.size() != view->decorations.size()) {
+            return std::nullopt;
+        }
+        for (std::size_t i = 0; i < source.decorations.size(); ++i) {
+            const Span& span = source.decorations[i];
+            if (view->decorations[i].kind == DecorationKind::Arrow && span.from <= at.from
+                && at.to <= span.to) {
+                return ArrowAt { view, i };
+            }
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
 
 bool writes_word(std::string_view src, const SourceMap& map, std::string_view local)
 {
@@ -437,7 +474,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
         if (g == map.groups.end()) {
             return std::nullopt;
         }
-        outer.push_back(insert_into_body(src, g->second.body, text));
+        append(outer, insert_into_body(src, g->second.body, text));
     } else if (o.parent) {
         auto p = map.elements.find(*o.parent);
         if (p == map.elements.end()) {
@@ -445,7 +482,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
         }
         const ElementSource& parent = p->second;
         if (parent.body) {
-            outer.push_back(insert_into_body(src, *parent.body, text));
+            append(outer, insert_into_body(src, *parent.body, text));
         } else {
             const std::string at = indent_of(src, parent.decl.from);
             for (auto& l : lines) {
@@ -457,7 +494,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
                 { parent.decl.to, parent.decl.to, " {\n" + join(lines, "\n") + "\n" + at + "}" });
         }
     } else {
-        outer.push_back(insert_top_level(src, parsed, text));
+        append(outer, insert_top_level(src, parsed, text));
     }
     return disjoint(std::move(outer));
 }

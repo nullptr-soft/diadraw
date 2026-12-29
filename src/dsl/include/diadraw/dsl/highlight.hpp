@@ -43,8 +43,7 @@ struct FoldRange {
     std::uint32_t close = 0;
     /// The line of the `{`, where the fold marker goes, and the last line folded away (the one
     /// before the `}`'s line), 0-based. Lines end at `\n`, `\r\n` or `\r`, as in `highlight`
-    /// (not at U+2029, which GTK also breaks at; the GTK shell's line numbers assume there is
-    /// none).
+    /// (not at U+2029).
     std::uint32_t start_line = 0;
     std::uint32_t end_line = 0;
     /// Where the `{` line starts, as a byte offset.

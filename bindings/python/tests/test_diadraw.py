@@ -144,7 +144,7 @@ def test_render_rejects_bad_arguments():
 
 
 def test_render_warns_about_libraries_it_cannot_resolve():
-    source = 'use "acme-shapes@^1" as acme\nmodel {\n  a = system "A"\n}\n'
+    source = 'import "acme-shapes@^1" as acme\nmodel {\n  a = system "A"\n}\n'
     with pytest.warns(diadraw.DiaDrawWarning):
         svg = diadraw.render(source)
     assert svg.startswith("<svg")
@@ -156,7 +156,7 @@ def test_render_warns_about_libraries_it_cannot_resolve():
 
 def test_render_warns_about_what_a_models_libraries_lack():
     # c4 is built in, so it resolves offline; the shape it does not have is warned about.
-    source = 'use "c4@^1" as c4\nmodel {\n  a = system\n}\nstyle a { shape c4:nosuch }\n'
+    source = 'import "c4" as c4\nmodel {\n  a = system\n}\nstyle a { shape c4:nosuch }\n'
     model, _ = diadraw.parse(source)
     for document in (source, model):
         with pytest.warns(diadraw.DiaDrawWarning, match='no shape "c4:nosuch"'):
@@ -296,7 +296,7 @@ def test_png_options_are_checked():
 
 
 def test_warnings_point_at_the_calling_line():
-    source = 'use "acme-shapes@^1" as acme\nmodel {\n  a = system "A"\n}\n'
+    source = 'import "acme-shapes@^1" as acme\nmodel {\n  a = system "A"\n}\n'
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always", diadraw.DiaDrawWarning)
         line = inspect.currentframe().f_lineno + 1

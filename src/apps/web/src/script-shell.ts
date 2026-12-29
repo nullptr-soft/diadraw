@@ -19,6 +19,7 @@ import {
   selectedCompletionIndex,
 } from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
+import { answers as dialogAnswers } from './files';
 import {
   actionId,
   addId,
@@ -497,6 +498,14 @@ class WebScriptShell implements ScriptShell {
     return this.#click(this.#control(actionId('add-port'))) && this.text() !== before;
   }
 
+  removeFromView(element: string): boolean {
+    if (!this.#clickItem(element)) {
+      return false;
+    }
+    const before = this.text();
+    return this.#click(this.#control(actionId('remove-from-view'))) && this.text() !== before;
+  }
+
   addInterface(element: string, provided: boolean): boolean {
     if (!this.#clickItem(element)) {
       return false;
@@ -550,8 +559,7 @@ class WebScriptShell implements ScriptShell {
 
   openInside(element: string): void {
     if (this.#clickItem(element)) {
-      const open = this.#control<HTMLButtonElement>(actionId('open-inside'));
-      this.#click(open?.disabled ? this.#control(actionId('new-inside')) : open);
+      this.#click(this.#control(actionId('open-inside')));
     }
   }
 
@@ -1013,6 +1021,7 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
     return answer ?? suggested ?? '';
   };
   window.confirm = () => true;
+  dialogAnswers.ask = async () => true;
   Element.prototype.setPointerCapture = () => {};
   // Notes each message the status line shows, as it shows it (it clears it 2.5 s later).
   let flashed = '';
@@ -1080,6 +1089,7 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
     window.removeEventListener('error', onError);
     window.prompt = prompt;
     window.confirm = confirm;
+    delete dialogAnswers.ask;
     Element.prototype.setPointerCapture = capture;
   }
 }

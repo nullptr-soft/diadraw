@@ -1,6 +1,6 @@
 // Entity-relationship model: a company's employees, departments, dependents and projects, drawn
 // four ways from one model: crow's foot (the er library's own drawing), Chen, IDEF1X and Barker.
-use "er@^1"
+import "er"
 
 model {
   employee = er:entity "Employee" {

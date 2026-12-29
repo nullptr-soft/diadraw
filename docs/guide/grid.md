@@ -1,10 +1,9 @@
 # The grid
 
-Turn on the grid to line boxes up by hand. On macOS choose **View ▸ Show Grid** (⌘') or click the
-grid button in the toolbar; on Windows and Linux choose **Show Grid** in the menu (Ctrl+' on
-Linux); in the web app choose **View ▸ Show grid** (⌘' or Ctrl+'), and its step under **View ▸ Grid spacing**. The grid is drawn behind the diagram, every 10 diagram units by default, with a darker
-line every fifth step (in the web app, faint dots instead of lines, with a stronger dot every fifth
-step). Zoomed far out, the lighter lines or dots fade away first.
+Turn on the grid to line boxes up by hand: choose **View ▸ Show grid** (⌘' or Ctrl+'), and its
+step under **View ▸ Grid spacing**. The grid is drawn behind the diagram as faint dots, every 10
+diagram units by default, with a stronger dot every fifth step. Zoomed far out, the lighter dots
+fade away first.
 
 While the grid shows, what you do on the canvas lands on it:
 

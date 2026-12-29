@@ -218,6 +218,78 @@ describe('Microsoft sign-in', () => {
   });
 });
 
+/** The desktop app's sign-in: the system browser comes back to a loopback port. */
+const loopback =
+  (env: { opened: URL[] }, answer: (url: URL, redirect: string) => string) =>
+  async (cloud: 'gdrive' | 'onedrive') => {
+    const redirectUri = cloud === 'onedrive' ? 'http://localhost:4321' : 'http://127.0.0.1:4321';
+    return {
+      redirectUri,
+      open: async (url: string) => {
+        const u = new URL(url);
+        env.opened.push(u);
+        return new URL(answer(u, redirectUri));
+      },
+    };
+  };
+
+describe('desktop sign-in', () => {
+  it('signs in to Google with a code through the loopback, with the secret, and refreshes', async () => {
+    const { fetcher, calls } = fakeFetch([
+      [
+        'POST',
+        'https://oauth2.googleapis.com/token',
+        (call) =>
+          new URLSearchParams(call.body).get('grant_type') === 'authorization_code'
+            ? json({ access_token: 'g-1', refresh_token: 'gr-1', expires_in: 3600 })
+            : json({ access_token: 'g-2', expires_in: 3600 }),
+      ],
+    ]);
+    const env = authEnv(() => 'unused', { fetch: fetcher });
+    env.loopback = loopback(
+      env,
+      (u, redirect) => `${redirect}/?code=g-code&state=${u.searchParams.get('state')}`,
+    );
+    const account = new GoogleAccount('client-g', env, 'the-secret');
+    await account.signIn();
+    const url = env.opened[0]!;
+    expect(url.searchParams.get('response_type')).toBe('code');
+    expect(url.searchParams.get('redirect_uri')).toBe('http://127.0.0.1:4321');
+    expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+    const exchange = new URLSearchParams(calls[0]!.body);
+    expect(exchange.get('code')).toBe('g-code');
+    expect(exchange.get('client_secret')).toBe('the-secret');
+    expect(exchange.get('redirect_uri')).toBe('http://127.0.0.1:4321');
+    expect(createHash('sha256').update(exchange.get('code_verifier')!).digest('base64url')).toBe(
+      url.searchParams.get('code_challenge'),
+    );
+    expect(await account.token()).toBe('g-1');
+    env.clock.now += 3600_000;
+    expect(await account.token()).toBe('g-2');
+    expect(new URLSearchParams(calls[1]!.body).get('refresh_token')).toBe('gr-1');
+  });
+
+  it('sends Microsoft back to localhost, and reports a refusal', async () => {
+    const { fetcher, calls } = fakeFetch([
+      ['POST', 'https://login.microsoftonline.com/', () => json({ access_token: 'm-1' })],
+    ]);
+    const env = authEnv(() => 'unused', { fetch: fetcher });
+    env.loopback = loopback(
+      env,
+      (u, redirect) => `${redirect}/?code=m-code&state=${u.searchParams.get('state')}`,
+    );
+    const account = new MicrosoftAccount('client-m', env);
+    await account.signIn();
+    expect(env.opened[0]!.searchParams.get('redirect_uri')).toBe('http://localhost:4321');
+    expect(new URLSearchParams(calls[0]!.body).get('redirect_uri')).toBe('http://localhost:4321');
+    const refused = authEnv(() => 'unused');
+    refused.loopback = loopback(refused, (_, redirect) => `${redirect}/?error=access_denied`);
+    await expect(new MicrosoftAccount('client-m', refused).signIn()).rejects.toThrow(
+      'Sign-in was cancelled',
+    );
+  });
+});
+
 describe('Google Drive', () => {
   const signedIn = async (routes: Parameters<typeof fakeFetch>[0]) => {
     const env = authEnv(googleSignedIn);

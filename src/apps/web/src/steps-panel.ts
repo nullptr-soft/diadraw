@@ -1,9 +1,8 @@
 import { html } from 'lit';
 import type { PropertyDeclarations } from 'lit';
-import { styleMap } from 'lit/directives/style-map.js';
 import type { StepEdit, StepRow, StepTemplate } from '@diadraw/wasm';
 import { STEPS_ADD_ID, STEPS_DOWN_ID, STEPS_REMOVE_ID, STEPS_UP_ID } from './automation-ids';
-import { LightElement } from './lit-field';
+import { cssValues, LightElement } from './lit-field';
 import { stepButtons } from './steps';
 
 /** What the panel asks its owner to do; the owner answers with an error message, or undefined. */
@@ -32,6 +31,9 @@ export class StepsPanel extends LightElement {
   };
 
   editor: StepEditor | undefined;
+  /** A host with an asynchronous document supplies these and calls finishEdit on reply. */
+  requestEdit?: (edit: StepEdit, row: number | undefined, text: string) => void;
+  pickTemplate?: (row: number | undefined) => void;
   declare private shownRows: readonly StepRow[];
   declare private shownTemplates: readonly StepTemplate[];
   declare private shownSelected: number | undefined;
@@ -100,7 +102,12 @@ export class StepsPanel extends LightElement {
     const can = stepButtons(this.shownRows, this.shownSelected);
     return html`<div class="inspector-head"><strong>Steps</strong></div>
       <div class="steps-tools">
-        <select
+        ${
+          this.pickTemplate
+            ? html`<button type="button" data-steps="add" id=${STEPS_ADD_ID}
+            title="Add below the selected step or at the end"
+            @click=${() => this.pickTemplate?.(this.shownSelected)}>Add…</button>`
+            : html`<select
           data-steps="add"
           id=${STEPS_ADD_ID}
           aria-label="Add a step below the selected one"
@@ -109,7 +116,8 @@ export class StepsPanel extends LightElement {
         >
           <option value="" selected>Add…</option>
           ${this.shownTemplates.map((t, i) => html`<option value=${i}>${t.label}</option>`)}
-        </select>
+        </select>`
+        }
         <button
           type="button"
           data-steps="up"
@@ -152,7 +160,7 @@ export class StepsPanel extends LightElement {
             aria-selected=${String(i === this.shownSelected)}
             data-kind=${row.kind}
             class=${i === this.shownSelected ? 'selected' : ''}
-            style=${styleMap({ paddingInlineStart: `${row.depth * 1.1}rem` })}
+            ${cssValues({ 'padding-inline-start': `${row.depth * 1.1}rem` })}
           >
             <input
               .value=${row.text}
@@ -220,21 +228,30 @@ export class StepsPanel extends LightElement {
   }
 
   #edit(edit: StepEdit, row: number | undefined, text: string): string | undefined {
+    if (this.requestEdit) {
+      this.requestEdit(edit, row, text);
+      return;
+    }
     const error = this.editor?.(edit, row, text);
-    this.error =
-      error === undefined
-        ? undefined
-        : { message: error, row: edit === 'replace' ? row : undefined };
+    this.finishEdit(edit === 'replace' ? row : undefined, error);
+    return error;
+  }
+
+  finishEdit(row: number | undefined, error?: string): void {
+    this.error = error === undefined ? undefined : { message: error, row };
     // An edit that changes nothing (spacing only) leaves the rows as they were: show them so.
     if (error === undefined) {
       this.querySelectorAll<HTMLInputElement>('.steps-list input').forEach((input, i) => {
+        // An asynchronous reply may arrive while another row is being typed.
+        if (row !== undefined && row !== i && document.activeElement === input) {
+          return;
+        }
         const shown = this.shownRows[i];
         if (shown && input.value !== shown.text) {
           input.value = shown.text;
         }
       });
     }
-    return error;
   }
 }
 

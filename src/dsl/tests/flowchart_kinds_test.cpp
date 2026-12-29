@@ -63,7 +63,7 @@ namespace {
         return group.substr(at, group.find('"', at) - at);
     }
 
-    const char* const kFamily = R"(use "flowchart@^1" as fc
+    const char* const kFamily = R"(import "flowchart" as fc
 model {
   step = process "Step"
   merge = fc:merge "Merge"
@@ -162,7 +162,7 @@ TEST(FlowchartKinds, EveryNewOutlineIsABaseShapeThatDraws)
 
 TEST(FlowchartKinds, ElementsDrawTheirOutlines)
 {
-    Model model = model_of(R"(use "flowchart@^1" as fc
+    Model model = model_of(R"(import "flowchart" as fc
 model {
   m = fc:merge "Merge"
   b = fc:parallel
@@ -189,7 +189,7 @@ TEST(FlowchartKinds, LineKindsDrawTheirNotation)
 {
     auto chart
         = [](const std::string& link) {
-              return model_of(R"(use "flowchart@^1" as fc
+              return model_of(R"(import "flowchart" as fc
 model {
   a = process "A"
   b = process "B"
@@ -229,7 +229,7 @@ view v {
 
 TEST(FlowchartKinds, DrawioExportWritesTheFlowchartStencils)
 {
-    Model model = model_of(R"(use "flowchart@^1" as fc
+    Model model = model_of(R"(import "flowchart" as fc
 model {
   a = fc:manualinput "Key in"
   b = fc:drum "Drum"
@@ -250,7 +250,7 @@ TEST(FlowchartKinds, ALinkBetweenNeighboursHasItsZigzagStraightOnARoundedLine)
 {
     auto chart = [](const std::string& link, const std::string& look) {
         return model_of(
-            "use \"flowchart@^1\" as fc\nmodel {\n  a = process \"A\"\n  b = process \"B\"\n  a "
+            "import \"flowchart\" as fc\nmodel {\n  a = process \"A\"\n  b = process \"B\"\n  a "
             + link + " b\n}\n" + look);
     };
     // Neighbouring steps in the default layout: a short line still gets a (smaller) zig-zag.
@@ -302,11 +302,11 @@ TEST(FlowchartKinds, AShortKindNameHintsAtTheLibrary)
         return std::ranges::any_of(
             warnings, [&](const std::string& w) { return w.find(part) != std::string::npos; });
     };
-    EXPECT_TRUE(has("add use \"flowchart@^1\" as fc and write fc:tape"))
+    EXPECT_TRUE(has("add import \"flowchart\" as fc and write fc:tape"))
         << testing::PrintToString(warnings);
-    EXPECT_TRUE(has("add use \"flowchart@^1\" as fc and write fc:predefined"))
+    EXPECT_TRUE(has("add import \"flowchart\" as fc and write fc:predefined"))
         << testing::PrintToString(warnings);
-    auto aliased = dsl::parse("use \"flowchart@^1\" as fc\nmodel {\n  t = tape \"Master\"\n}\n");
+    auto aliased = dsl::parse("import \"flowchart\" as fc\nmodel {\n  t = tape \"Master\"\n}\n");
     const auto aliased_warnings = test::warnings(aliased);
     EXPECT_TRUE(std::ranges::any_of(aliased_warnings, [](const std::string& w) {
         return w.find("write fc:tape") != std::string::npos;
@@ -318,13 +318,13 @@ TEST(FlowchartKinds, AShortKindNameHintsAtTheLibrary)
         return std::ranges::any_of(
             ws, [&](const std::string& w) { return w.find(part) != std::string::npos; });
     };
-    EXPECT_TRUE(hint_in("use \"c4@^1\" as fc\nmodel {\n  t = tape \"Master\"\n}\n",
-        "add use \"flowchart@^1\" as fc2 and write fc2:tape"));
+    EXPECT_TRUE(hint_in("import \"c4\" as fc\nmodel {\n  t = tape \"Master\"\n}\n",
+        "add import \"flowchart\" as fc2 and write fc2:tape"));
     // The element comes after the one with the unknown kind: every name counts, wherever it is.
     EXPECT_TRUE(hint_in(
         "model {\n  t = tape \"Master\"\n  a = system {\n    fc = container \"F\"\n  }\n}\n",
-        "add use \"flowchart@^1\" as fc2 and write fc2:tape"));
-    EXPECT_TRUE(hint_in("use \"c4@^1\" as fc\nmodel {\n  fc2 = system\n  t = tape \"Master\"\n}\n",
+        "add import \"flowchart\" as fc2 and write fc2:tape"));
+    EXPECT_TRUE(hint_in("import \"c4\" as fc\nmodel {\n  fc2 = system\n  t = tape \"Master\"\n}\n",
         "as fc3 and write fc3:tape"));
     // A named line, a scenario and a declared kind take the name too.
     for (const char* taken : { "fc = a -> b", "fc = scenario \"S\" {\n    a -> b\n  }" }) {
@@ -338,12 +338,12 @@ TEST(FlowchartKinds, AShortKindNameHintsAtTheLibrary)
     // `merge` is uml's and the flowchart's: the libraries the document uses win, else both are
     // named.
     EXPECT_TRUE(
-        hint_in("use \"uml@^1\" as uml\nuse \"flowchart@^1\" as fc\nmodel {\n  m = merge\n}\n",
+        hint_in("import \"uml\" as uml\nimport \"flowchart\" as fc\nmodel {\n  m = merge\n}\n",
             "; write uml:merge or fc:merge"));
     EXPECT_TRUE(hint_in("model {\n  m = merge\n}\n", "it is the uml and flowchart libraries'"));
     // uml and bpmn are numbered the same way when their name is taken.
     EXPECT_TRUE(hint_in("model {\n  uml = system\n  c = class \"C\"\n}\n",
-        "add use \"uml@^1\" as uml2 and write uml2:class"));
+        "add import \"uml\" as uml2 and write uml2:class"));
     // `data` is both bpmn's and the flowchart's: a library the document uses wins, else both.
     const auto data_in = [](const std::string& source, const std::string& part) {
         const auto ws = test::warnings(dsl::parse(source));
@@ -351,19 +351,19 @@ TEST(FlowchartKinds, AShortKindNameHintsAtTheLibrary)
             ws, [&](const std::string& w) { return w.find(part) != std::string::npos; });
     };
     EXPECT_TRUE(
-        data_in("use \"flowchart@^1\" as fc\nmodel {\n  x = data \"In\"\n}\n", "; write fc:data"));
+        data_in("import \"flowchart\" as fc\nmodel {\n  x = data \"In\"\n}\n", "; write fc:data"));
     EXPECT_TRUE(
-        data_in("use \"bpmn@^1\" as b\nuse \"flowchart@^1\" as fc\nmodel {\n  x = data \"In\"\n}\n",
+        data_in("import \"bpmn\" as b\nimport \"flowchart\" as fc\nmodel {\n  x = data \"In\"\n}\n",
             "; write b:data or fc:data"));
     EXPECT_TRUE(data_in("model {\n  x = data \"In\"\n}\n",
-        "it is the bpmn and flowchart libraries'; add use \"bpmn@^1\" and write bpmn:data, or add "
-        "use "
-        "\"flowchart@^1\" as fc and write fc:data"));
+        "it is the bpmn and flowchart libraries'; add import \"bpmn\" and write bpmn:data, or add "
+        "import "
+        "\"flowchart\" as fc and write fc:data"));
 }
 
 TEST(FlowchartKinds, DrawioImportReadsTheStencilsTheExportWrites)
 {
-    Model model = model_of(R"(use "flowchart@^1" as fc
+    Model model = model_of(R"(import "flowchart" as fc
 model {
   a = fc:manualinput "Key in"
   b = fc:drum "Drum"

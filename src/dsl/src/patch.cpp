@@ -129,43 +129,98 @@ namespace patching {
         return out;
     }
 
-    TextEdit insert_into_body(std::string_view src, Span body, const std::string& statement)
+    namespace {
+
+        /// The blanks of the least indented line of a body that starts with a token, after the line
+        /// of its `{` and before `to`: no statement of the body starts shallower, so a new
+        /// statement there goes on with none of them (the line rules). The body is lexed as the
+        /// parser lexes it, so comments and strings are read as they are. Nothing when no line
+        /// starts with a token other than a brace.
+        std::optional<std::string> statement_indent(std::string_view src, Span body, std::size_t to)
+        {
+            const std::string_view slice = src.substr(body.from, to - body.from);
+            const Lexed lexed = lex_source(slice);
+            std::optional<std::string> out;
+            std::size_t least = 0;
+            for (const Lexeme& t : lexed.tokens) {
+                const std::string_view text = slice.substr(t.from, t.to - t.from);
+                if (t.from == 0 || text == "{" || text == "}"
+                    || !starts_its_line(slice, lexed.comments, t.from)) {
+                    continue;
+                }
+                const std::size_t at = body.from + t.from;
+                const std::size_t width = line_indentation(src, at);
+                if (!out || width < least) {
+                    least = width;
+                    out = std::string(line_blanks(src, at));
+                }
+            }
+            return out;
+        }
+
+    } // namespace
+
+    std::vector<TextEdit> insert_into_body(
+        std::string_view src, Span body, const std::string& statement, Entries entries)
     {
         std::size_t close = body.to - 1;
         std::size_t ls = line_start(src, close);
         if (trim(src.substr(ls, close - ls)).empty() && ls > body.from) {
-            std::string indent = indent_of(src, close) + std::string(kBodyIndent);
+            // At the indentation of the body's least indented statement, so that the new one does
+            // not read as a line of the statement above it (the line rules); one step in from the
+            // `}` in an empty body.
+            const std::string indent
+                = statement_indent(src, body, ls)
+                      .value_or(indent_of(src, close) + std::string(kBodyIndent));
             auto lines = split_lines(statement);
             for (auto& l : lines) {
                 if (!l.empty()) {
                     l = indent + l;
                 }
             }
-            return { u32(ls), u32(ls), join(lines, "\n") + "\n" };
+            return { { u32(ls), u32(ls), join(lines, "\n") + "\n" } };
         }
-        if (statement.find('\n') != std::string::npos) {
-            // Turn a one-line body into a multi-line one.
+        const bool holds_some = !trim(src.substr(body.from + 1, close - body.from - 1)).empty();
+        if (statement.find('\n') != std::string::npos
+            || (holds_some && entries == Entries::OnePerLine)) {
             std::string indent = indent_of(src, body.from);
             auto inner = trim(src.substr(body.from + 1, close - body.from - 1));
-            std::vector<std::string> lines;
-            if (!inner.empty()) {
-                lines.emplace_back(inner);
-            }
-            for (auto& l : split_lines(statement)) {
-                lines.push_back(std::move(l));
-            }
+            // A body over several lines whose `}` ends its last statement's line keeps its text:
+            // the new statement goes on a line of its own before the `}`, which moves to a line of
+            // its own, at the indentation of the body's least indented statement.
+            const bool spans_lines = inner.find('\n') != std::string_view::npos;
+            const std::string inset
+                = (spans_lines ? statement_indent(src, body, close) : std::nullopt)
+                      .value_or(indent + std::string(kBodyIndent));
+            std::vector<std::string> lines = split_lines(statement);
             for (auto& l : lines) {
                 if (!l.empty()) {
-                    l = indent + std::string(kBodyIndent) + l;
+                    l = inset + l;
                 }
             }
-            return { body.from, body.to, "{\n" + join(lines, "\n") + "\n" + indent + "}" };
+            // Before the `}`, over the blanks there; the body's own text stays where it is, so an
+            // edit inside it (a reference the insertion hides) does not overlap this one.
+            std::size_t keep = close;
+            while (keep > body.from + 1 && (src[keep - 1] == ' ' || src[keep - 1] == '\t')) {
+                --keep;
+            }
+            if (spans_lines) {
+                return { { u32(keep), u32(close), "\n" + join(lines, "\n") + "\n" + indent } };
+            }
+            if (inner.empty()) {
+                return { { body.from, body.to, "{\n" + join(lines, "\n") + "\n" + indent + "}" } };
+            }
+            // Turn a one-line body into a multi-line one, a line holds one statement: its
+            // statement moves to a line of its own after the `{`, and the new one goes after it.
+            const auto first = u32(inner.data() - src.data());
+            return { { body.from + 1, first, "\n" + inset },
+                { u32(keep), u32(close), "\n" + join(lines, "\n") + "\n" + indent } };
         }
         std::string pad = close > 0 && src[close - 1] == ' ' ? "" : " ";
-        return { u32(close), u32(close), pad + statement + " " };
+        return { { u32(close), u32(close), pad + statement + " " } };
     }
 
-    TextEdit insert_top_level(
+    std::vector<TextEdit> insert_top_level(
         std::string_view src, const ParseResult& parsed, const std::string& statement)
     {
         if (parsed.source_map.model) {
@@ -177,8 +232,8 @@ namespace patching {
                 l = std::string(kBodyIndent) + l;
             }
         }
-        return { 0, 0,
-            "model {\n" + join(lines, "\n") + "\n}\n" + (trim(src).empty() ? "" : "\n") };
+        return { { 0, 0,
+            "model {\n" + join(lines, "\n") + "\n}\n" + (trim(src).empty() ? "" : "\n") } };
     }
 
     TextEdit statement_deletion(std::string_view src, Span span)
@@ -248,6 +303,34 @@ namespace patching {
                 return [printer = Printer(parsed.model), scope = std::string(view_scope(view))](
                            const std::string& id) { return printer.view_name(scope, id); };
             };
+            // A view's decorations as the text has them, for an arrow's ends (print_decoration).
+            auto view_decorations = [&](std::string_view view) -> const std::vector<Decoration>* {
+                const View* v = parsed.model.views.find(view);
+                return v ? &v->decorations : nullptr;
+            };
+            // A decoration named `name` takes a bare `name` in its view's arrows, which reads as a
+            // decoration's name first: each that ends at an element is written from the top level.
+            // `replacing`: the decoration it replaces, whose own text the plan rewrites.
+            auto unhide_arrow_ends = [&](std::string_view view_id, const Decoration& d,
+                                         std::optional<std::size_t> replacing,
+                                         std::vector<TextEdit>& edits) {
+                const View* view = parsed.model.views.find(view_id);
+                if (!d.name || d.kind == DecorationKind::Arrow || !view) {
+                    return;
+                }
+                for (const auto& ref : map.references) {
+                    auto parts = map.parts(ref);
+                    if (ref.anchor || ref.target.relationship || parts.size() != 1
+                        || src.substr(parts[0].from, parts[0].to - parts[0].from) != *d.name) {
+                        continue;
+                    }
+                    auto arrow = arrow_at(parsed, parts[0]);
+                    if (arrow && arrow->view == view && arrow->index != replacing) {
+                        edits.push_back(
+                            { parts[0].from, parts[0].to, anchored_at_root(ref.target.element) });
+                    }
+                }
+            };
             using Edits = std::vector<TextEdit>;
             return std::visit(
                 overloaded {
@@ -279,10 +362,9 @@ namespace patching {
                         return plan_update_element(src, parsed, o.element);
                     },
                     [&](const op::AddRelationship& o) -> Plan {
-                        return Edits {
-                            insert_top_level(
-                                src, parsed, Printer(parsed.model).relationship(o.relationship))
-                        }; // re-indented there
+                        return insert_top_level(src, parsed,
+                            Printer(parsed.model)
+                                .relationship(o.relationship)); // re-indented there
                     },
                     [&](const op::RemoveRelationship& o) -> Plan {
                         auto r = map.relationships.find(o.id);
@@ -390,8 +472,7 @@ namespace patching {
                         if (!map.model) {
                             return std::nullopt;
                         }
-                        return Edits { insert_into_body(
-                            src, *map.model, Printer().scenario(o.scenario, 0)) };
+                        return insert_into_body(src, *map.model, Printer().scenario(o.scenario, 0));
                     },
                     [&](const op::RemoveScenario& o) -> Plan {
                         auto s = map.scenarios.find(o.id);
@@ -415,6 +496,10 @@ namespace patching {
                         if (s == map.scenarios.end()) {
                             return std::nullopt;
                         }
+                        // The steps of a frame nested too deep are only in the text.
+                        if (parsed.tree.nested_too_deep) {
+                            return std::nullopt;
+                        }
                         // Printed flush left, then each further line at the declaration's own
                         // indent.
                         std::string indent = indent_of(src, s->second.decl.from);
@@ -436,10 +521,18 @@ namespace patching {
                         View changed = *view;
                         changed.layout = o.layout;
                         std::string text = print_layout(changed);
+                        // A layout that is all defaults is written as no `layout` at all.
+                        if (text.empty()) {
+                            return v->second.layout ? Edits { deletion(src, *v->second.layout) }
+                                                    : Edits { };
+                        }
                         if (v->second.layout) {
                             return Edits { { v->second.layout->from, v->second.layout->to, text } };
                         }
-                        return Edits { insert_into_body(src, v->second.body, text) };
+                        return insert_into_body(src, v->second.body, text);
+                    },
+                    [&](const op::SetSelectors& o) -> Plan {
+                        return plan_set_selectors(src, parsed, o);
                     },
                     [&](const op::AddHint& o) -> Plan {
                         auto v = map.views.find(o.view);
@@ -450,7 +543,7 @@ namespace patching {
                         std::string text = Printer(parsed.model).hint(o.hint, view_scope(o.view));
                         std::size_t index = o.index.value_or(vs.hints.size());
                         if (index >= vs.hints.size()) {
-                            return Edits { insert_into_body(src, vs.body, text) };
+                            return insert_into_body(src, vs.body, text);
                         }
                         const Span& next = vs.hints[index];
                         std::size_t ls = line_start(src, next.from);
@@ -458,7 +551,14 @@ namespace patching {
                             return Edits { { u32(ls), u32(ls),
                                 indent_of(src, next.from) + text + "\n" } };
                         }
-                        return Edits { { next.from, next.from, text + " " } };
+                        // After the `{` on its line: a line holds one statement, so the hint
+                        // that was there moves to a line of its own.
+                        // At the indentation of the body's other statements, so that none of
+                        // them goes on with it.
+                        const std::string inset
+                            = statement_indent(src, vs.body, vs.body.to - 1)
+                                  .value_or(indent_of(src, next.from) + std::string(kBodyIndent));
+                        return Edits { { next.from, next.from, text + "\n" + inset } };
                     },
                     [&](const op::RemoveHint& o) -> Plan {
                         auto v = map.views.find(o.view);
@@ -489,10 +589,14 @@ namespace patching {
                             return std::nullopt;
                         }
                         const auto& vs = v->second;
-                        std::string text = print_decoration(o.decoration, view_names(o.view));
+                        std::string text = print_decoration(
+                            o.decoration, view_names(o.view), view_decorations(o.view));
                         std::size_t index = o.index.value_or(vs.decorations.size());
+                        Edits edits;
+                        unhide_arrow_ends(o.view, o.decoration, std::nullopt, edits);
                         if (index >= vs.decorations.size()) {
-                            return Edits { insert_into_body(src, vs.body, text) };
+                            append(edits, insert_into_body(src, vs.body, text));
+                            return edits;
                         }
                         const Span& next = vs.decorations[index];
                         std::size_t ls = line_start(src, next.from);
@@ -502,7 +606,8 @@ namespace patching {
                         // Above the comment lines that describe the decoration it goes in front of.
                         const std::string indent = indent_of(src, next.from);
                         ls = comments_above(src, ls);
-                        return Edits { { u32(ls), u32(ls), indent + text + "\n" } };
+                        edits.push_back({ u32(ls), u32(ls), indent + text + "\n" });
+                        return edits;
                     },
                     [&](const op::RemoveDecoration& o) -> Plan {
                         auto v = map.views.find(o.view);
@@ -521,6 +626,14 @@ namespace patching {
                         const Span& span = v->second.decorations[o.index];
                         const Decoration& before = view->decorations[o.index];
                         const Decoration& after = o.decoration;
+                        Edits edits;
+                        if (before.name != after.name) {
+                            unhide_arrow_ends(o.view, after, o.index, edits);
+                        }
+                        auto with = [&](TextEdit e) {
+                            edits.push_back(std::move(e));
+                            return std::move(edits);
+                        };
                         const Span* look = nullptr;
                         for (const Span& l : v->second.decoration_looks) {
                             if (l.from >= span.from && l.to <= span.to) {
@@ -531,7 +644,8 @@ namespace patching {
                         bare.style.reset();
                         const std::function<std::string(const std::string&)> name
                             = view_names(o.view);
-                        const std::string bare_text = print_decoration(bare, name);
+                        const std::string bare_text
+                            = print_decoration(bare, name, view_decorations(o.view));
                         std::string head = bare_text;
                         // An anchor that stays is kept as written (`below db` in a view of `shop`
                         // is not rewritten `below shop.db`): the part after the name and text,
@@ -553,30 +667,32 @@ namespace patching {
                         if (same_anchor && (before.reference || !before.around.empty())) {
                             const std::string_view written = trim(
                                 src.substr(span.from, (look ? look->from : span.to) - span.from));
-                            const std::string prefix = print_decoration(anchorless(before), name);
+                            const std::string prefix = print_decoration(
+                                anchorless(before), name, view_decorations(o.view));
                             if (written.starts_with(prefix) && written.size() > prefix.size()
                                 && written[prefix.size()] == ' ') {
-                                head = print_decoration(anchorless(after), name)
+                                head = print_decoration(
+                                           anchorless(after), name, view_decorations(o.view))
                                     + std::string(written.substr(prefix.size()));
                             }
                         }
                         // With the same look, only the part before it is rewritten, so the look
                         // stays as written (its layout and its comments).
                         if (look && before.style == after.style) {
-                            return Edits { { span.from, look->from, head + " " } };
+                            return with({ span.from, look->from, head + " " });
                         }
                         // The printer writes a decoration's head, then its look: the look is what
                         // follows the look-less print. (Were that ever not so, the decoration is
                         // printed whole.)
-                        const std::string whole = print_decoration(after, name);
+                        const std::string whole
+                            = print_decoration(after, name, view_decorations(o.view));
                         if (!whole.starts_with(bare_text)) {
-                            return Edits { { span.from, span.to, whole } };
+                            return with({ span.from, span.to, whole });
                         }
-                        return Edits { { span.from, span.to,
-                            head + whole.substr(bare_text.size()) } };
+                        return with({ span.from, span.to, head + whole.substr(bare_text.size()) });
                     },
                     [&](const op::UseLibrary& o) -> Plan {
-                        // After the last `use`, or at the top of the file.
+                        // After the last `import`, or at the top of the file.
                         std::vector<Span> spans;
                         for (const auto& [_, s] : map.libraries) {
                             spans.push_back(s);
@@ -680,29 +796,17 @@ namespace patching {
             return end;
         }
 
-        /// Deletes `spans` (in any order): spans with only blanks between them on one line go as
-        /// one, so `deletion` sees what the line holds once they are all gone, and a line of
-        /// nothing but removed spans goes whole. (Lines of removed spans each go whole anyway, and
-        /// `merge_edits` joins those deletions.)
+        /// Deletes `spans` (in any order). Each is a statement, a line of its own (a line holds one
+        /// statement): each goes with its line, and `merge_edits` joins the deletions of
+        /// neighbouring lines.
         Plan delete_spans(std::string_view src, std::vector<Span> spans)
         {
             std::sort(spans.begin(), spans.end(),
                 [](const Span& a, const Span& b) { return a.from < b.from; });
-            std::vector<Span> groups;
-            for (const Span& span : spans) {
-                if (!groups.empty()) {
-                    auto gap = src.substr(groups.back().to, span.from - groups.back().to);
-                    if (gap.find('\n') == std::string_view::npos && trim(gap).empty()) {
-                        groups.back().to = span.to;
-                        continue;
-                    }
-                }
-                groups.push_back(span);
-            }
             std::vector<TextEdit> edits;
-            edits.reserve(groups.size());
-            for (const Span& group : groups) {
-                edits.push_back(deletion(src, group));
+            edits.reserve(spans.size());
+            for (const Span& span : spans) {
+                edits.push_back(deletion(src, span));
             }
             return merge_edits(std::move(edits));
         }
@@ -797,8 +901,7 @@ namespace patching {
                     lines.push_back(printer.hint(std::get<op::AddHint>(steps[s]).hint,
                         scope_of_view(parsed.model, add->view)));
                 }
-                return std::vector<TextEdit> { insert_into_body(
-                    src, v->second.body, join(lines, "\n")) };
+                return insert_into_body(src, v->second.body, join(lines, "\n"));
             }
             std::vector<TextEdit> edits;
             for (std::size_t s = i; s < end; ++s) {
@@ -891,16 +994,152 @@ std::vector<TextEdit> diff_edit(std::string_view before, std::string_view after)
         std::string(after.substr(start, end_a - start)) } };
 }
 
+namespace {
+
+    /// Why `op` cannot be written in this text: it changes something an import brought, which is
+    /// written in another file. Nothing when it changes only what this text declares.
+    std::optional<std::string> imported_change(
+        const Model& model, const Operation& op, std::string_view file)
+    {
+        auto refuse = [&](std::string_view what, std::string_view name, const std::string& from) {
+            return open_imported_file(
+                std::string(what) + " \"" + std::string(name) + "\" is declared", file, from);
+        };
+        auto element = [&](const std::optional<ElementId>& id) -> std::optional<std::string> {
+            if (!id) {
+                return std::nullopt;
+            }
+            const Element* e = model.elements.find(*id);
+            if (!e || !e->imported_from) {
+                return std::nullopt;
+            }
+            return refuse("Element", *id, *e->imported_from);
+        };
+        auto line = [&](const RelationshipId& id) -> std::optional<std::string> {
+            const Relationship* r = model.relationships.find(id);
+            if (!r || !r->imported_from) {
+                return std::nullopt;
+            }
+            return refuse("Line", r->label.value_or(id), *r->imported_from);
+        };
+        auto rule = [&](std::size_t index) -> std::optional<std::string> {
+            if (index >= model.styles.size() || !model.styles[index].imported_from) {
+                return std::nullopt;
+            }
+            return open_imported_file(
+                "This style block is written", file, *model.styles[index].imported_from);
+        };
+        auto theme = [&](std::string_view name) -> std::optional<std::string> {
+            auto t = std::ranges::find(model.themes, name, &ThemeDef::name);
+            if (t == model.themes.end() || !t->imported_from) {
+                return std::nullopt;
+            }
+            return refuse("Theme", name, *t->imported_from);
+        };
+        // Putting something into an imported group changes what that file's group holds.
+        auto group = [&](const std::optional<GroupId>& id) -> std::optional<std::string> {
+            const Group* g = id ? model.groups.find(*id) : nullptr;
+            if (!g || !g->imported_from) {
+                return std::nullopt;
+            }
+            return refuse("Group", g->name, *g->imported_from);
+        };
+        auto scenario = [&](const ElementId& id) -> std::optional<std::string> {
+            const Scenario* sc = model.scenarios.find(id);
+            if (!sc || !sc->imported_from) {
+                return std::nullopt;
+            }
+            return refuse("Scenario", id, *sc->imported_from);
+        };
+        return std::visit(
+            [&](const auto& o) -> std::optional<std::string> {
+                using T = std::decay_t<decltype(o)>;
+                if constexpr (std::is_same_v<T, op::Batch>) {
+                    for (const auto& step : o.operations) {
+                        if (auto why = imported_change(model, step, file)) {
+                            return why;
+                        }
+                    }
+                    return std::nullopt;
+                } else if constexpr (std::is_same_v<T, op::AddElement>) {
+                    if (auto why = element(o.element.parent)) {
+                        return why;
+                    }
+                    return group(o.element.group);
+                } else if constexpr (std::is_same_v<T, op::AddGroup>) {
+                    return group(o.group.parent);
+                } else if constexpr (std::is_same_v<T, op::RemoveElement>
+                    || std::is_same_v<T, op::RenameElement>
+                    || std::is_same_v<T, op::ChangeElementId>) {
+                    return element(o.id);
+                } else if constexpr (std::is_same_v<T, op::MoveElement>) {
+                    if (auto why = element(o.id)) {
+                        return why;
+                    }
+                    if (auto why = element(o.parent)) {
+                        return why;
+                    }
+                    return group(o.group);
+                } else if constexpr (std::is_same_v<T, op::UpdateElement>) {
+                    return element(o.element.id);
+                } else if constexpr (std::is_same_v<T, op::RemoveRelationship>
+                    || std::is_same_v<T, op::ReconnectRelationship>
+                    || std::is_same_v<T, op::SetRelationshipLabel>) {
+                    return line(o.id);
+                } else if constexpr (std::is_same_v<T, op::UpdateRelationship>) {
+                    return line(o.relationship.id);
+                } else if constexpr (std::is_same_v<T, op::RenameRelationships>) {
+                    for (const auto& r : o.renames) {
+                        if (auto why = line(r.from)) {
+                            return why;
+                        }
+                    }
+                    return std::nullopt;
+                } else if constexpr (std::is_same_v<T, op::RemoveGroup>) {
+                    return group(o.id);
+                } else if constexpr (std::is_same_v<T, op::UnuseLibrary>) {
+                    if (!model.libraries) {
+                        return std::nullopt;
+                    }
+                    auto u = std::ranges::find(*model.libraries, o.alias, &LibraryUse::alias);
+                    if (u == model.libraries->end() || !u->imported_from) {
+                        return std::nullopt;
+                    }
+                    return refuse("Library", o.alias, *u->imported_from);
+                } else if constexpr (std::is_same_v<T, op::RemoveStyleRule>
+                    || std::is_same_v<T, op::UpdateStyleRule>) {
+                    return rule(o.index);
+                } else if constexpr (std::is_same_v<T, op::RemoveTheme>) {
+                    return theme(o.name);
+                } else if constexpr (std::is_same_v<T, op::UpdateTheme>) {
+                    return theme(o.theme.name);
+                } else if constexpr (std::is_same_v<T, op::RemoveScenario>) {
+                    return scenario(o.id);
+                } else if constexpr (std::is_same_v<T, op::ReplaceScenario>) {
+                    return scenario(o.scenario.id);
+                } else {
+                    return std::nullopt;
+                }
+            },
+            op);
+    }
+
+} // namespace
+
 Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
     const ParseResult* parsed_in, const ParseOptions& given)
 {
     // Without options of its own, the edit is parsed as the text it patches was.
-    const ParseOptions& options = given.libraries || !parsed_in ? given : parsed_in->options;
+    const ParseOptions& options
+        = given.libraries || given.imports || !parsed_in ? given : parsed_in->options;
     ParseResult own;
     if (!parsed_in) {
         own = parse(source, options);
     }
     const ParseResult& parsed = parsed_in ? *parsed_in : own;
+    if (auto why = imported_change(parsed.model, op, options.file)) {
+        return Error { std::move(*why) };
+    }
 
     auto applied = apply_operation(parsed.model, op);
     if (!applied) {
@@ -1022,8 +1261,17 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
         }
     }
     if (!minimal) {
+        if (parsed.tree.nested_too_deep) {
+            // The model does not hold what is in that block, so printing it would delete the text.
+            return Error { "The text could not keep this edit: a block in it is nested more than "
+                + std::to_string(kMaxNesting) + " levels deep; move that block in the text first" };
+        }
         current = print(expected);
         current_parse = parse(current, options);
+        if (current_parse->tree.nested_too_deep) {
+            return Error { "The text could not keep this edit: blocks can be nested at most "
+                + std::to_string(kMaxNesting) + " levels deep" };
+        }
         // An edit can make a group's name read as another element where a member writes it (a
         // rename or an added element that hides it): the text could not say the model, so it is
         // refused.

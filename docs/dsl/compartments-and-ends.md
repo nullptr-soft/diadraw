@@ -13,7 +13,7 @@ them and renames what they name:
 | `in <group> …`      | both         | the groups this one belongs to without being drawn inside them                  |
 
 ```
-use "uml@^1"
+import "uml"
 
 model {
   order = uml:class "Order" classifier "entity"
@@ -67,7 +67,7 @@ model {
 - A compartment's lines are free text, which DiaDraw draws and does not read. A line is not
   something another relationship can point at: a part or a nested state that other things connect
   to is a child element.
-- Clauses may go on lines of their own after the declaration's head, as above. Each
+- Clauses may go on lines of their own indented under the declaration's head, as above. Each
   compartment's lines keep the order they are written in, and the kind's order is the drawing's.
 - An element is drawn as a box of compartments when it has a line in one, or when its kind draws
   one even empty: a `uml:class`, a `uml:datatype`, a `uml:signal` and a `uml:stereotype` always
@@ -82,7 +82,7 @@ model {
 - A compartment cannot be named after another clause (`classifier`, `shape`, `tag`,
   `description`, `style`, `prop`, `multiplicity`, `on`, `source`, `target`) or an end's fact
   (`navigable`, `not`, `composite`, `shared`, `owned`, `qualifier`), a word that starts a
-  statement (`group`, `use`, `model`, `view`, `theme`, `kind`), `compartment`, or an element style
+  statement (`group`, `use`, `import`, `model`, `view`, `theme`, `kind`), `compartment`, or an element style
   key (`fill`, …, the keys [freeform diagrams](freeform.md) list, and `abstract`,
   `interface`, `aspect`, `horizontal`, `whiteSpace`, `iconBackground`, `side`), since each reads
   as itself on a line of its own. A kind that redeclares a compartment of its base gets a warning.
@@ -153,7 +153,7 @@ A line that has a name can be named where an element is: in an element's `on`, a
 end. A UML association class and a note about a line sit `on` it, and a dependency can end on it:
 
 ```
-use "uml@^1"
+import "uml"
 
 model {
   student = uml:class "Student"
@@ -161,7 +161,7 @@ model {
   enrol = student -[uml:associates]-> course "enrols in"
   enrolment = uml:class "Enrolment" on enrol
     attribute "grade: Grade"
-  rule = note "Closes at week 3" on enrol
+  rule = uml:comment "Closes at week 3" on enrol
   audit = uml:class "Audit"
   audit -[uml:depends]-> enrol
 }
@@ -219,8 +219,9 @@ the keyword's line:
   decides), it is navigable (an arrowhead), or it is not (a cross). `not navigable` is UML's own
   word for the third, and `not` takes nothing else.
 - The facts end with the keyword's line, so the next line always starts a clause or a statement of
-  its own. `source` and `target` are names elsewhere: on a line of their own followed by `=`, `.`
-  or an arrow, they start a declaration or a line (`source = queue "In"`, `target -> db`).
+  its own. `source` and `target` are names elsewhere: a line that starts with either and is not
+  indented under a line starts a declaration or a line of its own (`source = queue "In"`,
+  `target -> db`).
 - The uml library's `uml:associates` is an association, drawn as a plain line. `uml:composes` and
   `uml:aggregates` are associations whose source end is preset to `composite` or `shared`: what
   `a -[uml:composes]-> b` says is what `a -[uml:associates]-> b source composite` says. A line's own
@@ -240,9 +241,9 @@ the keyword's line:
   hollow one `shared`, a cross `not navigable`, an open arrowhead `navigable`, and a label at the
   end, the line's own label among them as draw.io's UML templates place it, is the end's
   multiplicity, or else its role. The arrowheads the ends read are then the ends' to say, so the
-  line's own style keeps only those no end reads (a classic one, say, written out where draw.io
-  draws it by default). An end later made to say its navigability or aggregation where that style
-  still sets another arrowhead, or a diamond's fill, is warned, since the line's own style wins.
+  line's style blocks keep only those no end reads (a classic one, say, written out where draw.io
+  draws it by default). An end later made to say its navigability or aggregation where those blocks
+  still set another arrowhead, or a diamond's fill, is warned, since the line's blocks win.
   The draw.io export writes the ends back as arrowheads, over an imported line's draw.io style,
   and as labels at the ends.
 - The PlantUML importer reads a class diagram's associations the same way: `*--`, `o--`, `x--`

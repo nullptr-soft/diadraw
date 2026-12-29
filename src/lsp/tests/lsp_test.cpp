@@ -108,7 +108,7 @@ TEST(LanguageServer, AnswersAndPublishesThroughItsCallback)
     EXPECT_EQ(sent[0].get("result")->get("serverInfo")->get("version")->as_string(), dd_version());
 
     server.handle(message(
-        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:a","version":1,"text":"use \"nope@^1\" as n\nmodel {\n  a = process \"Ä\"\n  b = process\n  a -> b\n}\n"}}})"));
+        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:a","version":1,"text":"import \"nope@^1\" as n\nmodel {\n  a = process \"Ä\"\n  b = process\n  a -> b\n}\n"}}})"));
     ASSERT_EQ(sent.size(), 2u);
     EXPECT_EQ(sent[1].get("method")->as_string(), "textDocument/publishDiagnostics");
     const auto& diagnostics = sent[1].get("params")->get("diagnostics")->as_array();
@@ -138,7 +138,7 @@ TEST(LanguageServer, ChecksNotationWhenTheClientAsks)
     server.handle(message(
         R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"initializationOptions":{"checkNotation":true}}})"));
     server.handle(message(
-        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:n","version":1,"text":"use \"uml@^1\"\nmodel {\n  a = container \"A\"\n  b = container \"B\"\n  c = uml:class \"C\"\n}\n"}}})"));
+        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:n","version":1,"text":"import \"uml\"\nmodel {\n  a = container \"A\"\n  b = container \"B\"\n  c = uml:class \"C\"\n}\n"}}})"));
     ASSERT_EQ(count(), 1u);
     const auto& d = sent.back().get("params")->get("diagnostics")->as_array()[0];
     EXPECT_EQ(d.get("severity")->as_number(), 2);
@@ -205,7 +205,7 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument)
     lsp::Server server([&](const Json& m) { sent.push_back(m); },
         lsp::disk_resolver(std::make_shared<library::DiskLibraries>(fs)));
     server.handle(message(
-        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/a%20b.draw","version":1,"text":"use \"acme@^1\" as acme\nstyle a { shape acme:box }\nstyle b { shape acme:nope }\nmodel {\n  a = component\n  b = component\n}\n"}}})"));
+        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/a%20b.draw","version":1,"text":"import \"acme@^1\" as acme\nstyle a { shape acme:box }\nstyle b { shape acme:nope }\nmodel {\n  a = component\n  b = component\n}\n"}}})"));
     const auto& diagnostics = sent.back().get("params")->get("diagnostics")->as_array();
     ASSERT_EQ(diagnostics.size(), 1u);
     EXPECT_NE(diagnostics[0].get("message")->as_string().find("acme:nope"), std::string::npos);
@@ -217,7 +217,7 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument)
 
     // In a kind declaration: at the base, and at the name inside a quoted shape.
     server.handle(message(
-        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/k.draw","version":1,"text":"use \"acme@^1\" as acme\nkind k = acme:nokind { shape \"acme:noshape\" }\n"}}})"));
+        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/k.draw","version":1,"text":"import \"acme@^1\" as acme\nkind k = acme:nokind { shape \"acme:noshape\" }\n"}}})"));
     const auto& in_kind = sent.back().get("params")->get("diagnostics")->as_array();
     ASSERT_EQ(in_kind.size(), 2u);
     auto at = [](const Json& d) {
@@ -231,7 +231,7 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument)
 
     // A library's line or shape written as an element's kind says what to write instead.
     server.handle(message(
-        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/l.draw","version":1,"text":"use \"acme@^1\" as acme\nmodel {\n  a = acme:flow\n  b = acme:box\n}\n"}}})"));
+        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/l.draw","version":1,"text":"import \"acme@^1\" as acme\nmodel {\n  a = acme:flow\n  b = acme:box\n}\n"}}})"));
     const auto& on_element = sent.back().get("params")->get("diagnostics")->as_array();
     ASSERT_EQ(on_element.size(), 2u);
     EXPECT_EQ(at(on_element[0]),
@@ -242,7 +242,7 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument)
 
     // A built-in library's kind: once, as the text reports it.
     server.handle(message(
-        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/e.draw","version":1,"text":"use \"er@^1\" as er\nmodel {\n  a = er:attribute2\n}\n"}}})"));
+        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/e.draw","version":1,"text":"import \"er\" as er\nmodel {\n  a = er:attribute2\n}\n"}}})"));
     const auto& builtin_kind = sent.back().get("params")->get("diagnostics")->as_array();
     ASSERT_EQ(builtin_kind.size(), 1u);
     EXPECT_EQ(at(builtin_kind[0]),
@@ -250,14 +250,14 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument)
 
     // A relationship's kind: at its arrow.
     server.handle(message(
-        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/r.draw","version":1,"text":"use \"acme@^1\" as acme\nmodel {\n  a = component\n  b = component\n  a -[acme:nope]-> b\n}\n"}}})"));
+        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/r.draw","version":1,"text":"import \"acme@^1\" as acme\nmodel {\n  a = component\n  b = component\n  a -[acme:nope]-> b\n}\n"}}})"));
     const auto& in_arrow = sent.back().get("params")->get("diagnostics")->as_array();
     ASSERT_EQ(in_arrow.size(), 1u);
     EXPECT_EQ(at(in_arrow[0]), "4:4 No relationship kind \"acme:nope\" in its library");
 
     // A style rule's kind: at the selector's kind; the bare spelling of a line's rule is an error.
     server.handle(message(
-        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/s.draw","version":1,"text":"use \"acme@^1\" as acme\nstyle acme:flow {\n  dashed true\n}\nstyle relationship acme:box { dashed true }\n"}}})"));
+        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/s.draw","version":1,"text":"import \"acme@^1\" as acme\nstyle acme:flow {\n  dashed true\n}\nstyle relationship acme:box { dashed true }\n"}}})"));
     const auto& in_rule = sent.back().get("params")->get("diagnostics")->as_array();
     ASSERT_EQ(in_rule.size(), 2u);
     EXPECT_EQ(at(in_rule[0]),
@@ -269,7 +269,7 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument)
 
     // A declared theme's rule: at its selector's kind.
     server.handle(message(
-        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/t.draw","version":1,"text":"use \"acme@^1\" as acme\ntheme t {\n  style acme:nope { fill \"#ffffff\" }\n}\n"}}})"));
+        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///w/t.draw","version":1,"text":"import \"acme@^1\" as acme\ntheme t {\n  style acme:nope { fill \"#ffffff\" }\n}\n"}}})"));
     const auto& in_theme = sent.back().get("params")->get("diagnostics")->as_array();
     ASSERT_EQ(in_theme.size(), 1u);
     EXPECT_EQ(at(in_theme[0]), "2:8 No kind \"acme:nope\" in its library");
@@ -479,7 +479,7 @@ TEST(Lsp, IncludeCompletesTwoStarsAndExcludeDoesNot)
 TEST(Lsp, MemberClausesAndOnComplete)
 {
     const std::string text
-        = "use \"uml@^1\"\nmodel {\n  ship = task\n  late = event \n  e2 = event on \n"
+        = "import \"uml\"\nmodel {\n  ship = task\n  late = event \n  e2 = event on \n"
           "  c = uml:class \"C\" \n    attribute \"x\"\n    \n  s = uml:state \n}\n";
     auto parsed = dsl::parse(text);
     auto has = [](const std::vector<lsp::Completion>& items, std::string_view label) {
@@ -577,7 +577,7 @@ TEST(Lsp, OnCompletesOnItsOwnLineAndAfterALabelWithAnArrow)
 
 TEST(Lsp, AFactIsOfferedBeforeInAndNotAfterIt)
 {
-    const std::string text = "use \"er@^1\"\nmodel {\n  g = container\n  e = er:entity {\n    a = "
+    const std::string text = "import \"er\"\nmodel {\n  g = container\n  e = er:entity {\n    a = "
                              "er:attribute \"a\" \n"
                              "    b = er:attribute \"b\" in g \n  }\n}\n";
     auto parsed = dsl::parse(text);
@@ -614,15 +614,15 @@ TEST(LanguageServer, ReadsTheFactsOfALibraryItWasGivenOnce)
         return out;
     };
     server.handle(message(
-        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:f","version":1,"text":"use \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" note \"n\" detail \"d\"\n}\n"}}})"));
+        R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"untitled:f","version":1,"text":"import \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" note \"n\" detail \"d\"\n}\n"}}})"));
     EXPECT_EQ(messages(), std::vector<std::string> { });
     server.handle(message(
-        R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"untitled:f","version":2},"contentChanges":[{"text":"use \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" notr \"n\"\n}\n"}]}})"));
+        R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"untitled:f","version":2},"contentChanges":[{"text":"import \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" notr \"n\"\n}\n"}]}})"));
     EXPECT_EQ(messages(),
         (std::vector<std::string> {
             "Kind flowy:event has no fact \"notr\"; did you mean note?; its facts "
             "are note; its compartments are detail" }));
-    // Once per open and per change, with the library or after its `use` line is gone.
+    // Once per open and per change, with the library or after its library import is gone.
     EXPECT_EQ(server.parse_count(), 2U);
     server.handle(message(
         R"({"jsonrpc":"2.0","method":"textDocument/didChange","params":{"textDocument":{"uri":"untitled:f","version":3},"contentChanges":[{"text":"model {\n  e = person\n}\n"}]}})"));
@@ -668,7 +668,7 @@ TEST(LanguageServer, CompletesAnOldSpellingInTheEditor)
     std::vector<Json> sent;
     lsp::Server server([&](const Json& m) { sent.push_back(m); });
     const Json items
-        = complete_at(server, sent, "use \"uml@^1\"\nmodel {\n  a = uml.cla\n}\n", 2, 13);
+        = complete_at(server, sent, "import \"uml\"\nmodel {\n  a = uml.cla\n}\n", 2, 13);
     ASSERT_FALSE(items.as_array().empty());
     const Json& first = items.as_array()[0];
     EXPECT_EQ(first.get("label")->as_string(), "uml:class");
@@ -683,7 +683,7 @@ TEST(LanguageServer, SendsASnippetIndentedForTheEditorToWriteAsItIs)
 {
     std::vector<Json> sent;
     lsp::Server server([&](const Json& m) { sent.push_back(m); });
-    const Json items = complete_at(server, sent, "use \"c4\"\nmodel {\n  c4:conta\n}\n", 2, 10);
+    const Json items = complete_at(server, sent, "import \"c4\"\nmodel {\n  c4:conta\n}\n", 2, 10);
     ASSERT_TRUE(items.is_array());
     const auto& all = items.as_array();
     const auto found = std::ranges::find_if(
@@ -719,7 +719,7 @@ TEST(LanguageServer, SendsTheRangeOnceToAClientThatTakesIt)
     server.handle(message(
         R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"textDocument":{"completion":{"completionList":{"itemDefaults":["editRange"]}}}}}})"));
     const Json list
-        = complete_at(server, sent, "use \"uml@^1\"\nmodel {\n  a = uml.cla\n}\n", 2, 13);
+        = complete_at(server, sent, "import \"uml\"\nmodel {\n  a = uml.cla\n}\n", 2, 13);
     ASSERT_TRUE(list.is_object());
     ASSERT_NE(list.get("itemDefaults"), nullptr);
     const Json* range = list.get("itemDefaults")->get("editRange");
@@ -734,16 +734,16 @@ TEST(LanguageServer, SendsTheRangeOnceToAClientThatTakesIt)
     EXPECT_EQ(items[0].get("filterText")->as_string(), "uml.class");
     // An item that writes more than its label says what.
     const Json strings = complete_at(server, sent,
-        R"(use "u")"
+        R"(import "u")"
         "\n",
-        0, 6);
+        0, 9);
     const auto& libraries = strings.get("items")->as_array();
     ASSERT_FALSE(libraries.empty());
     ASSERT_NE(libraries[0].get("textEditText"), nullptr);
     EXPECT_EQ(libraries[0]
                   .get("textEditText")
                   ->as_string()
-                  .rfind(libraries[0].get("label")->as_string() + "@^", 0),
+                  .rfind(libraries[0].get("label")->as_string() + "\"", 0),
         0u);
     EXPECT_EQ(libraries[0].get("textEdit"), nullptr);
 }

@@ -21,14 +21,16 @@
       "category": "Operations",
       "description": "Prepares a later branch: sets a switch, initialises a routine. A hexagon.",
       "kind": "process",
-      "base": "hexagon"
+      "base": "hexagon",
+      "canContain": false
     },
     "manual": {
       "label": "Manual operation",
       "category": "Operations",
       "description": "An offline step done at the speed of a person: a trapezoid, wide side up.",
       "kind": "process",
-      "base": "manual"
+      "base": "manual",
+      "canContain": false
     },
     "auxiliary": {
       "label": "Auxiliary operation",
@@ -37,7 +39,8 @@
       "kind": "process",
       "base": "rect",
       "width": 80,
-      "height": 80
+      "height": 80,
+      "canContain": false
     },
     "merge": {
       "label": "Merge",
@@ -46,7 +49,8 @@
       "kind": "process",
       "base": "merge",
       "width": 96,
-      "height": 72
+      "height": 72,
+      "canContain": false
     },
     "extract": {
       "label": "Extract",
@@ -55,7 +59,8 @@
       "kind": "process",
       "base": "extract",
       "width": 96,
-      "height": 72
+      "height": 72,
+      "canContain": false
     },
     "collate": {
       "label": "Collate",
@@ -64,7 +69,8 @@
       "kind": "process",
       "base": "collate",
       "width": 72,
-      "height": 96
+      "height": 96,
+      "canContain": false
     },
     "sort": {
       "label": "Sort",
@@ -73,20 +79,23 @@
       "kind": "process",
       "base": "sort",
       "width": 96,
-      "height": 80
+      "height": 80,
+      "canContain": false
     },
     "delay": {
       "label": "Delay",
       "category": "Operations",
       "description": "A wait before the flow goes on: a box with a rounded right side.",
       "kind": "process",
-      "base": "delay"
+      "base": "delay",
+      "canContain": false
     },
     "data": {
       "label": "Data",
       "category": "Data and media",
       "description": "Data on any medium, or an input or output step: a parallelogram. Every medium is built on it.",
-      "base": "parallelogram"
+      "base": "parallelogram",
+      "canContain": false
     },
     "document": {
       "label": "Document",
@@ -197,7 +206,8 @@
       "base": "parallel",
       "width": 160,
       "height": 12,
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     },
     "loop": {
       "label": "Loop",
@@ -213,7 +223,8 @@
       "style": {
         "align": "left",
         "spacingLeft": "12"
-      }
+      },
+      "canContain": false
     }
   },
   "relationships": {

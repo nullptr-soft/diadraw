@@ -29,12 +29,12 @@ model {
 
 view context {
   include customer shop mail
-  layout layered direction right
+  layout direction right
 }
 
 view containers of shop {
   include *
-  layout layered direction right
+  layout direction right
   pin db below api
 }
 ```
@@ -60,7 +60,6 @@ model {
 
 view login {
   include *
-  layout layered direction down
 }
 ```
 
@@ -94,7 +93,6 @@ model {
 }
 
 view login of login {
-  layout sequence
   autonumber
 }
 ```
@@ -107,7 +105,7 @@ line says about each end is a `source …` or `target …` clause under it: a ro
 kind (`uml:associates`, `uml:composes`, `uml:inherits`, …), which brings its drawing.
 
 ```
-use "uml@^1" as uml
+import "uml"
 
 model {
   shape_ = uml:class "Shape" classifier "interface" method "+ area(): double"
@@ -124,7 +122,7 @@ model {
 
 view classes {
   include *
-  layout layered direction up
+  layout direction up
 }
 ```
 
@@ -134,7 +132,7 @@ The uml library's kinds carry their drawing: `uml:initial` is a solid dot, `uml:
 `uml:fork` and `uml:join` solid bars, `uml:state` a rounded box.
 
 ```
-use "uml@^1" as uml
+import "uml"
 
 model {
   initial = uml:initial ""
@@ -152,7 +150,7 @@ model {
 
 view lifecycle {
   include *
-  layout layered direction right
+  layout direction right
 }
 ```
 
@@ -173,7 +171,7 @@ model {
 ## UML use case diagram
 
 ```
-use "uml@^1" as uml
+import "uml"
 
 style relationship { endArrow none }
 style uml:actor { fill "#ffffff" fontColor "#1e293b" }   // stick figures, named below
@@ -190,7 +188,7 @@ model {
 
 view usecases {
   include *
-  layout layered direction right spacing 60
+  layout direction right spacing 60
   size customer 48, 64
 }
 ```
@@ -205,7 +203,7 @@ child lanes). For exact positions, use a `layout fixed` view with `pin … at �
 `corpus/bpmn-01-order-process.draw` does.
 
 ```
-use "bpmn@^1" as bpmn
+import "bpmn"
 
 style relationship { endArrow block endFill true }
 
@@ -233,7 +231,7 @@ model {
 
 view process {
   include **
-  layout layered direction right
+  layout direction right
 }
 ```
 

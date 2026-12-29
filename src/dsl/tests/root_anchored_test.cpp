@@ -55,7 +55,7 @@ namespace {
   shop = system "Shop" {
     db = database "Shop's"
     web = container "Web" in g .db
-    n = note "n" on .db
+    n = process "n" on .db
     web -> .db "reads"
     .db -> db "copies"
     buy = scenario "Buy" {
@@ -212,7 +212,7 @@ TEST(RootAnchored, StartsALineAfterAnyStatement)
   shop = system {
     db = database
     .db -> db
-    m = note
+    m = process
       on .db
     k = container
       in .g
@@ -227,7 +227,7 @@ TEST(RootAnchored, StartsALineAfterAnyStatement)
 
 TEST(RootAnchored, AFactsElementReadsBackWhenPrinted)
 {
-    const ParseResult r = parse(R"(use "c4"
+    const ParseResult r = parse(R"(import "c4"
 model {
   web = container "Web"
   live = c4:environment "Live" {
@@ -332,8 +332,8 @@ TEST(RootAnchored, ASpaceBeforeTheDotSaysToJoinTheName)
     const auto kind = errors(parse("model {\n  db = database\n  web = container .db\n}\n"));
     ASSERT_FALSE(kind.empty());
     EXPECT_EQ(kind[0].find("container.db"), std::string::npos) << kind[0];
-    EXPECT_NE(kind[0].find("a statement that starts with . starts its own line"), std::string::npos)
-        << kind[0];
+    // A second statement on the line, as one that starts with a name would be.
+    EXPECT_NE(kind[0].find("a line holds one statement"), std::string::npos) << kind[0];
     // Nor a join that names nothing: `h` holds no `db`.
     const auto none = errors(parse("model {\n  g = system {\n    db = database\n  }\n  h = "
                                    "system\n  web = container\n  web -> h .db\n}\n"));
@@ -388,8 +388,8 @@ TEST(RootAnchored, GoToDefinitionFollowsAnAnchoredScenarioAndTheDotItself)
 
 TEST(RootAnchored, CompletionAfterADotLeavesOutWhatTheSlotCannotTake)
 {
-    // A note is not on itself.
-    const std::string text = "model {\n  a = system\n  n = note \"x\" on .\n}\n";
+    // An element is not on itself.
+    const std::string text = "model {\n  a = system\n  n = process \"x\" on .\n}\n";
     std::vector<std::string> labels;
     for (const auto& item : complete::complete(text, text.find("on .") + 4).items) {
         labels.push_back(item.label);

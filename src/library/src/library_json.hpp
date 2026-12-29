@@ -31,6 +31,14 @@ inline std::string js_trimmed(std::string_view s) { return std::string(js_trim(s
     return kinds && kinds->is_object() && kinds->get(name) != nullptr;
 }
 
+/// What a manifest's kind says of `canContain`; nothing when it leaves it to the kind it is built
+/// on.
+[[nodiscard]] inline std::optional<bool> said_can_contain(const Json& kind)
+{
+    const Json* said = kind.is_object() ? kind.get("canContain") : nullptr;
+    return said && said->is_bool() ? std::optional(said->as_bool()) : std::nullopt;
+}
+
 /// The members of a JSON object, or none.
 [[nodiscard]] inline const Json::Object& members(const Json* v)
 {
@@ -69,8 +77,9 @@ inline std::string js_trimmed(std::string_view s) { return std::string(js_trim(s
 
 // The keys that say what a kind is rather than how it is drawn: a notation's drawing of a kind
 // may not set them (validate_manifest reports them), and drawn_by leaves them out.
-inline constexpr std::array<std::string_view, 12> kKindsOwn { "label", "description", "category",
-    "keywords", "stereotype", "kind", "facts", "compartments", "closed", "abstract", "on", "owns" };
+inline constexpr std::array<std::string_view, 13> kKindsOwn { "label", "description", "category",
+    "keywords", "stereotype", "kind", "facts", "compartments", "closed", "canContain", "abstract",
+    "on", "owns" };
 
 [[nodiscard]] inline bool kinds_own(std::string_view key)
 {

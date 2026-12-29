@@ -38,7 +38,7 @@ model {
 
 view page of confluence {
   include *
-  layout layered direction right
+  layout direction right
 }
 ```
 

@@ -19,5 +19,4 @@ model {
 
 view login {
   include *
-  layout layered direction down
 }

@@ -35,14 +35,14 @@ body:
     id: app
     attributes:
       label: App
-      options: [macOS, Linux (GTK), Windows, Web, Desktop (Tauri), VS Code, CLI]
+      options: [Web, Desktop (Tauri), VS Code, CLI]
     validations:
       required: true
   - type: input
     id: version
     attributes:
       label: DiaDraw version
-      placeholder: '0.0.26'
+      placeholder: '0.0.28'
   - type: input
     id: os
     attributes:

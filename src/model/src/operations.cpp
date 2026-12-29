@@ -55,9 +55,73 @@ namespace {
             hint);
     }
 
+    /// Whether `d` is placed by one of `ids`: beside it, or around it.
     bool mentions(const Decoration& d, const IdSet& ids)
     {
         return (d.reference && has(ids, *d.reference)) || any_in(d.around, ids);
+    }
+
+    /// Why the decoration at `index` cannot lose its name (`replacing`: the decoration that would
+    /// take its place, nothing when it goes): an arrow of the view ends at it.
+    std::optional<std::string> arrow_end_problem(
+        const View& view, std::size_t index, const Decoration* replacing)
+    {
+        const Decoration& d = view.decorations[index];
+        if (!d.name || d.kind == DecorationKind::Arrow
+            || (replacing && replacing->name == d.name
+                && replacing->kind != DecorationKind::Arrow)) {
+            return std::nullopt;
+        }
+        const DecorationEnd end { *d.name, true };
+        if (std::any_of(view.decorations.begin(), view.decorations.end(), [&](const auto& other) {
+                return other.kind == DecorationKind::Arrow
+                    && (other.from == end || other.to == end);
+            })) {
+            return "An arrow ends at " + quoted(*d.name) + ": remove the arrow first";
+        }
+        return std::nullopt;
+    }
+
+    /// Why arrow `d` (or the ends of another decoration, which has none) cannot stand in `view`.
+    std::optional<std::string> arrow_problem(
+        const Model& model, const View& view, const Decoration& d)
+    {
+        if (d.kind != DecorationKind::Arrow) {
+            if (d.from || d.to) {
+                return "Only an arrow has ends";
+            }
+            return std::nullopt;
+        }
+        if (d.text || d.placement || d.reference || !d.around.empty() || d.at || d.width) {
+            return "An arrow has only its two ends: no text and no place of its own";
+        }
+        if (!d.from || !d.to) {
+            return "An arrow needs both its ends";
+        }
+        if (!d.from->decoration && !d.to->decoration) {
+            return "An arrow ends at a decoration: between two elements, add a relationship";
+        }
+        if (*d.from == *d.to) {
+            return "An arrow joins two different things";
+        }
+        for (const auto* e : { &*d.from, &*d.to }) {
+            if (!e->decoration) {
+                // One that shares a decoration's name is written from the top level (`.memo`).
+                if (!model.elements.contains(e->id)) {
+                    return "Element " + quoted(e->id) + " not found";
+                }
+                continue;
+            }
+            auto it = std::find_if(view.decorations.begin(), view.decorations.end(),
+                [&](const Decoration& other) { return other.name == e->id; });
+            if (it == view.decorations.end()) {
+                return "The view has no decoration named " + quoted(e->id);
+            }
+            if (it->kind == DecorationKind::Arrow) {
+                return "An arrow ends at a note, text, box or legend, not at another arrow";
+            }
+        }
+        return std::nullopt;
     }
 
     /// Why `d` cannot stand in `view` as the text writes decorations (`replacing`: the index it
@@ -86,6 +150,9 @@ namespace {
         }
         if (d.kind == DecorationKind::Legend && d.text) {
             return "A legend has no text of its own";
+        }
+        if (auto problem = arrow_problem(model, view, d)) {
+            return problem;
         }
         // `note ""` reads back and draws, so only a missing text cannot print.
         if ((d.kind == DecorationKind::Note || d.kind == DecorationKind::Text) && !d.text) {
@@ -236,9 +303,13 @@ namespace {
         out.hints.erase(std::remove_if(out.hints.begin(), out.hints.end(),
                             [&](const auto& h) { return mentions(h, ids, relationships); }),
             out.hints.end());
-        out.decorations.erase(std::remove_if(out.decorations.begin(), out.decorations.end(),
-                                  [&](const auto& d) { return mentions(d, ids); }),
-            out.decorations.end());
+        // A decoration that goes takes the arrows that end at it.
+        const auto going = decorations_going(
+            view, [&](std::size_t, const Decoration& d) { return mentions(d, ids); },
+            [&](std::string_view id) { return has(ids, id); });
+        for (auto it = going.rbegin(); it != going.rend(); ++it) {
+            out.decorations.erase(out.decorations.begin() + static_cast<std::ptrdiff_t>(*it));
+        }
         if (out.include.size() == view.include.size() && out.exclude.size() == view.exclude.size()
             && out.hints.size() == view.hints.size()
             && out.decorations.size() == view.decorations.size()) {
@@ -303,6 +374,15 @@ namespace {
     }
 
     const View* find_view(const Model& m, std::string_view id) { return m.views.find(id); }
+
+    /// Whether `kind` is a port, or may be one for all the model knows: it does not have the
+    /// libraries, so a kind built on a library's (`uml:inputpin`) may be.
+    bool maybe_port(const Model& model, const std::string& kind)
+    {
+        const auto lineage = kind_lineage(model.kinds, kind);
+        return !lineage.empty()
+            && (lineage.back() == kPortKind || lineage.back().find(':') != std::string::npos);
+    }
 
     class Applier {
     public:
@@ -500,6 +580,25 @@ namespace {
             return false;
         }
 
+        /// Why `e` cannot be in `parent`, or, for an element already in the model (`existing`) that
+        /// takes a kind that can't contain others, why it cannot: what is in it (contained_in).
+        [[nodiscard]] std::optional<std::string> containment_problem(
+            const Element& e, const std::optional<ElementId>& parent, bool existing) const
+        {
+            if (parent) {
+                if (const Element* owner = m_.elements.find(*parent);
+                    owner && !can_contain(m_.kinds, owner->kind) && !maybe_port(m_, e.kind)) {
+                    return cannot_contain(*owner, e.id);
+                }
+            }
+            if (existing && !can_contain(m_.kinds, e.kind)) {
+                if (const Element* inside = contained_in(m_, e.id)) {
+                    return cannot_contain(e, inside->id);
+                }
+            }
+            return std::nullopt;
+        }
+
         /// A port sits on its owner's edge and holds nothing, as the language says.
         /// Only an element already in the model can hold anything: `existing` says to look.
         std::optional<std::string> port_problem(const Element& e, bool existing) const
@@ -598,6 +697,9 @@ namespace {
                 return fail(*why);
             }
             if (auto why = port_problem(e, false)) {
+                return fail(*why);
+            }
+            if (auto why = containment_problem(e, e.parent, false)) {
                 return fail(*why);
             }
             // Removing the element takes the blocks that name it, so undo puts back those that were
@@ -928,6 +1030,9 @@ namespace {
                 if (is_within(*o.parent, o.id) || m_.is_inside(*o.parent, o.id)) {
                     return fail(quoted(o.id), " cannot move into itself");
                 }
+                if (auto why = containment_problem(*element, o.parent, false)) {
+                    return fail(*why);
+                }
             }
             // `group` is an id the groups have afterwards: one that stays, or one a rename gives.
             if (o.group) {
@@ -1179,7 +1284,7 @@ namespace {
                 const bool now_is_kind = m_.kind_in_use(now);
                 const bool from_is_kind = m_.kind_in_use(from);
                 for (const auto& rule : m_.styles) {
-                    if (!rule.names_by_id()) {
+                    if (!rule.names_by_id() || rule.imported_from) {
                         continue;
                     }
                     // A block of the new name would start naming the element, and leave with it on
@@ -1366,6 +1471,11 @@ namespace {
                 for (auto& d : copy.decorations) {
                     element_opt(d.reference);
                     elements(d.around);
+                    for (auto* e : { &d.from, &d.to }) {
+                        if (*e && !(*e)->decoration) {
+                            (*e)->id = element((*e)->id);
+                        }
+                    }
                 }
                 if (copy == v) {
                     views.set(v.id, m_.views.get(v.id));
@@ -1378,7 +1488,8 @@ namespace {
             // also a kind in use: the block stays with the kind. Nothing fails from here on, so the
             // rules change in place, and only when one names a moved element.
             for (auto& rule : m_.styles) {
-                if (rule.names_by_id() && moved.count(*rule.kind) && !m_.kind_in_use(*rule.kind)) {
+                if (rule.names_by_id() && !rule.imported_from && moved.count(*rule.kind)
+                    && !m_.kind_in_use(*rule.kind)) {
                     rule.kind = element(*rule.kind);
                 }
             }
@@ -1463,6 +1574,11 @@ namespace {
             }
             if (e.kind != existing->kind || e.member_of != existing->member_of) {
                 if (auto why = port_problem(e, e.kind != existing->kind)) {
+                    return fail(*why);
+                }
+            }
+            if (e.kind != existing->kind) {
+                if (auto why = containment_problem(e, e.parent, true)) {
                     return fail(*why);
                 }
             }
@@ -1738,7 +1854,7 @@ namespace {
                 // way back. (No line takes an element's id: refused above.)
                 const bool now_is_kind = m_.kind_in_use(now);
                 for (const auto& rule : m_.styles) {
-                    if (!rule.names_by_id()) {
+                    if (!rule.names_by_id() || rule.imported_from) {
                         continue;
                     }
                     if (*rule.kind == now && !renamed.count(now) && !now_is_kind) {
@@ -1760,7 +1876,7 @@ namespace {
                 }
             }
             for (auto& rule : m_.styles) {
-                if (rule.names_by_id()) {
+                if (rule.names_by_id() && !rule.imported_from) {
                     if (auto it = renamed.find(*rule.kind); it != renamed.end()
                         && !m_.elements.contains(*rule.kind) && !m_.kind_in_use(*rule.kind)) {
                         rule.kind = it->second;
@@ -1929,6 +2045,50 @@ namespace {
             return inverse;
         }
 
+        /// Whether a selector by kind or tag means the same once it is written. A tag is quoted, so
+        /// it may hold anything. A kind is written as it is: a name, not `tag`, which starts a tag.
+        /// On its own it may not be an element's name; before a tag, any name stands for a kind.
+        [[nodiscard]] bool reads_back(const KindSelector& by) const
+        {
+            if (!by.kind) {
+                return true;
+            }
+            return *by.kind != kTagKeyword
+                && (by.tag ? is_word_name(*by.kind)
+                           : is_qualified_name(*by.kind) && !m_.elements.contains(*by.kind));
+        }
+
+        Result<Operation> operator()(const op::SetSelectors& o)
+        {
+            const View* view = find_view(m_, o.view);
+            if (!view) {
+                return fail("View ", quoted(o.view), " not found");
+            }
+            for (const auto* list : { &o.include, &o.exclude }) {
+                for (const auto& s : *list) {
+                    if (list == &o.exclude && s == kNeighboursSelector) {
+                        return fail("View ", quoted(o.view),
+                            " cannot exclude `**`: write `*`, which is all it shows");
+                    }
+                    const auto by = parse_kind_selector(s);
+                    if (by && reads_back(*by)) {
+                        continue;
+                    }
+                    if (by || (!is_wildcard_selector(s) && !m_.elements.contains(s))) {
+                        return fail("View ", quoted(o.view), " cannot ",
+                            list == &o.include ? "include " : "exclude ", quoted(s),
+                            by ? ": that is not a kind's name" : ": there is no such element");
+                    }
+                }
+            }
+            Operation inverse = op::SetSelectors { o.view, view->include, view->exclude };
+            View updated = *view;
+            updated.include = o.include;
+            updated.exclude = o.exclude;
+            m_.views.set(o.view, std::move(updated));
+            return inverse;
+        }
+
         Result<Operation> operator()(const op::AddHint& o)
         {
             const View* view = find_view(m_, o.view);
@@ -2007,6 +2167,9 @@ namespace {
             if (o.index >= view->decorations.size()) {
                 return fail("Decoration index ", std::to_string(o.index), " out of range");
             }
+            if (auto problem = arrow_end_problem(*view, o.index, nullptr)) {
+                return fail(*problem);
+            }
             View updated = *view;
             Operation inverse = op::AddDecoration { o.view, updated.decorations[o.index], o.index };
             updated.decorations.erase(
@@ -2025,6 +2188,9 @@ namespace {
                 return fail("Decoration index ", std::to_string(o.index), " out of range");
             }
             if (auto problem = decoration_problem(m_, *view, o.decoration, o.index)) {
+                return fail(*problem);
+            }
+            if (auto problem = arrow_end_problem(*view, o.index, &o.decoration)) {
                 return fail(*problem);
             }
             View updated = *view;
@@ -2464,6 +2630,9 @@ namespace {
             std::vector<std::size_t> out;
             for (std::size_t i = 0; i < m_.styles.size(); ++i) {
                 const auto& kind = m_.styles[i].kind;
+                if (m_.styles[i].imported_from) {
+                    continue; // another file's block: that file keeps it
+                }
                 // A line's name that an element has too names the element: the block stays with it.
                 if (m_.styles[i].names_by_id()
                     && (has(elements, *kind)
@@ -2483,7 +2652,8 @@ namespace {
                 return out;
             }
             for (std::size_t i = 0; i < m_.styles.size(); ++i) {
-                if (m_.styles[i].names_by_id() && m_.styles[i].kind == id) {
+                if (m_.styles[i].names_by_id() && !m_.styles[i].imported_from
+                    && m_.styles[i].kind == id) {
                     out.push_back(i);
                 }
             }
@@ -2591,6 +2761,38 @@ std::optional<Error> StyleRule::problem() const
     return check_keys(style, "a style block");
 }
 
+std::string cannot_contain(const Element& owner, std::string_view inside)
+{
+    return quoted(owner.id) + " (" + owner.kind + ") can't contain other elements, so "
+        + quoted(inside) + " can't be in it";
+}
+
+const Element* contained_in(
+    const Model& model, std::string_view id, const KindBaseResolver& library)
+{
+    const auto it = std::ranges::find_if(model.elements, [&](const Element& e) {
+        return std::ranges::find(e.member_of, id) != e.member_of.end()
+            || (e.parent == id
+                && !(library ? is_port_kind(model.kinds, e.kind, library)
+                             : maybe_port(model, e.kind)));
+    });
+    return it == model.elements.end() ? nullptr : &*it;
+}
+
+std::optional<std::string> group_problem(
+    const Model& model, const Element& edited, const KindBaseResolver& library)
+{
+    const Element* was = model.elements.find(edited.id);
+    for (const ElementId& group : edited.member_of) {
+        const Element* owner = model.elements.find(group);
+        const bool added = !was || std::ranges::find(was->member_of, group) == was->member_of.end();
+        if (owner && added && !can_contain(model.kinds, owner->kind, library)) {
+            return cannot_contain(*owner, edited.id);
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<std::string> membership_problem(
     const Model& model, std::string_view id, const std::vector<ElementId>& member_of, Member member)
 {
@@ -2610,6 +2812,9 @@ std::optional<std::string> membership_problem(
         if (is_port_kind(model.kinds, g->kind)) {
             return "Port " + quoted(group) + " holds nothing, so " + quoted(id)
                 + " cannot be in it";
+        }
+        if (element && !can_contain(model.kinds, g->kind)) {
+            return cannot_contain(*g, id);
         }
         if (std::find(member_of.begin(), it, group) != it) {
             return quoted(id) + " is in " + quoted(group) + " twice";

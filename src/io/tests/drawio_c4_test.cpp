@@ -211,11 +211,12 @@ TEST(DrawioC4, ImportsNamesTechnologyDescriptionAndBoundaries)
         + c4_line("r1", "u", "w", "c4Description=\"Uses\" c4Technology=\"HTTPS\"")
         + c4_line("r2", "a", "d", "c4Description=\"Reads\""));
     ImportResult r = import_drawio(xml);
-    const Element* bank = cell(r.model, "b");
+    const Model drawn = test::as_drawn(r.model);
+    const Element* bank = cell(drawn, "b");
     ASSERT_NE(bank, nullptr);
     EXPECT_EQ(bank->kind, "system");
     EXPECT_EQ(bank->name, "Bank");
-    const Element* user = cell(r.model, "u");
+    const Element* user = cell(drawn, "u");
     EXPECT_EQ(user->kind, "person");
     EXPECT_EQ(user->name, "Customer");
     EXPECT_EQ(user->description, std::optional<std::string>("Banks with us"));
@@ -224,28 +225,28 @@ TEST(DrawioC4, ImportsNamesTechnologyDescriptionAndBoundaries)
     EXPECT_FALSE(user->properties.find("c4Name")); // the model says it now
     EXPECT_FALSE(user->properties.find("drawio.label"));
     EXPECT_EQ(std::count(user->tags.begin(), user->tags.end(), "external"), 0);
-    const Element* partner = cell(r.model, "x");
+    const Element* partner = cell(drawn, "x");
     EXPECT_EQ(std::count(partner->tags.begin(), partner->tags.end(), "external"), 1);
-    const Element* web = cell(r.model, "w");
+    const Element* web = cell(drawn, "w");
     EXPECT_EQ(web->kind, "c4:browserapp");
     EXPECT_EQ(web->classifiers, (std::vector<std::string> { "Angular" }));
     EXPECT_EQ(web->parent, std::optional<ElementId>(bank->id)); // inside the boundary's outline
     EXPECT_FALSE(web->shape);
-    const Element* db = cell(r.model, "d");
+    const Element* db = cell(drawn, "d");
     EXPECT_EQ(db->kind, "database");
     EXPECT_EQ(db->parent, std::optional<ElementId>(bank->id));
     EXPECT_FALSE(db->shape); // the kind draws its cylinder
-    const Element* api = cell(r.model, "a");
+    const Element* api = cell(drawn, "a");
     EXPECT_EQ(api->kind, "container");
     EXPECT_EQ(api->shape, std::optional<std::string>("hexagon")); // a look, kept
     ASSERT_TRUE(r.model.libraries.has_value());
-    EXPECT_EQ(r.model.libraries->size(), 1u); // `use "c4@^1"`, for the browser and the person
-    const Relationship* uses = line(r.model, "r1");
+    EXPECT_EQ(r.model.libraries->size(), 1u); // `import "c4"`, for the browser and the person
+    const Relationship* uses = line(drawn, "r1");
     ASSERT_NE(uses, nullptr);
     EXPECT_EQ(uses->label, std::optional<std::string>("Uses"));
     EXPECT_EQ(uses->classifiers, (std::vector<std::string> { "HTTPS" }));
     EXPECT_FALSE(uses->properties.find("c4Description"));
-    const Relationship* reads = line(r.model, "r2");
+    const Relationship* reads = line(drawn, "r2");
     EXPECT_EQ(reads->label, std::optional<std::string>("Reads"));
     EXPECT_TRUE(reads->classifiers.empty());
 }
@@ -531,11 +532,18 @@ TEST(DrawioC4, ExportsANodeAndAnInstanceAsThePalettesData)
 
 TEST(DrawioC4, ANoteInsideABoundaryIsInIt)
 {
-    const std::string xml = page(
-        c4_cell("b", "SystemScopeBoundary", "Bank", kBoundary, 0, 0, 600, 300)
-        + R"(<mxCell id="note" value="Note" style="rounded=0;" vertex="1" parent="1"><mxGeometry x="20" y="40" width="100" height="60" as="geometry"/></mxCell>)");
-    ImportResult r = import_drawio(xml);
-    EXPECT_EQ(cell(r.model, "note")->parent, std::optional<ElementId>(cell(r.model, "b")->id));
+    // A box, or a note, which stays an element in the boundary rather than the view's note.
+    for (const char* style : { "rounded=0;", "shape=note;" }) {
+        const std::string xml = page(
+            c4_cell("b", "SystemScopeBoundary", "Bank", kBoundary, 0, 0, 600, 300)
+            + R"(<mxCell id="note" value="Note" style=")" + style
+            + R"(" vertex="1" parent="1"><mxGeometry x="20" y="40" width="100" height="60" as="geometry"/></mxCell>)");
+        ImportResult r = import_drawio(xml);
+        ASSERT_NE(cell(r.model, "note"), nullptr) << style;
+        EXPECT_EQ(cell(r.model, "note")->parent, std::optional<ElementId>(cell(r.model, "b")->id))
+            << style;
+        EXPECT_TRUE(r.model.views.begin()->decorations.empty()) << style;
+    }
 }
 
 TEST(DrawioC4, FindsTheBoundariesOfManyBoxesAndFewBoundariesInTime)
@@ -602,7 +610,7 @@ TEST(DrawioC4, ALabelOfItsOwnGoesBackWithTheTypeItCameWith)
     ImportResult r = import_drawio(xml);
     EXPECT_EQ(std::ranges::count(cell(r.model, "x")->tags, "external"), 1);
     // One is changed to a kind of no C4 type: it goes back as no C4 cell.
-    set_kind(r.model, "n", "note");
+    set_kind(r.model, "n", "process");
     const std::string drawio = round_trip(r.model);
     EXPECT_TRUE(dd::test::contains(drawio, "c4Type=\"External Software System\"")) << drawio;
     EXPECT_TRUE(dd::test::contains(drawio, "c4Type=\"Container Instance\"")) << drawio;
@@ -686,7 +694,7 @@ TEST(DrawioC4, AKindChangedWithoutTheDrawioStyleGoesBackToo)
         "rounded=0;whiteSpace=wrap;", 0, 0, 160, 100));
     ImportResult r = import_drawio(xml);
     Element changed = *cell(r.model, "x");
-    changed.kind = "note";
+    changed.kind = "process";
     changed.properties.erase("drawio.style");
     r.model.elements.set(changed.id, changed);
     const std::string drawio = round_trip(r.model);
@@ -883,7 +891,7 @@ TEST(DrawioC4, AnInstanceWithoutANameIsLabelledByWhatItIsOf)
 {
     // As a view draws it: the c4 library's instance hides only a name it does not have.
     const dsl::ParseResult r
-        = dsl::parse("use \"c4@^1\"\n\nmodel {\n  api = container \"API\"\n  n = c4:node \"N\" {\n"
+        = dsl::parse("import \"c4\"\n\nmodel {\n  api = container \"API\"\n  n = c4:node \"N\" {\n"
                      "    web = c4:instance of api\n    own = c4:instance \"Own\" of api\n"
                      "    same = c4:instance \"same\" of api\n    twice = c4:instance of web\n  }\n"
                      "  orphan = c4:instance\n}\n\nview Main {\n  include *\n}\n");

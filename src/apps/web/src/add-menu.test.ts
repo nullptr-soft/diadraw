@@ -1,6 +1,13 @@
 import type { Model } from '@diadraw/wasm';
 import { describe, expect, it } from 'vitest';
-import { iconSource, iconSvg, insideView } from './add-menu';
+import {
+  ANNOTATE_KINDS,
+  annotateIconSvg,
+  annotateSource,
+  iconSource,
+  iconSvg,
+  insideView,
+} from './add-menu';
 
 const model = (parts: Partial<Model>): Model =>
   ({ elements: {}, relationships: {}, groups: {}, views: {}, ...parts }) as Model;
@@ -33,6 +40,25 @@ describe('Add panel icons', () => {
 
   it('writes one unnamed element of the kind', () => {
     expect(iconSource('database')).toBe('model {\n  icon = database ""\n}\n');
+  });
+});
+
+describe('Annotate icons', () => {
+  it('writes each decoration in a view of its own, a legend with an element to list', () => {
+    expect(annotateSource('note')).toBe('view icon {\n  note "Note" at 0, 0\n}\n');
+    expect(annotateSource('box')).toContain('box "Box" at 0, 0 size 72, 44');
+    expect(annotateSource('legend')).toContain('  include a\n  legend\n');
+    expect(ANNOTATE_KINDS).toEqual(['note', 'text', 'box', 'legend']);
+  });
+
+  it("crops the picture to the decoration's box, without the page background", () => {
+    const svg = annotateIconSvg({
+      content: '<rect class="dd-background" width="500" height="300"/><g data-decoration="0"/>',
+      decorations: [{ box: { x: 10, y: 20, width: 100, height: 40 } }],
+    });
+    expect(svg).toContain('viewBox="8 18 104 44"');
+    expect(svg).not.toContain('dd-background');
+    expect(annotateIconSvg({ content: '', decorations: [] })).toBeUndefined();
   });
 });
 

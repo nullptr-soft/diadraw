@@ -24,14 +24,14 @@ using namespace dd::dsl;
 
 namespace {
 
-    const char* const kSource = R"dd(use "uml@^1"
+    const char* const kSource = R"dd(import "uml"
 
 model {
   student = uml:class "Student"
   course = uml:class "Course"
   enrol = student -[uml:associates]-> course "enrols in"
   enrolment = uml:class "Enrolment" on enrol
-  rule = note "Closes at week 3"
+  rule = process "Closes at week 3"
   rule -> enrol
 }
 
@@ -77,8 +77,9 @@ TEST(LinesOnLines, LowerIntoTheModel)
 
 TEST(LinesOnLines, NameALineDeclaredLater)
 {
-    ParseResult r = parse("model {\n  a = class\n  b = class\n  n = note\n  n -> l\n  c = class on "
-                          "l\n  l = a -> b\n}\n");
+    ParseResult r
+        = parse("model {\n  a = class\n  b = class\n  n = process\n  n -> l\n  c = class on "
+                "l\n  l = a -> b\n}\n");
     ASSERT_TRUE(errors(r).empty()) << errors(r)[0];
     EXPECT_EQ(r.model.elements.find("c")->on_relationship, std::optional<std::string>("l"));
     ASSERT_TRUE(line_from(r.model, "n"));
@@ -92,7 +93,7 @@ TEST(LinesOnLines, NameALineDeclaredLater)
 TEST(LinesOnLines, AnElementsNameWinsOverALines)
 {
     ParseResult r
-        = parse("model {\n  a = class\n  b = class\n  l = a -> b\n  n = note\n  n -> a\n}\n");
+        = parse("model {\n  a = class\n  b = class\n  l = a -> b\n  n = process\n  n -> a\n}\n");
     ASSERT_TRUE(errors(r).empty()) << errors(r)[0];
     EXPECT_EQ(line_from(r.model, "n")->target.element, "a");
 }
@@ -478,7 +479,7 @@ TEST(LinesOnLines, ARingFromJsonIsRefusedAndEndsTerminate)
 TEST(LinesOnLines, DeletingSeveralThingsKeepsTheRestOfTheText)
 {
     const std::string source = std::string(kSource).insert(
-        std::string(kSource).find("model {") + 8, "  // The school.\n  x = note\n");
+        std::string(kSource).find("model {") + 8, "  // The school.\n  x = process\n");
     ParseResult parsed = parse(source);
     for (const Operation& op : { Operation { op::Batch { { op::RemoveRelationship { "enrol" },
                                      op::RemoveElement { "x" } } } },
@@ -525,7 +526,7 @@ TEST(LinesOnLines, RemovingALineWithManyThingsOnItKeepsTheRestOfTheText)
 {
     std::string source = "model {\n  // Kept.\n  a = container\n  b = container\n  l = a -> b\n";
     for (int i = 0; i < 20; ++i) {
-        source += "  n" + std::to_string(i) + " = note on l\n  a -> l\n";
+        source += "  n" + std::to_string(i) + " = process on l\n  a -> l\n";
     }
     source += "}\n";
     ParseResult parsed = parse(source);
@@ -533,7 +534,7 @@ TEST(LinesOnLines, RemovingALineWithManyThingsOnItKeepsTheRestOfTheText)
     auto update = test::ok(update_source(source, op::RemoveRelationship { "l" }, &parsed));
     EXPECT_TRUE(update.minimal) << update.source;
     EXPECT_TRUE(test::contains(update.source, "// Kept.")) << update.source;
-    EXPECT_TRUE(test::contains(update.source, "n19 = note\n")) << update.source;
+    EXPECT_TRUE(test::contains(update.source, "n19 = process\n")) << update.source;
 }
 
 TEST(LinesOnLines, AnElementNeverTakesALinesName)
@@ -547,7 +548,7 @@ TEST(LinesOnLines, AnElementNeverTakesALinesName)
             m = test::apply_ok(m, op::AddRelationship { took }).model;
         }
         const std::string added
-            = test::apply_error(m, op::AddElement { make_element(line, "note") });
+            = test::apply_error(m, op::AddElement { make_element(line, "process") });
         EXPECT_TRUE(test::contains(added, "is a line's name")) << added;
         const std::string changed
             = test::apply_error(m, op::ChangeElementId { "rule", line, { }, { }, { } });
@@ -562,9 +563,9 @@ TEST(LinesOnLines, AnElementNeverTakesALinesName)
     EXPECT_TRUE(test::contains(line_added, "is an element's id")) << line_added;
     // Nor an element in a block where an element is on that line: there `on enrol` would name it.
     Model nested = parse("model {\n  a = container\n  b = container\n  enrol = a -> b\n  s = "
-                         "container {\n    x = note on enrol\n    y = note\n  }\n}\n")
+                         "container {\n    x = process on enrol\n    y = process\n  }\n}\n")
                        .model;
-    Element inner = make_element("s.enrol", "note");
+    Element inner = make_element("s.enrol", "process");
     inner.parent = "s";
     const std::string inner_added = test::apply_error(nested, op::AddElement { inner });
     EXPECT_TRUE(test::contains(inner_added, "would no longer name")) << inner_added;
@@ -572,7 +573,7 @@ TEST(LinesOnLines, AnElementNeverTakesALinesName)
         = test::apply_error(nested, op::ChangeElementId { "s.y", "s.enrol", { }, { }, { } });
     EXPECT_TRUE(test::contains(inner_changed, "would no longer name")) << inner_changed;
     Model shadowed = parse("model {\n  a = container\n  b = container\n  enrol = a -> b\n  s = "
-                           "container {\n    enrol = note\n    y = note\n  }\n}\n")
+                           "container {\n    enrol = process\n    y = process\n  }\n}\n")
                          .model;
     Element y = *shadowed.elements.find("s.y");
     y.on_relationship = "enrol";
@@ -580,7 +581,7 @@ TEST(LinesOnLines, AnElementNeverTakesALinesName)
     EXPECT_TRUE(test::contains(on, "takes that name where it is declared")) << on;
     // Nor a line renamed to a name an element has in the block of an element on it.
     Model renamed_into = parse("model {\n  a = container\n  b = container\n  l = a -> b\n  s = "
-                               "container {\n    enrol = note\n    y = note on l\n  }\n}\n")
+                               "container {\n    enrol = process\n    y = process on l\n  }\n}\n")
                              .model;
     const std::string rename
         = test::apply_error(renamed_into, op::RenameRelationships { { { "l", "enrol" } } });

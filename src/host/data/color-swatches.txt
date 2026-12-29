@@ -1,6 +1,5 @@
 // The preset colours every colour picker offers, so diagrams can keep to one set of colours.
-// Every app reads this one file: the native shells through dd::host::color_swatches() (compiled
-// into the core), the web app through src/apps/web/src/swatches.ts.
+// The web app reads it through src/apps/web/src/swatches.ts.
 //
 // One swatch per line, `#rrggbb Name`; the name is the swatch's tooltip and accessible label.
 // A blank line starts the next row of the picker. Lines starting with `//` are comments.

@@ -14,7 +14,7 @@
 
 namespace dd::io {
 
-/// `atob(text.replace(/\s+/g, ''))`; nullopt where `atob` would throw.
+/// ``atob(text.replace(/\s+/g, ''))``; nullopt where `atob` would throw.
 std::optional<std::string> base64_decode(std::string_view text);
 
 /// The most bytes one decompression may produce (64 MiB), unless the caller passes a smaller

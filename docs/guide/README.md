@@ -22,6 +22,11 @@ the [DSL reference](../dsl/README.md); the guide links to it rather than repeati
 - [Drawing ER diagrams on the canvas](er-diagrams.md): adding the er library's entities,
   attributes and relationships from Add, attributes that go into the selected entity, the line
   kind a line drawn between two ER elements takes, and picking each end's cardinality.
+- [What a view shows](what-a-view-shows.md): how a shape you add joins the view you are looking
+  at, and removing a shape from one view while the file and the other views keep it.
+- [Annotating a view](annotating-a-view.md): adding a note, a line of text, a box or a legend
+  to a view from Add shape's Annotate group, where each goes, and editing its text and look in
+  that view only.
 - [Layouts](layouts.md): the layout algorithms (`layered`, `tree`, `grid`, `radial`, `force`,
   `fixed`, `sequence`), which to pick, and how hints and containers work with them.
 - [Editing a sequence diagram's steps](scenario-steps.md): the Steps panel of a scenario's view,
@@ -72,4 +77,4 @@ the [DSL reference](../dsl/README.md); the guide links to it rather than repeati
 - [Reporting bugs and giving feedback](feedback.md): Report a Bug and Give Feedback in each
   app, what they fill in for you, and what they never send.
 
-More chapters will follow as the guide grows: models and views, notes and decorations, sequence diagrams, libraries, and importing from other tools.
+More chapters will follow as the guide grows: models and views, sequence diagrams, libraries, and importing from other tools.

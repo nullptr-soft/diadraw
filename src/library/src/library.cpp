@@ -307,7 +307,8 @@ LibraryLookup LibrarySet::lookup() const
 KindBaseResolver LibrarySet::kind_bases() const
 {
     auto self = std::make_shared<LibrarySet>(*this);
-    return [self](const std::string& ref) { return self->kind_base(ref); };
+    return { [self](const std::string& ref) { return self->kind_base(ref); }, { },
+        [self](const std::string& ref) { return self->kind_can_contain(ref); } };
 }
 
 const Json* LibrarySet::library(std::string_view alias) const
@@ -457,7 +458,8 @@ namespace {
         for (const auto& [fact, look] : members(entry)) {
             Style style;
             for (const auto& [key, v] : members(&look)) {
-                if (const std::string* value = string_of(&v)) {
+                // Not `kindText` (see kind_entry).
+                if (const std::string* value = string_of(&v); value && key != "kindText") {
                     style.set(key, *value);
                 }
             }
@@ -543,6 +545,15 @@ std::optional<std::string> LibrarySet::kind_base(std::string_view ref) const
         return std::nullopt;
     }
     return kind_ref(*lib, alias, shape->get("kind"));
+}
+
+std::optional<bool> LibrarySet::kind_can_contain(std::string_view ref) const
+{
+    const auto dot = ref.find(':');
+    const Json* lib = dot == std::string_view::npos ? nullptr : library(ref.substr(0, dot));
+    const Json* kinds = lib ? lib->get("kinds") : nullptr;
+    const Json* k = kinds && kinds->is_object() ? kinds->get(ref.substr(dot + 1)) : nullptr;
+    return k ? said_can_contain(*k) : std::nullopt;
 }
 
 std::vector<FactSpec> LibrarySet::kind_facts(std::string_view ref) const
@@ -666,6 +677,7 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
     out.kind_label = kind_label && kind_label->is_bool() && kind_label->as_bool();
     const Json* closed = k->get("closed");
     out.closed = closed && closed->is_bool() && closed->as_bool();
+    out.can_contain = said_can_contain(*k);
     const Json* attached = k->get("attached");
     out.attached = attached && attached->is_bool() && attached->as_bool();
     const Json* hidden = k->get("hidden");
@@ -699,7 +711,10 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
     };
     out.compartments = compartments_of(*k);
     for (const auto& [key, v] : members(k->get("style"))) {
-        if (const std::string* value = string_of(&v)) {
+        // Not `kindText`: hiding the kind's text is the document's, as `lib build` says, and the
+        // layout sizes a box by the document's blocks and kinds alone, so a library's would leave
+        // room for text it hides.
+        if (const std::string* value = string_of(&v); value && key != "kindText") {
             out.style.set(key, *value);
         }
     }
@@ -1012,7 +1027,7 @@ std::optional<std::string> LibrarySet::theme_problem(std::string_view ref) const
     }
     const Json* lib = library(ref.substr(0, dot));
     if (!lib) {
-        return std::nullopt; // the `use` is what is reported
+        return std::nullopt; // the `import` is what is reported
     }
     if (!theme_entry(lib, ref.substr(dot + 1))) {
         return "No theme \"" + std::string(ref) + "\" in its library";
@@ -1050,6 +1065,10 @@ std::optional<ThemeDef> LibrarySet::theme(std::string_view ref) const
     auto def = theme_from_json(named);
     if (!def) {
         return std::nullopt;
+    }
+    // Not `kindText`, as a document's theme does not take it (see kind_entry).
+    for (auto& rule : def->rules) {
+        rule.style.erase("kindText");
     }
     // A rule names a built-in kind, the library's own kind or line (`task`, which the document
     // reads as `alias:task`), or `dep:kind` of a dependency. A library's own kind is one of its
@@ -1333,7 +1352,7 @@ std::optional<std::string> LibrarySet::notation_problem(std::string_view ref) co
 {
     auto dot = ref.find(':');
     if (dot == std::string_view::npos || !library(ref.substr(0, dot))) {
-        return std::nullopt; // the `use` is reported
+        return std::nullopt; // the `import` is reported
     }
     if (notation(ref)) {
         return std::nullopt;

@@ -115,7 +115,7 @@ ImportResult read(std::string_view xml, bool keep_geometry)
         b.drop("Not a DMN file: no <definitions>", std::nullopt, "definitions");
         return finish();
     }
-    b.use_library("dmn", "^1", "dmn");
+    b.use_library("dmn", "*", "dmn");
 
     // Every element with an id, so a reference to something the file declares but does not draw
     // is told apart from a broken one.

@@ -22,19 +22,21 @@ using namespace dd;
 namespace {
 
     /// A fixed view of a 400 by 300 container `box` named `name`, with `kids` pinned inside it;
-    /// `look`, an inline style as a draw.io import writes it (kStyled), draws it as a styled
-    /// container, and without one it is a boundary.
+    /// `look`, the keys of its tag's block in a document drawn with the drawio theme
+    /// (kStyled), draws it as a styled container, and without one it is a boundary.
     Model fixed(const std::string& look, const std::string& kids, const std::string& pins,
         const std::string& name = "Wide name")
     {
-        return test::parse_clean("model {\n  box = process \"" + name + "\"" + look + " {\n" + kids
+        const std::string theme = look.empty() ? "" : "theme drawio\n";
+        const std::string block = look.empty() ? "" : "style tag \"look\" { " + look + " }\n";
+        return test::parse_clean(theme + block + "model {\n  box = process \"" + name + "\""
+            + (look.empty() ? "" : " tag \"look\"") + " {\n" + kids
             + "  }\n}\n\nview v {\n  include *\n  layout fixed\n  pin box at 0, 0 size 400, 300\n"
             + pins + "}\n")
             .model;
     }
 
-    /// An inline style, which only an element a draw.io import wrote (one with a drawio.id) keeps.
-    const std::string kStyled = " style \"rounded=1\" prop \"drawio.id\" \"box\"";
+    const std::string kStyled = "rounded true";
 
     /// The middle of a text box, down.
     double middle(const Box& b) { return b.y + b.height / 2; }
@@ -137,7 +139,7 @@ TEST(ContainerHeader, BarkersSupertypeShowsItsNameBesideItsSubtypes)
 {
     // A view drawn by hand in Barker's notation, its subtypes pinned inside their supertype over
     // where its name would go (the top left of a boundary): the name moves along the header.
-    const Model m = test::parse_clean(R"(use "er@^1"
+    const Model m = test::parse_clean(R"(import "er"
 
 model {
   party = er:entity "PARTY"
@@ -175,12 +177,12 @@ TEST(Cost, ContainerHeadersClearOfTheirChildrenRenderInLinearTime)
 {
     // `n` styled containers in a row, each with a child over its centred name.
     auto source = [](int n) {
-        std::string model = "model {\n", pins;
+        std::string model = "theme drawio\nstyle process tag \"box\" { rounded true }\nmodel {\n",
+                    pins;
         for (int i = 0; i < n; ++i) {
             const std::string k = std::to_string(i), x = std::to_string(i * 420);
             model += "  box" + k + " = process \"Name " + k
-                + "\" style \"rounded=1\" prop \"drawio.id\" \"box" + k
-                + "\" {\n    kid = process \"K\"\n  }\n";
+                + "\" tag \"box\" {\n    kid = process \"K\"\n  }\n";
             pins += "  pin box" + k + " at " + x + ", 0 size 400, 300\n  pin box" + k + ".kid at "
                 + std::to_string(i * 420 + 10) + ", 5 size 380, 200\n";
         }
@@ -202,9 +204,8 @@ TEST(ContainerHeader, ADrawioSwimlaneFillsOnlyItsHeaderAndNamesItThere)
     // A kanban column: a 1px header in the column's colour, the name above it (verticalAlign
     // bottom), and an unfilled body.
     const Model m = fixed(
-        " shape swimlane style "
-        "\"size=1;fill=#A0522D;bodyFill=none;stroke=none;verticalAlign=bottom;spacingBottom=5\" "
-        "prop \"drawio.id\" \"box\"",
+        "shape swimlane size 1 fill \"#A0522D\" bodyFill none stroke none verticalAlign bottom "
+        "spacingBottom 5",
         "", "", "DOING");
     const std::string svg = test::render(m, "v");
     const std::string node = test::item_svg(svg, "dd-node", "box");
@@ -214,9 +215,8 @@ TEST(ContainerHeader, ADrawioSwimlaneFillsOnlyItsHeaderAndNamesItThere)
     ASSERT_TRUE(name);
     EXPECT_LT(name->y + name->height, 0); // above the column
     // A body fill fills the rest.
-    const Model filled = fixed(" shape swimlane style \"size=30;fill=#ff0000;bodyFill=#00ff00\" "
-                               "prop \"drawio.id\" \"box\"",
-        "", "", "Lane");
+    const Model filled
+        = fixed("shape swimlane size 30 fill \"#ff0000\" bodyFill \"#00ff00\"", "", "", "Lane");
     const std::string lane = test::item_svg(test::render(filled, "v"), "dd-node", "box");
     EXPECT_TRUE(test::contains(lane, "height=\"30\" fill=\"#ff0000\"")) << lane;
     EXPECT_TRUE(test::contains(lane, "height=\"270\" fill=\"#00ff00\"")) << lane;
@@ -224,14 +224,11 @@ TEST(ContainerHeader, ADrawioSwimlaneFillsOnlyItsHeaderAndNamesItThere)
 
 TEST(ContainerHeader, DrawsALabelInItsFontFamily)
 {
-    const Model m = fixed(
-        " style \"fontFamily=Permanent Marker;verticalAlign=top\" prop \"drawio.id\" \"box\"", "",
-        "");
+    const Model m = fixed("fontFamily \"Permanent Marker\" verticalAlign top", "", "");
     EXPECT_TRUE(test::contains(test::item_svg(test::render(m, "v"), "dd-node", "box"),
         "font-family=\"Permanent Marker, Helvetica, Arial, sans-serif\""));
     // Any name is escaped for the attribute, as a theme's family is.
-    const Model odd
-        = fixed(" style \"fontFamily=a<b;verticalAlign=top\" prop \"drawio.id\" \"box\"", "", "");
+    const Model odd = fixed("fontFamily \"a<b\" verticalAlign top", "", "");
     EXPECT_TRUE(test::contains(test::render(odd, "v"), "font-family=\"a&lt;b, Helvetica"));
     // A native item falls back on its theme's family.
     const Model native = test::parse_clean("model {\n  a = process \"A\"\n}\nstyle a { fontFamily "
@@ -244,16 +241,12 @@ TEST(ContainerHeader, DrawsALabelInItsFontFamily)
 TEST(ContainerHeader, ASwimlaneWithoutABodyFillFillsItsBodyAsItsHeader)
 {
     // `size` sets the depth alone: the body still takes the fill, as on a swimlane without one.
-    const Model m
-        = fixed(" shape swimlane style \"size=40;fill=#ff0000\" prop \"drawio.id\" \"box\"", "", "",
-            "Lane");
+    const Model m = fixed("shape swimlane size 40 fill \"#ff0000\"", "", "", "Lane");
     const std::string node = test::item_svg(test::render(m, "v"), "dd-node", "box");
     EXPECT_TRUE(test::contains(node, "height=\"260\" fill=\"#ff0000\"")) << node;
     // A header down the left side, `size` wide, with the body to its right.
-    const Model side
-        = fixed(" shape swimlane style \"size=30;horizontal=0;fill=#ff0000;bodyFill=none\" prop "
-                "\"drawio.id\" \"box\"",
-            "", "", "Lane");
+    const Model side = fixed(
+        "shape swimlane size 30 horizontal false fill \"#ff0000\" bodyFill none", "", "", "Lane");
     const std::string lane = test::item_svg(test::render(side, "v"), "dd-node", "box");
     EXPECT_TRUE(test::contains(lane, "x=\"30\" y=\"0\" width=\"370\" height=\"300\" fill=\"none\""))
         << lane;
@@ -331,7 +324,7 @@ TEST(ContainerHeader, AnEmptyPoolTurnsItsNameUpItsSideWithinItsBox)
 {
     // A BPMN pool's header runs down its left side: an empty one (a black-box participant) is made
     // tall enough for its name turned up there.
-    const Model m = test::parse_clean(R"(use "bpmn@^1" as bpmn
+    const Model m = test::parse_clean(R"(import "bpmn" as bpmn
 model {
   customer = bpmn:pool "Customer Service Department"
 }
@@ -361,7 +354,7 @@ TEST(ContainerHeader, AnEmptyPoolDescribesItselfRightOfItsHeaderWithinItsBox)
         words += "lorem ip ";
     }
     const Model m
-        = test::parse_clean("use \"bpmn@^1\" as bpmn\nmodel {\n  p = bpmn:pool \"A\" description \""
+        = test::parse_clean("import \"bpmn\" as bpmn\nmodel {\n  p = bpmn:pool \"A\" description \""
             + words + "\"\n}\nview v {\n  include *\n}\n")
               .model;
     const std::string svg = test::render_with_libraries(m, "v");
@@ -436,7 +429,7 @@ TEST(ContainerHeader, AnOctagonOrFolderKindKeepsItsOutlineRoundItsChildren)
 {
     // A CMMN case plan model is a folder with its name in the tab, a stage an octagon whose corners
     // its `size` cuts.
-    const Model cmmn = test::parse_clean(R"(use "cmmn@^1"
+    const Model cmmn = test::parse_clean(R"(import "cmmn"
 
 model {
   plan = cmmn:caseplan "Claim" {
@@ -467,7 +460,7 @@ view v {
     EXPECT_TRUE(name->within(Box { 0, 0, 160, 26 })) << name->x << "," << name->y;
     // A document's own octagon kind keeps its outline too; a style block's shape draws the
     // boundary, on a library kind's element or a built-in kind's (PlantUML's `folder` imports so).
-    const Model own = test::parse_clean(R"(use "c4@^1"
+    const Model own = test::parse_clean(R"(import "c4"
 
 kind phase = process { shape octagon }
 

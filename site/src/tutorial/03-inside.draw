@@ -17,10 +17,10 @@ model {
 
 view context {
   include customer shop payments
-  layout layered direction right
+  layout direction right
 }
 
 view containers of shop {
   include **
-  layout layered direction right
+  layout direction right
 }

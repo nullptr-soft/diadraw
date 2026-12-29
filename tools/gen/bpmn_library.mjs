@@ -790,7 +790,7 @@ Object.assign(kinds, {
 // gets an error that shows what to write instead.
 const renamed = {};
 // `${alias}` stands for the alias the document uses the library under.
-const say = (kind, facts = '') => `\${alias}.${kind}${facts ? ` ${facts}` : ''}`;
+const say = (kind, facts = '') => `\${alias}:${kind}${facts ? ` ${facts}` : ''}`;
 const FILLED_OLD = { parallel_multiple: 'parallelmultiple' };
 // Each event position of 1.0.0, its new kind and facts, and the markers it had.
 const TRIGGERS_OLD = {
@@ -912,6 +912,24 @@ Object.assign(renamed, {
   choreography_task: say('choreographytask'),
   sub_choreography: say('subchoreography'),
 });
+// What can't contain other elements (`canContain`), nor can a kind built on one of these.
+for (const id of [
+  'event',
+  'gateway',
+  'data',
+  'task',
+  'callactivity',
+  'message',
+  'annotation',
+  'choreographytask',
+  'callchoreography',
+  'conversation',
+]) {
+  kinds[id].canContain = false;
+}
+// A sub-conversation is broken down into others.
+kinds.subconversation.canContain = true;
+
 const relationshipsRenamed = {
   message: say('messageflow'),
   data_association: say('dataassociation'),

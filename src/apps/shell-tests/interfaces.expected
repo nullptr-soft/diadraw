@@ -7,7 +7,7 @@ FAIL switch-interface nothing
 FAIL required-interface nowhere
 ok   undo
 --- text
-use "uml@^1"
+import "uml"
 
 model {
   shop = component "Shop" {

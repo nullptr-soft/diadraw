@@ -10,5 +10,5 @@ model {
 
 view context {
   include *
-  layout layered direction right
+  layout direction right
 }

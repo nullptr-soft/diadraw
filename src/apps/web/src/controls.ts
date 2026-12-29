@@ -3,7 +3,6 @@ import type { PropertyDeclarations, TemplateResult } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
 import { live } from 'lit/directives/live.js';
 import { repeat } from 'lit/directives/repeat.js';
-import { styleMap } from 'lit/directives/style-map.js';
 import type { BlockRow, StyleKey, StyleTarget } from './field-editors';
 import { COLOR_SWATCHES } from './swatches';
 import type { Hsv } from './hsv';
@@ -15,6 +14,7 @@ import {
   isColorKey,
   selectorTarget,
   fontStyleBits,
+  namedColor,
   normalizedColor,
   otherStyle,
   propertyRows,
@@ -25,7 +25,7 @@ import {
   withOtherStyle,
   withStyleSetting,
 } from './field-editors';
-import { LitFieldControl, typingIn } from './lit-field';
+import { LitFieldControl, typingIn, cssValues } from './lit-field';
 
 // The inspector's and the style panel's controls for fields that are more than a line of text,
 // written with Lit (lit-field.ts). Each is an element with a text `value` (the field as the panel
@@ -40,11 +40,12 @@ export { typingIn } from './lit-field';
 /**
  * `<dd-color>`: a colour button with a button that clears it. The colour button opens the preset
  * swatches (swatches.ts), with Custom… for any other colour and Default. Custom… turns the pop-up
- * into a picker of its own (a saturation and brightness square, a hue slider and a hex field)
- * rather than the browser's: the system picker that <input type="color"> opens is placed by the
- * browser, and the desktop app's web view puts it in the window's far corner. Its value is
- * `#rrggbb`, empty for the default (the button shows a diagonal line), or another value the
- * picker cannot show, kept as is.
+ * into a picker of its own (a saturation and brightness square, a hue slider and a field for a
+ * hex colour or a web colour name) rather than the browser's: the system picker that
+ * <input type="color"> opens is placed by the browser, and the desktop app's web view puts it in
+ * the window's far corner. Its value is `#rrggbb`, a web colour name (`forestgreen`, shown in its
+ * colour), empty for the default (the button shows a diagonal line), or another value the picker
+ * cannot show, kept as is.
  */
 export class ColorControl extends LitFieldControl {
   static override properties: PropertyDeclarations = {
@@ -66,6 +67,11 @@ export class ColorControl extends LitFieldControl {
     this.custom = undefined;
   }
 
+  /**
+   * The web colour name the custom picker shows, with the colour it set: Use writes the name while
+   * the picker is still at that colour, and the hex once it is moved.
+   */
+  #named: { readonly name: string; readonly at: Hsv } | undefined;
   readonly #well = createRef<HTMLButtonElement>();
   readonly #popup = createRef<HTMLElement>();
   readonly #square = createRef<HTMLElement>();
@@ -88,7 +94,7 @@ export class ColorControl extends LitFieldControl {
         type="button"
         class="dd-well"
         aria-haspopup="dialog"
-        style=${styleMap({ '--swatch': color ?? inherited ?? 'transparent' })}
+        ${cssValues({ '--swatch': color ?? inherited ?? 'transparent' })}
         title=${title}
         aria-label="${this.getAttribute('aria-label') ?? 'Colour'}: ${title}"
         @click=${() => this.#popup.value?.togglePopover()}
@@ -130,7 +136,7 @@ export class ColorControl extends LitFieldControl {
                 html`<button
                   type="button"
                   class="dd-swatch"
-                  style=${styleMap({ '--swatch': s.color })}
+                  ${cssValues({ '--swatch': s.color })}
                   title="${s.name}  ${s.color}"
                   aria-label=${s.name}
                   aria-pressed=${String(s.color === color)}
@@ -152,9 +158,10 @@ export class ColorControl extends LitFieldControl {
       </div>`;
   }
 
-  /** The custom picker: the square, the hue slider, the hex field, and Back and Use. */
+  /** The custom picker: the square, the hue slider, the hex or name field, and Back and Use. */
   #customPicker(c: Hsv) {
     const hex = hsvToHex(c);
+    const written = this.#named?.at === c ? this.#named.name : hex;
     const s = Math.round(c.s * 100);
     const v = Math.round(c.v * 100);
     return html`<div class="dd-custom-picker">
@@ -165,14 +172,14 @@ export class ColorControl extends LitFieldControl {
         tabindex="0"
         aria-label="Saturation and brightness"
         aria-valuetext="Saturation ${s}%, brightness ${v}%"
-        style=${styleMap({ '--hue': `hsl(${Math.round(c.h)} 100% 50%)` })}
+        ${cssValues({ '--hue': `hsl(${Math.round(c.h)} 100% 50%)` })}
         @pointerdown=${this.#pressSquare}
         @pointermove=${this.#dragSquare}
         @keydown=${this.#keySquare}
       >
         <span
           class="dd-sv-thumb"
-          style=${styleMap({ left: `${c.s * 100}%`, top: `${(1 - c.v) * 100}%`, '--swatch': hex })}
+          ${cssValues({ left: `${c.s * 100}%`, top: `${(1 - c.v) * 100}%`, '--swatch': hex })}
         ></span>
       </div>
       <input
@@ -187,13 +194,13 @@ export class ColorControl extends LitFieldControl {
         }}
       />
       <div class="dd-custom-row">
-        <span class="dd-preview" style=${styleMap({ '--swatch': hex })}></span>
+        <span class="dd-preview" ${cssValues({ '--swatch': hex })}></span>
         <input
           class="dd-hex"
           type="text"
           spellcheck="false"
-          aria-label="Hex colour"
-          .value=${live(this.shown('.dd-hex', hex))}
+          aria-label="Hex colour or colour name"
+          .value=${live(this.shown('.dd-hex', written))}
           @change=${this.#typedHex}
           @keydown=${(e: KeyboardEvent) => {
             if (e.key !== 'Enter') {
@@ -224,6 +231,8 @@ export class ColorControl extends LitFieldControl {
     popup.style.width = `${popup.offsetWidth}px`;
     const from = normalizedColor(this.text) ?? normalizedColor(this.inherited) ?? '#ffffff';
     this.custom = hexToHsv(from);
+    const name = this.text.trim();
+    this.#named = namedColor(name) ? { name, at: this.custom } : undefined;
     await this.updateComplete;
     this.#place();
     this.#square.value?.focus();
@@ -232,6 +241,7 @@ export class ColorControl extends LitFieldControl {
   /** Back: the swatches again, without writing. */
   async #back(): Promise<void> {
     this.custom = undefined;
+    this.#named = undefined;
     this.#popup.value?.style.removeProperty('width');
     await this.updateComplete;
     this.#place();
@@ -241,14 +251,22 @@ export class ColorControl extends LitFieldControl {
   /** Use (or Enter in the hex field): writes the custom colour and closes the pop-up. */
   #use(): void {
     if (this.custom) {
-      this.#pick(hsvToHex(this.custom));
+      this.#pick(this.#named?.at === this.custom ? this.#named.name : hsvToHex(this.custom));
     }
   }
 
-  /** A hex colour typed in the custom picker; anything else shows the picker's colour again. */
+  /**
+   * A hex colour (`#` optional) or a web colour name typed in the custom picker; anything else
+   * shows the picker's colour again.
+   */
   #typedHex(e: Event): void {
-    const color = normalizedColor((e.target as HTMLInputElement).value.replace(/^(?!#)/, '#'));
-    if (color) {
+    const typed = (e.target as HTMLInputElement).value.trim();
+    const named = namedColor(typed);
+    const color = named ?? normalizedColor(typed.replace(/^(?!#)/, '#'));
+    if (named) {
+      this.custom = hexToHsv(named);
+      this.#named = { name: typed.toLowerCase(), at: this.custom };
+    } else if (color) {
       this.custom = hexToHsv(color);
     } else {
       this.requestUpdate();
@@ -312,6 +330,7 @@ export class ColorControl extends LitFieldControl {
     if (e.newState !== 'open') {
       // Closed: it opens on the swatches again.
       this.custom = undefined;
+      this.#named = undefined;
       this.#popup.value?.style.removeProperty('width');
       return;
     }
@@ -392,7 +411,7 @@ function groupedOptions(
 const SPIN_BUTTONS = 20;
 
 /**
- * `<dd-style-editor target="elements|relationships">`: an inline `style "k=v;…"` as a control
+ * `<dd-style-editor target="elements|relationships">`: a look (`k=v;…` as text) as a control
  * per key the renderer knows (colour wells, number fields, check boxes, pop-ups, bold, italic
  * and underline) and an Other field for the keys it has no control for. Every control writes one
  * key and leaves the rest of the text as it was.

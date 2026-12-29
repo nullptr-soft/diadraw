@@ -18,6 +18,8 @@
 #endif
 
 #include "diadraw/dsl/parse.hpp"
+#include "diadraw/dsl/syntax.hpp"
+#include "diadraw/export/export.hpp"
 #include "diadraw/model/views.hpp"
 #include "helpers.hpp"
 #include "host/diagram.hpp"
@@ -70,6 +72,56 @@ view second {
 TEST(ExportDiagram, EveryViewIsADrawioPage)
 {
     EXPECT_EQ(count(bytes(host::ExportFormat::Drawio), "<diagram "), 2u);
+}
+
+TEST(ExportDiagram, AViewsNotesGoToDrawio)
+{
+    constexpr std::string_view kNoted = R"(model {
+  api = container "API"
+}
+view main {
+  include *
+  note "Cached" right of api
+}
+)";
+    auto result = host::export_diagram(
+        dsl::parse(std::string(kNoted)).model, host::ExportFormat::Drawio, { }, { });
+    auto* exported = std::get_if<host::Exported>(&result);
+    ASSERT_NE(exported, nullptr);
+    EXPECT_NE(exported->bytes.find("id=\"dd-decoration-0\" value=\"Cached\""), std::string::npos)
+        << exported->bytes;
+}
+
+// The layouts and the drawing follow blocks as deep as the text can nest them.
+TEST(RenderView, DrawsBlocksNestedToTheLimit)
+{
+    auto wrapped = [](std::string_view head, std::size_t blocks, std::string_view inside) {
+        std::string out;
+        for (std::size_t i = 0; i < blocks; ++i) {
+            out.append(head).append(" {\n");
+        }
+        out += inside;
+        for (std::size_t i = 0; i < blocks; ++i) {
+            out += "}\n";
+        }
+        return out;
+    };
+    const std::string elements = "model {\n"
+        + wrapped("e = system", dsl::kMaxNesting - 1, "inner = system \"Innermost\"\n")
+        + "}\nview v {\n  include **\n}\n";
+    const std::string groups = "model {\n"
+        + wrapped("group \"G\"", dsl::kMaxNesting - 1, "inner = system \"Innermost\"\n")
+        + "}\nview v {\n  include **\n}\n";
+    const std::string frames = "model {\na = system\ns = scenario {\n"
+        + wrapped("loop", dsl::kMaxNesting - 2, "a -> a \"Innermost\"\n")
+        + "}\n}\nview v of s {\n}\n";
+    for (const std::string* source : { &elements, &groups, &frames }) {
+        const auto parsed = dsl::parse(*source);
+        ASSERT_TRUE(parsed.diagnostics.empty()) << parsed.diagnostics[0].message;
+        const auto drawn = host::render_view(parsed.model, "v", { });
+        ASSERT_TRUE(drawn) << drawn.error().message;
+        EXPECT_NE(drawn->svg.find("Innermost"), std::string::npos);
+    }
 }
 
 TEST(ExportDiagram, OneNamedView)
@@ -163,7 +215,7 @@ TEST(ExportDiagram, ANotationThatDrawsOtherElementsIsExportedInTheLibrarysOwnDra
 {
     // Chen draws a relates line as a diamond and two lines; the draw.io file holds the model's
     // elements and lines, so the page is written in the er library's own drawing.
-    const char* source = R"(use "er@^1"
+    const char* source = R"(import "er"
 model {
   a = er:entity "A" {
     id = er:attribute "id" key true
@@ -198,7 +250,7 @@ TEST(LibraryWarnings, AModelGetsTheWarningsItsSourceWould)
 {
     // c4 is built in, so it resolves offline; the warning is about the shape it does not have.
     const char* source
-        = "use \"c4@^1\" as c4\nstyle a { shape c4:nosuch }\nmodel {\n  a = system\n}\n";
+        = "import \"c4\" as c4\nstyle a { shape c4:nosuch }\nmodel {\n  a = system\n}\n";
     host::Analysis analysis = host::analyze(source, "x.draw");
     ASSERT_EQ(analysis.library_warnings.size(), 1u);
     EXPECT_NE(analysis.library_warnings.front().find("no shape \"c4:nosuch\""), std::string::npos);
@@ -211,7 +263,7 @@ TEST(LibraryWarnings, AKindDeclarationNamesItself)
 {
     // A model without its source (from JSON) has its built-in library's kinds checked here.
     host::Analysis analysis
-        = host::analyze("use \"c4@^1\" as c4\nkind k = c4:nosuch {}\n", "x.draw");
+        = host::analyze("import \"c4\" as c4\nkind k = c4:nosuch {}\n", "x.draw");
     const Model& parsed = analysis.parse.model;
     EXPECT_EQ(host::library_warnings(parsed, host::resolve_for_model(parsed, "x.draw")),
         (std::vector<std::string> { "kind k: no kind \"c4:nosuch\" in its library" }));
@@ -222,7 +274,7 @@ TEST(LibraryWarnings, ABuiltInLibraryKindTheTextReportsIsSaidOnce)
     // The text reports a built-in library's kinds itself, at the kind, as every app's editor shows
     // them: not again among the library warnings, nor as a second diagnostic.
     host::Analysis analysis
-        = host::analyze("use \"er@^1\" as er\nuse \"bpmn@^1\" as b\nkind k = er:nosuch {}\n"
+        = host::analyze("import \"er\" as er\nimport \"bpmn\" as b\nkind k = er:nosuch {}\n"
                         "model {\n  a = er:attribute2 \"A\"\n  s = b:start_event \"S\"\n}\n",
             "x.draw");
     EXPECT_TRUE(analysis.library_warnings.empty())
@@ -242,7 +294,7 @@ TEST(LibraryWarnings, ABuiltInLibraryKindTheTextReportsIsSaidOnce)
 TEST(LibraryWarnings, AnOldNameInAKindDeclarationIsAnErrorAtItsBaseOrShape)
 {
     // bpmn renamed `user_task`: in a `kind` declaration it is an error, at the name, not dropped.
-    host::Analysis analysis = host::analyze("use \"bpmn@^1\" as b\nkind step = b:user_task "
+    host::Analysis analysis = host::analyze("import \"bpmn\" as b\nkind step = b:user_task "
                                             "{}\nkind other = process { shape b:user_task }\n"
                                             "kind late = process { shape b:start_event_timer }\n",
         "x.draw");
@@ -266,7 +318,7 @@ TEST(LibraryWarnings, AnOldNameAsAStyleBlocksShapeIsAnErrorAtTheShapeKept)
     // With `shape` twice the last is kept, and so is the one the error is at, even where the first
     // is a `shape` lowering rejected and still an entry.
     const std::string styled
-        = "use \"bpmn@^1\" as b\nstyle process {\n  shape 3\n  shape b:user_task\n}\n";
+        = "import \"bpmn\" as b\nstyle process {\n  shape 3\n  shape b:user_task\n}\n";
     host::Analysis in_style = host::analyze(styled, "x.draw");
     std::vector<std::string> at;
     for (const auto& d : in_style.parse.diagnostics) {
@@ -280,7 +332,7 @@ TEST(LibraryWarnings, AnOldNameAsAStyleBlocksShapeIsAnErrorAtTheShapeKept)
 TEST(LibraryWarnings, ARuleForAKindTheLibraryLacksWarnsInTheDocumentAndItsThemes)
 {
     host::Analysis analysis
-        = host::analyze("use \"c4@^1\" as c4\nstyle c4:nod { fill \"#ffffff\" }\ntheme t {\n  "
+        = host::analyze("import \"c4\" as c4\nstyle c4:nod { fill \"#ffffff\" }\ntheme t {\n  "
                         "style c4:infrastructur { fill \"#ffffff\" }\n}\n",
             "x.draw");
     EXPECT_EQ(analysis.library_warnings,
@@ -292,7 +344,7 @@ TEST(LibraryWarnings, ARuleForAKindTheLibraryLacksWarnsInTheDocumentAndItsThemes
 
 TEST(LibraryWarnings, AViewsNotationTheLibraryLacksNamesTheView)
 {
-    host::Analysis analysis = host::analyze("use \"c4@^1\" as c4\nmodel {\n  a = system\n}\nview v "
+    host::Analysis analysis = host::analyze("import \"c4\" as c4\nmodel {\n  a = system\n}\nview v "
                                             "{\n  include *\n  notation c4:chen\n}\n",
         "x.draw");
     ASSERT_EQ(analysis.library_warnings.size(), 1u);
@@ -418,7 +470,8 @@ TEST(LibraryWarnings, TheBareSpellingOfALinesRuleIsAnErrorForALibraryOnDisk)
 {
     host::Analysis analysis = analyze_with_library("acme",
         R"("shapes":{"box":{"base":"rect"}},"relationships":{"flow":{"label":"Flow"}})",
-        "use \"acme@^1\"\n\nstyle acme:flow { dashed true }\nstyle relationship acme:flw {}\nstyle "
+        "import \"acme@^1\"\n\nstyle acme:flow { dashed true }\nstyle relationship acme:flw "
+        "{}\nstyle "
         "relationship nope {}\n");
     EXPECT_EQ(analysis.errors, 1);
     // In order of position, before the core's own warning further down.
@@ -444,7 +497,7 @@ TEST(LibraryWarnings, ALineInACompartmentALibraryKindOnDiskLacksIsAnError)
 {
     host::Analysis analysis = analyze_with_library("reqs",
         R"("kinds":{"req":{"base":"rect","compartments":["risk","verify"]}})",
-        "use \"reqs@^1\"\n\nmodel {\n  a = reqs:req \"A\" risk \"high\" tech \"Go\"\n}\n");
+        "import \"reqs@^1\"\n\nmodel {\n  a = reqs:req \"A\" risk \"high\" tech \"Go\"\n}\n");
     EXPECT_EQ(analysis.errors, 1);
     ASSERT_EQ(analysis.parse.diagnostics.size(), 1u);
     // Lowering knows the library the host passes it: at the clause, as for a built-in library's

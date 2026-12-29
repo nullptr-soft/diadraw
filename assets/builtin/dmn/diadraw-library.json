@@ -25,7 +25,8 @@
           "default": false,
           "description": "For a decision `in` a decision service: `true` when the service uses it only inside, rather than as one of its outputs (in several services, when it is an output of none)"
         }
-      }
+      },
+      "canContain": false
     },
     "businessknowledgemodel": {
       "label": "Business knowledge model",
@@ -38,7 +39,8 @@
         "height": 46,
         "labelPosition": "inside",
         "layers": [{ "part": "bkm" }]
-      }
+      },
+      "canContain": false
     },
     "decisionservice": {
       "label": "Decision service",
@@ -63,7 +65,8 @@
         "height": 45,
         "labelPosition": "inside",
         "layers": [{ "part": "inputdata" }]
-      }
+      },
+      "canContain": false
     },
     "knowledgesource": {
       "label": "Knowledge source",
@@ -76,7 +79,8 @@
         "height": 63,
         "labelPosition": "inside",
         "layers": [{ "part": "knowledgesource" }]
-      }
+      },
+      "canContain": false
     },
     "annotation": {
       "label": "Text annotation",
@@ -88,7 +92,8 @@
         "height": 30,
         "labelPosition": "inside",
         "layers": [{ "part": "annotation" }]
-      }
+      },
+      "canContain": false
     },
     "group": {
       "label": "Group",

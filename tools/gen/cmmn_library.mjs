@@ -415,6 +415,18 @@ writeFileSync(
 
 // ------------------------------------------------------------------ manifest
 
+// What can't contain other elements (`canContain`), nor can a kind built on one of these.
+for (const id of [
+  'task',
+  'milestone',
+  'eventlistener',
+  'entrycriterion',
+  'exitcriterion',
+  'annotation',
+]) {
+  kinds[id].canContain = false;
+}
+
 const manifest = {
   name: 'cmmn',
   version: '1.0.0',

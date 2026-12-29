@@ -4,7 +4,7 @@ import { canvasHelp, platform } from './canvas-help';
 import { LightElement } from './lit-field';
 
 // Help: what the canvas does with the mouse and the keyboard, in a dialog the toolbar's Help
-// button opens (the list is canvas-help.ts, shared with the native apps).
+// button opens (the list is canvas-help.ts).
 
 /** `<dd-help>`: the Help dialog. `show()` opens it. */
 export class HelpDialog extends LightElement {

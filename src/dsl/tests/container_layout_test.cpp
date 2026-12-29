@@ -117,7 +117,7 @@ view empty {
     EXPECT_EQ(summary(r),
         (Ids {
             "11:3 warning The view draws \"shop\"'s children, not \"shop\": its direction is the "
-            "view's, `layout layered direction right`",
+            "view's, `layout direction right`",
             "16:3 warning View \"without\" does not draw \"shop\", so its direction moves nothing",
             "21:3 warning View \"empty\" draws no child of \"shop\", so its direction moves "
             "nothing",

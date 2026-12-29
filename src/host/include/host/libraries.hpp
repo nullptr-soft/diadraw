@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "diadraw/dsl/parse.hpp"
 #include "diadraw/library/disk.hpp"
 #include "diadraw/library/library.hpp"
 
@@ -18,6 +19,9 @@ using library::kLockfile;
 
 /// Offline library resolution over this machine's file system (draw.io sets as `drawio_index`).
 const library::DiskLibraries& disk();
+
+/// Reads the files a document's `import` lines name from this machine's file system.
+dsl::ImportReader import_reader();
 
 /// `$DIADRAW_CACHE`, else `$XDG_CACHE_HOME/diadraw/libraries`, else `~/.cache/diadraw/libraries`.
 std::string cache_dir();
@@ -42,6 +46,9 @@ std::vector<std::pair<std::string, std::vector<std::string>>> list_cache(const s
 /// The libraries of a document, resolved offline: lockfile pins, then the cache, then the
 /// built-in libraries. Missing libraries come back unresolved.
 library::Resolution resolve_for_file(const std::vector<LibraryUse>& uses, const std::string& file);
+
+/// The largest file a library source folder may use for a drawing or a fragment.
+inline constexpr std::size_t kMaxAssetBytes = std::size_t { 16 } * 1024 * 1024;
 
 /// `diadraw lib <command>`; returns the exit code.
 struct LibOptions {

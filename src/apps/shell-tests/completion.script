@@ -25,6 +25,6 @@ keys \n
 caret 1 1
 keys \n
 caret 1 1
-keys use "flow
+keys import "flow
 completions
 text-key enter

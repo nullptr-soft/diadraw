@@ -102,7 +102,7 @@ export interface ExportOptions extends DocumentOptions {
 export interface CheckResult {
   /** Parse errors and warnings, with UTF-16 offsets and 1-based lines and columns. */
   readonly diagnostics: readonly Diagnostic[];
-  /** What the document's libraries could not supply: unresolved `use`s, unknown kinds, shapes and themes. */
+  /** What the document's libraries could not supply: unresolved library imports, unknown kinds, shapes and themes. */
   readonly libraryWarnings: readonly string[];
   /** True when there are no errors (warnings allowed), as `diadraw check` exits 0. */
   readonly ok: boolean;
@@ -116,7 +116,7 @@ export interface ImportOptions {
   readonly format?: ImportFormat;
   /** Keep the positions of formats that have them (draw.io, BPMN, Structurizr JSON); true by default. */
   readonly keepGeometry?: boolean;
-  /** draw.io: `drop` leaves out every `drawio.*` property but `drawio.id`; `keep` by default. */
+  /** draw.io: `drop` leaves out every `drawio.*` property, `drawio.id` too; `keep` by default. */
   readonly drawioProperties?: 'keep' | 'drop';
 }
 

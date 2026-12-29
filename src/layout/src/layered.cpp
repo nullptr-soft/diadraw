@@ -2835,7 +2835,18 @@ namespace {
 
         Geometry run()
         {
-            const Size root = layout_level(-1);
+            Size root;
+            for (int container : containers_inside_out()) {
+                const Size content = layout_level(container);
+                if (container < 0) {
+                    root = content;
+                    continue;
+                }
+                const ContainerPadding pad = container_padding(g_.nodes[container]);
+                size_[container] = container_size(g_.nodes[container],
+                    { content.width + pad.left + pad.right,
+                        content.height + pad.top + pad.bottom });
+            }
             // Absolute boxes in the final picture: each level is turned into its own direction
             // already.
             std::vector<Box> abs(g_.nodes.size());
@@ -3107,21 +3118,32 @@ namespace {
             return -1;
         }
 
-        /// Lays out the children of `container` (-1 for the root) in its direction, each child
-        /// container first in its own. Sets rel_ for each child, in the final picture's terms
-        /// relative to the container's content origin, and returns the size of that content.
+        /// Every container that has children, and the root (-1), each after the containers in it.
+        std::vector<int> containers_inside_out() const
+        {
+            std::vector<int> out;
+            std::vector<int> open { -1 };
+            while (!open.empty()) {
+                const int container = open.back();
+                open.pop_back();
+                out.push_back(container);
+                for (int v : container < 0 ? roots_ : kids_[container]) {
+                    if (!kids_[v].empty()) {
+                        open.push_back(v);
+                    }
+                }
+            }
+            std::ranges::reverse(out);
+            return out;
+        }
+
+        /// Lays out the children of `container` (-1 for the root) in its direction; its child
+        /// containers are laid out already, each in its own. Sets rel_ for each child, in the final
+        /// picture's terms relative to the container's content origin, and returns the size of that
+        /// content.
         Size layout_level(int container)
         {
             const std::vector<int>& members = container < 0 ? roots_ : kids_[container];
-            for (int v : members) {
-                if (kids_[v].empty()) {
-                    continue;
-                }
-                const Size content = layout_level(v);
-                const ContainerPadding pad = container_padding(g_.nodes[v]);
-                size_[v] = { content.width + pad.left + pad.right,
-                    content.height + pad.top + pad.bottom };
-            }
             const std::string level_id = container_id(container);
             const Orientation o { level_direction(container) };
             std::map<int, int> local;

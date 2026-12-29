@@ -16,12 +16,15 @@ presentation only (principle 1): nothing is added to the model or to what a user
   cross (each turns across the other's run), they now cross visibly instead of hiding the crossing
   in a shared run.
 - **Ends stay on their boxes**: an end moves along a side of its box, and only while it stays on it
-  and its run leaves the box across that side. An end at a port moves the same way along the port's
-  outer side, so lines out of one port leave it side by side. An end at a table's row, or on a
-  round, diamond or turned shape (whose line ends on the outline), does not move, and the other
-  runs of its bundle are spread beside it; a bundle with two such ends is left as routed. A run
-  moves only as far as the runs before and after it keep their direction, and a line an exclusive
-  arc crosses stays as routed. A label on a moved run moves with it.
+  and its run leaves the box across that side. An end at a port moves the same way along the outer
+  side of the port's bounding box, so lines out of one port leave it side by side, whatever its
+  shape. At a diamond or round port an end off the middle then stops a little short of the drawn
+  outline, more so further from the middle; the owner chose the bounding box so that a port's shape
+  never keeps its lines from being spread. An end at a table's row, or on a round, diamond or turned
+  element that is not a port (whose line ends on the outline), does not move, and the other runs of
+  its bundle are spread beside it; a bundle with two such ends is left as routed. A run moves only
+  as far as the runs before and after it keep their direction, and a line an exclusive arc crosses
+  stays as routed. A label on a moved run moves with it.
 - **A bundle that does not fit is squeezed, then its port grows**: a bundle too wide for the side
   it leaves is drawn closer, an eighth of the gap at a time down to half of it (2 px,
   `kMinParallelLineGap`), and a port with more lines than it holds 2 px apart grows along its
@@ -59,9 +62,8 @@ presentation only (principle 1): nothing is added to the model or to what a user
   Stuckey, Graph Drawing 2009, as libavoid does it), with a fixed offset instead of its solver.
   On the showcase and corpus diagrams (99 views) the overlapping pairs of lines went from 116 to 9;
   most of the rest end on round BPMN shapes.
-- **Left for later**: a gap that grows with the room there is (it only shrinks where a bundle
-  does not fit); spreading the ends of lines that
-  meet a box at one point along its side, as the layered engine already does within its
-  channels; carrying an end on a round shape along its outline; slanted runs; and a way to keep
-  a bus on purpose, which would be a `layout` option of the view or a style rule, not something
-  written on the line (principle 1).
+- **Left for later**: a gap that grows with the room there is (it only shrinks where a bundle does
+  not fit); spreading the ends of lines that meet a box at one point along its side, as the layered
+  engine already does within its channels; carrying an end on a round element that is not a port
+  along its outline; slanted runs; and a way to keep a bus on purpose, which would be a `layout`
+  option of the view or a style rule, not something written on the line (principle 1).

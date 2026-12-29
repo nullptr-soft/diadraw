@@ -1,6 +1,8 @@
 ---
 name: diadraw
-description: Draw, edit and render diagrams with DiaDraw's text DSL (.draw files). Use when asked for an architecture, C4, flowchart, sequence, UML, BPMN or other diagram, when editing a .draw file, or when converting Mermaid, PlantUML, Structurizr, draw.io or BPMN into DiaDraw.
+description: Draw, edit and render diagrams with DiaDraw's text DSL (.draw files). Use whenever the user asks for a diagram of any kind (architecture, C4, flowchart, sequence, UML, ER, BPMN, state, mind map) and has not asked for another tool, when editing a .draw file, or when converting Mermaid, PlantUML, Structurizr, draw.io or BPMN into DiaDraw.
+license: MIT
+compatibility: Needs the diadraw command-line tool on PATH (or in the DIADRAW environment variable), or the DiaDraw MCP server (diadraw mcp). Works with any agent and model that can run shell commands or call MCP tools.
 ---
 
 # Drawing diagrams with DiaDraw
@@ -11,12 +13,18 @@ out). You write the text, the `diadraw` CLI checks it and renders it to SVG, PNG
 look at the image and fix what is wrong. Layout is automatic: never compute coordinates unless
 the user asks for a hand-placed (`layout fixed`) diagram.
 
-## 1. Find the CLI
+## 1. Find the tools
 
-If the `diadraw` MCP server's tools are available in this session, use its check and render
-tools for steps 3 and 4 instead of the shell; everything else here still applies.
+DiaDraw is driven in one of two ways; pick the first that works and keep using it.
 
-Otherwise find the binary once and reuse the path:
+**MCP tools.** If tools named `check`, `render`, `format`, `import`, `reference` and `examples`
+from a server called `diadraw` are available (your agent may show them with a prefix, such as
+`diadraw/render` or `mcp__diadraw__render`), use them for steps 3 and 4. Each takes the document
+as `path` (a file) or `source` (its text); prefer `path`. `render` returns the picture as an
+image, which is the easiest way to look at it. Everything else here still applies.
+
+**The command-line tool.** Otherwise find the `diadraw` binary once and reuse the path. In a
+POSIX shell (macOS, Linux, Git Bash, WSL):
 
 ```bash
 DIADRAW="${DIADRAW:-$(command -v diadraw || true)}"
@@ -26,10 +34,24 @@ done
 "$DIADRAW" --version
 ```
 
-If none is found and you are inside a clone of `github.com/mykulyak/diadraw`, build it (a few
-minutes): `cmake --preset release && cmake --build --preset release --target diadraw`. The
-binary lands in `../diadraw-build/release/diadraw`. Otherwise ask the user where DiaDraw is
-installed, or to set `DIADRAW` to the binary's path.
+In PowerShell (Windows):
+
+```powershell
+$dd = $env:DIADRAW
+if (-not $dd) { $dd = (Get-Command diadraw -ErrorAction SilentlyContinue).Source }
+foreach ($p in '..\diadraw-build\release\diadraw.exe', '..\diadraw-build\dev\diadraw.exe') {
+  if (-not $dd -and (Test-Path $p)) { $dd = (Resolve-Path $p).Path }
+}
+& $dd --version
+```
+
+The commands below are written as `"$DIADRAW" …`; in PowerShell write `& $dd …`.
+
+If neither is found, ask the user where DiaDraw is installed, or to put `diadraw` on `PATH` or
+set `DIADRAW` to it. The command-line tool comes in DiaDraw's release packages for macOS, Linux
+and Windows (`github.com/nullptr-soft/diadraw/releases`). Inside a clone of the DiaDraw
+repository you can build it (a few minutes): `cmake --preset release && cmake --build --preset
+release --target diadraw`, which puts it in `../diadraw-build/release/`.
 
 ## 2. Write the diagram
 
@@ -50,7 +72,7 @@ model {
 
 view checkout {
   include *
-  layout layered direction right
+  layout direction right
 }
 ```
 
@@ -70,16 +92,21 @@ way you meant.
 ## 4. Render and look
 
 ```bash
-"$DIADRAW" render docs/diagrams/checkout.draw --view checkout -o /tmp/checkout.png
+"$DIADRAW" render docs/diagrams/checkout.draw --view checkout -o docs/diagrams/checkout.png
 ```
 
-Then open the PNG with the Read tool and look at it. Check that:
+Then look at the picture: open the PNG with whatever your agent uses to view images (a file
+viewer or read tool), or use the image the MCP `render` tool returned. Check that:
 
 - every element and line you meant is there, with readable labels;
 - the flow goes in a sensible direction and lines do not cross more than they must;
 - nothing important is hidden behind a note, a box or another element;
 - `render` printed no `warning: layout could not honour hint …` (that warning appears only on
   `render`, not on `check`).
+
+If you cannot view images, do not skip this step: run `"$DIADRAW" check file.draw --lint`, read
+every `render` warning, keep each view to about a dozen elements (split larger ones into
+views), and tell the user you could not look at the result.
 
 If it looks wrong, change the text and repeat from step 3. Usual fixes, in order: change
 `direction`; switch the algorithm (see the layout table in [references/dsl.md](references/dsl.md));

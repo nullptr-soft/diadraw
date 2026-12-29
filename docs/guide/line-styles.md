@@ -47,7 +47,8 @@ model {
 }
 ```
 
-A line imported from draw.io keeps draw.io's `style "key=value;…"` on its declaration instead.
+A line imported from draw.io takes its look from the block of its tag instead, such as
+`style relationship tag "black line" { … }`.
 
 To style every line of a kind or with a tag, use a style block instead (see
 [Styles and themes](styles-and-themes.md)):

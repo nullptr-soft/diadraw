@@ -212,8 +212,9 @@ namespace {
                 } else {
                     Size inner = level(m);
                     const ContainerPadding pad = container_padding(g_.nodes[m]);
-                    sizes.push_back({ inner.width + pad.left + pad.right,
-                        inner.height + pad.top + pad.bottom });
+                    sizes.push_back(container_size(g_.nodes[m],
+                        { inner.width + pad.left + pad.right,
+                            inner.height + pad.top + pad.bottom }));
                 }
             }
             if (members.empty()) {

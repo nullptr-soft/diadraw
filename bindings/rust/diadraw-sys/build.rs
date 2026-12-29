@@ -122,9 +122,6 @@ fn build_with_cmake() -> PathBuf {
         .args([
             "-DDIADRAW_BUILD_TESTS=OFF",
             "-DDIADRAW_BUILD_CLI=OFF",
-            "-DDIADRAW_BUILD_GTK=OFF",
-            "-DDIADRAW_BUILD_MACOS=OFF",
-            "-DDIADRAW_BUILD_WINUI=OFF",
             "-DDIADRAW_SANITIZE=OFF",
             "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
             // Rust links the release C runtime DLL on Windows, whatever its own profile.

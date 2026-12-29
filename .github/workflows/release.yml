@@ -1,15 +1,19 @@
 name: Release
 
-# Builds DiaDraw's apps for every platform and puts them on a draft GitHub Release, which the owner
-# reviews and publishes (docs/releasing.md):
+# Builds DiaDraw for every platform and puts it on a draft GitHub Release, which the owner reviews
+# and publishes (docs/releasing.md):
 #
-#   macOS    DiaDraw-X.Y.Z-macos-universal.dmg      AppKit app, arm64 and x86_64
-#   Linux    DiaDraw-X.Y.Z-linux-x86_64.tar.gz/.deb/.rpm   gtkmm app and CLI (Ubuntu 24.04 build)
-#            DiaDraw-X.Y.Z-linux-x86_64.flatpak     the same app for any distribution
-#   Windows  DiaDraw-X.Y.Z-windows-x64.zip          WinUI app and CLI, portable
-#            DiaDraw-X.Y.Z-windows-x64.msix         when a signing certificate is set up
-#   Web      DiaDraw-X.Y.Z-web.zip                  the web app as static files, to host anywhere
+#   macOS    DiaDraw-X.Y.Z-macos-universal.dmg            the desktop app (Tauri), arm64 and x86_64
+#            diadraw-X.Y.Z-cli-macos-universal.zip        the CLI
+#   Linux    DiaDraw-X.Y.Z-linux-x86_64.deb/.rpm/.AppImage the desktop app
+#            diadraw-X.Y.Z-cli-linux-x86_64.tar.gz        the CLI (Ubuntu 24.04 build)
+#   Windows  DiaDraw-X.Y.Z-windows-x64-setup.exe/.msi     the desktop app's installers
+#            diadraw-X.Y.Z-cli-windows-x64.zip            the CLI
+#   Web      DiaDraw-X.Y.Z-web.zip                        the web app as static files, to host anywhere
 #   SHA256SUMS
+#
+# The desktop app is the web app in Tauri (src/apps/desktop); the native macOS, GTK and WinUI apps
+# are retired (docs/decisions/the-desktop-app-is-the-web-app-in-tauri.md) and no longer released.
 #
 # A tag vX.Y.Z pushed to the public repository (nullptr-soft/diadraw) starts it; the tag must
 # match VERSION. `npm run release:tag` pushes it after the sync pull request is merged. Run by hand
@@ -17,8 +21,9 @@ name: Release
 # release, which is how a release is tried out before tagging.
 #
 # Signing is optional, so a release can go out before the certificates are set up: without them the
-# macOS app is signed ad hoc (Gatekeeper asks the user to allow it) and there is no MSIX. The
-# secrets live in the `release` environment, which only tag runs use:
+# macOS app is signed ad hoc (Gatekeeper asks the user to allow it) and the Windows installers are
+# unsigned (SmartScreen warns). The secrets live in the `release` environment, which only tag runs
+# use:
 #
 #   MACOS_CERTIFICATE_P12        base64 of the "Developer ID Application" certificate and key (.p12)
 #   MACOS_CERTIFICATE_PASSWORD   its password
@@ -26,10 +31,13 @@ name: Release
 #   APPSTORE_API_KEY_P8          base64 of an App Store Connect API key (.p8), for notarization
 #   APPSTORE_API_KEY_ID          its key id
 #   APPSTORE_API_ISSUER_ID       its issuer id
-#   WINDOWS_CERTIFICATE_PFX      base64 of the MSIX signing certificate (.pfx)
+#   WINDOWS_CERTIFICATE_PFX      base64 of the code-signing certificate (.pfx)
 #   WINDOWS_CERTIFICATE_PASSWORD its password
 #
-# and the repository variable DIADRAW_MSIX_PUBLISHER, the certificate's subject (e.g. "CN=…").
+# The desktop app signs in to Google Drive and OneDrive with the IDs in the repository variables
+# DIADRAW_DESKTOP_GOOGLE_CLIENT_ID and DIADRAW_DESKTOP_ONEDRIVE_CLIENT_ID and the secret
+# DIADRAW_DESKTOP_GOOGLE_CLIENT_SECRET (docs/guide/cloud-storage.md); without them it has no
+# cloud sign-in.
 
 on:
   push:
@@ -71,50 +79,85 @@ jobs:
           fi
           echo "DiaDraw $version; release: $(tail -n1 "$GITHUB_OUTPUT")"
 
-  macos:
-    name: macOS
+  # The desktop app: the web app in Tauri, with its installers for each system.
+  desktop:
+    name: Desktop app (${{ matrix.os }})
     needs: version
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            system: macos
+          - os: ubuntu-24.04
+            system: linux
+          - os: windows-2022
+            system: windows
+    runs-on: ${{ matrix.os }}
     environment: ${{ needs.version.outputs.release == 'true' && 'release' || '' }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
+      # create-dmg lays out the disk image's Finder window through AppleScript unless CI is set.
+      CI: true
+      VITE_DESKTOP_GOOGLE_CLIENT_ID: ${{ vars.DIADRAW_DESKTOP_GOOGLE_CLIENT_ID }}
+      VITE_DESKTOP_GOOGLE_CLIENT_SECRET: ${{ secrets.DIADRAW_DESKTOP_GOOGLE_CLIENT_SECRET }}
+      VITE_DESKTOP_ONEDRIVE_CLIENT_ID: ${{ vars.DIADRAW_DESKTOP_ONEDRIVE_CLIENT_ID }}
       MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
       APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+      WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - run: brew install ninja
-      - name: Import the signing certificate
-        if: env.MACOS_CERTIFICATE_P12 != ''
-        env:
-          PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # The app bundles the web app, which runs the C++ core as WebAssembly.
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.10
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.system == 'macos' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - if: matrix.system == 'linux'
         run: |
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          keychain_password=$(uuidgen)
-          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
-          security create-keychain -p "$keychain_password" "$keychain"
-          security set-keychain-settings -lut 21600 "$keychain"
-          security unlock-keychain -p "$keychain_password" "$keychain"
-          security import "$RUNNER_TEMP/certificate.p12" -P "$PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
-          security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
-          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
-          rm "$RUNNER_TEMP/certificate.p12"
-      - name: Build, test and package
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libwebkit2gtk-4.1-dev libxdo-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev rpm
+      - if: matrix.system == 'macos'
+        run: brew install ninja
+      - if: matrix.system == 'windows'
+        run: choco install ninja -y
+      - run: npm ci
+
+      - name: Build the macOS app
+        if: matrix.system == 'macos'
         env:
-          IDENTITY: ${{ env.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_SIGNING_IDENTITY || '-' }}
+          # Tauri signs (or, with "-", signs ad hoc) and notarizes the app with these.
+          APPLE_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ env.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_SIGNING_IDENTITY || '-' }}
+          APPLE_API_KEY: ${{ env.APPSTORE_API_KEY_P8 != '' && secrets.APPSTORE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ env.APPSTORE_API_KEY_P8 != '' && secrets.APPSTORE_API_ISSUER_ID || '' }}
         run: |
-          cmake --preset release -DCMAKE_OSX_ARCHITECTURES='arm64;x86_64' \
-            -DDIADRAW_CODESIGN_IDENTITY="$IDENTITY"
-          cmake --build --preset release
-          ctest --preset release
-          cpack --preset release
+          if [ -n "$APPSTORE_API_KEY_P8" ] && [ -n "$MACOS_CERTIFICATE_P12" ]; then
+            export APPLE_API_KEY_PATH="$RUNNER_TEMP/api-key.p8"
+            echo "$APPSTORE_API_KEY_P8" | base64 --decode > "$APPLE_API_KEY_PATH"
+          else
+            unset APPLE_CERTIFICATE APPLE_API_KEY APPLE_API_ISSUER
+          fi
+          npm run tauri -w @diadraw/desktop -- build --target universal-apple-darwin --bundles dmg
+          rm -f "$RUNNER_TEMP/api-key.p8"
       - name: Sign and notarize the disk image
-        if: env.MACOS_CERTIFICATE_P12 != '' && env.APPSTORE_API_KEY_P8 != ''
+        if: matrix.system == 'macos' && env.MACOS_CERTIFICATE_P12 != '' && env.APPSTORE_API_KEY_P8 != ''
         env:
           IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
           KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
           ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
         run: |
-          dmg=$(ls ../diadraw-build/release/DiaDraw-*.dmg)
+          dmg=$(ls src/apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
           codesign --force --sign "$IDENTITY" --timestamp "$dmg"
           key="$RUNNER_TEMP/api-key.p8"
           echo "$APPSTORE_API_KEY_P8" | base64 --decode > "$key"
@@ -127,109 +170,162 @@ jobs:
           fi
           xcrun stapler staple "$dmg"
           spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
-      - name: Collect the package
+
+      - name: Build the Linux packages
+        if: matrix.system == 'linux'
+        run: npm run tauri -w @diadraw/desktop -- build --bundles deb,rpm,appimage
+
+      - name: Build the Windows installers
+        if: matrix.system == 'windows'
+        shell: pwsh
+        env:
+          PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          $config = '{}'
+          if ($env:WINDOWS_CERTIFICATE_PFX) {
+            # Tauri signs the app and both installers with a certificate from the user's store.
+            $pfx = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX))
+            $password = ConvertTo-SecureString $env:PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password
+            Remove-Item $pfx
+            @{ bundle = @{ windows = @{
+              certificateThumbprint = $cert.Thumbprint
+              digestAlgorithm = 'sha256'
+              timestampUrl = 'http://timestamp.digicert.com'
+            } } } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $env:RUNNER_TEMP 'signing.json')
+            $config = Join-Path $env:RUNNER_TEMP 'signing.json'
+          }
+          npm run tauri -w @diadraw/desktop -- build --bundles msi,nsis --config $config
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Collect the packages
         run: |
           mkdir dist
-          cp ../diadraw-build/release/DiaDraw-*.dmg "dist/DiaDraw-$VERSION-macos-universal.dmg"
-      - if: always()
+          if [ "${{ matrix.system }}" = macos ]; then
+            bundle=src/apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+            cp $bundle/dmg/*.dmg "dist/DiaDraw-$VERSION-macos-universal.dmg"
+          else
+            bundle=src/apps/desktop/src-tauri/target/release/bundle
+          fi
+          if [ "${{ matrix.system }}" = linux ]; then
+            cp $bundle/deb/*.deb "dist/DiaDraw-$VERSION-linux-x86_64.deb"
+            cp $bundle/rpm/*.rpm "dist/DiaDraw-$VERSION-linux-x86_64.rpm"
+            cp $bundle/appimage/*.AppImage "dist/DiaDraw-$VERSION-linux-x86_64.AppImage"
+          fi
+          if [ "${{ matrix.system }}" = windows ]; then
+            cp $bundle/msi/*.msi "dist/DiaDraw-$VERSION-windows-x64.msi"
+            cp $bundle/nsis/*.exe "dist/DiaDraw-$VERSION-windows-x64-setup.exe"
+          fi
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.system }}
+          path: dist/*
+          if-no-files-found: error
+
+  # The CLI, built natively: the plugin and the MCP server run it.
+  cli:
+    name: CLI (${{ matrix.os }})
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            system: macos
+          - os: ubuntu-24.04
+            system: linux
+          - os: windows-2022
+            system: windows
+    runs-on: ${{ matrix.os }}
+    environment: ${{ needs.version.outputs.release == 'true' && 'release' || '' }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+      APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - if: matrix.system == 'windows'
+        uses: ilammy/msvc-dev-cmd@v1
+      - if: matrix.system == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - if: matrix.system == 'macos'
+        run: brew install ninja
+      - name: Build and test
+        if: matrix.system != 'windows'
+        run: |
+          cmake --preset release \
+            ${{ matrix.system == 'macos' && '-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"' || '' }}
+          cmake --build --preset release
+          ctest --preset release
+          echo "BUILD=../diadraw-build/release" >> "$GITHUB_ENV"
+      - name: Build and test
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          cmake --preset windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          ctest --preset windows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "BUILD=../diadraw-build/windows" >> $env:GITHUB_ENV
+      - name: Sign the macOS CLI
+        if: matrix.system == 'macos'
+        env:
+          IDENTITY: ${{ env.MACOS_CERTIFICATE_P12 != '' && secrets.MACOS_SIGNING_IDENTITY || '-' }}
+          PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -n "$MACOS_CERTIFICATE_P12" ]; then
+            keychain="$RUNNER_TEMP/signing.keychain-db"
+            keychain_password=$(uuidgen)
+            echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+            security create-keychain -p "$keychain_password" "$keychain"
+            security set-keychain-settings -lut 21600 "$keychain"
+            security unlock-keychain -p "$keychain_password" "$keychain"
+            security import "$RUNNER_TEMP/certificate.p12" -P "$PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+            security set-key-partition-list -S apple-tool:,apple: -k "$keychain_password" "$keychain" > /dev/null
+            security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+            rm "$RUNNER_TEMP/certificate.p12"
+          fi
+          codesign --force --sign "$IDENTITY" --options runtime --timestamp "$BUILD/diadraw"
+      - name: Collect the package
+        run: |
+          mkdir -p dist pkg
+          cp LICENSE docs/credits.md pkg/
+          case "${{ matrix.system }}" in
+            macos)
+              cp "$BUILD/diadraw" pkg/
+              (cd pkg && zip -qr "../dist/diadraw-$VERSION-cli-macos-universal.zip" .) ;;
+            linux)
+              strip -o pkg/diadraw "$BUILD/diadraw"
+              tar -C pkg -czf "dist/diadraw-$VERSION-cli-linux-x86_64.tar.gz" . ;;
+            windows)
+              cp "$BUILD/diadraw.exe" pkg/
+              (cd pkg && 7z a -bd "../dist/diadraw-$VERSION-cli-windows-x64.zip" . > /dev/null) ;;
+          esac
+          ls -l dist
+      - name: Notarize the macOS CLI
+        if: matrix.system == 'macos' && env.MACOS_CERTIFICATE_P12 != '' && env.APPSTORE_API_KEY_P8 != ''
+        env:
+          KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+        run: |
+          key="$RUNNER_TEMP/api-key.p8"
+          echo "$APPSTORE_API_KEY_P8" | base64 --decode > "$key"
+          xcrun notarytool submit dist/*.zip --key "$key" --key-id "$KEY_ID" --issuer "$ISSUER_ID" \
+            --wait --timeout 1h
+          rm "$key"
+      - if: always() && matrix.system == 'macos'
         name: Remove the signing keychain
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2> /dev/null || true
       - uses: actions/upload-artifact@v4
         with:
-          name: macos
-          path: dist/*
-          if-no-files-found: error
-
-  linux:
-    name: Linux
-    needs: version
-    runs-on: ubuntu-24.04
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build libgtkmm-4.0-dev libcurl4-openssl-dev rpm
-      - run: cmake --workflow --preset release
-      - name: Collect the packages
-        run: |
-          mkdir dist
-          build=../diadraw-build/release
-          cp $build/DiaDraw-*.tar.gz "dist/DiaDraw-$VERSION-linux-x86_64.tar.gz"
-          cp $build/*.deb "dist/DiaDraw-$VERSION-linux-x86_64.deb"
-          cp $build/*.rpm "dist/DiaDraw-$VERSION-linux-x86_64.rpm"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: linux
-          path: dist/*
-          if-no-files-found: error
-
-  flatpak:
-    name: Linux (Flatpak)
-    needs: version
-    runs-on: ubuntu-24.04
-    container:
-      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
-      options: --privileged
-    steps:
-      - uses: actions/checkout@v4
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
-        with:
-          bundle: DiaDraw-${{ needs.version.outputs.version }}-linux-x86_64.flatpak
-          manifest-path: src/apps/gtk/flatpak/com.diadraw.DiaDraw.yml
-          upload-artifact: false
-          cache-key: flatpak-builder-${{ github.sha }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: flatpak
-          path: DiaDraw-*.flatpak
-          if-no-files-found: error
-
-  windows:
-    name: Windows
-    needs: version
-    runs-on: windows-2022
-    environment: ${{ needs.version.outputs.release == 'true' && 'release' || '' }}
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-      WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ilammy/msvc-dev-cmd@v1
-      - name: Build, test and package
-        env:
-          PUBLISHER: ${{ vars.DIADRAW_MSIX_PUBLISHER || 'CN=DiaDraw' }}
-        run: |
-          cmake --preset windows -DDIADRAW_MSIX_PUBLISHER="$env:PUBLISHER"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build --preset windows
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          ctest --preset windows-headless
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cpack --preset windows
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Make and sign the MSIX
-        if: env.WINDOWS_CERTIFICATE_PFX != ''
-        env:
-          PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: |
-          $pfx = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX))
-          try { .\src\apps\winui\msix\pack.ps1 -Pfx $pfx -Password $env:PASSWORD }
-          finally { Remove-Item $pfx }
-      - name: Collect the packages
-        run: |
-          New-Item -ItemType Directory dist | Out-Null
-          $build = '..\diadraw-build\windows'
-          Copy-Item (Get-Item "$build\DiaDraw-*.zip") "dist\DiaDraw-$env:VERSION-windows-x64.zip"
-          if (Test-Path "$build\DiaDraw.msix") {
-            Copy-Item "$build\DiaDraw.msix" "dist\DiaDraw-$env:VERSION-windows-x64.msix"
-          }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
+          name: cli-${{ matrix.system }}
           path: dist/*
           if-no-files-found: error
 
@@ -268,13 +364,8 @@ jobs:
 
   release:
     name: Draft release
-    needs: [version, macos, linux, flatpak, windows, web]
-    # The Flatpak is extra: when only it fails, the draft goes out without it, and the job summary
-    # says so ("Re-run failed jobs" runs both again and adds it).
-    if: >-
-      always() && needs.version.outputs.release == 'true' && needs.macos.result == 'success' &&
-      needs.linux.result == 'success' && needs.windows.result == 'success' &&
-      needs.web.result == 'success'
+    needs: [version, desktop, cli, web]
+    if: needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -297,7 +388,3 @@ jobs:
               --title "DiaDraw $VERSION" --generate-notes
           fi
           echo "Draft release: $(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
-      - if: needs.flatpak.result != 'success'
-        run: |
-          echo "::warning::The Flatpak build failed, so the draft has no Flatpak. Re-run the failed jobs to add it."
-          echo "The draft has no Flatpak: its build failed. Re-run the failed jobs to add it." >> "$GITHUB_STEP_SUMMARY"

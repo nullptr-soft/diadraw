@@ -55,8 +55,8 @@ Plan plan_add_element(std::string_view src, const ParseResult& parsed, const Ele
         }
         edits = std::move(*hidden);
     }
-    auto with = [&](TextEdit insertion) -> Plan {
-        edits.push_back(std::move(insertion));
+    auto with = [&](std::vector<TextEdit> insertion) -> Plan {
+        append(edits, std::move(insertion));
         return merge_edits(std::move(edits));
     };
     std::string text = element_text(element, parsed.model);
@@ -83,8 +83,8 @@ Plan plan_add_element(std::string_view src, const ParseResult& parsed, const Ele
                 l = indent + std::string(kBodyIndent) + l;
             }
         }
-        return with(
-            { parent.decl.to, parent.decl.to, " {\n" + join(lines, "\n") + "\n" + indent + "}" });
+        return with({ { parent.decl.to, parent.decl.to,
+            " {\n" + join(lines, "\n") + "\n" + indent + "}" } });
     }
     return with(insert_top_level(src, parsed, text));
 }
@@ -128,6 +128,9 @@ std::vector<Span> rules_naming(const ParseResult& parsed, const std::vector<std:
     const auto& rules = parsed.model.styles;
     for (std::size_t i = 0; i < rules.size() && i < parsed.source_map.styles.size(); ++i) {
         const auto& kind = rules[i].kind;
+        if (rules[i].imported_from) {
+            continue; // another file's block: that file keeps it
+        }
         if (rules[i].names_by_id() && std::find(ids.begin(), ids.end(), *kind) != ids.end()
             && !parsed.model.kind_in_use(*kind)) {
             out.push_back(parsed.source_map.styles[i].decl);
@@ -363,13 +366,18 @@ Plan plan_remove_element(std::string_view src, const ParseResult& parsed, const 
                 spans.push_back(vs.hints[i]);
             }
         }
-        // Notes and boxes attached to a removed element go with it.
-        for (std::size_t i = 0; i < view.decorations.size() && i < vs.decorations.size(); ++i) {
-            const auto& d = view.decorations[i];
-            bool named = (d.reference && has(*d.reference))
-                || std::any_of(
-                    d.around.begin(), d.around.end(), [&](const auto& e) { return has(e); });
-            if (named) {
+        // Notes and boxes attached to a removed element go with it, and so do the arrows that
+        // end at it or at one of them.
+        const auto going = decorations_going(
+            view,
+            [&](std::size_t, const Decoration& d) {
+                return (d.reference && has(*d.reference))
+                    || std::any_of(
+                        d.around.begin(), d.around.end(), [&](const auto& e) { return has(e); });
+            },
+            has);
+        for (std::size_t i : going) {
+            if (i < vs.decorations.size()) {
                 spans.push_back(vs.decorations[i]);
             }
         }

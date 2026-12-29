@@ -1,8 +1,8 @@
 #pragma once
 
 // Completion: what fits at a place in DiaDraw source, ranked, with the text each item replaces.
-// One engine for every editor: the language server (VS Code), the web app through the WebAssembly
-// module, and the native apps. See docs/decisions/one-completion-engine-for-every-editor.md.
+// One engine for every editor: the language server (VS Code) and the web app through the
+// WebAssembly module. See docs/decisions/one-completion-engine-for-every-editor.md.
 //
 // The engine parses the text up to the word being completed to find where the cursor is (which
 // block, which statement, which part of it), and reads the whole document's model for the names
@@ -29,7 +29,7 @@ enum class ItemKind : std::uint8_t {
     Shape,
     Theme,
     Notation,
-    Library, ///< a library to `use`, or a library's alias (`aws:`) that opens its names
+    Library, ///< a library to `import`, or a library's alias (`aws:`) that opens its names
     StyleKey,
     Value, ///< a value from a fixed list: a style value, a fact's value, an algorithm, …
     Fact, ///< a fact the kind declares (`trigger`)
@@ -67,8 +67,8 @@ struct Result {
 };
 
 /// What the engine knows about libraries: the document's, resolved, and the installable ones for
-/// `use "…"`. Make it when the libraries are resolved and keep it: it reads the set's palette once
-/// (without its drawings), rather than on every keystroke.
+/// `import "…"`. Make it when the libraries are resolved and keep it: it reads the set's palette
+/// once (without its drawings), rather than on every keystroke.
 struct Libraries {
     struct Available {
         std::string name;
@@ -113,8 +113,9 @@ struct Expanded {
     const Libraries* libraries = nullptr);
 
 /// The overload above when it reads the parse of `parsed_text`: the two texts differ within one
-/// line. A line break changed may be a new declaration, and then it gives nothing (the overload
-/// parses `text` itself), so a caller can try another parse first.
+/// line, after its first word's start. A line break changed may be a new declaration, and a
+/// line's indentation changed may join it to the statement above or split it off, and then it
+/// gives nothing (the overload parses `text` itself), so a caller can try another parse first.
 [[nodiscard]] std::optional<Result> complete_reading(std::string_view text, std::size_t offset,
     const dsl::ParseResult& parsed, std::string_view parsed_text,
     const Libraries* libraries = nullptr);

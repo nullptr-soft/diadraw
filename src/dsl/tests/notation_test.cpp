@@ -365,7 +365,9 @@ TEST(ThemeRules, CompletionsInAThemeOfferItsKeysAndRules)
     auto top = completions_at(doc + "  |\n}\n");
     EXPECT_TRUE(has(top, "background") && has(top, "style")) << testing::PrintToString(top);
     EXPECT_TRUE(completions_at(doc + "  fontFamily \"Ar|\n}\n").empty());
-    EXPECT_TRUE(completions_at(doc + "  background |\n}\n").empty());
+    // A colour key offers the web's colour names; another key's value has no list.
+    EXPECT_TRUE(has(completions_at(doc + "  background |\n}\n"), "midnightblue"));
+    EXPECT_TRUE(completions_at(doc + "  fontSize |\n}\n").empty());
     auto selector = completions_at(doc + "  style |\n}\n");
     EXPECT_TRUE(has(selector, "person")) << testing::PrintToString(selector);
     EXPECT_FALSE(has(selector, "web")) << testing::PrintToString(selector);
@@ -380,7 +382,7 @@ TEST(ThemeRules, CompletionsInAThemeOfferItsKeysAndRules)
 TEST(NotationKinds, UmlKindsComeFromTheLibraryWithTheirNotation)
 {
     // The uml library's kinds, under any alias: the renderer goes by the library's name.
-    auto r = parse(R"(use "uml@^1" as u
+    auto r = parse(R"(import "uml" as u
 model {
   paid  = u:state "Paid"
   pay   = u:usecase "Pay"
@@ -510,7 +512,7 @@ TEST(NotationKinds, ADeclaredKindTakesItsBasesThemeColoursAndShape)
 
 TEST(NotationKinds, MistakesInADeclarationAreReported)
 {
-    auto r = parse(R"(use "acme@^1" as acme
+    auto r = parse(R"(import "acme@^1" as acme
 kind note = process {}
 kind step = process {}
 kind step = decision {}
@@ -524,12 +526,13 @@ model {
 )");
     EXPECT_EQ(summary(r),
         (Ids {
-            "2:6 error \"note\" is a built-in kind; give yours another name",
+            "2:6 error \"note\" is the base of the kinds drawn as a note; give yours another name, "
+            "built on it: kind remark = note { }",
             "4:6 error Kind \"step\" is already declared",
             "5:12 warning Unknown element kind \"widget\"",
             "5:21 warning Unknown style key \"colour\": the key is fontColor (text) or fill",
             "5:35 warning Unknown style key \"text\": the key is fontColor",
-            "6:12 warning No library is used as \"other\"; add `use` for it",
+            "6:12 warning No library is imported as \"other\"; write import \"…\" as other",
             "7:10 error Kind \"a\" is a kind of itself",
             "8:10 error Kind \"b\" is a kind of itself",
             "10:7 warning Unknown element kind \"stepp\"; did you mean step?",
@@ -622,7 +625,7 @@ TEST(NotationKinds, LibraryReferencesInDeclarationsAreChecked)
     ASSERT_TRUE(bundle);
     library::LibrarySet lib(
         { { { "acme", "^1", "acme" }, std::make_shared<const Json>(*bundle) } });
-    auto r = parse(R"(use "acme@^1" as acme
+    auto r = parse(R"(import "acme@^1" as acme
 kind good = acme:service { shape acme:gear }
 kind bad = acme:missing { shape acme:nope }
 )");
@@ -716,7 +719,7 @@ TEST(NotationKinds, ALibraryShapeThatNamesItsKindIsAKind)
     EXPECT_FALSE(lib.kind("acme:squiggle")); // a shape that names no kind is only a shape
     EXPECT_EQ(kind->base, "task");
 
-    auto r = parse("use \"acme@^1\"\nmodel {\n  check = acme:user_task \"Check order\"\n}\n");
+    auto r = parse("import \"acme@^1\"\nmodel {\n  check = acme:user_task \"Check order\"\n}\n");
     EXPECT_TRUE(r.diagnostics.empty()) << testing::PrintToString(summary(r));
     EXPECT_TRUE(library::LibraryCheck(r.model, lib).unknown_references().empty());
 }
@@ -837,8 +840,8 @@ TEST(NotationKinds, AShapeNamingALibraryKindTakesThatKindsLookInAnyOrder)
 
 TEST(NotationKinds, ExportsReadTheKind)
 {
-    auto r = parse(R"(use "bpmn@^1" as b
-use "uml@^1" as u
+    auto r = parse(R"(import "bpmn" as b
+import "uml" as u
 kind step = b:task { shape hexagon fill "#ff0000" }
 model {
   check = b:usertask "Check order"
@@ -871,7 +874,7 @@ view v {
 
 TEST(NotationKinds, DrawnKindsExportAndClipByTheirOutline)
 {
-    auto r = parse(R"(use "bpmn@^1" as b
+    auto r = parse(R"(import "bpmn" as b
 model {
   t = b:task "Task"
   sp = b:subprocess "Sub"
@@ -962,8 +965,8 @@ TEST(NotationKinds, TheBuiltInLibrariesKindsAreTheOnesTheHintsAndExportsKnow)
             ASSERT_EQ(summary(r).size(), 1u) << id;
             // The flowchart library is suggested with the alias its docs use.
             const std::string use = std::string_view(lib) == "flowchart"
-                ? "use \"flowchart@^1\" as fc and write fc:"
-                : "use \"" + std::string(lib) + "@^1\" and write " + lib + ":";
+                ? "import \"flowchart\" as fc and write fc:"
+                : "import \"" + std::string(lib) + "\" and write " + lib + ":";
             EXPECT_TRUE(test::contains(summary(r)[0], "add " + use + id)) << summary(r)[0];
         }
     }
@@ -979,7 +982,7 @@ TEST(NotationKinds, LibraryKindsGoByTheLibrarysNameWhateverTheAlias)
     EXPECT_EQ(library_named(uses, "process"), "process");
 
     // The BPMN export reads pools, lanes and tasks under an alias of its own.
-    auto r = parse(R"(use "bpmn@^1" as b
+    auto r = parse(R"(import "bpmn" as b
 model {
   shop = b:pool "Shop" {
     sales = b:lane "Sales"
@@ -1189,7 +1192,7 @@ TEST(StyleRules, AnElementNamedLikeAKindIsAnError)
 
 TEST(StyleRules, PoolsAndLanesDrawAsSwimlanesByTheirKind)
 {
-    auto r = parse(R"(use "bpmn@^1" as bpmn
+    auto r = parse(R"(import "bpmn" as bpmn
 model {
   shop = bpmn:pool "Shop" {
     sales = bpmn:lane "Sales"
@@ -1228,7 +1231,7 @@ TEST(StyleRules, EditorsOfferTheShapeKeyAndElements)
 
 TEST(Classifiers, EveryKindDrawsThemOnOneLine)
 {
-    auto model = with_default_view(parse(R"(use "uml@^1" as uml
+    auto model = with_default_view(parse(R"(import "uml" as uml
 model {
   inv = uml:class "Invoice" classifier "entity" classifier "Java"
   api = container "API" classifier "Go" classifier "gRPC"
@@ -1271,7 +1274,7 @@ model {
 // ordinary property that draws nothing.
 TEST(Classifiers, TheOldSpellingsAreNotRead)
 {
-    auto r = parse("use \"uml@^1\" as uml\nmodel {\n  a = uml:class \"A\" prop \"stereotype\" "
+    auto r = parse("import \"uml\" as uml\nmodel {\n  a = uml:class \"A\" prop \"stereotype\" "
                    "\"entity\"\n}\n");
     EXPECT_TRUE(r.diagnostics.empty()) << testing::PrintToString(summary(r));
     EXPECT_TRUE(r.model.elements.find("a")->classifiers.empty());

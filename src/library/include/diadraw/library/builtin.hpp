@@ -36,6 +36,11 @@ struct BuiltinLibraryInfo {
 /// The built-in libraries, in name order, without parsing any: what lists of them, and the
 /// PlantUML importer's includes, need.
 [[nodiscard]] std::span<const BuiltinLibraryInfo> builtin_libraries();
+/// Whether `name` is a built-in library's, by the table alone (no bundle is parsed).
+[[nodiscard]] bool is_builtin_library(std::string_view name);
+/// The range a new `import` of library `name` at `version` writes: none (`*`) for a built-in
+/// library, which comes with the app, or when the version is unknown; else `^major`.
+[[nodiscard]] std::string new_import_range(std::string_view name, std::string_view version);
 
 /// An element kind of a built-in library as the core knows it without parsing the library: its
 /// id, and its manifest's `label` and `category` as written there (empty for none; a kind with no
@@ -156,20 +161,21 @@ std::optional<std::string_view> uml_keyword_kind(std::string_view keyword, bool 
 std::string_view uml_line_keyword(std::string_view kind);
 /// Whether `kind` (a uml element kind id, `datatype`) is one that uml_keyword_kind names.
 bool is_uml_keyword_kind(std::string_view kind);
-/// The alias a new `use` of library `name` would rather have, by the name alone: `fc` for
+/// The alias a new `import` of library `name` would rather have, by the name alone: `fc` for
 /// `flowchart`, as the docs write it; a draw.io stencil set's name without `drawio-` (`aws4`
 /// for `drawio-aws4`), as the draw.io importer writes it too; else default_library_alias. No
 /// manifest key says a library's preferred alias yet (a principle 8 exception,
 /// docs/dsl-principles.md).
 [[nodiscard]] std::string preferred_library_alias(std::string_view name);
 
-/// The `use` that the unknown-kind hint, the apps' Add (native and web) and MCP give library `name`
-/// in `model`: `^major` of a built-in library's version (`*` otherwise), under its preferred alias,
-/// or `fc2`, `fc3`… when a `use` or a declared kind has that name, or an element, a named line (at
-/// any depth) or a scenario has it as its last name, which docs/dsl/semantics.md forbids beside an
-/// alias.
+/// The `import` that the unknown-kind hint, the apps' Add (native and web) and MCP give library
+/// `name` in `model` (a built-in library: no other version is known here): no range
+/// (`import "flowchart"`), under its preferred alias, or `fc2`, `fc3`…
+/// when an `import` or a declared kind has that name, or an element, a named line (at any depth) or
+/// a scenario has it as its last name, which docs/dsl/semantics.md forbids beside an alias.
 [[nodiscard]] LibraryUse new_library_use(const Model& model, std::string_view name);
-/// The same, with `uses` for the model's `use` lines: completion leaves out the one being written.
+/// The same, with `uses` for the model's library imports: completion leaves out the one being
+/// written.
 [[nodiscard]] LibraryUse new_library_use(
     const Model& model, std::string_view name, std::span<const LibraryUse> uses);
 
@@ -225,9 +231,9 @@ std::optional<std::string_view> bpmn_written_type(std::string_view kind, std::st
 /// `group` a `group`, `pool` a `participant`), by its kind as written: a `task` for any other.
 std::string_view bpmn_type_for_generic_kind(std::string_view kind);
 
-/// Whether the BPMN export writes an attribute of an item of BPMN `type` (none for a line whose
-/// type is not known before export: a plain line or one of a kind from no library) itself, so
-/// it drops a `bpmn.attr.<name>` or `bpmn.<name>` of it:
+/// Whether the BPMN export itself writes an attribute of an item of BPMN `type` (none for a line
+/// whose type is not known before export: a plain line or one of a kind from no library). An
+/// item's `bpmn.attr.<name>` or `bpmn.<name>` is dropped when the export writes `<name>` itself:
 /// - `FromProperty`: from `prop "bpmn.<name>"`, the spelling to write (an id; a pool's
 ///   processRef, a call activity's calledElement, a data object reference's dataObjectRef, a
 ///   message flow's messageRef, unless its `message` fact says it);
@@ -237,6 +243,7 @@ std::string_view bpmn_type_for_generic_kind(std::string_view kind);
 /// The export, the BPMN import (which keeps no attribute the export writes `Itself`) and lowering
 /// read it the same way.
 enum class BpmnExportWrites { No, Itself, FromProperty };
+/// How the BPMN export writes `attribute` of an item of BPMN `type`; `line` when it is a line.
 BpmnExportWrites bpmn_export_writes(
     std::optional<std::string_view> type, bool line, std::string_view attribute);
 
@@ -246,8 +253,8 @@ BpmnExportWrites bpmn_export_writes(
 /// messageRef, which is its message definition's.
 bool bpmn_ref_is_attribute(std::string_view type, bool line, std::string_view name);
 
-/// Whether an attribute is one of BPMN's own (the import keeps it as `prop "bpmn.<name>"` where
-/// bpmn_written_back says, or the export reads that key, else as `bpmn.attr.<name>`).
+/// Whether an attribute is one of BPMN's own. The import keeps such a one as `prop "bpmn.<name>"`
+/// where bpmn_written_back says, or the export reads that key, else as `bpmn.attr.<name>`.
 bool bpmn_standard_attribute(std::string_view name);
 
 /// Whether the export writes `prop "bpmn.<name>"` back out as the attribute of an item of `type`
@@ -257,9 +264,10 @@ bool bpmn_standard_attribute(std::string_view name);
 /// spelling, which lowering reports.
 bool bpmn_written_back(std::optional<std::string_view> type, bool line, std::string_view name);
 
-/// The names after `bpmn.` of the properties the bpmn library's kinds and facts replaced
-/// (`loopType`, `isDefault`, …): lowering reports `prop "bpmn.<name>"` as an error that shows the
-/// clause to write (`bpmn.condition` only on a line), so the BPMN importer never writes them.
+/// The names, without the `bpmn` prefix, of the properties the bpmn library's kinds and facts
+/// replaced (`loopType`, `isDefault`, …). Lowering reports `prop "bpmn.<name>"` as an error that
+/// shows the clause to write (`bpmn.condition` only on a line), so the BPMN importer never writes
+/// them.
 std::span<const std::string_view> bpmn_retired_properties();
 bool is_bpmn_retired_property(std::string_view name);
 

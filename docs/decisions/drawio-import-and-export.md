@@ -3,8 +3,12 @@
 - **Geometry is kept by default.** draw.io drawings are freeform, so each page becomes a view with
   `layout fixed`: every shape gets `pin … at X, Y size W, H` with its absolute position (container
   offsets added up), and every connector with bend points or fixed exit/entry points gets a
-  `route` hint. A shape with relative geometry on its container (an icon on a component's corner)
-  is an adornment instead: `anchor` and `anchorOffset` in its style and a `size`, so the fixed
+  `route` hint. The page's drawing is moved to the origin by whole steps of its grid
+  (`gridSize`, 10 by default, so its shapes stay on the grid), so a drawing made in the middle of
+  a large sheet does not open with most of the view empty. Its extent takes in a label drawn
+  outside a shape (`labelPosition=left`, `verticalLabelPosition=top`), in a box of the shape's size
+  beside it as draw.io draws it, and leaves out hidden cells. A shape with relative geometry on
+  its container (an icon on a component's corner) is an adornment instead: `anchor` and `anchorOffset` in its style and a `size`, so the fixed
   layout keeps it on that spot of its container through every move and resize, and the exporter
   writes it back as relative geometry. A UML message (`edgeStyle=sequenceEdgeStyle`) is routed
   once at import as draw.io routes it, horizontal at the y its fixed end or its one waypoint
@@ -47,8 +51,10 @@
   string and (for HTML labels) the label HTML as `drawio.*` properties; custom data, tooltips and
   links from `object`/`UserObject` wrappers become plain properties. `exportDrawio` writes those
   back (except a property named `label` or `id`, which are the wrapper's own attributes), so
-  draw.io → DiaDraw → draw.io keeps everything DiaDraw does not understand (but a sequence page
-  read as a scenario, above). Elements that did not come from draw.io get a style made from their
+  draw.io → DiaDraw → draw.io keeps everything DiaDraw does not understand but where the drawing
+  sat on the sheet, which it moves to the sheet's top left corner (and a sequence page
+  read as a scenario, above, and a note or free text read as the view's, see
+  [Imported notes are the view's notes](imported-notes-are-the-views-notes.md)). Elements that did not come from draw.io get a style made from their
   shape and style.
 - **A view of a scenario exports as draw.io's sequence diagram.** Each participant is a
   `umlLifeline` as tall as the view's lifelines (an imported participant keeps its draw.io id and
@@ -67,18 +73,20 @@
   rather than sent back to draw.io, the import can leave the bookkeeping out
   (`DrawioOptions::keep_properties`, `--drawio-properties drop`, the MCP import's
   `drawio_properties: "drop"`, and File › Import Without draw.io Properties… in the apps, or
-  File › Import… on the web, with **Keep draw.io properties** turned off in its dialog): every `drawio.*` property goes except
-  `drawio.id`, which is what keeps the item's look draw.io's (see "Looks live in style rules").
+  File › Import… on the web, with **Keep draw.io properties** turned off in its dialog): every
+  `drawio.*` property goes, `drawio.id` too. The look is the `drawio` theme's (see "A draw.io
+  import is drawn with the drawio theme"), so nothing in how the diagram draws depends on them.
   The cell's own data (custom properties, tooltips, links) stays. This serves principle 6:
   draw.io's internal strings leave the text when nobody needs them. The diagram draws the same;
-  the export then writes each item's style from its look, as for an item made in DiaDraw (a line
-  with no `edgeStyle` as `edgeStyle=none`, straight, as draw.io's default line is), and writes
-  anchors and made-up elements (`drawio.anchor`, `drawio.derived`) as ordinary cells. What only
-  draw.io's string said does not survive a trip back to draw.io: a stencil comes back as a
-  rounded box, an HTML label as plain text. It is a separate command rather than a setting, so
-  that an import never changes silently (principle 4). The owner chose to keep `drawio.id` over
-  dropping it too, which would turn every imported look into ordinary style rules and lose
-  draw.io's label spots, anchors and right-angle routes. The C API and the Rust binding do not
+  the export then gives each cell a new id and writes each item's style from its look, as for an
+  item made in DiaDraw (a line with a look of its own and no `edgeStyle` as `edgeStyle=none`,
+  straight, as draw.io's default line is), and writes anchors and made-up elements
+  (`drawio.anchor`, `drawio.derived`) as ordinary cells. What only draw.io's string said does not
+  survive a trip back to draw.io: a stencil comes back as a rounded box, an HTML label as plain
+  text. It is a separate command rather than a setting, so that an import never changes silently
+  (principle 4). `drawio.id` used to stay, as the marker that kept an item's look draw.io's; the
+  owner ruled that a diagram must draw the same with or without it, and the marker became the
+  theme. The C API and the Rust binding do not
   have the option yet; the Node and Python bindings do.
 - **Style blocks come last in an import.** Every importer's text (the CLI, the apps, MCP, the
   bindings) is printed with the style blocks after the model and its views

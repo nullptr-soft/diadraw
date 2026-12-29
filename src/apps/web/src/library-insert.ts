@@ -1,4 +1,4 @@
-import type { PaletteItem } from '@diadraw/wasm';
+import type { DiaDraw, PaletteItem } from '@diadraw/wasm';
 
 /** What inserting a library's palette item creates: the element's kind and, for a shape, its look. */
 export interface Insertion {
@@ -24,4 +24,34 @@ export function insertion(item: PaletteItem, alias: string): Insertion {
     ...(kind !== undefined && { kind }),
     ...(item.type !== 'kind' && { shape: `${alias}:${item.id}` }),
   };
+}
+
+/**
+ * Insert an expanded fragment in the model, keeping the surrounding document intact. View `view`
+ * draws what it adds: a view that lists its elements gets them in its `include`.
+ */
+export function insertFragment(dd: DiaDraw, before: string, text: string, view: string): string {
+  const { model, sourceMap } = dd.parse(before);
+  const body = sourceMap.model;
+  const indented = text
+    .split('\n')
+    .map((l) => (l ? `  ${l}` : l))
+    .join('\n');
+  let after: string;
+  if (body) {
+    const at = before.lastIndexOf('}', body.to);
+    after = `${before.slice(0, at).replace(/\s*$/, '\n')}${indented}\n${before.slice(at)}`;
+  } else {
+    after = `${before.replace(/\s*$/, '\n\n')}model {\n${indented}\n}\n`;
+  }
+  const session = dd.createSession(after);
+  try {
+    const elements = Object.keys(session.state().model.elements).filter(
+      (id) => !Object.hasOwn(model.elements, id),
+    );
+    session.apply({ type: 'batch', operations: [] }, { view, elements });
+    return session.source;
+  } finally {
+    session.dispose();
+  }
 }

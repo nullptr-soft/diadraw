@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "diadraw": {
+      "command": "diadraw",
+      "args": ["mcp"]
+    }
+  }
+}

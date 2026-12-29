@@ -61,10 +61,42 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
         issues.push_back(
             { false, std::move(message), path && !path->empty() ? path : std::nullopt });
     };
-    static const std::set<std::string, std::less<>> kElementKeys(
-        element_style_keys().begin(), element_style_keys().end());
-    static const std::set<std::string, std::less<>> kLineKeys(
-        relationship_style_keys().begin(), relationship_style_keys().end());
+    // Without `labelAt`: where a line's label or a port's name goes is the document's (its blocks,
+    // or a kind of port it declares), which layout reads alone; check_style_key says so, as it
+    // says that `kindText` is the document's.
+    auto without_label_at = [](const std::vector<std::string>& all) {
+        std::set<std::string, std::less<>> keys(all.begin(), all.end());
+        keys.erase("labelAt");
+        return keys;
+    };
+    static const std::set<std::string, std::less<>> kElementKeys
+        = without_label_at(element_style_keys());
+    static const std::set<std::string, std::less<>> kLineKeys
+        = without_label_at(relationship_style_keys());
+    // One key of a style or of a fact's look, against the `keys` of an element or a line.
+    auto check_style_key
+        = [&](const std::string& key, const Json& value, const std::string& path,
+              const std::set<std::string, std::less<>>& keys, const std::string& what) {
+              if (!value.is_string()) {
+                  error("A style value is a string", path);
+              } else if (key == "labelAt"
+                  || (&keys == &kLineKeys && (key == "align" || key == "verticalAlign"))) {
+                  warn("A library does not place labels: where a line's label or a port's name "
+                       "goes is the document's "
+                          + key + ", in its style blocks"
+                          + (key == "labelAt" ? " or its kinds of port" : ""),
+                      path);
+              } else if (key == "kindText") {
+                  warn(std::string("A library does not hide the kind's text: kindText is the "
+                                   "document's, in its style blocks")
+                          + (path.starts_with("kinds.") || path.find(".kinds.") != std::string::npos
+                                  ? "; a kind says whether it draws its label with kindLabel"
+                                  : ""),
+                      path);
+              } else if (!keys.count(key)) {
+                  warn("Unknown " + what + " style key \"" + key + "\"", path);
+              }
+          };
     // A kind's, relationship kind's or theme rule's `style`: an object of string style keys, or
     // null.
     auto check_style = [&](const Json* style, const std::string& path,
@@ -78,11 +110,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
             return;
         }
         for (const auto& [key, value] : members(style)) {
-            if (!value.is_string()) {
-                error("A style value is a string", path + ".style." + key);
-            } else if (!keys.count(key)) {
-                warn("Unknown " + what + " style key \"" + key + "\"", path + ".style." + key);
-            }
+            check_style_key(key, value, path + ".style." + key, keys, what);
         }
     };
     // A kind's, relationship kind's or plainRelationship's `facts`: name → {values | type,
@@ -202,11 +230,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                       continue;
                   }
                   for (const auto& [key, value] : members(&look)) {
-                      if (!value.is_string()) {
-                          error("A style value is a string", at + "." + key);
-                      } else if (!keys.count(key)) {
-                          warn("Unknown " + what + " style key \"" + key + "\"", at + "." + key);
-                      }
+                      check_style_key(key, value, at + "." + key, keys, what);
                   }
                   check_fact_name(facts_of, fact, at);
               }
@@ -306,6 +330,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                             }
                         } else {
                             known = builtin_kinds();
+                            known.emplace_back(kNoteBase); // the base of comments
                             for (const auto& [own_kind, _] : members(m.get("kinds"))) {
                                 known.push_back(own_kind);
                             }
@@ -565,12 +590,25 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
             error("width and height go together", path);
         }
         // Outside a notation, `attached` and `hidden` are reported as a notation's drawing below.
-        static constexpr std::array<std::string_view, 5> kFlags { "hideName", "kindLabel", "closed",
-            "attached", "hidden" };
-        for (std::string_view key : std::span(kFlags).first(in_notation ? 5 : 3)) {
+        static constexpr std::array<std::string_view, 6> kFlags { "hideName", "kindLabel", "closed",
+            "canContain", "attached", "hidden" };
+        for (std::string_view key : std::span(kFlags).first(in_notation ? 6 : 4)) {
             if (const Json* v = k.get(key);
                 v && !v->is_null() && !v->is_bool() && !(in_notation && kinds_own(key))) {
                 error(std::string(key) + " must be true or false", path + "." + std::string(key));
+            }
+        }
+        // A port holds nothing, whatever its kind says.
+        if (const Json* v = k.get("canContain");
+            !in_notation && v && v->is_bool() && v->as_bool()) {
+            const bool port
+                = nearest_up(id, [&](const Json& entry, const std::string&) -> std::optional<bool> {
+                      const std::string* up = string_of(entry.get("kind"));
+                      return up && *up == kPortKind ? std::optional(true) : std::nullopt;
+                  });
+            if (port) {
+                warn("A port holds nothing: canContain has no effect on a kind of port",
+                    path + ".canContain");
             }
         }
         // A kind that draws its label: what the label line takes the place of. (A notation that

@@ -15,6 +15,10 @@
 - **Nothing is fetched.** Remote `!include`, `workspace extends <url>` and themes are reported as
   unresolved. Local includes go through a resolver supplied by the caller (the CLI reads files
   relative to the including file; the web app has none).
+- **Includes come to an end.** A file that includes itself, directly or through others, is left
+  out and reported, as are includes nested more than 50 deep and everything past 10,000 files or
+  16 MB of included text. Constants may add 16 MB of text, and `!elements` blocks may repeat 16 MB
+  of statements. PlantUML's includes have the same limits.
 - **Elements map by type**: person → `person`, softwareSystem → `system`, container →
   `container` (or `database` for a cylinder), component → `component`, and the deployment
   model → the c4 library's kinds: each environment a `c4.environment` holding its nodes, a

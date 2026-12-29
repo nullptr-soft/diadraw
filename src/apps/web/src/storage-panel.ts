@@ -5,15 +5,17 @@ import type { LocationId, StorageLocation, StoredFile } from './storage';
 import { plainName, sameName } from './storage';
 import { describeTime } from './library';
 import { closeOnBackdrop } from './help';
-import { fileTile } from './file-tile';
+import { deviceLabel, fileTile } from './file-tile';
 import { i } from './menu-bar';
 import { LightElement } from './lit-field';
+import { ask } from './files';
 
+// This browser comes first: it needs no sign-in and no file picker.
 const destinations = [
-  ['device', 'This device'],
+  ['browser', 'This browser'],
+  ['device', deviceLabel()],
   ['gdrive', 'Google Drive'],
   ['onedrive', 'OneDrive'],
-  ['browser', 'This browser'],
 ] as const;
 
 type Destination = LocationId | 'device' | 'url';
@@ -417,7 +419,7 @@ export class StoragePanel extends LightElement {
     const editing = this.editing?.location === location.id ? this.editing.id : undefined;
     const existing = sameName(files, name);
     // Saving the diagram being edited under its own name is just a save.
-    if (existing && existing.id !== editing && !this.#confirmReplace(location, existing)) {
+    if (existing && existing.id !== editing && !(await this.#confirmReplace(location, existing))) {
       return;
     }
     this.#emit('dd-storage-save', {
@@ -427,9 +429,9 @@ export class StoragePanel extends LightElement {
     });
   }
 
-  #confirmReplace(location: StorageLocation, existing: StoredFile): boolean {
+  #confirmReplace(location: StorageLocation, existing: StoredFile): Promise<boolean> {
     const where = location.id === 'browser' ? 'this browser' : location.label;
-    return confirm(
+    return ask(
       `A diagram named “${plainName(existing.name)}” already exists in ${where}. Replace it?`,
     );
   }
@@ -455,7 +457,7 @@ export class StoragePanel extends LightElement {
   }
 
   async #remove(location: StorageLocation, id: string, name: string): Promise<void> {
-    if (!confirm(`Delete “${name}”? ${location.removeHint}`)) {
+    if (!(await ask(`Delete “${name}”? ${location.removeHint}`))) {
       return;
     }
     try {
@@ -506,7 +508,7 @@ export class StoragePanel extends LightElement {
       if (next && next !== name) {
         const taken = sameName(await location.list(), next, id);
         if (taken) {
-          if (!this.#confirmReplace(location, taken)) {
+          if (!(await this.#confirmReplace(location, taken))) {
             await this.refresh();
             return;
           }

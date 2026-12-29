@@ -3,7 +3,7 @@
 The draw.io importer reads what draw.io's C4 palette draws as C4's kinds: the built-in `person`,
 `system`, `container`, `component`, `database` and `queue`, and the c4 library's `c4.browserapp`,
 `c4.mobileapp`, `c4.node`, `c4.infrastructure` and `c4.instance`. It keeps each cell's draw.io
-look (`drawio.id`, `drawio.style`, pins). The export writes them back as the palette's cells. This
+look (`drawio.style`, pins, under the `drawio` theme) and its id (`drawio.id`). The export writes them back as the palette's cells. This
 is stream 5 of "Semantic C4 model for DiaDraw".
 
 - **The data says what a cell is, not its drawing** (principles 1 and 6): every C4 entry is an

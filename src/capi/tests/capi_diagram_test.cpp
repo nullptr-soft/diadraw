@@ -40,6 +40,7 @@ TEST(CABI2, ParsesChecksAndFormats)
     auto parsed = take(dd_parse_json(kSource));
     EXPECT_TRUE(dd::test::contains(parsed, R"("model":)"));
     EXPECT_TRUE(dd::test::contains(parsed, R"("diagnostics":[])"));
+    EXPECT_TRUE(dd::test::contains(parsed, R"("operations":[{"type":)"));
 
     auto checked = take(dd_check_json(kSource, nullptr));
     EXPECT_TRUE(dd::test::contains(checked, R"("errors":0)"));

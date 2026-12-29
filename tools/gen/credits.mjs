@@ -3,8 +3,8 @@
 // from package-lock.json and site/package-lock.json. It writes
 //
 //   docs/credits.md            everything, by where it ships: the website's Credits page
-//   src/host/data/credits.tsv  what the apps with an About dialog ship (GTK, macOS, WinUI, web and
-//                              desktop): the native apps compile it in, the web app imports it
+//   src/host/data/credits.tsv  what the apps with an About dialog ship (web and desktop): the
+//                              web app imports it
 //
 //   node tools/gen/credits.mjs           write both
 //   node tools/gen/credits.mjs --check   fail when either is out of date (npm run lint runs it)
@@ -18,9 +18,6 @@ const check = process.argv.includes('--check');
 
 /** Where things ship, in the order the docs list them. */
 const APPS = {
-  gtk: 'Linux app',
-  macos: 'macOS app',
-  winui: 'Windows app',
   web: 'Web app',
   desktop: 'Desktop app (Tauri)',
   cli: 'CLI',
@@ -33,11 +30,11 @@ const APPS = {
   site: 'Website',
   repo: 'Repository only',
 };
-const NATIVE = ['cli', 'gtk', 'macos', 'winui', 'node', 'python', 'rust'];
+const NATIVE = ['cli', 'node', 'python', 'rust'];
 const WASM = ['web', 'desktop', 'vscode', 'confluence', 'markdown'];
 const ALIASES = { core: [...NATIVE, ...WASM], native: NATIVE, wasm: WASM };
 /** The apps with an About dialog, which show credits.tsv. */
-const ABOUT = ['gtk', 'macos', 'winui', 'web', 'desktop'];
+const ABOUT = ['web', 'desktop'];
 
 /** The workspace packages that ship, and where their npm dependencies end up. */
 const WORKSPACES = {

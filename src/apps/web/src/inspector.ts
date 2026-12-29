@@ -1,7 +1,6 @@
 import { html, nothing } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { live } from 'lit/directives/live.js';
-import { styleMap } from 'lit/directives/style-map.js';
 import type { Element, FactPicker, FieldProblems, Relationship, StyleSwatch } from '@diadraw/wasm';
 import type { ElementFields } from './element-fields';
 import {
@@ -13,15 +12,18 @@ import {
   withFact,
 } from './element-fields';
 import type { Choice, FieldChoices } from './field-editors';
-import { i } from './menu-bar';
+import { unsafeHTML } from 'lit/directives/unsafe-html.js';
+import { icon } from './menus';
 import { fieldChoices, multiplicityChoices, styleValue } from './field-editors';
 import type { StyleEditor } from './controls';
 import './controls';
 import './tags-control';
 import './properties-control';
 import { elementId, lookId, relationshipId } from './automation-ids';
-import { LightElement, typingIn } from './lit-field';
+import { LightElement, typingIn, cssValues } from './lit-field';
 import { section } from './sections';
+import type { ContainerFlow } from './view-layout';
+import { DIRECTIONS } from './view-layout';
 import type { RelationshipFields } from './relationship-fields';
 import {
   END_CHOICES,
@@ -203,13 +205,16 @@ function hexColour(value: string): string | undefined {
  * While a field is typed in, `checkElement` or `checkRelationship` says which fields the edit
  * would refuse; those get a red outline (`aria-invalid`) and the reason as their tooltip.
  *
+ * `flow` is the direction of the shown container's own children: a change fires `dd-flow-update`
+ * with the element's id and the direction picked, empty for none of its own.
+ *
  * Above the fields, `swatches` are the predefined styles of the view's theme: a click fires
  * `dd-style-tag` with the tag, which the app gives the item (or takes off it, when it has it).
  */
 export class ElementInspector extends LightElement {
   static override properties: PropertyDeclarations = {
     shownElement: { state: true },
-    direction: { attribute: false },
+    flow: { attribute: false },
     shownRelationship: { state: true },
     choices: { attribute: false },
     sharedStyles: { attribute: false },
@@ -223,7 +228,8 @@ export class ElementInspector extends LightElement {
     problems: { state: true },
   };
 
-  declare direction: string;
+  /** Which way the shown element's children flow; undefined when it has no direction to set. */
+  declare flow: ContainerFlow | undefined;
   declare origins: Record<string, string>;
   resetValue: ((key: string) => string | undefined) | undefined;
   declare private shownElement: Element | undefined;
@@ -294,6 +300,7 @@ export class ElementInspector extends LightElement {
     this.factPickers = [];
     this.drawn = {};
     this.swatches = [];
+    this.flow = undefined;
     this.problems = {};
     this.addEventListener('change', (e) => this.#changed(e));
     this.addEventListener('input', (e) => {
@@ -355,7 +362,7 @@ export class ElementInspector extends LightElement {
     const relationship = this.shownRelationship;
     const relationshipFields = relationship ? relationshipFieldsOf(relationship) : undefined;
     return html`<div class="subject">
-        ${i(element ? 'shapes' : 'connect')}
+        ${unsafeHTML(icon(element ? 'shapes' : 'connect'))}
         <div>
           ${element?.name || (relationship ? relationship.label || relationshipTitle(relationship) : '')}<small
             >${element ? html`${element.kind} · <span class="inspector-id">${element.id}</span>` : 'Connection'}</small
@@ -409,7 +416,7 @@ export class ElementInspector extends LightElement {
             title=${s.on ? `Remove tag "${s.tag}"` : `Tag "${s.tag}"`}
             aria-label=${s.tag}
             aria-pressed=${s.on ? 'true' : 'false'}
-            style=${styleMap({
+            ${cssValues({
               '--look-fill': hexColour(s.fill) ?? 'transparent',
               '--look-stroke': hexColour(s.stroke) ?? 'currentColor',
             })}
@@ -420,6 +427,39 @@ export class ElementInspector extends LightElement {
           ></button>`,
       )}
     </div>`;
+  }
+
+  /** Which way a container's children flow, in place of the view's direction. */
+  #flow() {
+    const flow = this.flow;
+    if (!flow) {
+      return nothing;
+    }
+    const around = DIRECTIONS.find((d) => d.value === flow.around)!.label;
+    return html`<label
+        ><span title="In the text: layout of … direction, in the view">Direction</span
+        ><select id=${elementId('direction')} @change=${(e: Event) => this.#flowChanged(e)}>
+          <option value="" .selected=${live(!flow.own)}>Inherited (${around})</option>
+          ${DIRECTIONS.map(
+            (d) =>
+              html`<option value=${d.value} .selected=${live(flow.own === d.value)}
+                >${d.label}</option
+              >`,
+          )}
+        </select></label
+      ><small class="layout-note" ?hidden=${flow.read}
+        >No effect in this view: it needs the Layered layout and something shown inside.</small
+      >`;
+  }
+
+  #flowChanged(e: Event): void {
+    const element = this.shownElement?.id;
+    const direction = (e.target as HTMLSelectElement).value;
+    if (element !== undefined && direction !== (this.flow?.own ?? '')) {
+      this.dispatchEvent(
+        new CustomEvent('dd-flow-update', { detail: { element, direction }, bubbles: true }),
+      );
+    }
   }
 
   /** The Shared styles field: the `style` blocks that the element's kind and tags pick. */
@@ -449,14 +489,7 @@ export class ElementInspector extends LightElement {
   ) {
     return groups.map((g, i) =>
       section(g.id, g.title, g.open, [
-        g.id === 'element.layout'
-          ? html`<label
-              ><span>Direction</span
-              ><select name="direction" title="Flow of the entire view">
-                ${['down', 'right', 'up', 'left'].map((d) => html`<option value=${d} ?selected=${this.direction === d}>${d[0]!.toUpperCase() + d.slice(1)}</option>`)}
-              </select></label
-            >`
-          : nothing,
+        g.id === 'element.layout' ? this.#flow() : nothing,
         g.id === 'relationship.general' && this.shownRelationship
           ? html`<div>
                 From &nbsp;

@@ -31,14 +31,19 @@ have since been removed, and the C++ core carries the same decisions (see
 
 ## Language
 
+- [A boundary shows its shape in miniature](a-boundary-shows-its-shape-in-miniature.md)
 - [A clause written twice warns, and the last valid one wins](a-clause-written-twice-warns-and-the-last-valid-one-wins.md)
+- [A colour is hex or a web colour name](a-colour-is-hex-or-a-web-colour-name.md)
 - [A database and a queue are kinds](a-database-and-a-queue-are-kinds.md)
+- [A default is not written](a-default-is-not-written.md)
 - [A decoration's look is a block](a-decorations-look-is-a-block.md)
+- [A kind says whether its elements can contain others](a-kind-says-whether-its-elements-can-contain-others.md)
 - [A kind's name is not an id](a-kinds-name-is-not-an-id.md)
 - [A library's name takes a colon](a-librarys-name-takes-a-colon.md)
 - [A line can be named where an element is](a-line-can-be-named-where-an-element-is.md)
 - [A line says what it means at each end](a-line-says-what-it-means-at-each-end.md)
 - [A model has a title and a description](a-model-has-a-title-and-a-description.md)
+- [A note is no element's kind](a-note-is-no-elements-kind.md)
 - [A port is a child of kind `port`](a-port-is-a-child-of-kind-port.md)
 - [A reference can start at the top level](a-reference-can-start-at-the-top-level.md)
 - [A relationship kind's rule starts with `relationship`](a-relationship-kinds-rule-starts-with-relationship.md)
@@ -49,12 +54,15 @@ have since been removed, and the C++ core carries the same decisions (see
 - [A UML container's body takes `bodyFill`](a-uml-containers-body-takes-bodyfill.md)
 - [A view picks a library's notation](a-view-picks-a-librarys-notation.md)
 - [A view's legend is made from what it draws](a-views-legend-is-made-from-what-it-draws.md)
+- [An arrow joins a decoration in its view](an-arrow-joins-a-decoration-in-its-view.md)
+- [An import brings in another file's model](an-import-brings-in-another-files-model.md)
 - [An instance's lines are drawn, not written](an-instances-lines-are-drawn-not-written.md)
 - [An interface is one ball-and-socket symbol](an-interface-is-one-ball-and-socket-symbol.md)
 - [Belonging to a group is `in`, and a swimlane group is a lane](belonging-to-a-group-is-in-and-a-swimlane-group-is-a-lane.md)
 - [Connectors are drawn by the view](connectors-are-drawn-by-the-view.md)
 - [DSL consistency fixes that break no file](dsl-consistency-fixes-that-break-no-file.md)
 - [Element kinds from libraries](element-kinds-from-libraries.md)
+- [Excluding a container takes what is inside it](excluding-a-container-takes-what-is-inside-it.md)
 - [`include` picks a scenario view's lifelines, `order` orders them](include-picks-a-scenario-views-lifelines-order-orders-them.md)
 - [Kinds carry the rest of their notation](kinds-carry-the-rest-of-their-notation.md)
 - [Kinds carry their notation](kinds-carry-their-notation.md)
@@ -69,7 +77,9 @@ have since been removed, and the C++ core carries the same decisions (see
 - [Small consistency fixes](small-consistency-fixes.md)
 - [Style rules can say everything](style-rules-can-say-everything.md)
 - [Styles and themes](styles-and-themes.md)
+- [The language is line-oriented](the-language-is-line-oriented.md)
 - [Two stars bring in a view's neighbours](two-stars-bring-in-a-views-neighbours.md)
+- [Where a label goes is `labelAt`](where-a-label-goes-is-labelat.md)
 
 ## Libraries and notations
 
@@ -96,6 +106,7 @@ have since been removed, and the C++ core carries the same decisions (see
 ## Import and export
 
 - [A draw.io ER page is imported in its notation](a-drawio-er-page-is-imported-in-its-notation.md)
+- [A draw.io import is drawn with the drawio theme](a-drawio-import-is-drawn-with-the-drawio-theme.md)
 - [A draw.io flowchart imports as the flowchart library's kinds](a-drawio-flowchart-imports-as-the-flowchart-librarys-kinds.md)
 - [BPMN import and export](bpmn-import-and-export.md)
 - [DMN and CMMN import](dmn-and-cmmn-import.md)
@@ -104,7 +115,9 @@ have since been removed, and the C++ core carries the same decisions (see
 - [draw.io's C4 palette is read as the C4 kinds](drawios-c4-palette-is-read-as-the-c4-kinds.md)
 - [draw.io's Entity Relation palette is read as the er library](drawios-entity-relation-palette-is-read-as-the-er-library.md)
 - [draw.io's Google Cloud shapes are read as the gcp kinds](drawios-google-cloud-shapes-are-read-as-the-gcp-kinds.md)
+- [Import brings in libraries and files](import-brings-in-libraries-and-files.md)
 - [Imported draw.io kanban boards, labels and fixed ends](imported-drawio-kanban-boards-labels-and-fixed-ends.md)
+- [Imported notes are the view's notes](imported-notes-are-the-views-notes.md)
 - [Mermaid import](mermaid-import.md)
 - [PlantUML import](plantuml-import.md)
 - [PlantUML's and Structurizr's AWS icons are the aws kinds](plantumls-and-structurizrs-aws-icons-are-the-aws-kinds.md)
@@ -123,6 +136,7 @@ have since been removed, and the C++ core carries the same decisions (see
 - [Resizing and bend points in fixed views](resizing-and-bend-points-in-fixed-views.md)
 - [Selecting and moving several elements](selecting-and-moving-several-elements.md)
 - [Size and rotation in every view](size-and-rotation-in-every-view.md)
+- [The canvas edits what a view shows](the-canvas-edits-what-a-view-shows.md)
 - [Text is measured in Inter, which every app ships](text-is-measured-in-inter-which-every-app-ships.md)
 
 ## Apps
@@ -138,6 +152,7 @@ have since been removed, and the C++ core carries the same decisions (see
 - [Menus and commands are described once](menus-and-commands-are-described-once.md)
 - [One completion engine for every editor](one-completion-engine-for-every-editor.md)
 - [The canvas edits a sequence by its printed lines](the-canvas-edits-a-sequence-by-its-printed-lines.md)
+- [The desktop app is the web app in Tauri](the-desktop-app-is-the-web-app-in-tauri.md)
 - [The Steps panel edits a scenario line by line](the-steps-panel-edits-a-scenario-line-by-line.md)
 - [The web app's elements move to Lit](the-web-apps-elements-move-to-lit.md)
 - [UML editor controls](uml-editor-controls.md)

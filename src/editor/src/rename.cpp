@@ -177,8 +177,7 @@ Result<std::optional<Operation>> IdRename::move_element(
     if (parent && (is_within(*parent, id) || model.is_inside(*parent, id))) {
         return fail("\"", element->name, "\" cannot go into itself");
     }
-    auto dot = id.rfind('.');
-    const std::string local = dot == std::string::npos ? id : id.substr(dot + 1);
+    const std::string local(last_name(id));
     // An id that is not its parent's and its own name (a model read from JSON) cannot follow a
     // move.
     if ((element->parent ? *element->parent + "." + local : local) != id) {
@@ -189,14 +188,27 @@ Result<std::optional<Operation>> IdRename::move_element(
     const ElementId to = parent ? *parent + "." + local : local;
     const std::string where
         = parent ? "in \"" + model.elements.find(*parent)->name + "\"" : "at the top level";
+    // A namesake there: say how to get the move done, with a name that is free on both sides
+    // (fresh ids are free across the whole model). The suggestion counts on from the name's
+    // trailing number, as the editor numbers new elements (`person1` → `person2`).
+    auto taken = [&](std::string_view what) {
+        std::string base = local;
+        while (!base.empty() && base.back() >= '0' && base.back() <= '9') {
+            base.pop_back();
+        }
+        const std::string suggested(
+            last_name(model.fresh_element_id(base.empty() ? local : base, element->parent)));
+        return fail(what, " \"", local, "\" ", where, ". To move \"", element->name,
+            "\" there, first change its id (for example to \"", suggested, "\"), then move it");
+    };
     if (model.elements.contains(to)) {
-        return fail("There is already an element \"", local, "\" ", where);
+        return taken("There is already an element");
     }
     if (model.relationships.contains(to)) {
-        return fail("A line is already named \"", local, "\" ", where);
+        return taken("A line is already named");
     }
     if (model.scenarios.contains(to)) {
-        return fail("A scenario is already named \"", local, "\" ", where);
+        return taken("A scenario is already named");
     }
     if (auto why = follow_ids(id, to, move.relationships, move.groups)) {
         return *why;

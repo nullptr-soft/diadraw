@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
 #include <functional>
@@ -477,10 +478,12 @@ namespace {
             return v ? v : from_rules.find(k);
         };
         const std::string* rounded = st("rounded");
-        // A line drawn the draw.io way (keeps_inline_look) with no edgeStyle is straight, as
+        // In a document drawn with the drawio theme a line without an edgeStyle is straight, as
         // draw.io's default is: one imported without its `drawio.style` must not come back as an
-        // elbow.
-        const char* fallback = keeps_inline_look(r.properties) ? "none" : "orthogonalEdgeStyle";
+        // elbow, whether a block gives it a look or none does.
+        const char* fallback = r.style || is_drawio_theme(model.theme, model.themes)
+            ? "none"
+            : "orthogonalEdgeStyle";
         std::vector<std::string> parts { "edgeStyle="
                 + (st("edgeStyle") ? *st("edgeStyle") : std::string(fallback)),
             std::string("rounded=") + (rounded && *rounded == "1" ? "1" : "0"), "html=1" };
@@ -519,9 +522,9 @@ namespace {
         if (st("fontFamily") && !st("fontFamily")->empty()) {
             parts.push_back("fontFamily=" + *st("fontFamily"));
         }
-        // The label's placement keys are the relationship's own, as the layout reads them.
+        // Which side of its spot the label is on, as the layout reads it.
         for (const char* k : { "align", "verticalAlign" }) {
-            if (const std::string* v = r.style ? r.style->find(k) : nullptr; v && !v->empty()) {
+            if (const std::string* v = st(k); v && !v->empty()) {
                 parts.push_back(std::string(k) + "=" + *v);
             }
         }
@@ -850,8 +853,8 @@ namespace {
             && style_key(style, "horizontal") != "0";
     }
 
-    /// The keyword the uml library's kind (`uml:interface`, resolved through the document's `use`)
-    /// shows above a class box's name, as draw.io's palette writes it.
+    /// The keyword the uml library's kind (`uml:interface`, resolved through the document's
+    /// `import`) shows above a class box's name, as draw.io's palette writes it.
     std::optional<std::string_view> box_keyword(std::string_view library_kind)
     {
         const std::string_view bare = library_local(library_kind, "uml");
@@ -901,18 +904,19 @@ namespace {
 
 namespace {
 
-    /// The model with each imported item's style as a view draws it (ImportedLooks): what the
-    /// export reads of an item's own style is then the same after a text round trip, which moves
-    /// the shared keys into tag blocks, as on the model the import made. Nothing when no imported
-    /// item's style changes, and the model is copied only when one does.
+    /// The model with each item's style as a view draws it (ImportedLooks) in a document drawn with
+    /// the drawio theme: what the export reads of an item's own style is then the same after a text
+    /// round trip, which moves the shared keys into tag blocks, as on the model the import made.
+    /// Nothing in another document or when no item's style changes, and the model is copied only
+    /// when one does.
     std::optional<Model> with_imported_looks(const Model& model, const KindBaseResolver& bases)
     {
+        if (!is_drawio_theme(model.theme, model.themes)) {
+            return std::nullopt;
+        }
         std::optional<ImportedLooks> looks;
         std::optional<Model> out;
         auto fold = [&](const auto& item, auto items) {
-            if (!keeps_inline_look(item.properties)) {
-                return;
-            }
             if (!looks) {
                 looks.emplace(model.styles, model.kinds, bases);
             }
@@ -964,6 +968,172 @@ namespace {
             }
             out += "<br>";
             start = end + 1;
+        }
+    }
+
+    // ── A view's notes, texts and boxes ──
+
+    /// The draw.io style of a note, text or box: in the default theme's colours (a note's folded
+    /// corner, a box's dashed, rounded frame with its bold label at the top left), with the keys of
+    /// its own look that draw.io has laid over. A value draw.io could not read as one (empty,
+    /// `default`, or holding `;` or `=`) is left out.
+    std::string decoration_style(const Decoration& d)
+    {
+        const Theme& theme = default_theme();
+        std::vector<std::pair<std::string_view, std::string>> keys;
+        auto set = [&](std::string_view key, std::string value) {
+            auto it
+                = std::ranges::find(keys, key, &std::pair<std::string_view, std::string>::first);
+            if (it != keys.end()) {
+                it->second = std::move(value);
+            } else {
+                keys.emplace_back(key, std::move(value));
+            }
+        };
+        std::string head;
+        switch (d.kind) {
+        case DecorationKind::Note:
+            head = "shape=note;size=14;whiteSpace=wrap;html=1;";
+            set("align", "left");
+            set("verticalAlign", "top");
+            set("spacingLeft", "6");
+            set("spacingTop", "2");
+            set("fillColor", theme.note.fill);
+            set("strokeColor", theme.note.stroke);
+            set("fontColor", theme.note.text);
+            set("fontSize", num(theme.small_font_size));
+            break;
+        case DecorationKind::Text:
+            // Free text breaks only at its newlines unless it has a width.
+            head = d.width ? "text;whiteSpace=wrap;html=1;" : "text;html=1;";
+            set("align", "center");
+            set("verticalAlign", "middle");
+            set("strokeColor", "none");
+            set("fillColor", "none");
+            set("fontColor", theme.edge_text);
+            set("fontSize", num(theme.font_size));
+            break;
+        case DecorationKind::Box:
+        case DecorationKind::Legend:
+        case DecorationKind::Arrow: // not written (write_decorations)
+            head = "whiteSpace=wrap;html=1;";
+            set("rounded", "1");
+            set("absoluteArcSize", "1");
+            set("arcSize", "16");
+            set("dashed", "1");
+            set("fillColor", "none");
+            set("strokeColor", theme.boundary);
+            set("strokeWidth", "1.25");
+            set("fontColor", theme.boundary_text);
+            set("fontSize", num(theme.small_font_size));
+            set("fontStyle", "1");
+            set("align", "left");
+            set("verticalAlign", "top");
+            set("spacingLeft", "10");
+            break;
+        }
+        if (d.style) {
+            auto value = [&](std::string_view key) { return d.style->find(key); };
+            // A look's key and the draw.io key it is written as.
+            static constexpr std::pair<std::string_view, std::string_view> kKeys[] = {
+                { "fill", "fillColor" },
+                { "stroke", "strokeColor" },
+                { "strokeWidth", "strokeWidth" },
+                { "fontColor", "fontColor" },
+                { "fontSize", "fontSize" },
+                { "dashed", "dashed" },
+                { "dashPattern", "dashPattern" },
+                { "rounded", "rounded" },
+                { "opacity", "opacity" },
+                { "align", "align" },
+                { "verticalAlign", "verticalAlign" },
+            };
+            for (const auto& [look, drawio] : kKeys) {
+                const std::string* v = value(look);
+                if (v && !v->empty() && *v != "default"
+                    && v->find_first_of(";=") == std::string::npos) {
+                    set(drawio, *v);
+                }
+            }
+            // Bold and italic are bits of draw.io's fontStyle, as are the bits a look keeps in its
+            // own `fontStyle`. A box's label is always bold, as the canvas draws it.
+            const std::string* own = value("fontStyle");
+            int bits = 0;
+            if (own) {
+                std::from_chars(own->data(), own->data() + own->size(), bits);
+            }
+            const std::string* bold = value("bold");
+            const std::string* italic = value("italic");
+            if (bold) {
+                bits = *bold == "1" ? bits | 1 : bits & ~1;
+            }
+            if (italic) {
+                bits = *italic == "1" ? bits | 2 : bits & ~2;
+            }
+            if (d.kind == DecorationKind::Box) {
+                bits |= 1;
+            }
+            if (own || bold || italic) {
+                set("fontStyle", std::to_string(bits));
+            }
+        }
+        std::string out = std::move(head);
+        for (const auto& [key, value] : keys) {
+            out.append(key).append("=").append(value).append(";");
+        }
+        return out;
+    }
+
+    /// A decoration's draw.io cell id, by its index in its view; its attached note's line is the
+    /// same with `-line`. export_drawio reserves both before any element takes its own.
+    std::string decoration_cell(std::size_t index)
+    {
+        return "dd-decoration-" + std::to_string(index);
+    }
+
+    /// A view's boxes (`behind`), or its notes and texts, as draw.io cells on the page's top level,
+    /// in the view's order. A note attached to an element gets its dashed line, in the theme's
+    /// boundary colour as the canvas draws it, to that element's cell (`cells`, by element id), or,
+    /// when the element has none, to where the layout drew the line's end.
+    void write_decorations(std::vector<std::string>& out, const View& view, const DrawioPage& page,
+        bool behind, const std::map<std::string, std::string, std::less<>>& cells)
+    {
+        // One cell per decoration, so its id stays unique even if the page lists it twice.
+        std::set<std::size_t> written;
+        for (const auto& g : page.decorations) {
+            if (g.index >= view.decorations.size()) {
+                continue;
+            }
+            const Decoration& d = view.decorations[g.index];
+            // A legend and an arrow have no cell of their own yet.
+            if (d.kind == DecorationKind::Legend || d.kind == DecorationKind::Arrow
+                || (d.kind == DecorationKind::Box) != behind || !written.insert(g.index).second) {
+                continue;
+            }
+            const std::string cell = decoration_cell(g.index);
+            out.push_back("      <mxCell id=\"" + attr(cell) + "\" value=\""
+                + attr(html_text(d.text.value_or(""))) + "\" style=\"" + attr(decoration_style(d))
+                + "\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"" + num(g.box.x) + "\" y=\""
+                + num(g.box.y) + "\" width=\"" + num(g.box.width) + "\" height=\""
+                + num(g.box.height) + "\" as=\"geometry\"/></mxCell>");
+            if (d.kind != DecorationKind::Note || g.connector.size() < 2) {
+                continue;
+            }
+            const auto target = d.reference ? cells.find(*d.reference) : cells.end();
+            std::string line = "      <mxCell id=\"" + attr(cell + "-line")
+                + "\" value=\"\" style=\"endArrow=none;dashed=1;html=1;strokeColor="
+                + attr(default_theme().boundary) + ";\" edge=\"1\" parent=\"1\" source=\""
+                + attr(cell) + "\"";
+            if (target != cells.end()) {
+                line += " target=\"" + attr(target->second) + "\"";
+            }
+            line += "><mxGeometry relative=\"1\" as=\"geometry\">";
+            if (target == cells.end()) {
+                const Point& end = g.connector.back();
+                line += "<mxPoint x=\"" + num(end.x) + "\" y=\"" + num(end.y)
+                    + "\" as=\"targetPoint\"/>";
+            }
+            out.push_back(line + "</mxGeometry></mxCell>");
         }
     }
 
@@ -1235,6 +1405,7 @@ std::string export_drawio(
     const std::optional<Model> folded = with_imported_looks(as_written, bases);
     const Model& model = folded ? *folded : as_written;
     const RuleIndex rules(model.styles, model.kinds, bases);
+    const NamedLooks named_looks(model.styles);
     // Whether the document uses the aws library: only then is an element's shape looked up for one
     // of AWS's (drawio_aws::vertex_cell).
     const bool uses_aws = model.libraries
@@ -1252,6 +1423,9 @@ std::string export_drawio(
         out.emplace_back("    <mxGraphModel><root>");
         out.emplace_back("      <mxCell id=\"0\"/>");
         out.emplace_back("      <mxCell id=\"1\" parent=\"0\"/>");
+        // A view of a scenario is written as draw.io's sequence diagram, which the import reads
+        // back as the scenario; its notes, texts and boxes are left out, since cells beside the
+        // lifelines would make it read the page as shapes instead.
         if (page.sequence) {
             write_sequence(out, model, page, *page.sequence, art.kinds, rules);
             out.emplace_back("    </root></mxGraphModel>");
@@ -1297,6 +1471,24 @@ std::string export_drawio(
             cell_ids[id] = c;
             return c;
         };
+        // The decorations' cell ids are reserved before any element or line takes its own (an
+        // imported one keeps its draw.io id, which may be one an earlier export gave a decoration).
+        // The view's boxes go first, so draw.io draws them behind the elements they frame.
+        if (view) {
+            for (const auto& g : page.decorations) {
+                if (g.index >= view->decorations.size()
+                    || view->decorations[g.index].kind == DecorationKind::Legend
+                    || view->decorations[g.index].kind == DecorationKind::Arrow) {
+                    continue;
+                }
+                taken.insert(decoration_cell(g.index));
+                if (view->decorations[g.index].kind == DecorationKind::Note
+                    && g.connector.size() >= 2) {
+                    taken.insert(decoration_cell(g.index) + "-line");
+                }
+            }
+            write_decorations(out, *view, page, true, cell_ids);
+        }
         // Containers on this page: those with a child on it. One whose children the view leaves out
         // (a closed predefined process) is drawn as itself.
         std::set<std::string, std::less<>> parents;
@@ -1703,7 +1895,7 @@ std::string export_drawio(
                 + num(cell_box.height) + "\" as=\"geometry\"/>";
             // An adornment goes back as draw.io's relative geometry: a spot on its parent and an
             // offset.
-            if (auto anchor = parent ? anchor_of(e) : std::nullopt) {
+            if (auto anchor = parent ? anchor_of(e, named_looks) : std::nullopt) {
                 geometry = "<mxGeometry x=\"" + num(anchor->at.x) + "\" y=\"" + num(anchor->at.y)
                     + "\" width=\"" + num(box.width) + "\" height=\"" + num(box.height)
                     + "\" relative=\"1\" as=\"geometry\"><mxPoint x=\"" + num(anchor->offset.x)
@@ -1823,7 +2015,7 @@ std::string export_drawio(
             }
             // A cloud vendor's icon (drawio_gcp, drawio_aws) keeps its aspect: the largest square
             // in the box, centred.
-            if (keep_aspect && !(parent && anchor_of(e))) {
+            if (keep_aspect && !(parent && anchor_of(e, named_looks))) {
                 const double side = std::min(box.width, box.height);
                 geometry = "<mxGeometry x=\"" + num(box.x - origin.x + (box.width - side) / 2)
                     + "\" y=\"" + num(box.y - origin.y + (box.height - side) / 2) + "\" width=\""
@@ -2210,7 +2402,7 @@ std::string export_drawio(
             };
             // The label's spot on the line: draw.io's relative x and y and its offset.
             std::string label_at, label_offset;
-            if (auto anchor = label_anchor_of(r.style)) {
+            if (auto anchor = label_anchor_of(r, named_looks)) {
                 if (anchor->along != 0) {
                     label_at += " x=\"" + num(anchor->along) + "\"";
                 }
@@ -2280,6 +2472,10 @@ std::string export_drawio(
                   "source=\""
                 + attr(cell_ids.at(ep->id)) + "\" target=\"" + attr(line->second)
                 + "\"><mxGeometry relative=\"1\" as=\"geometry\"/></mxCell>");
+        }
+        // Notes and texts go last, above what they annotate.
+        if (view) {
+            write_decorations(out, *view, page, false, cell_ids);
         }
         out.emplace_back("    </root></mxGraphModel>");
         out.emplace_back("  </diagram>");

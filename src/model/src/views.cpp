@@ -47,6 +47,204 @@ namespace {
             lineages_;
     };
 
+    /// The nearest element around another, at any depth, that passes `test`; null when none does.
+    /// The answers on the way up are kept, so asking about every element walks each part of the
+    /// tree once, also in a model read from JSON, where parents may form a cycle. `model` must
+    /// outlive it, and `test` must keep giving the same answers.
+    template <class Test> class Enclosing {
+    public:
+        Enclosing(const Model& model, Test test)
+            : model_(model)
+            , test_(std::move(test))
+        {
+        }
+
+        [[nodiscard]] const Element* operator()(const Element& e)
+        {
+            path_.clear();
+            const Element* found = nullptr;
+            for (const Element* at = &e; at->parent;) {
+                // Kept before the walk goes on, so one that comes back to an element it passed
+                // stops.
+                const auto [kept, fresh] = known_.try_emplace(at->id, nullptr);
+                if (!fresh) {
+                    found = kept->second;
+                    break;
+                }
+                path_.push_back(at->id);
+                const Element* parent = model_.elements.find(*at->parent);
+                if (!parent) {
+                    break;
+                }
+                if (test_(*parent)) {
+                    found = parent;
+                    break;
+                }
+                at = parent;
+            }
+            if (found) {
+                for (std::string_view id : path_) {
+                    known_[id] = found;
+                }
+            }
+            return found;
+        }
+
+    private:
+        const Model& model_;
+        Test test_;
+        std::unordered_map<std::string_view, const Element*> known_; // views of the model's ids
+        std::vector<std::string_view> path_;
+    };
+
+    /// What a view's `exclude` takes, told for each element the view would hold (`ask`): what its
+    /// selectors pick among those and the elements they are inside. The rest of the model does not
+    /// matter to the view, and is not looked at. The model, the view, `picks` and `alone` must
+    /// outlive it; the sets hold views of the model's ids.
+    class Excluding {
+    public:
+        /// `alone` are the elements that go without what is inside them
+        /// (ViewResolver::own_elements), and `in_scope` what `*` picks.
+        Excluding(const Model& model, const View& view, Picker& picks,
+            const std::unordered_set<std::string_view>& alone,
+            const std::vector<const Element*>& in_scope)
+            : model_(model)
+            , picks_(picks)
+            , alone_(alone)
+        {
+            bool scope_named = false; // once, however many `*` there are
+            for (const auto& s : view.exclude) {
+                if (is_wildcard_selector(s)) {
+                    if (!std::exchange(scope_named, true)) {
+                        for (const Element* e : in_scope) {
+                            named_.insert(e->id);
+                        }
+                    }
+                } else if (const Element* e = model.elements.find(s)) {
+                    named_.insert(e->id);
+                } else if (auto by = parse_kind_selector(s)) {
+                    kinds_.push_back({ &s, std::move(*by) });
+                }
+            }
+            idle_ = kinds_.size();
+        }
+
+        /// Whether a selector picks `e` itself. Each that does counts as used (any_idle).
+        [[nodiscard]] bool picks(const Element& e)
+        {
+            bool any = named_.contains(e.id);
+            for (auto& k : kinds_) {
+                if ((any && k.used) || !picks_(k.by, e)) {
+                    continue;
+                }
+                any = true;
+                if (!std::exchange(k.used, true)) {
+                    --idle_;
+                }
+            }
+            return any;
+        }
+        /// Whether a selector picks `e`, and takes what is inside it too.
+        [[nodiscard]] bool takes_inside(const Element& e)
+        {
+            return !alone_.contains(e.id) && picks(e);
+        }
+
+        /// Looks at `e`, which the view would hold, and at what it is inside.
+        void ask(const Element& e)
+        {
+            if (picks(e)) {
+                picked_.insert(e.id);
+            }
+            if (e.parent && takes_all_in(*e.parent)) {
+                inside_.push_back(e.id);
+            }
+        }
+        /// Whether `ask` found `id` picked, as an element the view would hold or one round it.
+        [[nodiscard]] bool picked(std::string_view id) const { return picked_.contains(id); }
+        /// Takes out of `held`, all of which was asked about, what is picked or inside that.
+        void take_from(NameSet& held) const
+        {
+            auto take = [&](std::string_view id) {
+                if (const auto it = held.find(id); it != held.end()) {
+                    held.erase(it);
+                }
+            };
+            for (std::string_view id : picked_) {
+                take(id);
+            }
+            for (std::string_view id : inside_) {
+                take(id);
+            }
+        }
+
+        /// Whether a kind or tag selector has taken nothing of what was asked about.
+        [[nodiscard]] bool any_idle() const { return idle_ > 0; }
+        void append_idle_to(std::vector<ViewMembers::Idle>& out) const
+        {
+            for (const auto& k : kinds_) {
+                if (!k.used) {
+                    out.push_back({ false, *k.selector });
+                }
+            }
+        }
+
+    private:
+        struct ByKind {
+            const Selector* selector;
+            KindSelector by;
+            bool used = false;
+        };
+
+        /// Whether what is inside `id` goes: a selector takes `id`, or something round it, with
+        /// what is inside. Each element is looked at once, so the walk ends at a cycle too.
+        bool takes_all_in(std::string_view id)
+        {
+            path_.clear();
+            bool taken = false;
+            for (std::string_view at = id;;) {
+                const auto [kept, fresh] = taking_.try_emplace(at, false);
+                if (!fresh) {
+                    taken = kept->second;
+                    // Back on this walk: each element of a cycle is inside all the others.
+                    const auto from = std::find(path_.begin(), path_.end(), &kept->second);
+                    taken = taken
+                        || std::any_of(from, path_.end(), [](const bool* own) { return *own; });
+                    break;
+                }
+                const Element* e = model_.elements.find(at);
+                if (e && takes_inside(*e)) {
+                    picked_.insert(e->id);
+                    kept->second = true;
+                }
+                path_.push_back(&kept->second); // which stays where it is as `taking_` grows
+                if (!e || !e->parent) {
+                    break;
+                }
+                at = *e->parent;
+            }
+            // From the outermost in.
+            for (auto it = path_.rbegin(); it != path_.rend(); ++it) {
+                taken = taken || **it;
+                **it = taken;
+            }
+            return taken;
+        }
+
+        const Model& model_;
+        Picker& picks_;
+        const std::unordered_set<std::string_view>& alone_;
+        std::unordered_set<std::string_view> named_;
+        std::vector<ByKind> kinds_;
+        std::size_t idle_ = 0;
+        std::unordered_set<std::string_view> picked_;
+        /// What was asked about and goes with something it is inside.
+        std::vector<std::string_view> inside_;
+        /// The answers of takes_all_in.
+        std::unordered_map<std::string_view, bool> taking_;
+        std::vector<bool*> path_;
+    };
+
 } // namespace
 
 bool KindCheck::operator()(const Element& e)
@@ -90,41 +288,9 @@ std::vector<const Element*> ViewResolver::selector_candidates() const
         }
         return out;
     }
-    // Whether an element is inside a closed one, by id; the model's strings outlive it. A model
-    // read from JSON may have parents in a cycle, so no walk up takes more steps than there are
-    // elements.
-    std::unordered_map<std::string_view, bool> hidden;
-    hidden.reserve(model_.elements.size());
-    const std::size_t max_steps = model_.elements.size();
-    // Walks up from `e` without recursing, and keeps the answer for every element on the way.
-    std::vector<std::string_view> path;
-    auto inside_closed = [&](const Element& e) {
-        path.clear();
-        bool result = false;
-        const Element* at = &e;
-        for (std::size_t step = 0; at->parent && step <= max_steps; ++step) {
-            if (auto known = hidden.find(at->id); known != hidden.end()) {
-                result = known->second;
-                break;
-            }
-            path.push_back(at->id);
-            const Element* parent = model_.elements.find(*at->parent);
-            if (!parent) {
-                break;
-            }
-            if (closed(*parent)) {
-                result = true;
-                break;
-            }
-            at = parent;
-        }
-        for (std::string_view id : path) {
-            hidden.emplace(id, result);
-        }
-        return result;
-    };
+    Enclosing closed_round(model_, std::ref(closed));
     for (const auto& e : model_.elements) {
-        if (!inside_closed(e)) {
+        if (!closed_round(e)) {
             out.push_back(&e);
         }
     }
@@ -154,6 +320,66 @@ const Element* ViewResolver::neighbour_shown(const ElementId& scope, const Eleme
         up = *at->parent;
     }
     return owner;
+}
+
+std::unordered_set<std::string_view> ViewResolver::own_elements() const
+{
+    std::unordered_set<std::string_view> out;
+    const Element* e = view_.scope ? model_.elements.find(*view_.scope) : nullptr;
+    while (e && out.insert(e->id).second) {
+        e = e->parent ? model_.elements.find(*e->parent) : nullptr;
+    }
+    return out;
+}
+
+std::unordered_map<std::string_view, const Element*> ViewResolver::covered_includes(
+    const std::vector<const Element*>* candidates) const
+{
+    std::unordered_map<std::string_view, const Element*> out;
+    auto may_be_covered = [&](const Selector& s) {
+        const Element* e = model_.elements.find(s);
+        return e ? e->parent.has_value() : parse_kind_selector(s).has_value();
+    };
+    if (view_.exclude.empty()
+        || std::none_of(view_.include.begin(), view_.include.end(), may_be_covered)) {
+        return out;
+    }
+    std::vector<const Element*> own;
+    if (!candidates) {
+        own = selector_candidates();
+    }
+    const std::vector<const Element*>& in_scope = candidates ? *candidates : own;
+    Picker picks(model_, library_);
+    const auto alone = own_elements();
+    Excluding excluding(model_, view_, picks, alone, in_scope);
+    Enclosing taken_round(model_, [&](const Element& e) { return excluding.takes_inside(e); });
+    for (const auto& s : view_.include) {
+        if (const Element* e = model_.elements.find(s)) {
+            const Element* round = e->parent && !excluding.picks(*e) ? taken_round(*e) : nullptr;
+            if (round) {
+                out.emplace(s, round);
+            }
+            continue;
+        }
+        const auto by = parse_kind_selector(s);
+        if (!by) {
+            continue;
+        }
+        // Stops at the first element it picks that stays, most often the first of all.
+        const Element* round = nullptr;
+        const bool all_go = std::all_of(in_scope.begin(), in_scope.end(), [&](const Element* e) {
+            if (!picks(*by, *e) || excluding.picks(*e)) {
+                return true;
+            }
+            const Element* taken = taken_round(*e);
+            round = round ? round : taken;
+            return taken != nullptr;
+        });
+        if (all_go && round) {
+            out.emplace(s, round);
+        }
+    }
+    return out;
 }
 
 const KindBaseResolver& ViewResolver::no_library()
@@ -329,33 +555,30 @@ ViewMembers ViewResolver::members() const
     const std::vector<const Element*> in_scope = selector_candidates();
     const bool neighbours = brings_neighbours();
     Picker picks(model_, library_);
-    // `candidates` are the elements a kind or tag selector picks from.
-    auto expand = [&](const std::vector<Selector>& selectors, bool include, const auto& candidates,
-                      NameSet& into) {
-        for (const auto& s : selectors) {
-            if (is_wildcard_selector(s)) {
+    NameSet included;
+    bool scope_included = false; // once, however many `*` there are
+    for (const auto& s : view_.include) {
+        if (is_wildcard_selector(s)) {
+            if (!std::exchange(scope_included, true)) {
                 for (const Element* e : in_scope) {
-                    into.insert(e->id);
-                }
-            } else if (model_.elements.contains(s)) {
-                into.insert(s);
-            } else if (auto by = parse_kind_selector(s)) {
-                bool any = false;
-                for (const Element* e : candidates) {
-                    if (picks(*by, *e)) {
-                        into.insert(e->id);
-                        any = true;
-                    }
-                }
-                if (!any) {
-                    out.idle.push_back({ include, s });
+                    included.insert(e->id);
                 }
             }
+        } else if (model_.elements.contains(s)) {
+            included.insert(s);
+        } else if (auto by = parse_kind_selector(s)) {
+            bool any = false;
+            for (const Element* e : in_scope) {
+                if (picks(*by, *e)) {
+                    included.insert(e->id);
+                    any = true;
+                }
+            }
+            if (!any) {
+                out.idle.push_back({ true, s });
+            }
         }
-    };
-
-    NameSet included;
-    expand(view_.include, true, in_scope, included);
+    }
     // The scope's neighbours: outside it, with a relationship to or from anything inside it.
     // The model's strings outlive these views of them.
     std::vector<const Element*> found;
@@ -442,24 +665,22 @@ ViewMembers ViewResolver::members() const
         }
     }
     // `exclude` takes from everything the view would hold, the parents too.
-    NameSet excluded;
+    const std::unordered_set<std::string_view> alone
+        = view_.exclude.empty() ? std::unordered_set<std::string_view> { } : own_elements();
+    Excluding excluding(model_, view_, picks, alone, in_scope);
     if (!view_.exclude.empty()) {
-        std::vector<const Element*> held;
-        held.reserve(included.size() + parents.size());
         for (const auto& id : included) {
             if (const Element* e = model_.elements.find(id)) {
-                held.push_back(e);
+                excluding.ask(*e);
             }
         }
         for (std::string_view id : parents) {
             if (const Element* e = model_.elements.find(id)) {
-                held.push_back(e);
+                excluding.ask(*e);
             }
         }
-        expand(view_.exclude, false, held, excluded);
-    }
-    for (const auto& id : excluded) {
-        included.erase(id);
+        excluding.append_idle_to(out.idle);
+        excluding.take_from(included);
     }
     if (!parents.empty()) {
         // A parent is drawn only round a neighbour still shown.
@@ -470,7 +691,7 @@ ViewMembers ViewResolver::members() const
             }
         }
         for (std::string_view p : parents) {
-            if (excluded.contains(p) || !needed.contains(p)) {
+            if (excluding.picked(p) || !needed.contains(p)) {
                 continue;
             }
             included.emplace(p);
@@ -507,8 +728,19 @@ ViewMembers ViewResolver::members() const
     return out;
 }
 
+PortsByOwner ViewResolver::ports_by_owner() const
+{
+    PortsByOwner out;
+    for (const auto& e : model_.elements) {
+        if (e.parent && is_port_kind(model_.kinds, e.kind, library_)) {
+            out[*e.parent].push_back(&e);
+        }
+    }
+    return out;
+}
+
 std::vector<ViewMembers::Idle> ViewResolver::idle_selectors(
-    const std::vector<const Element*>* candidates) const
+    const std::vector<const Element*>* candidates, const PortsByOwner* ports) const
 {
     std::vector<ViewMembers::Idle> out;
     auto by_kind = [](const Selector& s) { return parse_kind_selector(s).has_value(); };
@@ -536,133 +768,129 @@ std::vector<ViewMembers::Idle> ViewResolver::idle_selectors(
     if (!exclude_kinds) {
         return out;
     }
-    // An exclude selector picks from what the view holds: what include picks, and, for `**` or a
-    // scenario's view without `include`, more, looked at only while some exclude selector has
-    // picked nothing.
-    std::vector<std::optional<KindSelector>> include_by;
-    include_by.reserve(view_.include.size());
-    for (const auto& s : view_.include) {
-        include_by.push_back(parse_kind_selector(s));
-    }
+    // An exclude selector takes from what the view holds: what include picks, or in a scenario's
+    // view without `include` the participants, and for `**` more, looked at only while some exclude
+    // selector has taken nothing.
     std::vector<const Element*> held;
-    for (const Element* e : in_scope) {
-        for (std::size_t i = 0; i < view_.include.size(); ++i) {
-            const Selector& s = view_.include[i];
-            if (is_wildcard_selector(s) || s == e->id
-                || (include_by[i] && picks(*include_by[i], *e))) {
-                held.push_back(e);
-                break;
+    if (std::any_of(view_.include.begin(), view_.include.end(), is_wildcard_selector)) {
+        held = in_scope;
+    } else {
+        std::vector<KindSelector> include_by;
+        for (const auto& s : view_.include) {
+            if (auto by = parse_kind_selector(s)) {
+                include_by.push_back(std::move(*by));
             }
         }
+        if (!include_by.empty()) {
+            std::copy_if(
+                in_scope.begin(), in_scope.end(), std::back_inserter(held), [&](const Element* e) {
+                    return std::any_of(include_by.begin(), include_by.end(),
+                        [&](const KindSelector& by) { return picks(by, *e); });
+                });
+        }
     }
-    for (const auto& s : view_.include) {
-        if (const Element* e = model_.elements.find(s)) {
+    auto hold = [&](const ElementId& id) {
+        if (const Element* e = model_.elements.find(id)) {
             held.push_back(e);
         }
+    };
+    std::for_each(view_.include.begin(), view_.include.end(), hold);
+    const Scenario* viewed = viewed_scenario();
+    const std::vector<ElementId> participants
+        = viewed ? sequence_participants(viewed->steps) : std::vector<ElementId> { };
+    if (view_.include.empty()) {
+        std::for_each(participants.begin(), participants.end(), hold);
     }
-    // And the owners of the ports it names, and the ports of what it holds, as `members` adds
-    // them.
-    if (!held.empty()) {
-        const std::size_t named = held.size();
-        for (std::size_t i = 0; i < named; ++i) {
-            if (held[i]->parent && is_port_kind(model_.kinds, held[i]->kind, library_)) {
-                if (const Element* owner = model_.elements.find(*held[i]->parent)) {
-                    held.push_back(owner);
-                }
-            }
-        }
-    }
-    if (!drawn_scenario() && !held.empty()) {
-        std::unordered_set<std::string_view> owners;
+    // And the owner of a port it holds without it, as `members` adds it. In a sequence the port
+    // stands for its owner, unless a step names it.
+    const Scenario* sequence = drawn_scenario();
+    if (std::any_of(held.begin(), held.end(),
+            [&](const Element* e) { return is_port_kind(model_.kinds, e->kind, library_); })) {
+        std::unordered_set<std::string_view> ids;
         for (const Element* e : held) {
-            owners.insert(e->id);
+            ids.insert(e->id);
         }
-        for (const auto& e : model_.elements) {
-            if (e.parent && owners.contains(*e.parent)
-                && is_port_kind(model_.kinds, e.kind, library_)) {
-                held.push_back(&e);
+        std::unordered_set<std::string_view> participant;
+        if (sequence) {
+            participant.insert(participants.begin(), participants.end());
+        }
+        for (std::size_t i = 0, n = held.size(); i < n; ++i) {
+            const Element* e = held[i];
+            const Element* owner = e->parent && !ids.contains(*e->parent)
+                    && !participant.contains(e->id) && is_port_kind(model_.kinds, e->kind, library_)
+                ? model_.elements.find(*e->parent)
+                : nullptr;
+            if (owner && sequence) {
+                held[i] = owner;
+            } else if (owner && ids.insert(owner->id).second) {
+                held.push_back(owner);
             }
         }
     }
-    struct Open {
-        const Selector* selector;
-        KindSelector by;
-    };
-    std::vector<Open> open;
-    for (const auto& s : view_.exclude) {
-        if (auto by = parse_kind_selector(s); by && none_picks(*by, held)) {
-            open.push_back({ &s, std::move(*by) });
+    const std::unordered_set<std::string_view> alone = own_elements();
+    Excluding open(model_, view_, picks, alone, in_scope);
+    // Each owner's ports, gathered when they are first needed.
+    PortsByOwner own_ports;
+    auto ports_of = [&](std::string_view owner) -> std::span<const Element* const> {
+        if (!ports) {
+            own_ports = ports_by_owner();
+            ports = &own_ports;
         }
-    }
-    // Each owner's ports, gathered when a neighbour first needs them.
-    std::optional<std::unordered_map<std::string_view, std::vector<const Element*>>> by_owner;
-    auto ports_of = [&](std::string_view owner) -> const std::vector<const Element*>& {
-        if (!by_owner) {
-            by_owner.emplace();
-            for (const auto& e : model_.elements) {
-                if (e.parent && is_port_kind(model_.kinds, e.kind, library_)) {
-                    (*by_owner)[*e.parent].push_back(&e);
+        const auto it = ports->find(owner);
+        return it == ports->end() ? std::span<const Element* const> { } : it->second;
+    };
+    // Asks about `e`, and about its ports, which are drawn with it but in a sequence; false once
+    // every selector has taken something.
+    auto ask = [&](const Element& e) {
+        open.ask(e);
+        return open.any_idle();
+    };
+    // Once for each: many ports, names or neighbours may lead to the same owner.
+    std::unordered_set<std::string_view> asked;
+    auto ask_with_ports = [&](const Element& e) {
+        if (!asked.insert(e.id).second) {
+            return true;
+        }
+        if (!ask(e)) {
+            return false;
+        }
+        if (!sequence) {
+            for (const Element* port : ports_of(e.id)) {
+                if (!ask(*port)) {
+                    return false;
                 }
             }
         }
-        static const std::vector<const Element*> kNone;
-        auto it = by_owner->find(owner);
-        return it == by_owner->end() ? kNone : it->second;
+        return true;
     };
-    // Closes the selectors that pick `e`; false once none is left open.
-    auto close = [&](const Element& e) {
-        std::erase_if(open, [&](const Open& o) { return picks(o.by, e); });
-        return !open.empty();
-    };
-    if (!open.empty() && brings_neighbours()) {
+    for (const Element* e : held) {
+        if (!ask_with_ports(*e)) {
+            return out;
+        }
+    }
+    if (open.any_idle() && brings_neighbours()) {
         const ElementId& scope = *view_.scope;
         if (const Element* e = model_.elements.find(scope)) {
-            close(*e);
-            // It is drawn with its ports.
-            for (const Element* port : ports_of(e->id)) {
-                if (!close(*port)) {
-                    break;
-                }
-            }
+            ask_with_ports(*e);
         }
-        if (!open.empty()) {
+        if (open.any_idle()) {
             for_each_neighbour(scope, [&](const Element& reached) {
                 const Element* shown = neighbour_shown(scope, reached);
                 if (!shown) {
                     return true;
                 }
                 const Element& outer = *shown;
-                if (!close(outer)) {
+                if (!ask_with_ports(outer)) {
                     return false;
-                }
-                // It is drawn with its ports.
-                for (const Element* port : ports_of(outer.id)) {
-                    if (!close(*port)) {
-                        return false;
-                    }
                 }
                 // Its parent is drawn round it, unless the view holds the parent already.
                 const Element* parent
                     = outer.parent ? model_.elements.find(*outer.parent) : nullptr;
-                return !parent || close(*parent);
+                return !parent || ask(*parent);
             });
         }
     }
-    if (!open.empty() && view_.include.empty()) {
-        if (const Scenario* scenario = viewed_scenario()) {
-            for (const auto& id : sequence_participants(scenario->steps)) {
-                if (const Element* e = model_.elements.find(id); e && !close(*e)) {
-                    break;
-                }
-            }
-        }
-    }
-    std::vector<ViewMembers::Idle> excludes;
-    for (const auto& o : open) {
-        excludes.push_back({ false, *o.selector });
-    }
-    out.insert(out.end(), std::make_move_iterator(excludes.begin()),
-        std::make_move_iterator(excludes.end()));
+    open.append_idle_to(out);
     return out;
 }
 
@@ -672,41 +900,44 @@ std::optional<ElementId> drawn_at(
     // A model read from JSON may have parents in a cycle: no walk up takes more steps than there
     // are elements.
     const std::size_t max_steps = model.elements.size();
-    std::optional<ElementId> cur = id;
+    // Walked by pointer: this runs for both ends of every relationship in the model, in each view.
+    const ElementId* cur = &id;
     for (std::size_t step = 0; cur && step <= max_steps; ++step) {
         // A neighbour's parent is only its outline: lines that would reach it are not drawn.
-        if (members.shown.count(*cur)) {
-            return !members.outlines.empty() && members.outlines.contains(*cur) ? std::nullopt
-                                                                                : cur;
+        if (members.shown.contains(*cur)) {
+            // Most views have none: the id is not hashed again for them.
+            if (!members.outlines.empty() && members.outlines.contains(*cur)) {
+                return std::nullopt;
+            }
+            return *cur;
         }
         const Element* e = model.elements.find(*cur);
-        cur = e ? e->parent : std::nullopt;
+        cur = e && e->parent ? &*e->parent : nullptr;
     }
     return std::nullopt;
 }
 
 std::vector<DrawnLine> drawn_lines(const Model& model, const ViewMembers& members)
 {
-    auto parent_of = [&](std::string_view id) -> const std::optional<ElementId>* {
+    auto parent_of = [&](std::string_view id) -> const ElementId* {
         const Element* e = model.elements.find(id);
-        return e ? &e->parent : nullptr;
+        return e && e->parent ? &*e->parent : nullptr;
     };
     // A model read from JSON may have parents in a cycle: no walk up takes more steps than there
     // are elements.
     const std::size_t max_steps = model.elements.size();
     auto is_ancestor = [&](const ElementId& a, const ElementId& b) {
-        const auto* p = parent_of(b);
-        std::optional<ElementId> cur = p ? *p : std::nullopt;
+        const ElementId* cur = parent_of(b);
         for (std::size_t step = 0; cur && step <= max_steps; ++step) {
             if (*cur == a) {
                 return true;
             }
-            p = parent_of(*cur);
-            cur = p ? *p : std::nullopt;
+            cur = parent_of(*cur);
         }
         return false;
     };
     std::vector<DrawnLine> out;
+    std::vector<DrawnLine> lifted;
     // Direct relationships first, then implied ones; the first relationship for a pair wins.
     NameSet pairs;
     auto pair_key = [](const ElementId& s, const ElementId& t) { return s + '\0' + t; };
@@ -719,27 +950,15 @@ std::vector<DrawnLine> drawn_lines(const Model& model, const ViewMembers& member
         if (*source == r.source.element && *target == r.target.element) {
             pairs.insert(pair_key(*source, *target));
             out.push_back(DrawnLine { &r, std::move(*source), std::move(*target), false });
+        } else if (!is_ancestor(*source, *target) && !is_ancestor(*target, *source)) {
+            // (An edge between an element and its own ancestor says nothing at this level.)
+            lifted.push_back(DrawnLine { &r, std::move(*source), std::move(*target), true });
         }
     }
-    for (const auto& r : model.relationships) {
-        auto source = drawn_at(model, members, r.source.element);
-        auto target = drawn_at(model, members, r.target.element);
-        if (!source || !target || *source == *target) {
-            continue;
+    for (DrawnLine& line : lifted) {
+        if (pairs.insert(pair_key(line.source, line.target)).second) {
+            out.push_back(std::move(line));
         }
-        if (*source == r.source.element && *target == r.target.element) {
-            continue;
-        }
-        // An edge between an element and its own ancestor says nothing at this level.
-        if (is_ancestor(*source, *target) || is_ancestor(*target, *source)) {
-            continue;
-        }
-        auto key = pair_key(*source, *target);
-        if (pairs.count(key)) {
-            continue;
-        }
-        pairs.insert(std::move(key));
-        out.push_back(DrawnLine { &r, std::move(*source), std::move(*target), true });
     }
     return out;
 }
@@ -969,28 +1188,18 @@ ResolvedView ViewResolver::resolve() const
     // Lines between c4 instances, drawn from the lines between what they are of.
     add_instance_lines(model_, members, out);
 
-    // An imported item's look is in its blocks and its own style (ImportedLooks): the view draws
-    // it as its draw.io style. A view with no imported item pays one pass over its items.
-    auto imported = [](const auto& item) { return keeps_inline_look(item.properties); };
-    if (std::any_of(out.elements.begin(), out.elements.end(), imported)
-        || std::any_of(out.relationships.begin(), out.relationships.end(), imported)
-        || std::any_of(
-            out.connectors.begin(), out.connectors.end(), [](const ResolvedConnector& c) {
-                return keeps_inline_look(c.relationship.properties);
-            })) {
+    // In a document drawn with the drawio theme, an item's look is in its blocks and its own style
+    // (ImportedLooks): the view draws it as its draw.io style, whatever theme the view picks. Only
+    // the document's theme decides: a view's own is colours and fonts for that view.
+    if (is_drawio_theme(model_.theme, model_.themes)) {
         // With the rules naming drawn lines.
         ImportedLooks looks(out.styles, model_.kinds, library_);
         // The own style is taken out first: the call reads the item's other members.
         for (auto& e : out.elements) {
-            if (imported(e)) {
-                std::optional<Style> own = std::move(e.style);
-                e.style = looks.look(e, std::move(own));
-            }
+            std::optional<Style> own = std::move(e.style);
+            e.style = looks.look(e, std::move(own));
         }
         auto line = [&](Relationship& r) {
-            if (!imported(r)) {
-                return;
-            }
             std::optional<Style> own = std::move(r.style);
             r.style = looks.look(r, std::move(own));
         };
@@ -1098,7 +1307,7 @@ namespace {
             View v = make_view(id);
             v.include.clear(); // the participants come from the steps
             v.scenario = s->id;
-            v.layout.algorithm = "sequence";
+            v.layout.algorithm = v.default_algorithm();
             views.set(id, std::move(v));
         }
         if (add_default) {

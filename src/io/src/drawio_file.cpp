@@ -94,17 +94,22 @@ namespace {
             inflated_size = text->size();
             return safe_decode_uri(*text);
         };
-        auto u32 = [&](std::size_t at) {
-            return (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[at])) << 24)
-                | (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[at + 1])) << 16)
-                | (static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[at + 2])) << 8)
-                | static_cast<std::uint32_t>(static_cast<unsigned char>(bytes[at + 3]));
+        auto byte = [](std::string_view s, std::size_t at) {
+            return static_cast<std::uint32_t>(static_cast<unsigned char>(s[at]));
         };
-        for (std::size_t at = 8; at + 8 <= bytes.size();) {
-            std::size_t length = u32(at);
-            std::string_view type = bytes.substr(at + 4, 4);
-            std::string_view data = bytes.substr(std::min(at + 8, bytes.size()), length);
-            at += 12 + length;
+        // A chunk is its data's length, its type, the data and a checksum, of four bytes each but
+        // the data. `rest` is what comes after the chunks read, shorter by at least the eight bytes
+        // of a length and a type each time. A length past the end of the file is cut to what is
+        // there, and never added to a position: where std::size_t has 32 bits, that sum can wrap.
+        std::string_view rest = bytes.substr(std::min<std::size_t>(8, bytes.size()));
+        while (rest.size() >= 8) {
+            const std::size_t length = (byte(rest, 0) << 24) | (byte(rest, 1) << 16)
+                | (byte(rest, 2) << 8) | byte(rest, 3);
+            const std::string_view type = rest.substr(4, 4);
+            rest.remove_prefix(8);
+            const std::string_view data = rest.substr(0, length);
+            rest.remove_prefix(data.size());
+            rest.remove_prefix(std::min<std::size_t>(4, rest.size()));
             if (type != "tEXt" && type != "zTXt" && type != "iTXt") {
                 continue;
             }

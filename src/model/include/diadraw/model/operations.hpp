@@ -157,6 +157,16 @@ namespace op {
         LayoutOptions layout;
         bool operator==(const SetLayout&) const = default;
     };
+    /// Sets what view `view` shows: both of its selector lists, whole. Each selector is `*`, `**`
+    /// (in `include` only), a kind or a tag, or an element of the model. An empty `include` is
+    /// written as `include *`, and as no `include` in a scenario's view, which then shows its
+    /// participants.
+    struct SetSelectors {
+        ViewId view;
+        std::vector<Selector> include;
+        std::vector<Selector> exclude;
+        bool operator==(const SetSelectors&) const = default;
+    };
     struct AddHint {
         ViewId view;
         LayoutHint hint;
@@ -197,7 +207,7 @@ namespace op {
         Decoration decoration;
         bool operator==(const ReplaceDecoration&) const = default;
     };
-    /// Adds a `use` of a library; the alias must be free.
+    /// Adds an `import` of a library; the alias must be free.
     struct UseLibrary {
         LibraryUse use;
         std::optional<std::size_t> index;
@@ -287,12 +297,12 @@ struct Operation
           op::MoveElement, op::UpdateElement, op::AddRelationship, op::RemoveRelationship,
           op::ReconnectRelationship, op::SetRelationshipLabel, op::UpdateRelationship,
           op::RenameRelationships, op::AddGroup, op::RemoveGroup, op::AddView, op::RemoveView,
-          op::RenameView, op::ReplaceView, op::SetLayout, op::AddHint, op::RemoveHint,
-          op::ReplaceHint, op::AddDecoration, op::RemoveDecoration, op::ReplaceDecoration,
-          op::UseLibrary, op::UnuseLibrary, op::AddStyleRule, op::RemoveStyleRule,
-          op::UpdateStyleRule, op::SetTheme, op::DescribeModel, op::SetNotation, op::AddTheme,
-          op::RemoveTheme, op::UpdateTheme, op::AddScenario, op::RemoveScenario,
-          op::ReplaceScenario, op::Batch> {
+          op::RenameView, op::ReplaceView, op::SetLayout, op::SetSelectors, op::AddHint,
+          op::RemoveHint, op::ReplaceHint, op::AddDecoration, op::RemoveDecoration,
+          op::ReplaceDecoration, op::UseLibrary, op::UnuseLibrary, op::AddStyleRule,
+          op::RemoveStyleRule, op::UpdateStyleRule, op::SetTheme, op::DescribeModel,
+          op::SetNotation, op::AddTheme, op::RemoveTheme, op::UpdateTheme, op::AddScenario,
+          op::RemoveScenario, op::ReplaceScenario, op::Batch> {
     using variant::variant;
     bool operator==(const Operation& o) const
     {
@@ -326,12 +336,27 @@ std::optional<std::string> inline_style_problem(const Style& style);
 /// it can, or when it has no `on`. Adding and updating an element refuse with this message.
 std::optional<std::string> attachment_problem(const Model& model, const Element& element);
 
+/// That `owner` can't contain other elements (dd::can_contain), so the element `inside` can't be in
+/// it: what an operation, an edit and the language say of one that is.
+[[nodiscard]] std::string cannot_contain(const Element& owner, std::string_view inside);
+
+/// The first element of `model` that `id` contains: one inside it that is not a port, or one `in`
+/// it. Without `library`, a kind built on a library's may be a port, so it does not count.
+[[nodiscard]] const Element* contained_in(
+    const Model& model, std::string_view id, const KindBaseResolver& library = { });
+
+/// Why the element `edited` can't be `in` a group it was not in before, whose kind `library` says
+/// can't contain others, or nothing. membership_problem asks the same of the kinds a model knows.
+[[nodiscard]] std::optional<std::string> group_problem(
+    const Model& model, const Element& edited, const KindBaseResolver& library);
+
 /// What `membership_problem` checks the groups of: an element or a relationship.
 enum class Member { Element, Line };
 
 /// Why `member_of` cannot be the groups of the element or line `id` (`in finance europe`): a
 /// group that is not an element of `model`, the element itself or what it contains (when `member`
-/// is Member::Element), a port (which holds nothing) or a group named twice. Nothing when every
+/// is Member::Element), a port (which holds nothing), for an
+/// element one whose kind can't contain others, or a group named twice. Nothing when every
 /// group is fine: each can be written, by `.` and its id where nothing shorter reads back.
 /// Adding and updating an element or a relationship refuse with this message.
 [[nodiscard]] std::optional<std::string> membership_problem(const Model& model, std::string_view id,

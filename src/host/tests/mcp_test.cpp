@@ -5,9 +5,11 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string>
 
 #include "diadraw/base/text.hpp"
+#include "diadraw/io/builder.hpp"
 #include "diadraw/io/codec.hpp"
 #include "helpers.hpp"
 #include "host/files.hpp"
@@ -191,7 +193,7 @@ view containers of app {
 
     TEST_F(Mcp, ChecksNotationWhenAskedTo)
     {
-        const char* mixed = "use \"uml@^1\"\nmodel {\n  a = container \"A\"\n  b = container "
+        const char* mixed = "import \"uml\"\nmodel {\n  a = container \"A\"\n  b = container "
                             "\"B\"\n  c = uml:class \"C\"\n}\n";
         Json plain = call("check", args({ { "source", mixed } }));
         EXPECT_EQ(text(plain).find("warning"), std::string::npos) << text(plain);
@@ -291,7 +293,7 @@ view containers of app {
             << R"({"format":"diadraw-library","formatVersion":1,"name":"flowy","version":"1.0.0","license":"MIT",)"
             << R"("kinds":{"event":{"base":"ellipse","facts":{"note":{"type":"text"}}}}})";
         std::ofstream(dir_ / "doc.draw")
-            << "use \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" note \"n\"\n}\n";
+            << "import \"flowy@^1\"\nmodel {\n  e = flowy:event \"E\" note \"n\"\n}\n";
         Json result = [&] {
             const dd::test::ScopedEnv cache("DIADRAW_CACHE", path_utf8(dir_ / "cache"));
             return call("format", args({ { "path", "doc.draw" } }));
@@ -332,8 +334,8 @@ view containers of app {
             args({ { "source", drawio }, { "from", "drawio" }, { "drawio_properties", "drop" } }));
         ASSERT_FALSE(is_error(dropped)) << text(dropped);
         EXPECT_EQ(text(dropped).find("drawio.style"), std::string::npos) << text(dropped);
-        EXPECT_NE(text(dropped).find("prop \"drawio.id\" \"a\""), std::string::npos)
-            << text(dropped);
+        EXPECT_EQ(text(dropped).find("drawio.id"), std::string::npos) << text(dropped);
+        EXPECT_NE(text(dropped).find("theme drawio"), std::string::npos) << text(dropped);
         EXPECT_TRUE(is_error(call("import",
             args(
                 { { "source", drawio }, { "from", "drawio" }, { "drawio_properties", "none" } }))));
@@ -348,18 +350,19 @@ view containers of app {
         EXPECT_NE(all.find("Element kinds: person system container"), std::string::npos) << all;
         EXPECT_NE(all.find("cylinder"), std::string::npos);
         EXPECT_NE(
-            all.find("Themes (`theme …`): default dark mono ocean forest sunset lavender sand "
-                     "graphite pastel vivid contrast blueprint midnight aurora ember terminal"),
+            all.find(
+                "Themes (`theme …`): default dark mono ocean forest sunset lavender sand "
+                "graphite pastel vivid contrast blueprint midnight aurora ember terminal drawio"),
             std::string::npos);
         EXPECT_NE(all.find("sequence"), std::string::npos);
         EXPECT_NE(all.find("  c4: "), std::string::npos);
         EXPECT_NE(all.find("  flowchart (as fc): "), std::string::npos) << all;
 
         std::string c4 = text(call("reference", args({ { "library", "c4" } })));
-        EXPECT_EQ(c4.rfind("use \"c4@^1\"\n", 0), 0u) << c4;
+        EXPECT_EQ(c4.rfind("import \"c4\"\n", 0), 0u) << c4;
         EXPECT_NE(c4.find("shape c4:person"), std::string::npos);
         EXPECT_EQ(text(call("reference", args({ { "library", "c4@^1" } }))),
-            c4); // a `use` spec works too
+            c4); // an `import` spec works too
 
         std::string search
             = text(call("reference", args({ { "library", "c4" }, { "search", "QUEUE" } })));
@@ -374,7 +377,7 @@ view containers of app {
         // The flowchart library under its `fc` alias, as the docs, the hint and the apps' Add write
         // it.
         std::string flowchart = text(call("reference", args({ { "library", "flowchart" } })));
-        EXPECT_EQ(flowchart.rfind("use \"flowchart@^1\" as fc\n", 0), 0u) << flowchart;
+        EXPECT_EQ(flowchart.rfind("import \"flowchart\" as fc\n", 0), 0u) << flowchart;
         EXPECT_NE(flowchart.find("`x = fc:<kind> \"Name\"`"), std::string::npos) << flowchart;
         EXPECT_NE(flowchart.find("kind fc:loop"), std::string::npos) << flowchart;
         EXPECT_NE(flowchart.find("relationship -[fc:annotates]->"), std::string::npos) << flowchart;
@@ -448,7 +451,57 @@ view containers of app {
         ASSERT_FALSE(is_error(result)) << text(result);
         EXPECT_NE(text(result).find("u = person"), std::string::npos) << text(result);
     }
+
+    TEST_F(Mcp, AnIncludeReadsOnlyFilesAndNotForEver)
+    {
+        ASSERT_TRUE(write_file(path_utf8(dir_ / "w.dsl"),
+            "workspace {\n  model {\n    !include /dev/zero\n    !include loop.dsl\n  }\n}\n"));
+        ASSERT_TRUE(
+            write_file(path_utf8(dir_ / "loop.dsl"), "u = person \"U\"\n!include ./loop.dsl\n"));
+        Json result = call("import", args({ { "path", "w.dsl" } }));
+        ASSERT_FALSE(is_error(result)) << text(result);
+        EXPECT_NE(text(result).find("Include not found: /dev/zero"), std::string::npos);
+        EXPECT_NE(text(result).find("it includes itself"), std::string::npos) << text(result);
+    }
 #endif
+
+    TEST_F(Mcp, AnIncludedFolderIsReadUpToTheLimits)
+    {
+        const std::string left_out = "Includes left out: an import reads at most";
+        ASSERT_TRUE(write_file(path_utf8(dir_ / "w.dsl"),
+            "workspace {\n  model {\n    !include parts\n    u = person \"U\"\n  }\n}\n"));
+        const std::string half(io::kMaxIncludedBytes / 2, ' ');
+        for (const char* name : { "a.dsl", "b.dsl", "c.dsl" }) {
+            ASSERT_TRUE(write_file(path_utf8(dir_ / "parts" / name), half));
+        }
+        Json result = call("import", args({ { "path", "w.dsl" } }));
+        EXPECT_NE(text(result).find(left_out), std::string::npos) << text(result);
+        EXPECT_NE(text(result).find("u = person"), std::string::npos);
+
+        fs::remove_all(dir_ / "parts");
+        fs::create_directories(dir_ / "parts");
+        for (std::size_t i = 0; i <= io::kMaxIncludedFiles; ++i) {
+            std::ofstream(dir_ / "parts" / std::to_string(i)).put('\n');
+        }
+        result = call("import", args({ { "path", "w.dsl" } }));
+        EXPECT_NE(text(result).find(left_out), std::string::npos) << text(result);
+    }
+
+    TEST_F(Mcp, ReadsNoMoreOfAFileThanAsked)
+    {
+        const std::string path = path_utf8(dir_ / "bytes");
+        std::string bytes;
+        for (int i = 0; i < 200'000; ++i) {
+            bytes.push_back(static_cast<char>(i % 251));
+        }
+        ASSERT_TRUE(write_file(path, bytes));
+        for (const std::size_t limit : { 0, 1, 65'536, 65'537, 199'999, 200'000, 200'001 }) {
+            EXPECT_EQ(read_file(path, limit), std::optional(bytes.substr(0, limit))) << limit;
+        }
+        EXPECT_EQ(read_file(path), std::optional(bytes));
+        EXPECT_LT(read_file(path, 100).value().capacity(), 4'096U);
+        EXPECT_FALSE(read_file(path_utf8(dir_), 10));
+    }
 
     TEST_F(Mcp, RepliesInValidUtf8WhateverTheFileHolds)
     {

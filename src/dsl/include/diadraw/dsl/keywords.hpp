@@ -13,8 +13,12 @@
 namespace dd::dsl {
 
 /// The words that start a top-level statement.
-inline constexpr std::array<std::string_view, 6> kTopLevelKeywords { "use", "model", "view",
+inline constexpr std::array<std::string_view, 6> kTopLevelKeywords { "import", "model", "view",
     "theme", "style", "kind" };
+
+/// Old words that still start a top-level statement, read only for the error that shows what to
+/// write instead (`use "uml"` is `import "uml"`). Parsed, never offered.
+inline constexpr std::array<std::string_view, 1> kOldTopLevelKeywords { "use" };
 
 /// The words that start a view's statements.
 inline constexpr std::array<std::string_view, 17> kViewKeywords { "align", "autonumber", "box",

@@ -4,9 +4,19 @@
 
 import { SignInRequired, browserClouds } from './cloud';
 import { examples } from './examples';
-import type { FileHandle } from './files';
-import { isPickerAvailable, openFile, saveFileAs } from './files';
+import type { FileHandle, OpenedFile } from './files';
+import {
+  allowPath,
+  isPickerAvailable,
+  isTauri,
+  openFile,
+  openPath,
+  pathHandle,
+  saveFileAs,
+} from './files';
+import { addRecent } from './recent';
 import { FIRST_RUN_EXAMPLE, welcome } from './first-run';
+import { namedSource } from './imports';
 import type { Draft } from './library';
 import { DiagramLibrary } from './library';
 import type { LocationId, StorageLocation } from './storage';
@@ -69,6 +79,11 @@ export class AppStorage {
     this.#wire();
   }
 
+  /**
+   * Whether this page keeps the working copy for the next visit. In the desktop app only the
+   * first window does: the others each hold a file or a new diagram, and ask before closing.
+   */
+  keepsDraft = true;
   /** A title edited before Save as, independent of the current handle. */
   title: string | undefined;
 
@@ -93,6 +108,9 @@ export class AppStorage {
 
   /** The working copy the last visit left, if any. */
   async readDraft(): Promise<Draft | undefined> {
+    if (!this.keepsDraft) {
+      return undefined;
+    }
     return this.#library?.readDraft().catch(() => undefined);
   }
 
@@ -103,14 +121,31 @@ export class AppStorage {
 
   async open(): Promise<void> {
     const opened = await openFile(['.draw']);
-    if (!opened) {
-      return;
+    if (opened) {
+      this.#show(opened);
     }
+  }
+
+  /** In the desktop app, opens the file at `path`, as Open does with a picked one. */
+  async openPath(path: string): Promise<void> {
+    try {
+      this.#show(await openPath(path));
+    } catch (error) {
+      this.#host.flash(
+        `Could not open ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  #show(opened: OpenedFile): void {
     this.#file = {
       name: opened.name,
       saved: opened.text,
       ...(opened.handle && { handle: opened.handle }),
     };
+    if (opened.handle?.path) {
+      addRecent(opened.handle.path);
+    }
     this.#watchFile();
     this.#host.open(opened.text);
   }
@@ -146,6 +181,9 @@ export class AppStorage {
         ...(handle && { handle }),
       };
       this.#watchFile();
+      if (handle?.path) {
+        addRecent(handle.path);
+      }
       if (handle) {
         this.#host.flash(`Saved ${handle.name}`);
       }
@@ -210,6 +248,11 @@ export class AppStorage {
     return {
       name: editorFileName(name),
       stored: { location: location.id, id },
+      // Its imports name other diagrams in the same place.
+      imports: namedSource(editorFileName(name), async (wanted) => {
+        const found = (await location.list()).find((f) => editorFileName(f.name) === wanted);
+        return found && (await location.read(found.id))?.text;
+      }),
       save: async (text) => {
         await location.save(id, text, plainName(name));
       },
@@ -348,6 +391,18 @@ export class AppStorage {
       if (where === 'browser' && !(await this.#library?.get(id).catch(() => undefined))) {
         file = { name: draft.name, saved: '' };
       }
+    } else if (draft.path !== undefined && isTauri()) {
+      // In the desktop app, a file from disk is saved back to where it was, if it is still there.
+      const path = draft.path;
+      const handle = await allowPath(path).then(
+        () => pathHandle(path),
+        () => undefined,
+      );
+      file = {
+        name: draft.name ?? handle?.name ?? path,
+        saved: draft.saved ?? '',
+        ...(handle && { handle }),
+      };
     } else if (draft.name !== undefined) {
       // A file from disk: its handle does not survive a reload, so saving asks where again.
       file = { name: draft.name, saved: draft.saved ?? '' };
@@ -361,18 +416,18 @@ export class AppStorage {
   }
 
   scheduleDraft(): void {
-    if (!this.#library) {
+    if (!this.#library || !this.keepsDraft) {
       return;
     }
     clearTimeout(this.#draftTimer);
     this.#draftTimer = setTimeout(() => this.writeDraft(), 400);
   }
 
-  writeDraft(): void {
+  writeDraft(): Promise<void> {
     clearTimeout(this.#draftTimer);
     const library = this.#library;
-    if (!library || !this.#host.loaded()) {
-      return;
+    if (!library || !this.keepsDraft || !this.#host.loaded()) {
+      return Promise.resolve();
     }
     const file = this.#file;
     const stored = this.#stored;
@@ -380,9 +435,10 @@ export class AppStorage {
       text: this.#host.text(),
       ...(this.title && { title: this.title }),
       ...(file && { name: file.name, saved: file.saved }),
+      ...(file?.handle?.path && { path: file.handle.path }),
       ...(stored && { location: stored.location, fileId: stored.id }),
     };
-    library.writeDraft(draft).catch(() => {
+    return library.writeDraft(draft).catch(() => {
       // Out of quota or storage cleared: the working copy is a convenience, editing goes on.
     });
   }

@@ -51,12 +51,26 @@ export interface AuthEnvironment {
   popup(url: string, state: string): Promise<URL>;
   /** Where the provider redirects back to: the app's oauth.html. */
   redirectUri: string;
+  /**
+   * In the desktop app, which has no page to come back to: listens on a loopback port and returns
+   * the redirect URI for it (Google's `http://127.0.0.1:<port>`, Microsoft's
+   * `http://localhost:<port>`) and how to open the sign-in in the system browser and wait for it.
+   * Used instead of `popup` and `redirectUri` when present.
+   */
+  loopback?(cloud: CloudId): Promise<SignInFlow>;
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | undefined;
   now(): number;
 
   random(bytes: number): Uint8Array;
 
   sha256(text: string): Promise<Uint8Array>;
+}
+
+/** One sign-in's way out to the provider and back. */
+export interface SignInFlow {
+  readonly redirectUri: string;
+  /** Opens `url` and resolves to the URL the provider sent the browser back to. */
+  open(url: string, state: string): Promise<URL>;
 }
 
 const base64url = (bytes: Uint8Array): string =>
@@ -189,6 +203,13 @@ export abstract class CloudAccount {
     }
   }
 
+  /** How this sign-in goes out and comes back: a popup to oauth.html, or the desktop app's loopback. */
+  protected flow(): Promise<SignInFlow> {
+    return this.env.loopback
+      ? this.env.loopback(this.id)
+      : Promise.resolve({ redirectUri: this.env.redirectUri, open: this.env.popup });
+  }
+
   protected newState(): string {
     return base64url(this.env.random(16));
   }
@@ -215,22 +236,34 @@ export const GOOGLE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
  * which Google answers without asking while the grant stands.
  */
 export class GoogleAccount extends CloudAccount {
-  constructor(clientId: string | undefined, env: AuthEnvironment) {
+  /**
+   * @param clientSecret The secret of a "Desktop app" client, for the desktop app's loopback
+   *   sign-in (the code flow with PKCE, whose tokens can be refreshed); none in the browser.
+   */
+  constructor(
+    clientId: string | undefined,
+    env: AuthEnvironment,
+    private readonly clientSecret?: string,
+  ) {
     super('gdrive', clientId, env);
   }
 
   protected async authorize(clientId: string): Promise<Token> {
+    if (this.env.loopback) {
+      return this.#authorizeCode(clientId);
+    }
     const state = this.newState();
+    const { redirectUri, open } = await this.flow();
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
     url.search = new URLSearchParams({
       client_id: clientId,
-      redirect_uri: this.env.redirectUri,
+      redirect_uri: redirectUri,
       response_type: 'token',
       scope: GOOGLE_SCOPE,
       include_granted_scopes: 'true',
       state,
     }).toString();
-    const params = redirectParams(await this.env.popup(url.toString(), state));
+    const params = redirectParams(await open(url.toString(), state));
     const error = oauthError(params);
     if (error) {
       throw error;
@@ -241,8 +274,63 @@ export class GoogleAccount extends CloudAccount {
     return this.tokenFrom(Object.fromEntries(params));
   }
 
-  protected refresh(): Promise<Token> {
-    return Promise.reject(new Error('Google tokens in the browser cannot be refreshed'));
+  /** The desktop app's sign-in: a code through the loopback, swapped for tokens with PKCE. */
+  async #authorizeCode(clientId: string): Promise<Token> {
+    const state = this.newState();
+    const { verifier, challenge } = await pkce(this.env);
+    const { redirectUri, open } = await this.flow();
+    const url = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+    url.search = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: GOOGLE_SCOPE,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state,
+    }).toString();
+    const params = redirectParams(await open(url.toString(), state));
+    const error = oauthError(params);
+    if (error) {
+      throw error;
+    }
+    const code = params.get('code');
+    if (params.get('state') !== state || !code) {
+      throw new Error('Sign-in answered a different request');
+    }
+    return this.#tokenRequest({
+      client_id: clientId,
+      ...(this.clientSecret && { client_secret: this.clientSecret }),
+      grant_type: 'authorization_code',
+      code,
+      code_verifier: verifier,
+      redirect_uri: redirectUri,
+    });
+  }
+
+  protected refresh(clientId: string, refreshToken: string): Promise<Token> {
+    if (!this.env.loopback) {
+      return Promise.reject(new Error('Google tokens in the browser cannot be refreshed'));
+    }
+    return this.#tokenRequest({
+      client_id: clientId,
+      ...(this.clientSecret && { client_secret: this.clientSecret }),
+      grant_type: 'refresh_token',
+      refresh_token: refreshToken,
+    });
+  }
+
+  async #tokenRequest(form: Record<string, string>): Promise<Token> {
+    const response = await this.env.fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(form).toString(),
+    });
+    const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) {
+      throw new Error(String(json.error_description ?? json.error ?? `HTTP ${response.status}`));
+    }
+    return this.tokenFrom(json);
   }
 }
 
@@ -261,10 +349,11 @@ export class MicrosoftAccount extends CloudAccount {
   protected async authorize(clientId: string): Promise<Token> {
     const state = this.newState();
     const { verifier, challenge } = await pkce(this.env);
+    const { redirectUri, open } = await this.flow();
     const url = new URL(`${MS_AUTHORITY}/authorize`);
     url.search = new URLSearchParams({
       client_id: clientId,
-      redirect_uri: this.env.redirectUri,
+      redirect_uri: redirectUri,
       response_type: 'code',
       response_mode: 'query',
       scope: ONEDRIVE_SCOPE,
@@ -273,7 +362,7 @@ export class MicrosoftAccount extends CloudAccount {
       prompt: 'select_account',
       state,
     }).toString();
-    const params = redirectParams(await this.env.popup(url.toString(), state));
+    const params = redirectParams(await open(url.toString(), state));
     const error = oauthError(params);
     if (error) {
       throw error;
@@ -286,7 +375,7 @@ export class MicrosoftAccount extends CloudAccount {
       client_id: clientId,
       grant_type: 'authorization_code',
       code,
-      redirect_uri: this.env.redirectUri,
+      redirect_uri: redirectUri,
       code_verifier: verifier,
       scope: ONEDRIVE_SCOPE,
     });
@@ -630,17 +719,61 @@ export function browserAuthEnvironment(): AuthEnvironment {
   };
 }
 
-/** Google Drive and OneDrive as this build is set up for them. */
+/**
+ * The desktop app's sign-in environment: the sign-in opens in the system browser, which comes
+ * back to a loopback port the app listens on, as the native apps' sign-in does; the token
+ * endpoints, which answer no page's origin, are called through the app.
+ */
+export function desktopAuthEnvironment(): AuthEnvironment {
+  const page = browserAuthEnvironment();
+  return {
+    ...page,
+    async fetch(input, init) {
+      const http = await import('@tauri-apps/plugin-http');
+      return http.fetch(input, init);
+    },
+    popup: () => Promise.reject(new Error('The desktop app signs in through the system browser')),
+    async loopback(cloud) {
+      const { invoke } = await import('@tauri-apps/api/core');
+      const port = await invoke<number>('sign_in_listen');
+      const host = cloud === 'onedrive' ? 'localhost' : '127.0.0.1';
+      return {
+        redirectUri: `http://${host}:${port}`,
+        async open(url) {
+          const { openUrl } = await import('@tauri-apps/plugin-opener');
+          await openUrl(url);
+          return new URL(await invoke<string>('sign_in_wait', { port }));
+        },
+      };
+    },
+  };
+}
+
+const inDesktopApp = (): boolean =>
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+/** Google Drive and OneDrive as this build is set up for them, in the browser or the desktop app. */
 export function browserClouds(): { gdrive: GoogleDrive; onedrive: OneDrive } {
-  const auth = browserAuthEnvironment();
+  const env = import.meta.env;
+  const desktop = inDesktopApp();
+  const auth = desktop ? desktopAuthEnvironment() : browserAuthEnvironment();
   const fetcher: typeof fetch = (...args) => fetch(...args);
   return {
     gdrive: new GoogleDrive(
-      new GoogleAccount(import.meta.env.VITE_GOOGLE_CLIENT_ID || undefined, auth),
+      desktop
+        ? new GoogleAccount(
+            env.VITE_DESKTOP_GOOGLE_CLIENT_ID || undefined,
+            auth,
+            env.VITE_DESKTOP_GOOGLE_CLIENT_SECRET || undefined,
+          )
+        : new GoogleAccount(env.VITE_GOOGLE_CLIENT_ID || undefined, auth),
       fetcher,
     ),
     onedrive: new OneDrive(
-      new MicrosoftAccount(import.meta.env.VITE_ONEDRIVE_CLIENT_ID || undefined, auth),
+      new MicrosoftAccount(
+        (desktop ? env.VITE_DESKTOP_ONEDRIVE_CLIENT_ID : env.VITE_ONEDRIVE_CLIENT_ID) || undefined,
+        auth,
+      ),
       fetcher,
     ),
   };

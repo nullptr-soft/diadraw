@@ -30,7 +30,7 @@ its kind `container`, and its classifier says what it is built with.
 ## 2. Kind and library
 
 ```diadraw
-use "bpmn@^1" as bpmn
+import "bpmn"
 
 buyer = person "Buyer"
 approve = bpmn:usertask "Approve"
@@ -51,7 +51,9 @@ shop = system "Shop" {
 ```
 
 Elements nest, and a parent draws as a boundary round its children. An id is the dotted path of
-names, `shop.api`. A kind's name is never an id, so a word means one thing. See
+names, `shop.api`. Many kinds can hold others; some, such as a person or a decision, can't. A kind's name is
+never an id, so a word means one thing. See
+[containers and nesting](../reference/dsl/containers/) and
 [references](../reference/dsl/references-and-diagnostics/#references).
 
 ## 4. Relationship
@@ -96,7 +98,7 @@ its attributes, then its methods. Your own kinds declare their own. See
 ```diadraw
 view checkout of shop {
   include *
-  layout layered direction right
+  layout direction right
 }
 ```
 

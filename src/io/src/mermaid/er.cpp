@@ -151,7 +151,7 @@ void Reader::read_er()
             return it->second;
         }
         if (er.empty()) {
-            er = b.use_library("er", "^1", "er");
+            er = b.use_library("er", "*", "er");
         }
         ElementInit init;
         init.kind = er + ":entity";

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "diadraw/base/json.hpp"
+#include "diadraw/base/text.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/export/export.hpp"
 #include "diadraw/io/bpmn.hpp"
@@ -23,18 +24,25 @@
 #include "host/files.hpp"
 #include "host/libraries.hpp"
 
-#include "ascii.hpp"
-
 namespace dd::host {
 
 namespace fs = std::filesystem;
-using detail::lower_first;
 
 namespace {
 
+    /// A sentence as a list writes it after `owner: ` or `Rules, `: its first letter in lower case.
+    [[nodiscard]] std::string lower_first(std::string s)
+    {
+        if (!s.empty()) {
+            s[0] = ascii_lower(s[0]);
+        }
+        return s;
+    }
+
     /// Local include resolution: relative to the including file; never the network. A folder
     /// includes every file under it, depth first with each folder's entries in name order (as
-    /// Structurizr reads a folder), leaving out names that start with a dot.
+    /// Structurizr reads a folder), leaving out names that start with a dot. Reads no more than one
+    /// file or byte past what an import takes: a document may name a disk's root or a device.
     std::optional<std::vector<io::IncludedFile>> include_from_disk(
         const std::string& path, const std::string& from)
     {
@@ -64,6 +72,9 @@ namespace {
                 }
                 if (it->is_regular_file(entry_ec)) {
                     found.push_back(it->path());
+                    if (found.size() > io::kMaxIncludedFiles) {
+                        break;
+                    }
                 }
             }
             if (ec) {
@@ -73,16 +84,23 @@ namespace {
             for (const auto& p : found) {
                 files.push_back(path_utf8(p));
             }
-        } else {
+        } else if (fs::is_regular_file(target, ec)) {
             files.push_back(path_utf8(target));
+        } else {
+            return std::nullopt;
         }
         std::vector<io::IncludedFile> out;
+        std::size_t left = io::kMaxIncludedBytes + 1;
         for (const auto& f : files) {
-            auto text = read_file(f);
+            auto text = read_file(f, left);
             if (!text) {
                 return std::nullopt;
             }
-            out.push_back({ f, *text });
+            left -= text->size();
+            out.push_back({ f, std::move(*text) });
+            if (left == 0) {
+                break;
+            }
         }
         return out;
     }
@@ -211,32 +229,43 @@ namespace {
     /// `source` parsed, with its libraries from `resolution` and what they could not supply.
     using Resolve = std::function<library::Resolution(const std::vector<LibraryUse>&)>;
 
-    /// `source` parsed with the libraries `resolve` finds for its `use` lines, asked while it is
-    /// parsed (once): `options` says whether lowering got any beyond the built-in ones.
+    /// `source` parsed with the libraries `resolve` finds for its library imports, asked while it
+    /// is parsed (once): `options` says whether lowering got any beyond the built-in ones. `file`
+    /// is where it lives, which its imports are read from; empty for a text in no file.
     dsl::ParseResult parse_resolving(std::string_view source, const Resolve& resolve,
-        std::optional<library::Resolution>& resolution, bool& options)
+        std::optional<library::Resolution>& resolution, bool& options,
+        const std::string& file = { })
     {
         options = false;
-        dsl::ParseResult parsed = dsl::parse(source, [&](const std::vector<LibraryUse>& uses) {
-            resolution = resolve(uses);
-            auto given = library::parse_options(
-                std::make_shared<const library::LibrarySet>(resolution->set));
-            options = given.has_value();
-            return given;
-        });
+        dsl::ParseOptions base;
+        if (!file.empty()) {
+            base.file = file;
+            base.imports = import_reader();
+        }
+        dsl::ParseResult parsed = dsl::parse(
+            source,
+            [&](const std::vector<LibraryUse>& uses) {
+                resolution = resolve(uses);
+                auto given = library::parse_options(
+                    std::make_shared<const library::LibrarySet>(resolution->set));
+                options = given.has_value();
+                return given;
+            },
+            base);
         if (!resolution) {
-            resolution = resolve({ }); // no `use` lines
+            resolution = resolve({ }); // no library imports
         }
         return parsed;
     }
 
-    Analysis analyze_with(std::string_view source, const Resolve& resolve)
+    Analysis analyze_with(
+        std::string_view source, const Resolve& resolve, const std::string& file = { })
     {
         // Read with its libraries on disk, so lowering resolves and checks their facts as it does
         // the built-in libraries'.
         std::optional<library::Resolution> resolution;
         bool options = false;
-        dsl::ParseResult parsed = parse_resolving(source, resolve, resolution, options);
+        dsl::ParseResult parsed = parse_resolving(source, resolve, resolution, options, file);
         Analysis out { std::move(parsed), std::move(*resolution), { }, 0 };
         std::vector<dsl::Diagnostic> added;
         auto add = [&](dsl::Span span, dsl::Severity severity, std::string message) {
@@ -268,7 +297,7 @@ namespace {
             if (auto at = dsl::fact_clause_span(
                     out.parse, problem.owner, problem.relationship, problem.fact, problem.value)) {
                 auto [severity, message]
-                    = dsl::fact_problem_message(source, out.parse.model, *at, problem, &in_use);
+                    = dsl::fact_problem_message(source, out.parse, *at, problem, &in_use);
                 add(*at, severity, std::move(message));
             }
         }
@@ -289,7 +318,8 @@ namespace {
 Analysis analyze(std::string_view source, const std::string& file)
 {
     return analyze_with(
-        source, [&](const std::vector<LibraryUse>& uses) { return resolve_for_file(uses, file); });
+        source, [&](const std::vector<LibraryUse>& uses) { return resolve_for_file(uses, file); },
+        file);
 }
 
 dsl::ParseResult parse_for_file(std::string_view source, const std::string& file)
@@ -298,7 +328,7 @@ dsl::ParseResult parse_for_file(std::string_view source, const std::string& file
     bool options = false;
     return parse_resolving(
         source, [&](const std::vector<LibraryUse>& uses) { return resolve_for_file(uses, file); },
-        resolution, options);
+        resolution, options, file);
 }
 
 Analysis analyze(std::string_view source)
@@ -415,7 +445,8 @@ std::variant<Exported, ExportError> export_diagram(
                 return ExportError { Kind::Failed, laid.error().message };
             }
             pages.push_back({ id, std::move(laid->geometry.nodes), std::move(laid->geometry.edges),
-                std::move(laid->geometry.lanes), own_drawing, std::move(laid->geometry.sequence) });
+                std::move(laid->geometry.lanes), own_drawing, std::move(laid->geometry.sequence),
+                std::move(laid->geometry.decorations) });
         }
         return Exported { format == ExportFormat::Bpmn ? io::export_bpmn(model, pages)
                                                        : io::export_drawio(model, pages, art),

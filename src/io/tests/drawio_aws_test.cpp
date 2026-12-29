@@ -96,38 +96,39 @@ TEST(DrawioAws, ReadsTheIconsOfEachPalette)
             + service("cat", "Billing&lt;br&gt;Amazon Fancy", "compute", 900, 0)
             + service("catk", "Amazon EKS", "containers", 1000, 0)
             + resource("unk", "Something", "no_such_shape", 1100, 0)));
-    const Element* fn = cell(r.model, "fn");
+    const Model drawn = test::as_drawn(r.model);
+    const Element* fn = cell(drawn, "fn");
     ASSERT_NE(fn, nullptr);
     EXPECT_EQ(fn->kind, "aws:lambda");
     EXPECT_EQ(fn->name, "Checkout");
     EXPECT_FALSE(fn->properties.find("drawio.style")); // the kind draws AWS's icon
-    EXPECT_EQ(cell(r.model, "s3")->kind, "aws:s3");
-    EXPECT_EQ(cell(r.model, "s3")->name, "");
+    EXPECT_EQ(cell(drawn, "s3")->kind, "aws:s3");
+    EXPECT_EQ(cell(drawn, "s3")->name, "");
     // A last line that names the kind is the kind, not the name.
-    EXPECT_EQ(cell(r.model, "q")->kind, "aws:sqs");
-    EXPECT_EQ(cell(r.model, "q")->name, "Orders");
-    EXPECT_EQ(cell(r.model, "p")->kind, "aws:dynamodb");
-    EXPECT_EQ(cell(r.model, "b")->kind, "aws:s3bucket");
-    EXPECT_EQ(cell(r.model, "b")->name, "Invoices");
+    EXPECT_EQ(cell(drawn, "q")->kind, "aws:sqs");
+    EXPECT_EQ(cell(drawn, "q")->name, "Orders");
+    EXPECT_EQ(cell(drawn, "p")->kind, "aws:dynamodb");
+    EXPECT_EQ(cell(drawn, "b")->kind, "aws:s3bucket");
+    EXPECT_EQ(cell(drawn, "b")->name, "Invoices");
     // A label that is the kind's own names nothing.
-    EXPECT_EQ(cell(r.model, "lf")->kind, "aws:lambdafunction");
-    EXPECT_EQ(cell(r.model, "lf")->name, "");
+    EXPECT_EQ(cell(drawn, "lf")->kind, "aws:lambdafunction");
+    EXPECT_EQ(cell(drawn, "lf")->name, "");
     // Another look of a kind is the kind, drawn with the library's shape.
-    EXPECT_EQ(cell(r.model, "u")->kind, "person");
-    EXPECT_EQ(cell(r.model, "u")->shape, std::optional<std::string>("aws:users"));
-    EXPECT_EQ(cell(r.model, "alt")->kind, "aws:auroramysqlinstance");
-    EXPECT_EQ(cell(r.model, "alt")->shape,
-        std::optional<std::string>("aws:auroramysqlinstancealternate"));
-    EXPECT_EQ(cell(r.model, "l3")->kind, "aws:lambda");
+    EXPECT_EQ(cell(drawn, "u")->kind, "person");
+    EXPECT_EQ(cell(drawn, "u")->shape, std::optional<std::string>("aws:users"));
+    EXPECT_EQ(cell(drawn, "alt")->kind, "aws:auroramysqlinstance");
+    EXPECT_EQ(
+        cell(drawn, "alt")->shape, std::optional<std::string>("aws:auroramysqlinstancealternate"));
+    EXPECT_EQ(cell(drawn, "l3")->kind, "aws:lambda");
     // A category icon: the kind its label names, else aws:service of the category.
-    const Element* cat = cell(r.model, "cat");
+    const Element* cat = cell(drawn, "cat");
     EXPECT_EQ(cat->kind, "aws:service");
     EXPECT_EQ(cat->name, "Billing");
     EXPECT_EQ(cat->classifiers, (std::vector<std::string> { "Amazon Fancy" }));
     EXPECT_EQ(fact(*cat, "category"), std::optional<std::string>("compute"));
-    EXPECT_EQ(cell(r.model, "catk")->kind, "aws:eks");
+    EXPECT_EQ(cell(drawn, "catk")->kind, "aws:eks");
     // A shape the table does not know stays draw.io's.
-    EXPECT_FALSE(cell(r.model, "unk")->kind.starts_with("aws:"));
+    EXPECT_FALSE(cell(drawn, "unk")->kind.starts_with("aws:"));
 }
 
 TEST(DrawioAws, ReadsGroupsAndTheBoxesDrawnInside)
@@ -462,7 +463,7 @@ TEST(DrawioAws, AnItemWrittenWithoutANameGoesWithout)
 {
     // Its name is the id's last part, which draws the kind's label alone: draw.io gets none, and
     // it reads back unnamed.
-    const Model model = test::parse_clean(R"(use "aws@^1"
+    const Model model = test::parse_clean(R"(import "aws"
 
 model {
   Payers = aws:lambda

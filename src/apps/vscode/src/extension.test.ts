@@ -47,22 +47,30 @@ describe('extension manifest', () => {
 });
 
 describe('previewHtml', () => {
-  it('embeds the diagram with a nonce-locked script and a view picker', () => {
-    const html = previewHtml(
-      { views: ['a', 'b<'], view: 'b<', svg: '<svg></svg>' },
-      'N0NCE',
-      'vscode-resource:',
+  it('restricts the webview fetch to the packaged core on the VS Code resource host', () => {
+    const core = 'https://file+.vscode-resource.vscode-cdn.net/space%20here/dist/core/diadraw.wasm';
+    const html = previewHtml('test', 'https://*.vscode-cdn.net', 'test:', core);
+    expect(html).toContain(
+      'connect-src https://*.vscode-cdn.net/space%20here/dist/core/diadraw.wasm;',
     );
-    expect(html).toContain("script-src 'nonce-N0NCE'");
-    expect(html).toContain('<script nonce="N0NCE">');
-    expect(html).toContain('<option value="b&lt;" selected>view b&lt;</option>');
-    expect(html).toContain('<div class="diagram"><svg></svg></div>');
+    expect(html).toContain(`data-wasm="${core}"`);
   });
 
-  it('shows errors escaped', () => {
-    const html = previewHtml({ views: ['a'], view: 'a', error: 'line 1: <bad>' }, 'n', 'x');
-    expect(html).toContain('<p class="error">line 1: &lt;bad&gt;</p>');
-    expect(html).not.toContain('<select');
+  it('only loads the bundled script with its nonce and permits the nonced canvas stylesheet', () => {
+    const html = previewHtml(
+      'N0NCE',
+      'vscode-resource:',
+      'vscode-resource:/preview',
+      'vscode-resource:/core/diadraw.wasm',
+    );
+    expect(html).toContain("script-src 'nonce-N0NCE' 'wasm-unsafe-eval';");
+    expect(html).toContain('connect-src vscode-resource:/core/diadraw.wasm;');
+    expect(html).not.toContain("'unsafe-eval'");
+    expect(html).toContain('<script nonce="N0NCE" src="vscode-resource:/preview/webview.js">');
+    expect(html).toContain('img-src data:');
+    expect(html).toContain("style-src vscode-resource: 'nonce-N0NCE'");
+    expect(html).not.toContain('unsafe-inline');
+    expect(html).toContain('<dialog aria-labelledby="heading">');
   });
 });
 

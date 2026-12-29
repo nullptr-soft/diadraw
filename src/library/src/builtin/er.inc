@@ -121,14 +121,16 @@ R"dd({)dd"
      R"dd("default":"disjoint",)dd"
      R"dd("description":"Whether an instance may be in several subtypes")dd"
     R"dd(})dd"
-   R"dd(})dd"
+   R"dd(},)dd"
+   R"dd("canContain":false)dd"
   R"dd(},)dd",
   R"dd("arc":{)dd"
    R"dd("label":"Exclusive arc",)dd"
    R"dd("description":"Barker's exclusive arc: for each instance, exactly one of the lines that are its members holds. Drawn across those lines near the element they share.",)dd"
    R"dd("category":"Subtypes",)dd"
    R"dd("base":"arc",)dd"
-   R"dd("hideName":true)dd"
+   R"dd("hideName":true,)dd"
+   R"dd("canContain":false)dd"
   R"dd(})dd",
  R"dd(},)dd",
  R"dd("relationships":{)dd"

@@ -91,13 +91,21 @@ void Lowering::kind_def(const Node& node)
             "\"scenario\" declares a scenario; give your kind another name");
         return;
     }
+    if (def.name == kNoteBase) {
+        report(Severity::Error, span(*name_node),
+            "\"note\" is the base of the kinds drawn as a note; give yours another name, built on "
+            "it: kind remark = note { }");
+        return;
+    }
     if (is_builtin_kind(def.name) || def.name == kRelationshipBase || def.name == kAsyncKind) {
         report(Severity::Error, span(*name_node),
             "\"" + def.name + "\" is a built-in kind; give yours another name");
         return;
     }
-    if (find_kind(model().kinds, def.name)) {
-        report(Severity::Error, span(*name_node), "Kind \"" + def.name + "\" is already declared");
+    if (const KindDef* had = find_kind(model().kinds, def.name)) {
+        report(Severity::Error, span(*name_node),
+            had->imported_from ? declared_in_import("Kind", def.name, *had->imported_from)
+                               : "Kind \"" + def.name + "\" is already declared");
         return;
     }
     KindSource src { span(node), span(*name_node), std::nullopt, span(*body), std::nullopt };
@@ -180,7 +188,26 @@ void Lowering::kind_def(const Node& node)
             src.shape = Span { at.from + 1, at.to - 1 };
             continue;
         }
-        if (key_wins(said_keys, k, check_block_entry(k, *value, span(*key), item), item)) {
+        if (item.child(NodeType::Error)) {
+            continue; // an error already
+        }
+        const bool taken = check_block_entry(k, *value, span(*key), item);
+        if (quoted_numbers(k, *value, span(*key), item, taken)) {
+            continue;
+        }
+        if (taken && is_label_position(k)) {
+            label_positions_.push_back({ def.name, k, span(*key) });
+        }
+        if (k == "labelAt" && is_label_spot(*value)) {
+            // Judged once every kind is declared (check_selector_kinds).
+            kind_label_ats_.push_back({ model().kinds.size(), *value, span(*key) });
+        } else if ((k == "align" || k == "verticalAlign") && is_align_word(k, *value)
+            && std::ranges::none_of(kind_aligns_, [&](const RuleSide& said) {
+                   return said.rule == model().kinds.size() && said.value == k;
+               })) { // once, and not for the word check_block_entry warns about
+            kind_aligns_.push_back({ model().kinds.size(), k, span(*key) });
+        }
+        if (key_wins(said_keys, k, taken, item)) {
             def.style.set(std::move(k), std::move(*value));
         }
     }
@@ -270,7 +297,7 @@ void Lowering::kind_bases()
     const auto& kinds = result_.model.kinds;
     for (std::size_t i = 0; i < kinds.size(); ++i) {
         const KindDef& k = kinds[i];
-        const auto& at = result_.source_map.kinds[i].base;
+        const auto& at = result_.source_map.kinds[i].base; // none for an imported kind
         if (!k.base || !at) {
             continue;
         }
@@ -308,9 +335,8 @@ void Lowering::kind_bases()
             }
         }
         if (auto dot = base.find(':'); dot != std::string::npos) {
-            if (!result_.source_map.libraries.count(base.substr(0, dot))) {
-                report(Severity::Warning, *at,
-                    "No library is used as \"" + base.substr(0, dot) + "\"; add `use` for it");
+            if (!used_alias(base.substr(0, dot))) {
+                report(Severity::Warning, *at, unimported_alias(base.substr(0, dot)));
             } else {
                 check_library_kind(base, *at, k.name, /*declaration=*/true);
             }
@@ -324,6 +350,10 @@ void Lowering::kind_bases()
             if (!k.compartments.empty()) {
                 report(Severity::Warning, result_.source_map.kinds[i].name,
                     "A relationship kind has no compartments: a line draws none");
+            }
+            if (k.style.find("kindText")) {
+                report(Severity::Warning, result_.source_map.kinds[i].name,
+                    "kindText hides an element's kind text and does nothing on a line");
             }
             continue;
         }
@@ -410,9 +440,8 @@ void Lowering::check_library_kind(
 void Lowering::check_relationship_kind(const std::string& kind, Span at, bool selector)
 {
     if (auto dot = kind.find(':'); dot != std::string::npos) {
-        if (!result_.source_map.libraries.count(std::string_view(kind).substr(0, dot))) {
-            report(Severity::Warning, at,
-                "No library is used as \"" + kind.substr(0, dot) + "\"; add `use` for it");
+        if (!used_alias(std::string_view(kind).substr(0, dot))) {
+            report(Severity::Warning, at, unimported_alias(kind.substr(0, dot)));
             return;
         }
         // An arrow's library kind is the host's to check, with every library; a rule's in a

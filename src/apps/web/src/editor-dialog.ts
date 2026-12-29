@@ -3,20 +3,16 @@ import { live } from 'lit/directives/live.js';
 import { LightElement } from './lit-field';
 import { closeOnBackdrop } from './help';
 import { i } from './menu-bar';
+import { kindTextField, workspaceField } from './workspace-field';
 import { examples } from './examples';
 import { bindings, chord, saveShortcuts } from './shortcuts';
+import { exampleGroups, exampleTitle } from './example-catalog';
 
-export const exampleTitle = (name: string) => {
-  const words = name
-    .replace(/^\w+-\d+-/, '')
-    .replaceAll('-', ' ')
-    .replace('ci pipeline', 'CI pipeline');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
+export { exampleTitle } from './example-catalog';
 
 export const exampleList = () =>
   html`<div class="example-list" data-role="examples">
-    ${Object.entries({ bpmn: 'BPMN', c4: 'C4', er: 'ER', flow: 'Flowchart', uml: 'UML' }).map(
+    ${Object.entries(exampleGroups).map(
       ([prefix, label]) =>
         html`<section>
           <h3>${label}</h3>
@@ -55,20 +51,12 @@ export const exportOptions = (svg: string) =>
       >
     </div>`;
 
-export const backgrounds = ['Follow editor', 'Light', 'Dark'];
-export const workspaceField = (value: string) =>
-  html`<label
-    ><span>Canvas workspace</span
-    ><select name="backdrop">
-      ${backgrounds.map((b) => html`<option value=${b} ?selected=${b === value}>${b}</option>`)}
-    </select></label
-  >`;
-
 /** Show the contrast between the workspace and the diagram independently of diagram size. */
 export const appearanceOptions = (
   backdrop: string,
   theme: string | undefined,
   canExport: boolean,
+  kindText: boolean,
 ) =>
   html`<div class="appearance-options">
     ${workspaceField(backdrop)}
@@ -84,6 +72,7 @@ export const appearanceOptions = (
         }
       </select>
     </label>
+    ${kindTextField(kindText)}
     <div class="appearance-sample" aria-hidden="true">
       <svg width="134" height="80" viewBox="0 0 134 80">
         <path d="M66 20v40M23 60v-9h86v9" stroke="#7990ad" fill="none" />

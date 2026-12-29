@@ -6,13 +6,26 @@ the same loop a person follows in the app. Two pieces make that loop smooth, and
 together:
 
 - **The MCP server**, `diadraw mcp`: gives any agent that speaks the
-  [Model Context Protocol](https://modelcontextprotocol.io) (Claude Code, Claude Desktop and
-  others) tools to check, render and import diagrams. Rendering returns an image, so the agent
-  sees the diagram it drew.
-- **The Claude Code skill**: teaches Claude Code the language and the check, render, look and
-  fix loop. Install it with `/plugin marketplace add mykulyak/diadraw` and then
-  `/plugin install diadraw@diadraw` (see
-  [plugins/diadraw/README.md](../../plugins/diadraw/README.md)).
+  [Model Context Protocol](https://modelcontextprotocol.io) (GitHub Copilot, Claude Code, Claude
+  Desktop, Codex, Cursor and others) tools to check, render and import diagrams. Rendering
+  returns an image, so the agent sees the diagram it drew.
+- **The DiaDraw skill**: teaches the agent the language and the check, render, look and fix
+  loop. It is an [Agent Skill](https://agentskills.io), so it works in any agent that reads
+  skills, with any model, and falls back to the command-line tool when the MCP server is not
+  set up.
+
+The DiaDraw plugin bundles both, and installs in GitHub Copilot and Claude Code from this
+repository's plugin marketplace (see [plugins/diadraw/README.md](../../plugins/diadraw/README.md)):
+
+| Agent                | Install                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------ |
+| GitHub Copilot CLI   | `copilot plugin marketplace add mykulyak/diadraw`, then `copilot plugin install diadraw@diadraw` |
+| VS Code with Copilot | open `vscode://chat-plugin/install?source=mykulyak%2Fdiadraw&plugin=diadraw`                     |
+| Claude Code          | `/plugin marketplace add mykulyak/diadraw`, then `/plugin install diadraw@diadraw`               |
+| Other agents         | copy `plugins/diadraw/skills/diadraw/` to `~/.agents/skills/diadraw/` and add the MCP server     |
+
+The plugin starts the MCP server as `diadraw mcp`, so put the `diadraw` binary on your `PATH`
+first (below).
 
 ## What the agent can do
 
@@ -32,15 +45,42 @@ resolve offline, as they do for the command line: the built-in ones and whatever
 
 ## Setting it up
 
-The server is part of the `diadraw` command-line tool. The Linux and Windows packages include
-it; elsewhere, build it from the repository (see [src/README.md](../../src/README.md)):
+The server is part of the `diadraw` command-line tool, which every release has for macOS, Linux
+and Windows ([downloads](https://github.com/nullptr-soft/diadraw/releases)). You can also build
+it from the repository (see [src/README.md](../../src/README.md)):
 
 ```sh
 cmake --preset release && cmake --build --preset release
 # the binary is ../diadraw-build/release/diadraw
 ```
 
-Then tell your agent where it is. Use the binary's full path if it is not on your `PATH`.
+Put it on your `PATH`. The plugin needs nothing more; without the plugin, tell your agent where
+the server is as below, with the binary's full path if it is not on your `PATH`.
+
+### GitHub Copilot CLI
+
+```sh
+copilot mcp add diadraw -- diadraw mcp
+```
+
+Run `/mcp` in the Copilot CLI to check that it connected.
+
+### VS Code
+
+Add DiaDraw to `.vscode/mcp.json` in your project, or to your user `mcp.json` (**MCP: Open User
+Configuration** in the Command Palette) to have it everywhere:
+
+```json
+{
+  "servers": {
+    "diadraw": {
+      "type": "stdio",
+      "command": "diadraw",
+      "args": ["mcp"]
+    }
+  }
+}
+```
 
 ### Claude Code
 
@@ -73,7 +113,24 @@ full paths for the files it reads and writes.
 ### Other agents
 
 Any MCP client can run `diadraw mcp` as a local (stdio) server: it reads one JSON-RPC message
-per line on standard input and answers on standard output.
+per line on standard input and answers on standard output. For the skill, copy
+`plugins/diadraw/skills/diadraw/` into the agent's skills folder: `~/.agents/skills/` is read by
+several agents, GitHub Copilot among them, and `~/.copilot/skills/` and `~/.claude/skills/` by
+Copilot and Claude Code.
+
+## Making DiaDraw the default
+
+An agent asked for "a diagram" may still reach for Mermaid. To have it use DiaDraw unless you
+say otherwise, add a line to your personal instructions, for example:
+
+> When I ask for a diagram, draw it with DiaDraw (the diadraw skill): write a `.draw` file,
+> check it, render it and look at the result. Do not use Mermaid, PlantUML or draw.io unless I
+> ask for them.
+
+The file depends on the agent: `~/.copilot/copilot-instructions.md` for the Copilot CLI, a
+personal instructions file in VS Code (**Chat: Open Customizations**, **Instructions**, then `+`
+next to **User**), `~/.claude/CLAUDE.md` for Claude Code, and `AGENTS.md` in a project for most
+agents.
 
 ## Asking for a diagram
 
@@ -84,5 +141,5 @@ Ask in plain words and say where the file goes, for example:
 
 The agent writes the file, runs `check` until it is clean, then `render`s and looks at the image.
 If boxes overlap or the flow runs the wrong way, it changes the view, for instance
-`layout layered direction right` or `pin db below api`, and renders again. You can open the same
+`layout direction right` or `pin db below api`, and renders again. You can open the same
 file in any DiaDraw app afterwards and keep editing it by hand or on the canvas.

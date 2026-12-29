@@ -2,7 +2,7 @@ import { html } from 'lit';
 import type { PropertyDeclarations } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
 import { COPYRIGHT, CREDITS_URL, LICENSE, LICENSE_URL, creditsFor } from './credits';
-import logo from '../../icons/diadraw.svg';
+import logo from './diadraw.svg';
 import { closeOnBackdrop } from './help';
 import { LightElement } from './lit-field';
 import { i } from './menu-bar';

@@ -351,7 +351,7 @@ TEST(GcpImport, ThePlantumlGcpLibraryIsRetiredForGcp)
     ASSERT_EQ(r.unresolved.size(), 1u);
     EXPECT_TRUE(test::contains(r.unresolved[0].message, "plantuml-gcp was retired"))
         << r.unresolved[0].message;
-    EXPECT_TRUE(test::contains(r.unresolved[0].message, "use \"gcp@^1\""))
+    EXPECT_TRUE(test::contains(r.unresolved[0].message, "import \"gcp\""))
         << r.unresolved[0].message;
     EXPECT_EQ(library::builtin_bundle("plantuml-gcp"), nullptr);
 }
@@ -370,7 +370,7 @@ TEST(BuiltinLibraries, APathParsesNoLibraryItDoesNotUse)
     ASSERT_TRUE(plain.diagnostics.empty());
     EXPECT_FALSE(test::render_with_libraries(plain.model, "v").empty());
     auto c4 = dsl::parse(
-        "use \"c4@^1\"\nmodel {\n  web = c4:browserapp \"Shop\"\n}\nview v {\n  include **\n}\n");
+        "import \"c4\"\nmodel {\n  web = c4:browserapp \"Shop\"\n}\nview v {\n  include **\n}\n");
     ASSERT_TRUE(c4.diagnostics.empty());
     EXPECT_FALSE(test::render_with_libraries(c4.model, "v").empty());
     EXPECT_TRUE(library::builtin_library_parsed("c4"));

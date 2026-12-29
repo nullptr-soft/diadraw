@@ -30,11 +30,15 @@ renderer, so every platform draws it.
   lanes and pools draw as before.
 - **Left out**: an edge connector, which is how a view draws a line across pages rather than a
   model element; named compartments, which are their own change. Relationship ends and ports
-  have their own entries below. Pins, entry and exit points and expansion nodes are free-standing
-  shapes for now, not kinds built on `port`: the port check follows a built-in library's kind to
-  its base only through the library's shapes, which `uml` has none of, so a pin built on `port`
-  would still not be a port. Making them ports, and giving a port the circle and strip outlines
-  the points and nodes need, is the next step.
+  have their own entries below.
+- **Pins and entry and exit points are ports** (December 2026): UML draws them on the edge of the
+  action or the state they belong to, so their kinds are built on `port`. An action with pins then
+  holds nothing and is drawn as itself, and one of them outside an element, or with children, is
+  the error it is for any port. A port whose library kind sets its size is a symbol, so its name goes
+  beside it as an ordinary port's does. draw.io has no such tie, so the importer gives each to the smallest shape
+  whose edge it is drawn on. Expansion nodes and activity parameter nodes are drawn on an edge too
+  and are free-standing shapes for now; so are PlantUML's `<<entryPoint>>` and `<<inputPin>>`,
+  which the importer reads as plain shapes, as it reads PlantUML's states.
 - **By name in the core** (principle 8): the marks, outlines and containers are drawn by the
   kind's notation name, since a manifest cannot say them yet. They are listed with the other
   exceptions.

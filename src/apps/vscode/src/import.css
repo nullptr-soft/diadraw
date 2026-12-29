@@ -1,0 +1,48 @@
+#import-diagram {
+  width: min(530px, calc(100% - 24px));
+}
+#import-diagram header button {
+  margin-left: auto;
+  font-size: 19px;
+}
+.import-formats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr));
+  padding: 16px;
+  gap: 8px;
+}
+.import-formats button {
+  flex-direction: column;
+  align-items: flex-start;
+  white-space: normal;
+  text-align: left;
+  height: auto;
+  padding: 10px;
+  gap: 5px;
+  border: 1px solid var(--edge);
+}
+.import-formats button[aria-pressed='true'] {
+  border-color: var(--vscode-focusBorder);
+  background: var(--vscode-inputOption-activeBackground);
+  color: var(--vscode-inputOption-activeForeground);
+}
+.import-formats span,
+.import-options p {
+  color: var(--muted);
+  font-size: 12px;
+}
+.import-options {
+  padding: 0 16px 10px;
+}
+.import-options input {
+  vertical-align: middle;
+  accent-color: var(--vscode-focusBorder);
+  margin: 0 6px 0 0;
+}
+#import-diagram .choose {
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+}
+#import-diagram .choose:hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground);
+}

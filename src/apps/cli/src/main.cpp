@@ -42,8 +42,8 @@ Commands:
                                    positions unless --geometry drop
                                    (a draw.io page of only a sequence diagram is a scenario
                                    either way);
-                                   --drawio-properties drop leaves out every drawio.* property but
-                                   drawio.id. Style blocks come last
+                                   --drawio-properties drop leaves out every drawio.* property,
+                                   drawio.id too. Style blocks come last
   lib <init|build|pack|add|install|list>
                                    Shape libraries; see diadraw lib --help
   lsp                              Run the language server on stdin and stdout

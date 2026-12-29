@@ -15,11 +15,12 @@ is added.
 - **`*` does not change.** It is the scope's children, and a view with no `include` reads as
   `*`. The second star means the neighbours, not a deeper level, which the reference's
   "Gotchas for Structurizr users" says next to the other differences.
-- **`exclude` removes from whatever the view holds,** the neighbours included, and it is applied
-  before the neighbours' parents are added: a parent the view excludes is not added, and one whose
-  neighbours are all excluded is not either. `exclude **` is `exclude *`, with a warning.
-- **A kind or a tag in `include` or `exclude` that picks nothing is a warning** (principle 4: a
-  line that does nothing says so). A kind nobody has was already one; this covers a known kind
+- **`exclude` removes from whatever the view holds,** the neighbours and their parents included. A
+  parent the view excludes takes its neighbours with it
+  ([since](excluding-a-container-takes-what-is-inside-it.md)), and one whose neighbours are all
+  excluded is not drawn. `exclude **` is `exclude *`, with a warning.
+- **A kind or a tag that picks nothing in `include`, or leaves nothing out in `exclude`, is a
+  warning** (principle 4: a line that does nothing says so). A kind nobody has was already one; this covers a known kind
   that the view does not hold, and a library kind its built-in library lacks.
 - The Structurizr importer keeps writing `include *` and the names, since that is what the
   workspace says.

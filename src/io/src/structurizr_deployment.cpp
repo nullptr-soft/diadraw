@@ -44,7 +44,7 @@ const std::string& Deployment::environment(const std::string& name)
 const std::string& Deployment::alias()
 {
     if (alias_.empty()) {
-        alias_ = b_.use_library("c4", "^1", "c4");
+        alias_ = b_.use_library("c4", "*", "c4");
     }
     return alias_;
 }

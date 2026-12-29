@@ -9,7 +9,7 @@
 // merge without conflicts.
 import { writeBuiltinLibraries } from './builtin_libraries_inc.mjs';
 import { readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -30,7 +30,7 @@ for (const name of readdirSync(sources).sort()) {
       return undefined;
     }
     const rel = relative(dir, file);
-    if (rel.startsWith('..') || rel.startsWith(sep)) {
+    if (rel.split(sep)[0] === '..' || isAbsolute(rel)) {
       return undefined; // stay inside the library
     }
     return readFileSync(file, 'utf8');

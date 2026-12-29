@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <span>
@@ -51,13 +52,24 @@ using Plan = std::optional<std::vector<TextEdit>>;
 /// Merges overlapping or touching deletions; drops ones inside others.
 [[nodiscard]] DD_HIDDEN std::vector<TextEdit> merge_edits(std::vector<TextEdit> edits);
 
+/// How a body holds its items: one statement to a line (a model, a view, a scenario), or a look's
+/// `key value` entries, which may share a line.
+enum class Entries : std::uint8_t { OnePerLine, SideBySide };
+
 /// Inserts a statement as the last item of a `{ … }` body. Multi-line bodies get a new line at
-/// the body's indentation; one-line bodies get the statement before the closing brace.
-[[nodiscard]] DD_HIDDEN TextEdit insert_into_body(
-    std::string_view src, Span body, const std::string& statement);
+/// the body's indentation. An empty one-line body gets the statement before the closing brace,
+/// and so does a one-line look; any other one-line body becomes a multi-line one.
+[[nodiscard]] DD_HIDDEN std::vector<TextEdit> insert_into_body(std::string_view src, Span body,
+    const std::string& statement, Entries entries = Entries::OnePerLine);
+
+/// Moves `more` to the end of `to`.
+DD_HIDDEN inline void append(std::vector<TextEdit>& to, std::vector<TextEdit> more)
+{
+    to.insert(to.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
+}
 
 /// Where top-level model statements go: the first model block, created when there is none.
-[[nodiscard]] DD_HIDDEN TextEdit insert_top_level(
+[[nodiscard]] DD_HIDDEN std::vector<TextEdit> insert_top_level(
     std::string_view src, const ParseResult& parsed, const std::string& statement);
 
 /// The `style` blocks that name one of these elements or relationships by id (not a kind in use,
@@ -173,6 +185,12 @@ DD_HIDDEN void clause_edits(std::string_view src, const std::vector<ClauseSource
 [[nodiscard]] DD_HIDDEN Plan plan_set_theme(
     std::string_view src, const ParseResult& parsed, const op::SetTheme& o);
 
+/// `include` and `exclude` set to these lists: the selectors that go are taken out where they
+/// stand and new ones go on after the last kept one, so that the other statements, their comments
+/// and how the names are spelled stay.
+[[nodiscard]] DD_HIDDEN Plan plan_set_selectors(
+    std::string_view src, const ParseResult& parsed, const op::SetSelectors& o);
+
 [[nodiscard]] DD_HIDDEN Plan plan_set_notation(
     std::string_view src, const ParseResult& parsed, const op::SetNotation& o);
 
@@ -210,6 +228,13 @@ enum class RouteEnds {
     const std::vector<std::string>& path, const std::vector<std::string>& scope);
 
 /// Whether a reference written in `src` (not anchored at the top level) has a part spelled
+
+/// The view and the index of the arrow whose written span holds `at`, if one does.
+struct ArrowAt {
+    const View* view = nullptr;
+    std::size_t index = 0;
+};
+[[nodiscard]] DD_HIDDEN std::optional<ArrowAt> arrow_at(const ParseResult& parsed, const Span& at);
 /// `local`, which an element of that name could hide.
 [[nodiscard]] DD_HIDDEN bool writes_word(
     std::string_view src, const SourceMap& map, std::string_view local);

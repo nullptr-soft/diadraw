@@ -25,9 +25,9 @@ namespace dd::host {
 struct Analysis {
     dsl::ParseResult parse;
     library::Resolution libraries;
-    /// What the libraries could not supply: unresolved `use`s, unknown library kinds, shapes and
-    /// themes. Messages only, without a file or a severity (they are all warnings). A built-in
-    /// library's unknown kind is not here: `parse` reports it, where it is written.
+    /// What the libraries could not supply: unresolved library imports, unknown library kinds,
+    /// shapes and themes. Messages only, without a file or a severity (they are all warnings). A
+    /// built-in library's unknown kind is not here: `parse` reports it, where it is written.
     std::vector<std::string> library_warnings;
     /// Diagnostics of severity error in `parse`.
     int errors = 0;
@@ -137,9 +137,9 @@ struct ExportError {
 /// The libraries `model` uses, resolved offline for `file` as `analyze` resolves a source's.
 [[nodiscard]] library::Resolution resolve_for_model(const Model& model, const std::string& file);
 
-/// What `libraries` could not supply for `model`: unresolved `use`s, unknown library kinds, shapes
-/// and themes. With `with_errors`, for a model without its source (loaded from JSON), it also
-/// lists the mistakes a source reports as errors; `analyze` passes false, having made them
+/// What `libraries` could not supply for `model`: unresolved library imports, unknown library
+/// kinds, shapes and themes. With `with_errors`, for a model without its source (loaded from JSON),
+/// it also lists the mistakes a source reports as errors; `analyze` passes false, having made them
 /// diagnostics.
 [[nodiscard]] std::vector<std::string> library_warnings(
     const Model& model, const library::Resolution& libraries, bool with_errors = true);
@@ -156,8 +156,7 @@ struct ExportError {
 /// network); with `file` empty, includes are not read at all and the importer reports them.
 /// draw.io stencils draw with the artwork of the drawio-* libraries.
 /// `keep_geometry` keeps the positions of formats that have them; `keep_drawio_properties` off
-/// leaves out the `drawio.*` properties other than `drawio.id`
-/// (io::DrawioOptions::keep_properties).
+/// leaves out the `drawio.*` properties (io::DrawioOptions::keep_properties).
 [[nodiscard]] Result<io::ImportResult> import_text(std::string_view data, io::Format format,
     const std::string& file, bool keep_geometry, bool keep_drawio_properties = true);
 

@@ -35,7 +35,7 @@ view Overview {
 
 view Components of api {
   include *
-  layout layered direction right
+  layout direction right
 }
 
 style shop { fill "#eef4fe" stroke "#96b3dd" fontColor "#183862" }

@@ -13,6 +13,7 @@
 #include <numbers>
 #include <sstream>
 
+#include "diadraw/base/color.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/io/xml.hpp"
 
@@ -70,19 +71,6 @@ namespace {
         if (c == "currentcolor") {
             return current;
         }
-        auto hex
-            = [&](std::size_t i, std::size_t n) { return std::stoi(c.substr(i, n), nullptr, 16); };
-        try {
-            if (c[0] == '#' && c.size() == 4) {
-                return Rgb { hex(1, 1) * 17 / 255.0, hex(2, 1) * 17 / 255.0,
-                    hex(3, 1) * 17 / 255.0 };
-            }
-            if (c[0] == '#' && c.size() >= 7) {
-                return Rgb { hex(1, 2) / 255.0, hex(3, 2) / 255.0, hex(5, 2) / 255.0 };
-            }
-        } catch (...) {
-            return Rgb { };
-        }
         if (c.rfind("rgb", 0) == 0) {
             auto open = c.find('('), close = c.find(')');
             std::vector<double> parts;
@@ -102,17 +90,11 @@ namespace {
                 return Rgb { parts[0] / 255, parts[1] / 255, parts[2] / 255 };
             }
         }
-        static const std::map<std::string, Rgb, std::less<>> kNamed { { "black", { 0, 0, 0 } },
-            { "white", { 1, 1, 1 } }, { "red", { 1, 0, 0 } }, { "green", { 0, 128 / 255.0, 0 } },
-            { "blue", { 0, 0, 1 } }, { "gray", { 128 / 255.0, 128 / 255.0, 128 / 255.0 } },
-            { "grey", { 128 / 255.0, 128 / 255.0, 128 / 255.0 } }, { "yellow", { 1, 1, 0 } },
-            { "orange", { 1, 165 / 255.0, 0 } }, { "purple", { 128 / 255.0, 0, 128 / 255.0 } },
-            { "silver", { 192 / 255.0, 192 / 255.0, 192 / 255.0 } },
-            { "lightgray", { 211 / 255.0, 211 / 255.0, 211 / 255.0 } },
-            { "darkgray", { 169 / 255.0, 169 / 255.0, 169 / 255.0 } },
-            { "navy", { 0, 0, 128 / 255.0 } } };
-        if (auto it = kNamed.find(c); it != kNamed.end()) {
-            return it->second;
+        // Hex and the web's named colours; anything else unreadable draws black.
+        if (auto rgb = color_rgb(c)) {
+            auto channel
+                = [&](int shift) { return static_cast<double>((*rgb >> shift) & 0xFFU) / 255; };
+            return Rgb { channel(16), channel(8), channel(0) };
         }
         return Rgb { };
     }

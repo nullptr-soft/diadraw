@@ -47,7 +47,7 @@ namespace {
         return r.set;
     }
 
-    const char* const kDoc = R"(use "acme@^1"
+    const char* const kDoc = R"(import "acme@^1"
 
 model {
   api = acme:service "Orders API"
@@ -86,6 +86,50 @@ TEST(LibraryKinds, ManifestsAreChecked)
         (std::vector<std::string> {
             "E kinds.db.shape: Shape \"c4.database\" is not a shape or composite of this "
             "library; a dependency's is written c4:database" }));
+}
+
+TEST(LibraryKinds, ALibraryDoesNotHideTheKindsText)
+{
+    auto m = Json::parse(
+        R"({"name":"k","version":"1.0.0","license":"MIT","kinds":{"a":{"kind":"component","label":"A","style":{"kindText":"0"}}},"relationships":{"wire":{"style":{"kindText":"0"}}},"themes":{"t":{"rules":[{"style":{"kindText":"0"}}]}}})");
+    const auto lines = issue_lines(validate_manifest(*m));
+    const std::string message
+        = "A library does not hide the kind's text: kindText is the document's, in its style "
+          "blocks";
+    EXPECT_NE(std::ranges::find(lines,
+                  "W kinds.a.style.kindText: " + message
+                      + "; a kind says whether it draws its label with kindLabel"),
+        lines.end())
+        << testing::PrintToString(lines);
+    EXPECT_NE(
+        std::ranges::find(lines, "W relationships.wire.style.kindText: " + message), lines.end())
+        << testing::PrintToString(lines);
+    EXPECT_NE(
+        std::ranges::find(lines, "W themes.t.rules.0.style.kindText: " + message), lines.end())
+        << testing::PrintToString(lines);
+}
+
+TEST(LibraryKinds, ALibraryDoesNotPlaceLabels)
+{
+    auto m = Json::parse(
+        R"({"name":"k","version":"1.0.0","license":"MIT","kinds":{"plug":{"base":"port","style":{"labelAt":"inside"}}},"relationships":{"wire":{"style":{"labelAt":"end","align":"left"},"facts":{"hot":{"type":"bool"}},"factStyles":{"hot":{"align":"left"}}}}})");
+    const auto lines = issue_lines(validate_manifest(*m));
+    const std::string message = "A library does not place labels: where a line's label or a "
+                                "port's name goes is the document's labelAt, in its style blocks "
+                                "or its kinds of port";
+    EXPECT_NE(std::ranges::find(lines, "W kinds.plug.style.labelAt: " + message), lines.end())
+        << testing::PrintToString(lines);
+    EXPECT_NE(
+        std::ranges::find(lines, "W relationships.wire.style.labelAt: " + message), lines.end())
+        << testing::PrintToString(lines);
+    for (const std::string at : { "style.align: ", "factStyles.hot.align: " }) {
+        EXPECT_NE(std::ranges::find(lines,
+                      "W relationships.wire." + at
+                          + "A library does not place labels: where a line's label or a port's "
+                            "name goes is the document's align, in its style blocks"),
+            lines.end())
+            << testing::PrintToString(lines);
+    }
 }
 
 TEST(LibraryKinds, DrawingsAndTheKindsTheyAreBuiltOnAreChecked)
@@ -207,7 +251,7 @@ TEST(LibraryKinds, ShapesThatNameAKindAreKindsOnceEach)
     // The completions take that list (as the host's pickers do).
     std::vector<std::string> completed;
     lsp::LibraryContext context { set, { } };
-    const std::string text = "use \"lib@^1\"\nmodel {\n  a = lib:";
+    const std::string text = "import \"lib@^1\"\nmodel {\n  a = lib:";
     auto r = dsl::parse(text);
     for (const auto& c : lsp::completions(text, text.size(), r, &context)) {
         completed.push_back(c.label);
@@ -229,7 +273,8 @@ TEST(LibraryKinds, ParseAsQualifiedKindsAndRoundTrip)
 
     auto missing = dsl::parse("model {\n  a = acme:service\n  b = acme.\n}\n");
     ASSERT_GE(missing.diagnostics.size(), 2u);
-    EXPECT_EQ(missing.diagnostics[0].message, "No library is used as \"acme\"; add `use` for it");
+    EXPECT_EQ(missing.diagnostics[0].message,
+        "No library is imported as \"acme\"; write import \"…\" as acme");
     EXPECT_EQ(missing.diagnostics.back().severity, dsl::Severity::Error); // `acme.` is incomplete
 }
 
@@ -240,13 +285,13 @@ TEST(LibraryKinds, UnknownKindsOfAUsedLibraryAreReported)
     ASSERT_EQ(unknown.size(), 1u);
     EXPECT_EQ(unknown[0].element, "odd");
     EXPECT_EQ(unknown[0].message(), "No kind \"acme:nope\" in its library");
-    // A library the set does not have is reported through its `use`, not per element.
+    // A library the set does not have is reported through its `import`, not per element.
     EXPECT_TRUE(LibraryCheck(r.model, LibrarySet { }).unknown_references().empty());
 }
 
 TEST(LibraryKinds, AStyleRuleForALibraryOnDiskIsCheckedAgainstIt)
 {
-    auto r = dsl::parse("use \"acme@^1\"\nkind mine = acme:flow {}\nstyle acme:flow { stroke "
+    auto r = dsl::parse("import \"acme@^1\"\nkind mine = acme:flow {}\nstyle acme:flow { stroke "
                         "\"#f00\" }\nstyle mine { stroke \"#f00\" }\n"
                         "style relationship acme:flw { stroke \"#f00\" }\nstyle relationship "
                         "acme:service { stroke \"#f00\" }\n"
@@ -274,8 +319,8 @@ TEST(LibraryKinds, AStyleRuleForALibraryOnDiskIsCheckedAgainstIt)
     auto u = LibraryCheck(r.model, acme_set()).unknown_references();
     ASSERT_EQ(u.size(), 4u);
     EXPECT_TRUE(u[0].error && u[1].error && !u[2].error && !u[3].error);
-    auto ghost = dsl::parse(
-        "use \"acme@^1\"\nkind ghost = acme:nope {}\nstyle relationship ghost { dashed true }\n");
+    auto ghost = dsl::parse("import \"acme@^1\"\nkind ghost = acme:nope {}\nstyle relationship "
+                            "ghost { dashed true }\n");
     std::vector<std::string> once;
     for (const auto& g : LibraryCheck(ghost.model, acme_set()).unknown_references()) {
         once.push_back(g.owner() + ": " + g.message());
@@ -323,7 +368,7 @@ TEST(LibraryKinds, TheEditorCreatesThemAndRendersThem)
 {
     auto bundle = acme();
     editor::Session session(
-        "use \"acme@^1\"\nmodel {\n}\n", [bundle](const Model& model) -> LibraryArt {
+        "import \"acme@^1\"\nmodel {\n}\n", [bundle](const Model& model) -> LibraryArt {
             return resolve_uses(model.libraries.value_or(std::vector<LibraryUse> { }),
                 { memory_source({ bundle }) })
                 .set.renderer();
@@ -360,17 +405,17 @@ TEST(LibraryKinds, CompleteAfterEqualsAndAlias)
         }
         return out;
     };
-    auto after_equals = labels("use \"acme@^1\"\nmodel {\n  a = ");
+    auto after_equals = labels("import \"acme@^1\"\nmodel {\n  a = ");
     EXPECT_NE(
         std::find(after_equals.begin(), after_equals.end(), "container:kind"), after_equals.end());
     EXPECT_NE(std::find(after_equals.begin(), after_equals.end(), "acme:service:kind"),
         after_equals.end());
-    EXPECT_EQ(labels("use \"acme@^1\"\nmodel {\n  a = acme:"),
+    EXPECT_EQ(labels("import \"acme@^1\"\nmodel {\n  a = acme:"),
         // Its shapes that name a kind are kinds too.
         (std::vector<std::string> { "acme:gear:kind", "acme:box:kind", "acme:service:kind",
             "acme:queue:kind", "acme:plain:kind" }));
     // Kinds are not shapes.
-    auto shapes = labels("use \"acme@^1\"\nmodel {\n  a = component shape acme:");
+    auto shapes = labels("import \"acme@^1\"\nmodel {\n  a = component shape acme:");
     EXPECT_EQ(std::count(shapes.begin(), shapes.end(), "acme:service:value"), 0);
 }
 
