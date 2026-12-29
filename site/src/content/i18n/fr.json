@@ -7,6 +7,7 @@
   "diadraw.openStep": "Ouvrir cette étape dans DiaDraw",
   "diadraw.viewAlt": "Vue {{view}} du fichier {{name}}.draw",
   "diadraw.openDiagram": "Ouvrir ce diagramme dans DiaDraw",
+  "diadraw.exampleAlt": "Le diagramme dessiné à partir du texte ci-dessus",
   "diadraw.copyPage": "Copier la page",
   "diadraw.copyPageTitle": "Copier cette page en Markdown, pour la coller dans un assistant IA",
   "diadraw.copied": "Copié",

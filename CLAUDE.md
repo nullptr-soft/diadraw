@@ -63,6 +63,22 @@ bindings under `bindings/`):
   fixes were not trivial. Only then is the pull request ready for the owner's review.
 - The pull request description lists the review rounds and what was fixed.
 
+## Reviewing TypeScript and JavaScript changes
+
+Every change to TypeScript or JavaScript code (the web app, which is also the desktop app's front
+end, the VS Code extension, the Confluence app, the end-to-end runner, the packages under `src/`,
+the Node.js binding, the website and the scripts) gets an independent review, by the same rule as
+C++:
+
+- When the change is done, a fresh `ts-reviewer` agent runs
+  [`/ts-review`](.claude/commands/ts-review.md) on it. The agent that wrote the change never
+  reviews it. The targets are those of `/cpp-review`.
+- The author fixes every blocker and warning, or says in the pull request why one does not apply,
+  and asks for another round when the fixes were not trivial. Only then is the pull request ready
+  for the owner's review.
+- The pull request description lists the TypeScript review rounds and what was fixed, beside the
+  C++ and DSL ones. A change that touches several of these gets each review.
+
 ## Reviewing changes to the DSL
 
 The language is designed by the principles in [docs/dsl-principles.md](docs/dsl-principles.md).

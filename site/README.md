@@ -21,6 +21,8 @@ npm run build --prefix site   # site/dist
 | `src/tutorial/`               | The tutorial's documents, one per step. The page shows each with an Open in DiaDraw link that carries it in the app's share format (`src/share.ts`).                                                                                                                                                                      |
 | `scripts/render-tutorial.mjs` | Checks the tutorial's documents with the core (any diagnostic fails) and renders their views to `public/tutorial/`, where the tutorial shows them. Needs `src/wasm` built; the Pages build runs it.                                                                                                                       |
 | `scripts/check-examples.mjs`  | Checks the examples in the skill's files with the core: every `diadraw` block must parse with no diagnostic and draw. Needs `src/wasm` built; the Pages build runs it.                                                                                                                                                    |
+| `scripts/example-blocks.mjs`  | Draws a ` ```diadraw example ` block's diagram under its text, with a link that opens the text in the app (see [Examples](#examples)), and checks after a build that every such figure is whole.                                                                                                                          |
+| `src/styles/diagrams.css`     | How a diagram the build drew stands in a page: on white in both themes.                                                                                                                                                                                                                                                   |
 | `scripts/markdown-copies.mjs` | Runs after every build, for AI agents: writes a Markdown copy of each page (`<page>/index.md`), `llms.txt` and `llms-full.txt` from the built HTML. `src/localizedMetadata.ts` links each page to its copy.                                                                                                               |
 | `scripts/readability.mjs`     | Measures the built English pages against the limits under [Readability](#readability): `npm run readability --prefix site`. It reports and never fails.                                                                                                                                                                   |
 | `scripts/*.test.mjs`          | The scripts' tests, on Node's test runner: `npm test --prefix site`. The Pages build runs them.                                                                                                                                                                                                                           |
@@ -29,6 +31,28 @@ npm run build --prefix site   # site/dist
 
 DiaDraw code blocks (`diadraw` or `draw`) are highlighted with the VS Code extension's grammar,
 `src/apps/vscode/syntaxes/diadraw.tmLanguage.json`.
+
+## Examples
+
+A block of DiaDraw text is written in one of three ways:
+
+| The block opens with                                       | The page shows                                                                     | Use it for                                   |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------- | -------------------------------------------- |
+| ` ```diadraw ` (in `docs/`, also a block with no language) | The text                                                                           | A fragment, or text that is wrong on purpose |
+| ` ```diadraw example `                                     | The text, under it the diagram it draws, and a link that opens the text in the app | A whole document whose picture teaches       |
+| ` ```diadraw render `                                      | The diagram alone                                                                  | A picture whose text does not matter         |
+
+`view=name` after `example` or `render` picks the view to draw; without it the first view is
+drawn. An example must be a whole document that the core reads with no diagnostic, error or
+warning: the build stops with the page and the line otherwise.
+
+- The diagram is drawn when the site is built, so an example needs `src/markdown` built
+  (`npx turbo run build --filter=@diadraw/markdown`). Without it the block shows as code.
+- In a page under `docs/`, mark the English block; a translation shows the diagram once it is
+  brought up to date. In an authored MDX page, mark the block in all five languages.
+- A page's Markdown copy keeps the example's text and leaves the diagram and the link out.
+- Why it works this way is in
+  [An example on the website shows its text and its diagram](../docs/decisions/an-example-on-the-website-shows-its-text-and-its-diagram.md).
 
 ## What AI agents read
 

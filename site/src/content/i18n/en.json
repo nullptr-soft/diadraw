@@ -7,6 +7,7 @@
   "diadraw.openStep": "Open this step in DiaDraw",
   "diadraw.viewAlt": "The {{view}} view of {{name}}.draw",
   "diadraw.openDiagram": "Open this diagram in DiaDraw",
+  "diadraw.exampleAlt": "The diagram drawn from the text above",
   "diadraw.copyPage": "Copy page",
   "diadraw.copyPageTitle": "Copy this page as Markdown, to paste into an AI assistant",
   "diadraw.copied": "Copied",

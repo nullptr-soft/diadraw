@@ -74,10 +74,9 @@ share link holding its document, after clearing the window's storage.
   path with `--native-driver`. The CI job fetches the matching one with
   [msedgedriver-tool](https://github.com/chippers/msedgedriver-tool). On 2026-12-26 all 44
   scenarios pass (WebView2 on Windows 11, a 1536 × 864 screen at 125 %).
-- The scenarios expect the properties panel open, which the app does at load when its window is at
-  least 1400 CSS pixels wide. The adapter asks for 1600 × 1000, and maximizes the window where the
-  system keeps it narrower (a laptop's screen); on a screen under 1400 CSS pixels wide it warns, and
-  the panels' scenarios fail. The CI job widens the Windows runner's screen first.
+- The app starts with the properties panel open only in a window at least 1400 CSS pixels wide, and
+  the scenarios expect it open. The in-process runs open and pin it before each script, so they
+  pass in a narrower window too, such as on a small screen.
 - **macOS** has no WebDriver for WKWebView. The web app's runs cover the code there, Safari (the
   same WebKit) covers the engine, and the desktop app's own parts are checked by hand.
 

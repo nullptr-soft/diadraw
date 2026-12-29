@@ -24,8 +24,10 @@ import { unified } from 'unified';
 const COPY = 'index.md';
 /** What a Markdown copy leaves out, with comments: scripts, styles, icons, buttons, the footer. */
 // .page-actions holds Copy page and View as Markdown (src/components/PageTitle.astro).
+// An example's diagram and its link into the app go too: the copy keeps the example's text, which
+// says the same (scripts/example-blocks.mjs).
 const DROPPED =
-  'script, style, link, svg, button, footer, .sl-anchor-link, .sr-only, .page-actions';
+  'script, style, link, svg, button, footer, .sl-anchor-link, .sr-only, .page-actions, figure.dd-example';
 
 const parser = unified().use(rehypeParse);
 const writer = unified()

@@ -968,6 +968,20 @@ class WebScriptShell implements ScriptShell {
     this.#click(this.#control(actionId('properties-panel')));
   }
 
+  /**
+   * Shows the properties panel and pins it, as the app starts in a wide window: the scripts expect
+   * it, however wide the window they run in is.
+   */
+  pinPropertiesPanel(): void {
+    if (!this.propertiesPanelShown()) {
+      this.togglePropertiesPanel();
+    }
+    const pin = document.querySelector<HTMLElement>('header .menu [data-action="pin"]');
+    if (pin?.getAttribute('aria-checked') !== 'true') {
+      this.#click(pin ?? undefined);
+    }
+  }
+
   textPaneShown(): boolean {
     return shows(this.#textPane);
   }
@@ -1044,6 +1058,8 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
   const run = dd.createScriptRun(shell);
   let typing = false;
   try {
+    shell.pinPropertiesPanel();
+    await settle();
     for (const line of script.split('\n')) {
       const command = line.trim().split(/\s+/)[0] ?? '';
       // `enter` types into a field without committing it, and the native shells never commit it.

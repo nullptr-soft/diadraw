@@ -16,6 +16,7 @@ export const collections = {
         'diadraw.open': z.string(),
         'diadraw.openStep': z.string(),
         'diadraw.openDiagram': z.string(),
+        'diadraw.exampleAlt': z.string(),
         'diadraw.viewAlt': z.string(),
         'diadraw.copyPage': z.string(),
         'diadraw.copyPageTitle': z.string(),

@@ -143,6 +143,7 @@ have since been removed, and the C++ core carries the same decisions (see
 ## Apps
 
 - [An element fact is picked from the elements](an-element-fact-is-picked-from-the-elements.md)
+- [An example on the website shows its text and its diagram](an-example-on-the-website-shows-its-text-and-its-diagram.md)
 - [AWS editor controls](aws-editor-controls.md)
 - [C4 editor controls](c4-editor-controls.md)
 - [draw.io editor for Confluence](drawio-editor-for-confluence.md)

@@ -108,11 +108,6 @@ jobs:
       - run: npm run build:e2e -w @diadraw/desktop
       - if: runner.os == 'Linux'
         run: xvfb-run -a npm run e2e -- --platform tauri-in-process
-      # The runner's own screen is narrower than the 1400 CSS pixels at which the app starts with the
-      # properties panel open, as the scenarios expect.
-      - if: runner.os == 'Windows'
-        shell: powershell
-        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - if: runner.os == 'Windows'
         run: npm run e2e -- --platform tauri-in-process --native-driver "$PWD/msedgedriver.exe"
       - if: failure()

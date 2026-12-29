@@ -10,6 +10,7 @@ import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 import { PUBLIC_REPOSITORY } from '../tools/pages/redirect.mjs';
 import csp from './scripts/csp.mjs';
+import exampleBlocks, { checkExamples, exampleLabels } from './scripts/example-blocks.mjs';
 import markdownCopies from './scripts/markdown-copies.mjs';
 
 const grammar = JSON.parse(
@@ -34,8 +35,26 @@ const mdastPlugins = [];
 if (existsSync(diadrawPlugin)) {
   const { default: satteriDiadraw } = await import(diadrawPlugin.href);
   mdastPlugins.push(satteriDiadraw({ blocks: 'marked' }));
+  // ```diadraw example blocks keep their text and get the diagram and an Open in DiaDraw link
+  // under it (scripts/example-blocks.mjs).
+  const { renderBlock, hashText } = await import(
+    new URL('../src/markdown/dist/index.js', import.meta.url).href
+  );
+  const { loadDiaDraw } = await import(new URL('../src/wasm/dist/index.js', import.meta.url).href);
+  mdastPlugins.push(
+    exampleBlocks({
+      load: loadDiaDraw,
+      renderBlock,
+      hashText,
+      base: process.env.SITE_BASE || '/',
+      labels: exampleLabels(new URL('./src/content/i18n/', import.meta.url)),
+      root: fileURLToPath(new URL('..', import.meta.url)),
+    }),
+  );
 } else {
-  console.warn('site: @diadraw/markdown is not built; ```diadraw render blocks show as code.');
+  console.warn(
+    'site: @diadraw/markdown is not built; ```diadraw render and example blocks show as code.',
+  );
 }
 
 // English at the root, every other language under its code.
@@ -60,6 +79,7 @@ export default defineConfig({
       routeMiddleware: './src/localizedMetadata.ts',
       logo: { src: './src/assets/logo.svg', alt: '' },
       favicon: '/favicon.svg',
+      customCss: ['./src/styles/diagrams.css'],
       // The title with the version; Give feedback in the header, beside the GitHub link; Copy page
       // and View as Markdown under each page's title.
       components: {
@@ -203,6 +223,8 @@ export default defineConfig({
         },
       ],
     }),
+    // Every example's figure is a picture and then its caption (scripts/example-blocks.mjs).
+    checkExamples(),
     // What AI agents read: a Markdown copy of every page, llms.txt and llms-full.txt
     // (scripts/markdown-copies.mjs). The sidebar's links outside any group need section names.
     markdownCopies({

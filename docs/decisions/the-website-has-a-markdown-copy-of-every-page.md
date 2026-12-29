@@ -21,5 +21,6 @@
   `llms.txt` with nothing else to edit. Only the introduction (`site/src/llms.md`) is written by
   hand; the build stops when a link in it names a page that is gone.
 - **A diagram drawn from a ` ```diadraw render ` block is only named in the copy** ("Diagram:
-  checkout"), because the drawn block no longer holds its text. Showing the text beside every
-  drawn diagram, on the page and so in the copy, would lift this.
+  checkout"), because the drawn block no longer holds its text. A block marked `example` shows
+  its text with its diagram, and its copy keeps the text
+  ([An example on the website shows its text and its diagram](an-example-on-the-website-shows-its-text-and-its-diagram.md)).

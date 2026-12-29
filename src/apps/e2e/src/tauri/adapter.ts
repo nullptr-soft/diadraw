@@ -169,18 +169,9 @@ export class TauriAdapter implements Adapter {
     this.#webdriver = webdriver;
     // Wide enough for the toolbar, the text pane, the canvas and the properties panel side by side.
     await webdriver.windowRect(1600, 1000).catch(() => undefined);
-    // A system keeps a window inside the screen: on a laptop's (1536 × 864 CSS pixels at 125 %)
-    // WebView2 leaves it at 1280 wide, below the 1400 at which the app starts with the properties
-    // panel open, as the scenarios expect. Then the whole screen is the widest it gets.
+    // A system keeps a window inside the screen: then the whole screen is the widest it gets.
     if (await webdriver.execute<boolean>('return innerWidth < 1400')) {
       await webdriver.maximize().catch(() => undefined);
-      const width = await webdriver.execute<number>('return innerWidth');
-      if (width < 1400) {
-        console.warn(
-          `The app's window is ${width} CSS pixels wide, under the 1400 at which it starts with ` +
-            'the properties panel open: scenarios that use the panel will fail. Use a wider screen.',
-        );
-      }
     }
     await until('the app to load', 30_000, () =>
       webdriver.execute<boolean>("return document.readyState === 'complete'"),

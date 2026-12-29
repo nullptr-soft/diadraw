@@ -22,7 +22,7 @@ relationship, or an associative entity) selected, **Attribute** in the Add panel
 inside it. The new attribute is selected, and adding another puts it beside the first, so
 clicking Attribute again and again fills in an entity's rows one after another:
 
-```
+```diadraw example
 import "er"
 
 model {
