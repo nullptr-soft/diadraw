@@ -18,7 +18,8 @@ The build runs [cmake-js](https://github.com/cmake-js/cmake-js) on the repositor
 checkout (or `$DIADRAW_BUILD_DIR/node`), and copies `diadraw.node` into `dist/`. `--debug` builds
 the Debug configuration; `--CDNAME=value` passes `-DNAME=value` to CMake. The addon uses Node-API
 version 8, so one build runs on every Node from 20 on, and in worker threads. It is tested on
-Linux, macOS and Windows with Node 20 and 22 (the `node` job in `.github/workflows/cpp.yml`).
+Linux, macOS and Windows with Node 20 and 22 once a week and on demand
+(`.github/workflows/node.yml`).
 
 ## Calls
 

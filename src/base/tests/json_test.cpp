@@ -160,6 +160,10 @@ TEST(ModelJSON, NamesTheProblemInMalformedInput)
     auto op = operation_from_json(*Json::parse(R"({"type":"explode"})"));
     ASSERT_FALSE(op.ok());
     EXPECT_TRUE(dd::test::contains(op.error().message, "unknown type"));
+
+    op = operation_from_json(*Json::parse(R"({"type":"setAutonumber","view":"v"})"));
+    ASSERT_FALSE(op.ok());
+    EXPECT_TRUE(dd::test::contains(op.error().message, "needs \"autonumber\""));
 }
 
 TEST(ModelJSON, RefusesAViewWithStepsAndNamesAScenarioByItsLastPart)
@@ -200,6 +204,11 @@ TEST(ModelJSON, EveryOperationSurvivesARoundTrip)
         op::SetLayout { "v", { "layered", Direction::Up, { } } },
         op::SetSelectors { "v", { "**", "a", "kind:db tag:x" }, { "tag:y" } },
         op::SetSelectors { "v", { }, { } },
+        op::SetViewOf { "v", "a", std::nullopt },
+        op::SetViewOf { "v", std::nullopt, "login" },
+        op::SetViewOf { "v", std::nullopt, std::nullopt },
+        op::SetAutonumber { "v", true },
+        op::SetAutonumber { "v", false },
         op::AddHint { "v", OrderHint { { "a" } }, 2 },
         op::AddHint { "v", OrderHint { { "a" } }, { } },
         op::RemoveHint { "v", 0 },

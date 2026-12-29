@@ -89,4 +89,8 @@ PowerShell).
 
 The full reference is [docs/dsl/](../../docs/dsl/README.md) and the
 [user guide](../../docs/guide/README.md); the skill points the agent there when it needs more.
-Every snippet in the skill checks clean and renders; if you change the DSL, keep them in step.
+Every example in the skill checks clean and renders, and the website's build makes sure of it
+(`site/scripts/check-examples.mjs`): a `diadraw` block there is a whole document, and a syntax
+template goes in a `text` block. If you change the DSL, keep them in step. The website publishes
+the three files of the skill as its pages for agents, at
+<https://nullptr-soft.github.io/diadraw/agents/>.

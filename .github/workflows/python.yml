@@ -1,25 +1,11 @@
 name: Python
 
+# The Python package: tests, wheels and the source distribution.
+# Not on each push or pull request: once a week, and by hand (Actions, "Run workflow", or
+# `gh workflow run python.yml --ref <branch>`) for a change that touches the bindings or the core's API.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'CMakeLists.txt'
-      - 'VERSION'
-      - 'pyproject.toml'
-      - 'src/**'
-      - 'bindings/python/**'
-      - 'cmake/**'
-      - '.github/workflows/python.yml'
-  pull_request:
-    paths:
-      - 'CMakeLists.txt'
-      - 'VERSION'
-      - 'pyproject.toml'
-      - 'src/**'
-      - 'bindings/python/**'
-      - 'cmake/**'
-      - '.github/workflows/python.yml'
+  schedule:
+    - cron: '17 4 * * 1'
   workflow_dispatch:
 
 concurrency:
@@ -27,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Every change: build the package and run its tests on each platform, oldest and newest Python.
+  # Build the package and run its tests on each platform, oldest and newest Python.
   test:
     name: ${{ matrix.os }}, Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
@@ -64,7 +50,6 @@ jobs:
 
   sdist:
     name: Source distribution
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4

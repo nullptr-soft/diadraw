@@ -31,6 +31,10 @@ The kind in `-[…]->` says what the line means and brings its notation: the uml
 In the model `-->` is an error: write `->>` for an asynchronous flow or `->` for a plain arrow.
 Inside a scenario `-->` is a reply (see [Scenarios](../dsl/views-and-scenarios.md#scenarios)).
 
+In Properties, a selected line's **Arrow** field makes it go **One way** or **Both ways**. It writes
+the arrow in the text, and the rest of the line stays (see
+[Relationship properties](element-properties.md#relationships)).
+
 After the target come an optional label and any of `classifier`, `tag`, `style` and `prop`, as
 on elements. The label and the classifiers are what the diagram shows on the line.
 

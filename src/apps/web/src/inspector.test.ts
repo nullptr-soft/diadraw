@@ -214,6 +214,34 @@ describe('<dd-inspector>', () => {
     expect((updates[0] as { relationship: Relationship }).relationship.label).toBe('reads');
   });
 
+  it("makes a line go both ways, and says when its style hides the source's arrowhead", async () => {
+    const { el, updates } = await inspector();
+    el.relationship = writes;
+    await el.updateComplete;
+    const arrow = field(el, 'arrow', 'relationship') as HTMLSelectElement;
+    expect(arrow.id).toBe('relationship.arrow');
+    expect([...arrow.options].map((o) => o.textContent)).toEqual(['One way', 'Both ways']);
+    expect(arrow.value).toBe('->');
+    arrow.value = '<->';
+    commit(arrow);
+    expect(updates).toEqual([
+      { relationship: { ...writes, bidirectional: true }, name: undefined },
+    ]);
+    const note = () => el.querySelector('.panel-section .marker-warning');
+    el.relationship = { ...writes, bidirectional: true };
+    await el.updateComplete;
+    expect(arrow.value).toBe('<->');
+    expect(note()).toBeNull();
+    el.relationship = { ...writes, bidirectional: true, style: { startArrow: 'none' } };
+    await el.updateComplete;
+    expect(note()!.textContent).toContain('hides the arrowhead');
+    note()!.querySelector('button')!.click();
+    expect((updates.at(-1) as { relationship: Relationship }).relationship).toEqual({
+      ...writes,
+      bidirectional: true,
+    });
+  });
+
   it('hides a relationship when nothing is shown instead', async () => {
     const { el } = await inspector();
     el.relationship = writes;

@@ -2,7 +2,50 @@
 
 A view draws some of the elements in the file: those its `include` line picks, without those its
 `exclude` line takes out ([the reference](../dsl/views-and-scenarios.md#views-and-selectors)). The
-canvas writes both lines for you when you add a shape to a view or remove one from it.
+properties panel writes both lines, and so does the canvas when you add a shape to a view or remove
+one from it.
+
+## Choosing what it shows
+
+Click an empty part of the canvas. The properties panel starts with **View**, about the view you are
+looking at:
+
+- **View of** is what the view is about: the whole diagram, one element with something inside it, or a
+  scenario. It writes the name after `of`: `view checkout of shop`.
+- **Shows** picks from that: **Everything** (**What is inside** for a view of an element, **Every
+  participant** for a scenario), or **Only these**. A view of an element can also show it **With its
+  neighbours**: `include **`, which draws the element's frame and what its lines lead to.
+- **List** is there for **Only these**. Type a name, a kind or a tag and press Enter, or pick one of
+  the suggestions: `shop.web`, `container`, `tag "old"`, `container tag "old"`. Several at once have
+  commas between them. A name that nothing has is refused, and stays in the field for you to correct.
+  The × on an entry takes it off, and so does Backspace in the empty field for the last one. A list
+  with nothing on it is not written: picking **Only these** changes the view once you add something,
+  and taking the last entry off goes back to the first choice under **Shows**.
+- **Except** is the same kind of list, of what to leave out. It wins over **Shows**, and what is
+  inside a container goes with it.
+- **Number the messages** is there for a sequence diagram, and writes `autonumber`.
+
+Each writes its own line and leaves the rest of the view as you wrote it, and Undo takes it back:
+
+```
+view checkout of shop {     // was: view checkout
+  include container mail    // Only these: container, mail
+  exclude tag "old"         // Except: tag "old"
+}
+```
+
+**View of** can change more than the name after `of`:
+
+- A name in the view that would find another element from there, or none, is written so that it still
+  means the same one: `web` in a `view … of shop` becomes `shop.web` when the view is of the whole
+  diagram. A name that found nothing stays as it is, and may find its element now. When an element
+  there has the name of a line that the view's routes use, the change is refused with a message that
+  names both.
+- A scenario is drawn as a sequence, and anything else in layers. When the view turns into one of a
+  scenario, or stops being one, the usual layout of the old kind goes, with the direction and the
+  spacing on its line; a layout of another kind, such as `layout tree`, stays. `include *` goes too when
+  the view becomes a scenario's, so that it shows the participants, and `autonumber` goes when it stops
+  being one. A list of names, kinds and tags stays either way.
 
 ## Adding a shape
 
@@ -64,7 +107,8 @@ has those steps, so a warning says that this view leaves them out.
 
 ## Bringing it back
 
-Undo brings the shape back where it was. Later, edit the text: take the shape's name out of the
-`exclude` line if it is there, which brings back its parts too, and otherwise write it in `include`
-again, with the names of its parts. A name in both lines is not shown, because `exclude` wins. Nor is
-a part of a container that `exclude` names: a warning says so when `include` names the part.
+Undo brings the shape back where it was. Later, use the lists under **View** in the properties panel,
+or edit the text: take the shape's name out of **Except** (`exclude`) if it is there, which brings back
+its parts too, and otherwise put it in the **List** (`include`) again, with the names of its parts. A
+name in both is not shown, because `exclude` wins. Nor is a part of a container that `exclude` names:
+a warning says so when `include` names the part.

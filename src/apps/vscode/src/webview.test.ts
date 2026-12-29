@@ -491,6 +491,16 @@ it('opens diagram settings for the current view and ignores replies for other vi
       options: { algorithm: 'layered', direction: 'down' },
       scenario: false,
     },
+    contents: {
+      view: 'Two',
+      of: '',
+      subjects: [{ value: 'shop', label: 'Shop', group: 'Elements' }],
+      shows: 'all',
+      ways: [{ value: 'all', label: 'Everything', about: '' }],
+      include: '*',
+      exclude: '',
+      suggestions: [],
+    },
     selectors: [],
   };
   const reply = { type: 'properties', kind: 'document', id: 'Two', diagram, revision: 11 };
@@ -537,6 +547,18 @@ it('opens diagram settings for the current view and ignores replies for other vi
     revision: 11,
     action: 'layout',
     value: { field: 'algorithm', value: 'tree' },
+  });
+  const of = styles.querySelector<HTMLSelectElement>('[data-contents=of]')!;
+  expect(of.value).toBe('');
+  of.value = 'shop';
+  of.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(postMessage).toHaveBeenLastCalledWith({
+    type: 'property',
+    kind: 'document',
+    id: 'Two',
+    revision: 11,
+    action: 'contents',
+    value: { field: 'of', value: 'shop' },
   });
   show({ ...state, revision: 12, view: 'One', drawing: { ...state.drawing, view: 'One' } });
   expect(styles.fields).toBeUndefined();

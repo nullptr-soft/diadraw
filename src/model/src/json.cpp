@@ -178,6 +178,15 @@ namespace {
             return static_cast<std::size_t>(*v);
         }
 
+        bool boolean(const char* key)
+        {
+            auto v = opt_bool(key);
+            if (!v && ok()) {
+                problem(std::string("needs \"") + key + "\"");
+            }
+            return v.value_or(false);
+        }
+
         std::optional<bool> opt_bool(const char* key)
         {
             const Json* v = field(key);
@@ -1540,6 +1549,16 @@ Json to_json(const Operation& operation)
                 return Json(Json::Object { { "type", "setSelectors" }, { "view", o.view },
                     { "include", strings(o.include) }, { "exclude", strings(o.exclude) } });
             },
+            [](const op::SetViewOf& o) {
+                Json j(Json::Object { { "type", "setViewOf" }, { "view", o.view } });
+                set_opt(j, "scope", o.scope);
+                set_opt(j, "scenario", o.scenario);
+                return j;
+            },
+            [](const op::SetAutonumber& o) {
+                return Json(Json::Object { { "type", "setAutonumber" }, { "view", o.view },
+                    { "autonumber", o.autonumber } });
+            },
             [](const op::AddHint& o) {
                 Json j(Json::Object {
                     { "type", "addHint" }, { "view", o.view }, { "hint", to_json(o.hint) } });
@@ -1818,6 +1837,20 @@ Result<Operation> operation_from_json(const Json& j)
     }
     if (type == "setSelectors") {
         op::SetSelectors o { r.str("view"), r.strings("include"), r.strings("exclude") };
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { std::move(o) };
+    }
+    if (type == "setViewOf") {
+        op::SetViewOf o { r.str("view"), r.opt_str("scope"), r.opt_str("scenario") };
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { std::move(o) };
+    }
+    if (type == "setAutonumber") {
+        op::SetAutonumber o { r.str("view"), r.boolean("autonumber") };
         if (!r.ok()) {
             return r.error();
         }

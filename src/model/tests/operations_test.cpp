@@ -212,6 +212,42 @@ TEST(GroupViewAndHintOperations, AddsViewsEditsLayoutAndHintsAndInvertsEachStep)
     }
 }
 
+TEST(GroupViewAndHintOperations, SetsWhatAViewIsOf)
+{
+    Model model = base_model();
+    model.scenarios.set("login", Scenario { "login", "Log in" });
+    View view = make_view("v");
+    view.layout = { "layered", Direction::Right, 40 };
+    model.views.set("v", view);
+    auto set = [&](const Model& from, std::optional<ElementId> scope,
+                   std::optional<ElementId> scenario) {
+        auto [after, inverse]
+            = apply_ok(from, op::SetViewOf { "v", std::move(scope), std::move(scenario) });
+        EXPECT_TRUE(apply_ok(after, inverse).model == from);
+        return after;
+    };
+    const Model of_shop = set(model, "shop", std::nullopt);
+    view.scope = "shop";
+    EXPECT_EQ(*of_shop.views.find("v"), view);
+    // The usual layout and `include *` become those of a sequence, and back.
+    Model of_login = set(of_shop, std::nullopt, "login");
+    View drawn = make_view("v");
+    drawn.scenario = "login";
+    drawn.include.clear();
+    drawn.layout = { "sequence" };
+    EXPECT_EQ(*of_login.views.find("v"), drawn);
+    of_login = apply_ok(of_login, op::SetAutonumber { "v", true }).model;
+    EXPECT_EQ(of_login.views.find("v")->autonumber, true);
+    EXPECT_EQ(*set(of_login, std::nullopt, std::nullopt).views.find("v"), make_view("v"));
+    // What is said on purpose stays.
+    view.include = { "*", "shop.db" };
+    view.layout.algorithm = "grid";
+    model.views.set("v", view);
+    view.scope.reset();
+    view.scenario = "login";
+    EXPECT_EQ(*set(model, std::nullopt, "login").views.find("v"), view);
+}
+
 TEST(GroupViewAndHintOperations, RefusesSelectorsThatNameNothing)
 {
     const Model model = apply_ok(base_model(), op::AddView { make_view("v", "shop") }).model;

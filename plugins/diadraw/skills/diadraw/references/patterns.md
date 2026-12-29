@@ -8,7 +8,7 @@ the DiaDraw CLI. The DiaDraw repository's `corpus/` folder has fuller examples o
 
 One model, two views: the system from outside, and its containers.
 
-```
+```diadraw
 style tag "external" { fill "#999999" }
 
 model {
@@ -41,7 +41,7 @@ view containers of shop {
 
 ## Flowchart
 
-```
+```diadraw
 model {
   begin  = start "Start"
   form   = process "Show login form"
@@ -67,7 +67,7 @@ view login {
 
 Messages live in the view; the model only declares the participants.
 
-```
+```diadraw
 model {
   user = person "User"
   web  = container "Web app"
@@ -104,7 +104,7 @@ line says about each end is a `source …` or `target …` clause under it: a ro
 `multiplicity "0..*"`, `navigable`, `composite`. The kind of line is the uml library's relationship
 kind (`uml:associates`, `uml:composes`, `uml:inherits`, …), which brings its drawing.
 
-```
+```diadraw
 import "uml"
 
 model {
@@ -131,7 +131,7 @@ view classes {
 The uml library's kinds carry their drawing: `uml:initial` is a solid dot, `uml:final` a ring,
 `uml:fork` and `uml:join` solid bars, `uml:state` a rounded box.
 
-```
+```diadraw
 import "uml"
 
 model {
@@ -156,7 +156,7 @@ view lifecycle {
 
 Partitions are groups their actions name with `in`; drawn as `swimlane` they are lanes:
 
-```
+```diadraw
 kind partition = group { shape swimlane }
 
 model {
@@ -170,7 +170,7 @@ model {
 
 ## UML use case diagram
 
-```
+```diadraw
 import "uml"
 
 style relationship { endArrow none }
@@ -202,7 +202,7 @@ nodes stay in their pool and name their lane with `in`, after their facts (a lan
 child lanes). For exact positions, use a `layout fixed` view with `pin … at … size` as
 `corpus/bpmn-01-order-process.draw` does.
 
-```
+```diadraw
 import "bpmn"
 
 style relationship { endArrow block endFill true }
@@ -239,7 +239,7 @@ view process {
 
 Only when the user wants exact positions.
 
-```
+```diadraw
 style a { fill "#dae8fc" }
 
 model {
@@ -259,7 +259,15 @@ view page1 {
 
 ## Notes, titles and frames
 
-```
+```diadraw
+model {
+  shop = system "Shop" {
+    web = container "Web app"
+    api = container "API"
+    db = database "Orders DB"
+  }
+}
+
 view checkout of shop {
   include *
   text "Checkout, container level" { fontSize 18 bold true }

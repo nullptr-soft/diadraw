@@ -1227,6 +1227,12 @@ class WebSession implements Session {
       return false;
     }
     const tag = await field.evaluate((e) => e.tagName.toLowerCase());
+    if (tag === 'input' && (await field.getAttribute('type')) === 'checkbox') {
+      if (commit) {
+        await field.setChecked(value === 'true');
+      }
+      return commit;
+    }
     if (tag === 'input' || tag === 'textarea') {
       await field.click();
       await page.keyboard.press(`${MOD}+A`);
@@ -1243,6 +1249,7 @@ class WebSession implements Session {
       case 'select':
         return this.#chooseIn(field, value);
       case 'dd-tags':
+      case 'dd-selectors':
         return this.#setTags(field, value);
       case 'dd-props':
         return this.#setProps(field, value);

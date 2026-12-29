@@ -505,6 +505,10 @@
   cursor: text;
 }
 
+.dd-tags:focus-within {
+  border-color: var(--accent);
+}
+
 .dd-chips {
   display: contents;
 }

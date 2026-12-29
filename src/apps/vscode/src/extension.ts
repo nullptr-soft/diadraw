@@ -28,6 +28,7 @@ import {
   describeDiagram,
   describeProperties,
   editDiagram,
+  editContents,
   editLayout,
   editProperties,
   propertyPlan,
@@ -810,6 +811,8 @@ class Preview {
               void preview.edit((view) => editDiagram(session, view, m.value));
             } else if (m.type === 'property' && m.action === 'layout') {
               void preview.edit((view) => editLayout(session, view, m.value));
+            } else if (m.type === 'property' && m.action === 'contents') {
+              void preview.edit((view) => editContents(dd, session, view, m.value));
             }
           } else if (m.type === 'validate') {
             try {

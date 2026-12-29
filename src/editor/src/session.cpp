@@ -1702,13 +1702,11 @@ Result<std::optional<Session::Reparented>> Session::reparent(std::string_view vi
     Operation change
         = placed ? Operation { op::Batch { std::move(steps) } } : std::move(steps.front());
     auto prepared = prepare(change);
-    if (!prepared) {
-        return prepared.error();
-    }
     // As a rename does, a move the text cannot write in place is refused rather than printing the
     // whole file again: a reference the moved name would hide, for one. When only the views' hints
-    // are what the text cannot patch, the move alone is written.
-    if (!prepared->second.minimal && placed) {
+    // are what the text cannot patch, or cannot say at all (a pin that would not read back), the
+    // move alone is written; it meets any refusal that is about the move.
+    if (placed && (!prepared || !prepared->second.minimal)) {
         prepared = prepare(**op);
     }
     if (!prepared) {

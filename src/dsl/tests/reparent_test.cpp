@@ -74,6 +74,22 @@ view all {
 }
 )";
 
+    // A `;` at the end of its line is an error, and goes with the line; the comment moves with the
+    // declaration.
+    TEST(Reparent, KeepsTheCommentAfterAStraySemicolon)
+    {
+        const std::string source = "model {\n  a = system\n  b = system;  // note; on b\n"
+                                   "  c = system {\n    d = container\n  }\n}\n";
+        const auto parsed = parse(source);
+        const auto op = test::ok(editor::IdRename(parsed).move_element("b", "c", nullptr));
+        ASSERT_TRUE(op);
+        const auto r = test::ok(update_source(source, *op, &parsed));
+        EXPECT_TRUE(r.minimal);
+        EXPECT_EQ(r.source,
+            "model {\n  a = system\n  c = system {\n    d = container\n"
+            "    b = system  // note; on b\n  }\n}\n");
+    }
+
     TEST(Reparent, MovesTheDeclarationIntoTheOtherBody)
     {
         ElementId moved;
@@ -740,6 +756,34 @@ view hand {
                     + "\n  pin " + id + " at 7, 8\n}\n\nview hand {\n  include *\n"
                     + "  layout fixed\n  pin " + id + " at 1, 2\n}\n");
         }
+    }
+
+    // A fixed view pins the box where it was let go. A point the text cannot say (a number this big
+    // prints as `1e+21`) is left out, and the move is still written.
+    TEST(Reparent, MovesWithoutAPinTheTextCannotSay)
+    {
+        editor::Session session(R"(model {
+  a = system "A" {
+    x = container "X"
+  }
+  b = system "B"
+}
+
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0 size 200, 120
+  pin a.x at 20, 40  // by hand
+  pin b at 900000000000000000000, 0 size 200, 120
+}
+)");
+        ASSERT_TRUE(session.render("v"));
+        auto r = test::ok(session.reparent("v", "a.x", "b", Box { 1e21, 0, 120, 60 }));
+        ASSERT_TRUE(r);
+        EXPECT_EQ(r->id, "b.x");
+        EXPECT_TRUE(r->update.minimal);
+        const std::string text = session.source();
+        EXPECT_NE(text.find("  pin b.x at 20, 40  // by hand\n"), std::string::npos) << text;
     }
 
     TEST(Reparent, ASequenceKeepsItsLifelinesInOrder)

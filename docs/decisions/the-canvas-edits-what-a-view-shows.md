@@ -28,3 +28,19 @@ model or the language: a view says what it shows, in one place (principles 1 and
   places and spelling, and the comments on the lines that stay are kept. A `tag` that would come
   right after a name starts an `include` or `exclude` of its own, because `mail tag "old"` reads as
   the kind `mail` with that tag. The printer follows the same rule.
+
+The properties panel's **View** section sets the same lines, and what a view is `of`:
+
+- **A view that is of something else keeps what it says.** The names in it are written again only
+  where they would find another element, or none, from the new place. Sizes, pins, notes and lists
+  stay, also where the new subject does not draw them.
+- **What it said by default follows what it is of.** A scenario's view is a sequence of the
+  participants, and another view shows everything in layers, so between the two the usual layout and
+  `include *` go rather than draw a sequence of the whole model or a map in a sequence's layout. A
+  layout of another kind and a list were chosen, so they stay.
+- **A name that found nothing may find something now,** and an `autonumber` that said nothing may
+  count: the line is the author's, and the edit does not take it out or print the file again to keep
+  the old error (principle 5).
+- **The lists take what an `include` line takes.** A name that finds nothing, and a tag right after an
+  element's name, are refused with the reason instead of being written as an error or as something
+  else.

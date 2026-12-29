@@ -54,6 +54,17 @@ view everything { include customer shop }
 
 } // namespace
 
+TEST(ApplyEdits, WritesEachInItsPlaceInAnyOrder)
+{
+    const std::string text = "0123456789";
+    EXPECT_EQ(apply_edits(text, { }), text);
+    EXPECT_EQ(apply_edits(text, { { 8, 10, "" }, { 0, 1, "abc" }, { 4, 4, "-" } }), "abc123-4567");
+    // Of two at one place, the one listed last is written first.
+    EXPECT_EQ(apply_edits(text, { { 2, 2, "A" }, { 2, 2, "B" } }), "01BA23456789");
+    EXPECT_EQ(apply_edits(text, { { 2, 4, "R" }, { 2, 2, "I" } }), "01IR456789");
+    EXPECT_EQ(apply_edits(text, { { 2, 2, "I" }, { 2, 4, "R" } }), "01RI456789");
+}
+
 TEST(UpdateSource, RenamesByReplacingOnlyTheLabel)
 {
     auto r = update(op::RenameElement { "shop.web", "Storefront" });

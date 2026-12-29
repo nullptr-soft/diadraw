@@ -167,6 +167,25 @@ namespace op {
         std::vector<Selector> exclude;
         bool operator==(const SetSelectors&) const = default;
     };
+    /// Sets what view `view` is of: element `scope`, scenario `scenario`, or with neither the whole
+    /// model. The rest of the view stays, but for what it says by default: between a scenario's
+    /// view and another, the usual layout of the one becomes that of the other. A view that becomes
+    /// a scenario's shows its participants when it showed everything; one that stops being a
+    /// scenario's shows everything when it showed the participants, and numbers no messages. In
+    /// text, a name of the view that found nothing may find an element from there, and an
+    /// `autonumber` that said nothing may count (dsl::SourceUpdate::model).
+    struct SetViewOf {
+        ViewId view;
+        std::optional<ElementId> scope;
+        std::optional<ElementId> scenario;
+        bool operator==(const SetViewOf&) const = default;
+    };
+    /// Whether view `view`, of a scenario, numbers its messages.
+    struct SetAutonumber {
+        ViewId view;
+        bool autonumber = false;
+        bool operator==(const SetAutonumber&) const = default;
+    };
     struct AddHint {
         ViewId view;
         LayoutHint hint;
@@ -297,12 +316,12 @@ struct Operation
           op::MoveElement, op::UpdateElement, op::AddRelationship, op::RemoveRelationship,
           op::ReconnectRelationship, op::SetRelationshipLabel, op::UpdateRelationship,
           op::RenameRelationships, op::AddGroup, op::RemoveGroup, op::AddView, op::RemoveView,
-          op::RenameView, op::ReplaceView, op::SetLayout, op::SetSelectors, op::AddHint,
-          op::RemoveHint, op::ReplaceHint, op::AddDecoration, op::RemoveDecoration,
-          op::ReplaceDecoration, op::UseLibrary, op::UnuseLibrary, op::AddStyleRule,
-          op::RemoveStyleRule, op::UpdateStyleRule, op::SetTheme, op::DescribeModel,
-          op::SetNotation, op::AddTheme, op::RemoveTheme, op::UpdateTheme, op::AddScenario,
-          op::RemoveScenario, op::ReplaceScenario, op::Batch> {
+          op::RenameView, op::ReplaceView, op::SetLayout, op::SetSelectors, op::SetViewOf,
+          op::SetAutonumber, op::AddHint, op::RemoveHint, op::ReplaceHint, op::AddDecoration,
+          op::RemoveDecoration, op::ReplaceDecoration, op::UseLibrary, op::UnuseLibrary,
+          op::AddStyleRule, op::RemoveStyleRule, op::UpdateStyleRule, op::SetTheme,
+          op::DescribeModel, op::SetNotation, op::AddTheme, op::RemoveTheme, op::UpdateTheme,
+          op::AddScenario, op::RemoveScenario, op::ReplaceScenario, op::Batch> {
     using variant::variant;
     bool operator==(const Operation& o) const
     {

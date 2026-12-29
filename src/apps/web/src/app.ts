@@ -85,6 +85,8 @@ import {
   wantedLook,
   withOwnLook,
 } from './style-fields';
+import type { ContentsField } from './view-contents';
+import { contentsOperation, viewContents } from './view-contents';
 import type { LayoutField } from './view-layout';
 import { containerFlow, flowOperation, layoutOperation, viewLayout } from './view-layout';
 import { isName } from './relationship-fields';
@@ -896,6 +898,15 @@ export class DiaDrawApp extends LightElement {
       const { field, value } = (e as CustomEvent<{ field: LayoutField; value: string }>).detail;
       this.#layOut((model) => layoutOperation(model, this.#viewId, field, value));
     });
+    this.#stylePanel.addEventListener('dd-contents-update', (e) => {
+      const { field, value } = (e as CustomEvent<{ field: ContentsField; value: string }>).detail;
+      const kinds = this.#choices().kinds.map((k) => k.value);
+      try {
+        this.#layOut((model) => contentsOperation(model, this.#viewId, field, value, kinds));
+      } catch (error) {
+        this.#flash((error as Error).message);
+      }
+    });
     this.#inspector.addEventListener('dd-flow-update', (e) => {
       const { element, direction } = (e as CustomEvent<{ element: string; direction: string }>)
         .detail;
@@ -1484,18 +1495,18 @@ export class DiaDrawApp extends LightElement {
     this.#stylePanel.themes = (model?.themes ?? []).map((t) => t.name);
     this.#stylePanel.notations = this.#libraryNotations;
     this.#stylePanel.selectors = selectorChoices(choices);
-    this.#stylePanel.layout = model && viewLayout(model, this.#viewId);
     this.#inspector.flow =
       model && elements.length === 1 && shown !== undefined
         ? containerFlow(model, this.#rendered, shown)
         : undefined;
 
     // The document's fields when nothing is selected (a note, text, box or legend has its own).
+    const document =
+      selected === 0 && decorations.length === 0 && groups.length === 0 ? model : undefined;
     this.#stylePanel.kindText = model ? showsKindText(model) : true;
-    this.#stylePanel.fields =
-      model && selected === 0 && decorations.length === 0 && groups.length === 0
-        ? documentFields(model, this.#viewId)
-        : undefined;
+    this.#stylePanel.layout = document && viewLayout(document, this.#viewId);
+    this.#stylePanel.contents = document && viewContents(document, this.#viewId);
+    this.#stylePanel.fields = document && documentFields(document, this.#viewId);
     // A view of a scenario shows its steps below, whatever is selected.
     const scenario = this.#scenario();
     if (scenario !== undefined && this.#session) {

@@ -179,6 +179,8 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
    between them and what stayed behind, and their names in an `align` or `order` that also names
    something that stayed. Only the lines about it change. Sequence and `layout fixed` views keep theirs, and a fixed view it is
    dropped in pins it.
+   Any other edit whose text would not say what the edit does is refused too, such as an element
+   that hides the name of a line a view routes to.
    Imported items are not written into the file: an edit that would change one is refused,
    naming the file that declares it (see
    [Models in several files](libraries-and-facts.md#models-in-several-files)).

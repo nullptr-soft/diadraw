@@ -154,6 +154,7 @@ have since been removed, and the C++ core carries the same decisions (see
 - [One completion engine for every editor](one-completion-engine-for-every-editor.md)
 - [The canvas edits a sequence by its printed lines](the-canvas-edits-a-sequence-by-its-printed-lines.md)
 - [The desktop app is the web app in Tauri](the-desktop-app-is-the-web-app-in-tauri.md)
+- [The plugin's skill is the website's page for agents](the-plugins-skill-is-the-websites-page-for-agents.md)
 - [The Steps panel edits a scenario line by line](the-steps-panel-edits-a-scenario-line-by-line.md)
 - [The web app's elements move to Lit](the-web-apps-elements-move-to-lit.md)
 - [The website has a Markdown copy of every page](the-website-has-a-markdown-copy-of-every-page.md)

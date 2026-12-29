@@ -16,6 +16,12 @@ export const ARROWS = ['->', '<->'] as const;
 
 export type Arrow = (typeof ARROWS)[number];
 
+/** What the Arrow pop-up offers. */
+export const ARROW_CHOICES: readonly { readonly value: Arrow; readonly label: string }[] = [
+  { value: '->', label: 'One way' },
+  { value: '<->', label: 'Both ways' },
+];
+
 /** The inspector's fields, as text. */
 export interface RelationshipFields {
   readonly label: string;

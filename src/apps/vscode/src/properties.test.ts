@@ -4,6 +4,7 @@ import {
   diagramOptions,
   describeDiagram,
   editDiagram,
+  editContents,
   editLayout,
   editProperties,
   propertyPlan,
@@ -146,6 +147,42 @@ it('edits the layout of the active view and rejects what is not one', () => {
   expect(session.source).toBe(before);
 });
 
+it('edits what the active view shows and rejects what is not there', () => {
+  expect(describeDiagram(dd, session, 'main').contents).toMatchObject({
+    view: 'main',
+    of: '',
+    shows: 'all',
+    exclude: '',
+  });
+  const set = (field: string, value: string) => editContents(dd, session, 'main', { field, value });
+  set('exclude', 'api');
+  expect(session.source).toContain('  exclude api\n');
+  set('include', 'shop, person');
+  expect(session.state().model.views.main?.include).toEqual(['shop', 'kind:person']);
+  set('of', 'shop');
+  expect(session.source).toContain('view main of shop {');
+  expect(session.source).toContain('// 📦 untouched comment');
+  expect(describeDiagram(dd, session, 'main').contents).toMatchObject({
+    of: 'shop',
+    shows: 'list',
+    include: 'shop\nperson',
+    exclude: 'api',
+  });
+  expect(set('of', 'shop').update).toBeUndefined();
+  const before = session.source;
+  expect(() => set('include', 'ghost')).toThrow('"ghost" is not an element or a kind');
+  for (const value of [
+    undefined,
+    { field: 'of', value: 'ghost' },
+    { field: 'autonumber', value: true },
+    { field: 'constructor', value: 'shop' },
+  ]) {
+    expect(() => editContents(dd, session, 'main', value)).toThrow();
+  }
+  expect(() => editContents(dd, session, 'gone', { field: 'of', value: 'shop' })).toThrow();
+  expect(session.source).toBe(before);
+});
+
 it('edits both ends, names the connection and follows it through reversal', () => {
   const sel = edit(line, {
     label: 'Buy now',
@@ -158,6 +195,15 @@ it('edits both ends, names the connection and follows it through reversal', () =
   expect(describe(named)?.relationship?.targetEnd?.multiplicity).toBe('0..*');
   expect(edit(named, null, 'reverse').relationships).toEqual(['payment']);
   expect(session.state().model.relationships.payment?.targetEnd?.role).toBe('buyer');
+});
+
+it('makes a connection go both ways, and one way again', () => {
+  const before = session.source;
+  expect(edit(line, { arrow: '<->' }).relationships).toEqual([line.id]);
+  expect(describe(line)?.relationship?.bidirectional).toBe(true);
+  expect(session.source).toBe(before.replace('shop -> api', 'shop <-> api'));
+  edit(line, { arrow: '->' });
+  expect(session.source).toBe(before);
 });
 
 it('follows the derived id of an unnamed connection after reversal', () => {

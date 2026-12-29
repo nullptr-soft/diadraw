@@ -60,8 +60,10 @@ export default defineConfig({
       routeMiddleware: './src/localizedMetadata.ts',
       logo: { src: './src/assets/logo.svg', alt: '' },
       favicon: '/favicon.svg',
-      // The title with the version; Give feedback in the header, beside the GitHub link.
+      // The title with the version; Give feedback in the header, beside the GitHub link; Copy page
+      // and View as Markdown under each page's title.
       components: {
+        PageTitle: './src/components/PageTitle.astro',
         SiteTitle: './src/components/SiteTitle.astro',
         SocialIcons: './src/components/SocialIcons.astro',
       },
@@ -96,10 +98,53 @@ export default defineConfig({
             de: 'Tutorial',
           },
         },
+        // The guide's chapter is for the person who sets an agent up. The three pages under
+        // agents/ are the plugin's skill (scripts/sync-docs.mjs), for the agent itself.
         {
           label: 'AI agents',
-          slug: 'reference/guide/agents',
           translations: { pl: 'Agenci AI', uk: 'Агенти ШІ', fr: 'Agents IA', de: 'KI-Agenten' },
+          items: [
+            {
+              label: 'Setting up an agent',
+              slug: 'reference/guide/agents',
+              translations: {
+                pl: 'Konfiguracja agenta',
+                uk: 'Налаштування агента',
+                fr: 'Configurer un agent',
+                de: 'Einen Agenten einrichten',
+              },
+            },
+            {
+              label: 'Instructions for agents',
+              slug: 'agents',
+              translations: {
+                pl: 'Instrukcje dla agentów',
+                uk: 'Інструкції для агентів',
+                fr: 'Instructions pour les agents',
+                de: 'Anleitung für Agenten',
+              },
+            },
+            {
+              label: 'DSL cheat sheet',
+              slug: 'agents/dsl',
+              translations: {
+                pl: 'Ściągawka z DSL',
+                uk: 'Шпаргалка з DSL',
+                fr: 'Aide-mémoire du DSL',
+                de: 'DSL-Spickzettel',
+              },
+            },
+            {
+              label: 'Diagram patterns',
+              slug: 'agents/patterns',
+              translations: {
+                pl: 'Wzorce diagramów',
+                uk: 'Шаблони діаграм',
+                fr: 'Modèles de diagrammes',
+                de: 'Diagramm-Muster',
+              },
+            },
+          ],
         },
         {
           label: 'Reference',

@@ -45,8 +45,14 @@ using Plan = std::optional<std::vector<TextEdit>>;
 /// /^\s*(\/\/.*)?$/
 [[nodiscard]] DD_HIDDEN bool blank_or_comment(std::string_view s);
 
+/// What follows a statement that nothing else shares a line with, as its line goes whole: blanks
+/// and a `//` comment, without a stray `;` before them. Nothing when something does.
+[[nodiscard]] DD_HIDDEN std::optional<std::string_view> after_on_its_line(
+    std::string_view src, Span span);
+
 /// Deleting a statement removes its whole line when nothing else is on it (a trailing `//`
-/// comment goes with it); otherwise just the statement and one neighbouring space.
+/// comment goes with it); otherwise just the statement and one neighbouring space, but not of the
+/// line's indentation. A `;` that ends the line, which no statement has, counts as nothing.
 [[nodiscard]] DD_HIDDEN TextEdit deletion(std::string_view src, Span span);
 
 /// Merges overlapping or touching deletions; drops ones inside others.
@@ -185,6 +191,25 @@ DD_HIDDEN void clause_edits(std::string_view src, const std::vector<ClauseSource
 [[nodiscard]] DD_HIDDEN Plan plan_set_theme(
     std::string_view src, const ParseResult& parsed, const op::SetTheme& o);
 
+[[nodiscard]] DD_HIDDEN Plan plan_set_layout(
+    std::string_view src, const ParseResult& parsed, const op::SetLayout& o);
+
+/// A view's `of`, and in its body only what reads otherwise from there: the names that would find
+/// another element or none, and the lines op::SetViewOf changes.
+[[nodiscard]] DD_HIDDEN Plan plan_set_view_of(
+    std::string_view src, const ParseResult& parsed, const op::SetViewOf& o);
+
+/// Whether `read`, the model of the text after plan_set_view_of, is `expected` with nothing but
+/// more in view `id`, whose source was `before`: a name in it that found nothing can find an
+/// element from where the view is now, and an `autonumber` that said nothing counts in a scenario's
+/// view.
+/// `expected_text` is `expected` printed.
+[[nodiscard]] DD_HIDDEN bool only_adds_to_view(const Model& read, const Model& expected,
+    std::string_view expected_text, const ViewId& id, const ViewSource& before);
+
+[[nodiscard]] DD_HIDDEN Plan plan_set_autonumber(
+    std::string_view src, const ParseResult& parsed, const op::SetAutonumber& o);
+
 /// `include` and `exclude` set to these lists: the selectors that go are taken out where they
 /// stand and new ones go on after the last kept one, so that the other statements, their comments
 /// and how the names are spelled stay.
@@ -246,6 +271,18 @@ struct ArrowAt {
 [[nodiscard]] DD_HIDDEN std::optional<std::vector<TextEdit>> hidden_references(std::string_view src,
     const ParseResult& parsed, const Model& after, std::string_view local,
     std::string_view skip = { });
+
+/// The edits that write again, as they read from `scope`, the names of elements in the body of
+/// `view`, whose source is `vs`, that find something else or nothing from there. Nothing when one
+/// cannot be written.
+[[nodiscard]] DD_HIDDEN std::optional<std::vector<TextEdit>> references_from(std::string_view src,
+    const ParseResult& parsed, const ViewSource& vs, const View& view,
+    const std::vector<std::string>& scope);
+
+/// Why a view of `parsed` cannot name a line in `after` as its text does: an element has the line's
+/// name there, and an end of a route reads as an element first. Nothing when none does.
+[[nodiscard]] DD_HIDDEN std::optional<std::string> hidden_line(
+    std::string_view src, const ParseResult& parsed, const Model& after);
 
 /// How a declaration in `scope` refers to `end`: the shortest tail of its dotted id
 /// that resolves to it from there, so `api` inside `shop { … }` and `shop.api` outside it; when an

@@ -12,7 +12,8 @@
 //
 //   1. the core as WebAssembly, the web app, for <path>app/ (turbo, DIADRAW_WEB_BASE), and the
 //      Markdown plugins with diadraw.js (src/markdown);
-//   2. the tutorial's documents, checked and rendered by that core (site/scripts/render-tutorial.mjs);
+//   2. the tutorial's documents, checked and rendered by that core (site/scripts/render-tutorial.mjs),
+//      and the examples in the pages for AI agents, checked by it (site/scripts/check-examples.mjs);
 //   3. the website, for <path> (SITE_URL, SITE_BASE);
 //   4. all copied into the output folder, diadraw.js under embed/, and every local link in it
 //      checked.
@@ -67,7 +68,10 @@ const site = join(root, 'site');
 if (!existsSync(join(site, 'node_modules'))) {
   run('npm', ['ci'], { cwd: site });
 }
+// The site's scripts have their own tests (site/scripts/*.test.mjs).
+run('npm', ['test'], { cwd: site });
 run('npm', ['run', 'render-tutorial'], { cwd: site });
+run('npm', ['run', 'check-examples'], { cwd: site });
 run('npm', ['run', 'build'], { cwd: site, env: { SITE_URL: url.origin, SITE_BASE: base } });
 
 // 4. One folder, the app under app/.

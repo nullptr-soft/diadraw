@@ -2089,6 +2089,55 @@ namespace {
             return inverse;
         }
 
+        Result<Operation> operator()(const op::SetViewOf& o)
+        {
+            const View* view = find_view(m_, o.view);
+            if (!view) {
+                return fail("View ", quoted(o.view), " not found");
+            }
+            View updated = *view;
+            updated.scope = o.scope;
+            updated.scenario = o.scenario;
+            if (auto bad = bad_view_target(updated)) {
+                return *bad;
+            }
+            if (view->scenario.has_value() != updated.scenario.has_value()) {
+                if (view->layout.algorithm == view->default_algorithm()) {
+                    updated.layout = LayoutOptions { std::string(updated.default_algorithm()) };
+                }
+                if (updated.scenario) {
+                    if (std::ranges::all_of(updated.include, is_wildcard_selector)) {
+                        updated.include.clear();
+                    }
+                } else {
+                    if (updated.include.empty()) {
+                        updated.include = { "*" };
+                    }
+                    updated.autonumber.reset();
+                }
+            }
+            Operation inverse = op::ReplaceView { *view };
+            m_.views.set(o.view, std::move(updated));
+            return inverse;
+        }
+
+        Result<Operation> operator()(const op::SetAutonumber& o)
+        {
+            const View* view = find_view(m_, o.view);
+            if (!view) {
+                return fail("View ", quoted(o.view), " not found");
+            }
+            if (o.autonumber && !view->scenario) {
+                return fail("View ", quoted(o.view),
+                    " has no messages to number: it is not a scenario's view");
+            }
+            Operation inverse = op::SetAutonumber { o.view, view->autonumber.value_or(false) };
+            View updated = *view;
+            updated.autonumber = o.autonumber ? std::optional(true) : std::nullopt;
+            m_.views.set(o.view, std::move(updated));
+            return inverse;
+        }
+
         Result<Operation> operator()(const op::AddHint& o)
         {
             const View* view = find_view(m_, o.view);

@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/web",
-  "version": "0.0.29",
+  "version": "0.0.30",
   "description": "DiaDraw web app built with Web Components on the C++ core (WebAssembly): text pane beside an editable canvas.",
   "type": "module",
   "private": true,
@@ -22,6 +22,7 @@
     "./style-panel": "./src/style-panel.ts",
     "./style-fields": "./src/style-fields.ts",
     "./view-layout": "./src/view-layout.ts",
+    "./view-contents": "./src/view-contents.ts",
     "./declaration": "./src/declaration.ts",
     "./selection-edits": "./src/selection-edits.ts",
     "./steps-panel": "./src/steps-panel.ts",

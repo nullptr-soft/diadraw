@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <regex>
 #include <sstream>
@@ -456,6 +457,64 @@ TEST(UpdateSourceProperty, RandomViewListsPatchInPlace)
         }
     }
     EXPECT_GT(total, 300);
+}
+
+TEST(UpdateSourceProperty, RandomViewSubjectsPatchInPlace)
+{
+    const auto files = corpus();
+    ASSERT_FALSE(files.empty());
+    // Few files have scenarios, so they are picked from more often.
+    std::vector<std::string> with_scenarios;
+    std::ranges::copy_if(files, std::back_inserter(with_scenarios),
+        [](const std::string& text) { return !dsl::parse(text).model.scenarios.empty(); });
+    ASSERT_FALSE(with_scenarios.empty());
+    Picker pick(11);
+    int total = 0;
+    int scenarios = 0;
+    for (int run = 0; run < 120; ++run) {
+        std::string source = *pick.choose(pick() < 0.3 ? with_scenarios : files);
+        for (int step = 0; step < 4; ++step) {
+            const auto parsed = dsl::parse(source);
+            std::vector<const View*> views;
+            for (const auto& v : parsed.model.views) {
+                views.push_back(&v);
+            }
+            std::vector<const Element*> elements;
+            for (const auto& e : parsed.model.elements) {
+                elements.push_back(&e);
+            }
+            std::vector<const Scenario*> steps;
+            for (const auto& s : parsed.model.scenarios) {
+                steps.push_back(&s);
+            }
+            const View* v = views.empty() ? nullptr : *pick.choose(views);
+            if (!v || elements.empty()) {
+                break;
+            }
+            op::SetViewOf of { v->id, std::nullopt, std::nullopt };
+            if (!steps.empty() && pick() < 0.4) {
+                of.scenario = (*pick.choose(steps))->id;
+                ++scenarios;
+            } else if (pick() < 0.8) {
+                of.scope = (*pick.choose(elements))->id;
+            }
+            const auto result = dsl::update_source(source, of, &parsed);
+            ASSERT_TRUE(result) << result.error().message;
+            const std::string at = "run " + std::to_string(run) + ": " + to_json(of).dump();
+            EXPECT_TRUE(result->minimal) << at << "\n" << source;
+            const View& after = *result->result.model.views.find(v->id);
+            EXPECT_EQ(after.scope, of.scope) << at;
+            EXPECT_EQ(after.scenario, of.scenario) << at;
+            EXPECT_EQ(after.hints, v->hints) << at;
+            EXPECT_EQ(after.decorations, v->decorations) << at;
+            EXPECT_EQ(after.exclude, v->exclude) << at;
+            EXPECT_EQ(dsl::apply_edits(source, result->edits), result->source) << at;
+            ++total;
+            source = result->source;
+        }
+    }
+    EXPECT_GT(total, 250);
+    EXPECT_GT(scenarios, 30);
 }
 
 } // namespace patch_property_test

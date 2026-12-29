@@ -58,8 +58,9 @@ The web app folds the inspector into sections, so the fields you change most com
   Description), **Appearance** (the style editor), **Layout** (Attached to, In groups and, for a
   container in a layered view, the [Direction](layouts.md#containers) of what is inside it) and
   **Advanced** (Tags, Facts, Compartments, Properties and Shared styles).
-- A relationship has **General** (Label, Kind and Name), **Appearance** (with the line's Start
-  and End arrowheads), **Ends** (each end's role, multiplicity and the rest) and **Advanced**.
+- A relationship has **General** (Label and Arrow), **Connection style** (with the line's Start
+  and End arrowheads), **Ends** (each end's role, multiplicity and the rest) and **Advanced**
+  (Kind, Name, In groups, Classifiers, Tags, Facts and Properties).
 
 Advanced and Ends start folded. Click a section's title to open or fold it: the web app remembers
 which sections you opened, in this browser, for every document. Hover over a field's title to see
@@ -178,6 +179,7 @@ A relationship's inspector is titled with its line as you would write it, such a
 | Field                                            | Writes                         | How to fill it in                                                                                 |
 | ------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------- |
 | Label                                            | the label in quotes            | any text; left empty, the line has no label                                                       |
+| Arrow                                            | `->` or `<->`                  | pick one: one way, or both ways with an arrowhead at each end                                     |
 | Source role                                      | `source "…"`                   | the role the source plays, such as `owner`; left empty, it has none                               |
 | Source multiplicity                              | `source multiplicity "…"`      | the text at the source's end, such as `1`; left empty, that end is bare                           |
 | Source navigable                                 | `navigable` or `not navigable` | pick one: an open arrowhead, a cross, or unspecified                                              |
@@ -196,14 +198,19 @@ A relationship's inspector is titled with its line as you would write it, such a
 | Properties                                       | one `prop "…" "…"` per key     | one `key=value` per line                                                                          |
 | Facts                                            | one `name value` clause each   | one per line, the facts the line's kind declares, such as `identifying true`; the hint lists them |
 
-Picking an end's navigability, aggregation or ownership applies it at once; the other
-fields apply as for elements. The elements at the ends of a line are not in the inspector: to
-reconnect it, edit the text. An end that a line's kind presets (`uml:composes` presets a composite
-source) is not shown in its pop-ups, which show only what the line itself writes. A line's style is
-the style block that names it, so a line needs a Name before it can have one. Styling a line
-without a name names it first, as DiaDraw names a line a route needs: from up to four words of its
-label, or else from its ends (`a_b`), with `2`, `3`, … after a name already taken. The line's
-`route` follows the new name. Type a Name of your own first to choose it.
+Picking the arrow, or an end's navigability, aggregation or ownership, applies it at once; the
+other fields apply as for elements. Changing the arrow keeps the line's kind (`->>` becomes
+`<-[async]->`) and everything else on the line. When the line's own style hides the arrowhead at
+the source (`startArrow none`), a note under Arrow says so and has a button that takes it back. A
+`bpmn:association` says its direction in Facts instead (`towards both`).
+
+The elements at the ends of a line are not in the inspector: to reconnect it, edit the text. An end
+that a line's kind presets (`uml:composes` presets a composite source) is not shown in its pop-ups,
+which show only what the line itself writes. A line's style is the style block that names it, so a
+line needs a Name before it can have one. Styling a line without a name names it first, as DiaDraw
+names a line a route needs: from up to four words of its label, or else from its ends (`a_b`), with
+`2`, `3`, … after a name already taken. The line's `route` follows the new name. Type a Name of
+your own first to choose it.
 
 ### Naming a relationship from the inspector
 

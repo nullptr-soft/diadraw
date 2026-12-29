@@ -23,7 +23,9 @@ import { unified } from 'unified';
 
 const COPY = 'index.md';
 /** What a Markdown copy leaves out, with comments: scripts, styles, icons, buttons, the footer. */
-const DROPPED = 'script, style, link, svg, button, footer, .sl-anchor-link, .sr-only';
+// .page-actions holds Copy page and View as Markdown (src/components/PageTitle.astro).
+const DROPPED =
+  'script, style, link, svg, button, footer, .sl-anchor-link, .sr-only, .page-actions';
 
 const parser = unified().use(rehypeParse);
 const writer = unified()

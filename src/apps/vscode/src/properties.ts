@@ -27,6 +27,7 @@ import {
   wantedLook,
   withOwnLook,
 } from '@diadraw/web/style-fields';
+import { CONTENTS_FIELDS, contentsOperation, viewContents } from '@diadraw/web/view-contents';
 import {
   containerFlow,
   flowOperation,
@@ -49,6 +50,7 @@ export function describeDiagram(dd: DiaDraw, session: Session, view: string) {
   return {
     fields: documentFields(model, view),
     layout: viewLayout(model, view),
+    contents: viewContents(model, view),
     selectors: selectorChoices(choices),
   };
 }
@@ -123,6 +125,27 @@ export function editLayout(session: Session, view: string, value: unknown): Canv
     throw new Error('Invalid layout field.');
   }
   return applyDiagram(session, layoutOperation(model, view, field, text));
+}
+
+/** Sets one part of what the view is of and shows: `value` is the panel's field and its text. */
+export function editContents(
+  dd: DiaDraw,
+  session: Session,
+  view: string,
+  value: unknown,
+): CanvasEdit {
+  const { model } = session.state();
+  if (!Object.hasOwn(model.views, view)) {
+    throw new Error('This view is no longer available.');
+  }
+  const { field, value: text } = (value ?? {}) as { field?: unknown; value?: unknown };
+  const known = CONTENTS_FIELDS.find((f) => f === field);
+  if (!known || typeof text !== 'string') {
+    throw new Error('Invalid view field.');
+  }
+  const palette = model.libraries?.length ? dd.palette(model) : undefined;
+  const kinds = fieldChoices(model, palette?.items).kinds.map((k) => k.value);
+  return applyDiagram(session, contentsOperation(model, view, known, text, kinds));
 }
 
 /** Applies an edit of the document's properties, or leaves the text alone when it is refused. */

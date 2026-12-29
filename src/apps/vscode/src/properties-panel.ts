@@ -186,6 +186,11 @@ export function mountProperties(
       commit('fields', (event as CustomEvent).detail.fields);
     }
   });
+  styles.addEventListener('dd-contents-update', (event) => {
+    if (subject?.kind === 'document') {
+      commit('contents', (event as CustomEvent).detail);
+    }
+  });
   styles.addEventListener('dd-layout-update', (event) => {
     if (subject?.kind === 'document') {
       commit('layout', (event as CustomEvent).detail);

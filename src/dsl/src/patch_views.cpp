@@ -1,7 +1,9 @@
-// The source patcher's plan for what a view shows: its `include` and `exclude` statements.
+// The source patcher's plans for what a view is of, what it shows and how it is laid out: its head
+// and its `include`, `exclude`, `layout` and `autonumber` statements.
 
 #include "patching.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -163,7 +165,186 @@ namespace {
             && blank_or_comment(src.substr(s.to, le - s.to));
     }
 
+    /// The edits that make the `layout` statement of `view`, whose source is `vs`, say its layout.
+    std::vector<TextEdit> layout_edits(std::string_view src, const ViewSource& vs, const View& view)
+    {
+        const std::string text = print_layout(view);
+        // A layout that is all defaults is written as no `layout` at all: one that did not count
+        // would, once the one that did is gone.
+        if (text.empty()) {
+            std::vector<TextEdit> edits;
+            if (vs.layout) {
+                edits.push_back(deletion(src, *vs.layout));
+            }
+            for (const Span& s : vs.spare_layouts) {
+                edits.push_back(deletion(src, s));
+            }
+            return edits;
+        }
+        if (vs.layout) {
+            return { { vs.layout->from, vs.layout->to, text } };
+        }
+        return insert_into_body(src, vs.body, text);
+    }
+
+    /// Where the spaces and tabs before `at` begin.
+    std::uint32_t after_blanks(std::string_view src, std::uint32_t at)
+    {
+        while (at > 0 && (src[at - 1] == ' ' || src[at - 1] == '\t')) {
+            --at;
+        }
+        return at;
+    }
+
+    /// The edits that make the head of a view say what it is of now: `target`, or nothing.
+    std::vector<TextEdit> head_edits(std::string_view src, const ParseResult& parsed,
+        const ViewSource& vs, const std::optional<ElementId>& target)
+    {
+        // What it is of is the one reference between its name and its body.
+        for (const auto& ref : parsed.source_map.references) {
+            const auto parts = parsed.source_map.parts(ref);
+            if (parts.empty() || parts.front().from < vs.name.to
+                || vs.body.from < parts.back().to) {
+                continue;
+            }
+            const Span whole = ref.whole(parts);
+            if (target) {
+                return { { whole.from, whole.to, *target } };
+            }
+            // With the `of` before it, but not with a comment between the two.
+            const Lexed lexed = lex_source(src.substr(vs.name.to, whole.from - vs.name.to));
+            if (lexed.tokens.empty()) {
+                break;
+            }
+            const Span of { vs.name.to + lexed.tokens.back().from,
+                vs.name.to + lexed.tokens.back().to };
+            if (lexed.comments.empty() || vs.name.to + lexed.comments.back().from < of.to) {
+                return { clause_deletion(src, { of.from, whole.to }) };
+            }
+            return { { after_blanks(src, of.from), of.to, "" },
+                { after_blanks(src, whole.from), whole.to, "" } };
+        }
+        return target ? std::vector<TextEdit> { { vs.name.to, vs.name.to, " of " + *target } }
+                      : std::vector<TextEdit> { };
+    }
+
+    /// Whether `less` is `more` with some left out.
+    template <class T> bool in_order(const std::vector<T>& less, const std::vector<T>& more)
+    {
+        auto at = more.begin();
+        for (const T& value : less) {
+            at = std::find(at, more.end(), value);
+            if (at == more.end()) {
+                return false;
+            }
+            ++at;
+        }
+        return true;
+    }
+
 } // namespace
+
+bool only_adds_to_view(const Model& read, const Model& expected, std::string_view expected_text,
+    const ViewId& id, const ViewSource& before)
+{
+    const View* now = read.views.find(id);
+    const View* then = expected.views.find(id);
+    if (!now || !then) {
+        return false;
+    }
+    // A view whose `include` found nothing showed everything, and shows what it finds now.
+    const bool included = std::ranges::any_of(before.selectors, &SelectorSource::include);
+    if ((included && !in_order(then->include, now->include))
+        || !in_order(then->exclude, now->exclude) || !in_order(then->hints, now->hints)
+        || !in_order(then->decorations, now->decorations)) {
+        return false;
+    }
+    View rest = *now;
+    rest.include = then->include;
+    rest.exclude = then->exclude;
+    rest.hints = then->hints;
+    rest.decorations = then->decorations;
+    if (!then->autonumber) {
+        rest.autonumber.reset();
+    }
+    if (rest != *then) {
+        return false;
+    }
+    Model without = read;
+    without.views.set(id, *then);
+    return print(without) == expected_text && same_attachments(read, expected)
+        && !other_memberships(read, expected);
+}
+
+Plan plan_set_layout(std::string_view src, const ParseResult& parsed, const op::SetLayout& o)
+{
+    auto v = parsed.source_map.views.find(o.view);
+    const View* view = parsed.model.views.find(o.view);
+    if (v == parsed.source_map.views.end() || !view) {
+        return std::nullopt;
+    }
+    View changed = *view;
+    changed.layout = o.layout;
+    return merge_edits(layout_edits(src, v->second, changed));
+}
+
+Plan plan_set_view_of(std::string_view src, const ParseResult& parsed, const op::SetViewOf& o)
+{
+    auto v = parsed.source_map.views.find(o.view);
+    const View* before = parsed.model.views.find(o.view);
+    const auto applied = apply_operation(parsed.model, o);
+    const View* after = applied ? applied->model.views.find(o.view) : nullptr;
+    if (v == parsed.source_map.views.end() || !before || !after) {
+        return std::nullopt;
+    }
+    if (*before == *after) {
+        return std::vector<TextEdit> { };
+    }
+    const ViewSource& vs = v->second;
+    std::vector<TextEdit> edits = head_edits(src, parsed, vs, o.scenario ? o.scenario : o.scope);
+    const std::string_view scope = after->names_from();
+    auto names = references_from(
+        src, parsed, vs, *before, scope.empty() ? std::vector<std::string> { } : split_dots(scope));
+    if (!names) {
+        return std::nullopt;
+    }
+    append(edits, std::move(*names));
+    if (before->layout != after->layout) {
+        append(edits, layout_edits(src, vs, *after));
+    }
+    // What a view without `include` shows is said by its `of`, so only `*` that goes is an edit.
+    if (after->include.empty()
+        && !plan_list(src, Printer(parsed.model), *before, vs, true, after->include, edits)) {
+        return std::nullopt;
+    }
+    // It would say nothing in a view that is not a scenario's. One that said nothing before is the
+    // text's own, and counts from now on when the view becomes a scenario's.
+    if (before->scenario && !after->scenario) {
+        for (const Span& s : vs.autonumber) {
+            edits.push_back(deletion(src, s));
+        }
+    }
+    return merge_edits(std::move(edits));
+}
+
+Plan plan_set_autonumber(
+    std::string_view src, const ParseResult& parsed, const op::SetAutonumber& o)
+{
+    auto v = parsed.source_map.views.find(o.view);
+    if (v == parsed.source_map.views.end()) {
+        return std::nullopt;
+    }
+    const std::vector<Span>& written = v->second.autonumber;
+    if (o.autonumber) {
+        return written.empty() ? insert_into_body(src, v->second.body, "autonumber")
+                               : std::vector<TextEdit> { };
+    }
+    std::vector<TextEdit> edits;
+    for (const Span& s : written) {
+        edits.push_back(deletion(src, s));
+    }
+    return merge_edits(std::move(edits));
+}
 
 Plan plan_set_selectors(std::string_view src, const ParseResult& parsed, const op::SetSelectors& o)
 {

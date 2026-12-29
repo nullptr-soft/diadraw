@@ -562,6 +562,19 @@ export type Operation =
       readonly include: readonly Selector[];
       readonly exclude: readonly Selector[];
     }
+  /**
+   * What a view is of: element `scope`, scenario `scenario`, or with neither the whole model. The
+   * rest of the view stays, but for what it says by default: between a scenario's view and another,
+   * the usual layout of the one becomes that of the other, and so does showing everything.
+   */
+  | {
+      readonly type: 'setViewOf';
+      readonly view: ViewId;
+      readonly scope?: ElementId;
+      readonly scenario?: ScenarioId;
+    }
+  /** Whether a scenario's view numbers its messages. */
+  | { readonly type: 'setAutonumber'; readonly view: ViewId; readonly autonumber: boolean }
   | {
       readonly type: 'addHint';
       readonly view: ViewId;

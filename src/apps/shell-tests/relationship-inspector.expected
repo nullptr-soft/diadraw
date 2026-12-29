@@ -13,6 +13,8 @@ FAIL set target-aggregation diamond
 ok   set in db
 ok   set classifiers HTTPS
 ok   set kind async
+ok   set arrow <->
+FAIL set arrow <-
 ok   set tags public, web
 ok   set props retries=3
 ok   set name checkout
@@ -33,7 +35,7 @@ model {
   user = person "Customer"
   shop = system "Shop"
   db = database "Orders"
-  order_flow = user ->> shop in db classifier "HTTPS" prop "retries" "3"
+  order_flow = user <-[async]-> shop in db classifier "HTTPS" prop "retries" "3"
     target "orders" multiplicity "0..*" not navigable composite qualifier "id: UUID"
 }
 

@@ -26,6 +26,7 @@ import type { ContainerFlow } from './view-layout';
 import { DIRECTIONS } from './view-layout';
 import type { RelationshipFields } from './relationship-fields';
 import {
+  ARROW_CHOICES,
   END_CHOICES,
   applyRelationshipFields,
   relationshipFieldsOf,
@@ -125,6 +126,13 @@ function endFields(side: 'source' | 'target'): FieldSpec<keyof RelationshipField
 
 const RELATIONSHIP_FIELDS: readonly FieldSpec<keyof RelationshipFields>[] = [
   { key: 'label', label: 'Label', dsl: 'the quoted label' },
+  {
+    key: 'arrow',
+    label: 'Arrow',
+    control: 'select',
+    options: ARROW_CHOICES,
+    dsl: 'the arrow, -> or <->',
+  },
   ...endFields('source'),
   ...endFields('target'),
   { key: 'in', label: 'In groups', hint: 'none (element ids, comma-separated)', dsl: 'in' },
@@ -142,7 +150,7 @@ const RELATIONSHIP_GROUPS: readonly Group<keyof RelationshipFields>[] = [
     id: 'relationship.general',
     title: 'General',
     open: true,
-    keys: ['label'],
+    keys: ['label', 'arrow'],
   },
   { id: 'relationship.appearance', title: 'Connection style', open: true, keys: ['style'] },
   {
@@ -160,6 +168,9 @@ const RELATIONSHIP_GROUPS: readonly Group<keyof RelationshipFields>[] = [
     keys: ['kind', 'name', 'in', 'classifiers', 'tags', 'facts', 'props'],
   },
 ];
+
+/** The style key of the arrowhead at each end of a line. */
+const MARKERS = { source: 'startArrow', target: 'endArrow' } as const;
 
 /** A field's control: an <input>, a <textarea> or one of controls.ts, all with a text `value`. */
 type Input = HTMLElement & { value: string };
@@ -509,15 +520,25 @@ export class ElementInspector extends LightElement {
           const field = this.#field(panel, f, values[key]);
           if ((key === 'sourceRole' || key === 'targetRole') && this.shownRelationship) {
             const side = key === 'sourceRole' ? 'source' : 'target';
-            const marker = side === 'source' ? 'startArrow' : 'endArrow';
-            const override = styleValue(relationshipFieldsOf(this.shownRelationship).style, marker);
+            const override = this.#marker(side);
             return [
               html`<strong
                   >${side === 'source' ? 'Source' : 'Target'} ·
                   ${this.shownRelationship[side].element}</strong
                 >
-                ${override ? html`<div class="marker-warning">Marker overridden by ${override}. <button type="button" class="tool" @click=${() => this.querySelector<StyleEditor>('[data-panel="relationship"] dd-style-editor')?.setKey(marker, '')}>Use automatic marker</button></div>` : nothing}`,
+                ${override ? this.#markerNote(side, `Marker overridden by ${override}.`) : nothing}`,
               field,
+            ];
+          }
+          // A line both ways whose style takes the source's arrowhead away is drawn as one way.
+          if (
+            key === 'arrow' &&
+            this.shownRelationship?.bidirectional &&
+            this.#marker('source') === 'none'
+          ) {
+            return [
+              field,
+              this.#markerNote('source', 'Its style hides the arrowhead at the source.'),
             ];
           }
           return [field];
@@ -525,6 +546,24 @@ export class ElementInspector extends LightElement {
         i === groups.length - 1 ? extra : '',
       ]),
     );
+  }
+
+  /** The arrowhead the shown line's own style sets at an end, over its arrow and its facts. */
+  #marker(side: 'source' | 'target'): string | undefined {
+    const line = this.shownRelationship;
+    return line && styleValue(relationshipFieldsOf(line).style, MARKERS[side]);
+  }
+
+  /** A note on an end's arrowhead that the style sets, with a button that takes it back. */
+  #markerNote(side: 'source' | 'target', note: string) {
+    const automatic = () =>
+      this.querySelector<StyleEditor>('[data-panel="relationship"] dd-style-editor')?.setKey(
+        MARKERS[side],
+        '',
+      );
+    return html`<div class="marker-warning">
+      ${note} <button type="button" class="tool" @click=${automatic}>Use automatic marker</button>
+    </div>`;
   }
 
   /** A field and its label; a field being typed in keeps its text (`#value`). */

@@ -1,0 +1,25 @@
+model {
+  user = person "User"
+  shop = system "Shop" {
+    web = container "Web"
+    db = container "Orders" tag "old"
+    web -> db "reads"
+  }
+  mail = system "Mail"
+  user -> shop.web "browses"
+  shop.web -> mail "sends"
+  login = scenario "Log in" {
+    user -> shop.web "opens"
+    shop.web -> shop.db "looks up"
+  }
+}
+
+// The first page.
+view main {   // everything
+  include *
+  layout direction right   // as people read
+}
+
+view steps of login {
+  order user shop.web   // the user first
+}

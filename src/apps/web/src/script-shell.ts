@@ -831,7 +831,11 @@ class WebScriptShell implements ScriptShell {
         return false;
       }
     }
-    (field as HTMLInputElement).value = value;
+    if (field instanceof HTMLInputElement && field.type === 'checkbox') {
+      field.checked = value === 'true';
+    } else {
+      (field as HTMLInputElement).value = value;
+    }
     field.dispatchEvent(new Event('change', { bubbles: true }));
     flush();
     return true;

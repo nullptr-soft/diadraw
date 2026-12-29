@@ -40,7 +40,7 @@ this one, so one model can be drawn by many files and kept in one place:
 // people.draw
 model {
   customer = person "Customer"
-  bank = system "Bank" external
+  bank = system "Bank" tag "external"
 }
 ```
 

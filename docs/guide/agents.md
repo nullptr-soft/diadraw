@@ -12,7 +12,10 @@ together:
 - **The DiaDraw skill**: teaches the agent the language and the check, render, look and fix
   loop. It is an [Agent Skill](https://agentskills.io), so it works in any agent that reads
   skills, with any model, and falls back to the command-line tool when the MCP server is not
-  set up.
+  set up. An agent without it can read the same text on the website:
+  its [instructions](../../plugins/diadraw/skills/diadraw/SKILL.md), the
+  [DSL cheat sheet](../../plugins/diadraw/skills/diadraw/references/dsl.md) and the
+  [diagram patterns](../../plugins/diadraw/skills/diadraw/references/patterns.md).
 
 The DiaDraw plugin bundles both, and installs in GitHub Copilot and Claude Code from this
 repository's plugin marketplace (see [plugins/diadraw/README.md](../../plugins/diadraw/README.md)):

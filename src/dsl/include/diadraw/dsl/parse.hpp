@@ -170,7 +170,10 @@ struct ViewSource {
     /// The view's id after `view`.
     Span name;
     Span body;
+    /// Its `layout …` statement, the one that counts.
     std::optional<Span> layout;
+    /// Its other `layout …` statements, which the one that counts wins over.
+    std::vector<Span> spare_layouts;
     /// One span per hint, in the order of `view.hints`.
     std::vector<Span> hints;
     /// For each `route` hint, by its index in `hints`: what names the relationship, as written.
@@ -185,6 +188,8 @@ struct ViewSource {
     std::optional<Span> theme;
     /// The view's `notation …` statement.
     std::optional<Span> notation;
+    /// Its `autonumber` statements: one counts, and none in a view that is not a scenario's.
+    std::vector<Span> autonumber;
 };
 
 /// One `key value` line of a `style` block or a theme.

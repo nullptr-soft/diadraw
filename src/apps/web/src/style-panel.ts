@@ -1,5 +1,5 @@
 import { html } from 'lit';
-import type { PropertyDeclarations } from 'lit';
+import type { PropertyDeclarations, PropertyValues } from 'lit';
 import { live } from 'lit/directives/live.js';
 import type { DocumentFields } from './style-fields';
 import { BUILT_IN_THEMES } from './style-fields';
@@ -10,6 +10,8 @@ import { kindTextField, workspaceField } from './workspace-field';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { icon } from './menus';
 import { section } from './sections';
+import './selectors-control';
+import type { ContentsField, Shows, ViewContents } from './view-contents';
 import type { LayoutField, ViewLayout } from './view-layout';
 import { DIRECTIONS, LAYOUTS, layoutChoice } from './view-layout';
 
@@ -94,8 +96,10 @@ const SECTIONS: readonly {
  * fields as typed; Escape puts the field back. Set `fields` to show them, or undefined to hide the
  * panel.
  *
- * Its first section is the view the canvas shows: `layout` is how it is laid out, and a change of
- * its algorithm, direction or spacing fires `dd-layout-update` with the field and its new text.
+ * Its first section is the view the canvas shows. `contents` is what it is of and what it shows, and
+ * a change of one part fires `dd-contents-update` with the field and its new text. `layout` is how it
+ * is laid out, and a change of its algorithm, direction or spacing fires `dd-layout-update` the same
+ * way.
  *
  * The themes are fields that suggest the themes there are; the style blocks are a list, each with
  * a selector and the visual style editor, as are a declared theme's rules; its keys are colour
@@ -113,6 +117,8 @@ export class StylePanel extends LightElement {
     selectors: { attribute: false },
     kindText: { attribute: false },
     layout: { attribute: false },
+    contents: { attribute: false },
+    listing: { state: true },
   };
 
   /** The editor background and document name are independent of diagram style. */
@@ -135,6 +141,10 @@ export class StylePanel extends LightElement {
   declare kindText: boolean;
   /** How the view the canvas shows is laid out, or undefined with no view. */
   declare layout: ViewLayout | undefined;
+  /** What the view the canvas shows is of and shows, or undefined with no view. */
+  declare contents: ViewContents | undefined;
+  /** The view that is to show only what it lists, while there is nothing on its list to write. */
+  declare private listing: string | undefined;
   /** Set when the declared theme changed: its fields show the new one's even while typed in. */
   #newTheme = false;
   /** Set while Escape takes the focus away, so that leaving the field does not write it. */
@@ -151,6 +161,8 @@ export class StylePanel extends LightElement {
     this.backdrop = 'Follow editor';
     this.kindText = true;
     this.layout = undefined;
+    this.contents = undefined;
+    this.listing = undefined;
     this.addEventListener('change', (e) => this.#changed(e));
     this.addEventListener('keydown', (e) => this.#keydown(e));
   }
@@ -176,6 +188,16 @@ export class StylePanel extends LightElement {
     this.hidden = !fields;
   }
 
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    // It has its list, or another view is shown.
+    if (
+      changed.has('contents') &&
+      (this.contents?.view !== this.listing || this.contents?.shows === 'list')
+    ) {
+      this.listing = undefined;
+    }
+  }
+
   protected override updated(): void {
     this.#newTheme = false;
     const options = this.layout?.options;
@@ -185,6 +207,12 @@ export class StylePanel extends LightElement {
           picker.dataset.layout === 'direction'
             ? options.direction
             : layoutChoice(options.algorithm).algorithm;
+      }
+    }
+    const { contents } = this;
+    for (const picker of this.querySelectorAll<HTMLSelectElement>('select[data-contents]')) {
+      if (contents) {
+        picker.value = picker.dataset.contents === 'of' ? contents.of : this.#shows(contents);
       }
     }
   }
@@ -215,7 +243,18 @@ export class StylePanel extends LightElement {
         ${unsafeHTML(icon('shapes'))}
         <div>${this.diagram}<small>Diagram</small></div>
       </div>
-      ${this.layout ? section('document.view', 'View', true, this.#layout(this.layout)) : ''}
+      ${
+        this.layout || this.contents
+          ? section(
+              'document.view',
+              'View',
+              true,
+              html`${this.contents ? this.#contents(this.contents) : ''}${
+                this.layout ? this.#layout(this.layout) : ''
+              }`,
+            )
+          : ''
+      }
       ${section(
         'document.general',
         'General',
@@ -239,6 +278,105 @@ export class StylePanel extends LightElement {
           <button class="tool" data-action="export">Preview export</button>`,
       )}
       ${SECTIONS.map((s) => this.#section(s, fields, typed))}`;
+  }
+
+  /** What the picker says the view shows: a list also before there is anything on it. */
+  #shows({ view, shows }: ViewContents): Shows {
+    return this.listing === view ? 'list' : shows;
+  }
+
+  /**
+   * What the view is of, what it shows of that and what it leaves out, and whether a scenario's
+   * messages are numbered. Which entry a picker shows is set once its options are there (`updated`).
+   */
+  #contents(contents: ViewContents) {
+    const shows = this.#shows(contents);
+    const way = contents.ways.find((w) => w.value === shows);
+    const groups = [...new Set(contents.subjects.map((s) => s.group))];
+    const list = (field: 'include' | 'exclude', label: string, value: string) =>
+      html`<div class="field">
+        <span title="In the text: ${field}, in the view">${label}</span
+        ><dd-selectors
+          data-contents=${field}
+          id=${styleId(field)}
+          label=${label}
+          .suggestions=${contents.suggestions}
+          .value=${value}
+        ></dd-selectors>
+      </div>`;
+    return html`<label
+        ><span title="In the text: view … of">View of</span
+        ><select data-contents="of" id=${styleId('of')}>
+          <option value="">The whole diagram</option>
+          ${groups.map(
+            (group) =>
+              html`<optgroup label=${group}>
+                ${contents.subjects
+                  .filter((s) => s.group === group)
+                  .map((s) => html`<option value=${s.value}>${s.label}</option>`)}
+              </optgroup>`,
+          )}
+        </select></label
+      ><label
+        ><span title="In the text: include, in the view">Shows</span
+        ><select data-contents="shows" id=${styleId('shows')}>
+          ${contents.ways.map((w) => html`<option value=${w.value}>${w.label}</option>`)}
+        </select></label
+      ><small class="layout-note"
+        >${
+          shows === contents.shows
+            ? way?.about
+            : 'Add a name, a kind or a tag; until then the view stays as it is'
+        }</small
+      >
+      ${
+        shows === 'list'
+          ? list('include', 'List', contents.shows === 'list' ? contents.include : '')
+          : ''
+      }
+      ${list('exclude', 'Except', contents.exclude)}
+      ${
+        contents.autonumber !== undefined
+          ? html`<label class="tick"
+              ><span title="In the text: autonumber, in the view">Number the messages</span
+              ><input
+                type="checkbox"
+                data-contents="autonumber"
+                id=${styleId('autonumber')}
+                .checked=${live(contents.autonumber)}
+            /></label>`
+          : ''
+      }`;
+  }
+
+  /** Fires a part of what the view shows as it was picked or typed. */
+  #commitContents(control: HTMLElement & { value: string }): void {
+    const { contents } = this;
+    const field = control.dataset.contents as ContentsField;
+    if (!contents) {
+      return;
+    }
+    if (field === 'shows') {
+      // Nothing to write until there is something on the list.
+      const listing = control.value === 'list' && contents.shows !== 'list';
+      this.listing = listing ? contents.view : undefined;
+      if (listing) {
+        void this.updateComplete.then(() =>
+          this.querySelector<HTMLInputElement>('[data-contents="include"] input')?.focus(),
+        );
+        return;
+      }
+    }
+    const value =
+      control instanceof HTMLInputElement && control.type === 'checkbox'
+        ? String(control.checked)
+        : control.value;
+    if (field === 'include' && !value) {
+      this.listing = contents.view; // the list stays for the next thing to go on it
+    }
+    this.dispatchEvent(
+      new CustomEvent('dd-contents-update', { detail: { field, value }, bubbles: true }),
+    );
   }
 
   /**
@@ -401,6 +539,8 @@ export class StylePanel extends LightElement {
       this.#commit();
     } else if (target.dataset.layout) {
       this.#commitLayout(target as HTMLInputElement | HTMLSelectElement);
+    } else if (target.dataset.contents) {
+      this.#commitContents(target as HTMLElement & { value: string });
     }
   }
 

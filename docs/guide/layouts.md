@@ -18,8 +18,9 @@ writes none of these defaults when it changes a file.
 
 ## Setting the layout from the canvas
 
-Click an empty part of the canvas. The properties panel starts with **View**, which writes the
-`layout` line of the view you are looking at:
+Click an empty part of the canvas. The properties panel starts with **View**, about the view you are
+looking at. Below [what it shows](what-a-view-shows.md#choosing-what-it-shows) are the parts of its
+`layout` line:
 
 - **Layout** picks the algorithm, and says in a line what it does. **Sequence** is there for a view
   of a scenario.

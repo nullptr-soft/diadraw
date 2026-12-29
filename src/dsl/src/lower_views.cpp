@@ -238,9 +238,14 @@ void Lowering::view_block(const Node& node)
                 }
             }
             if (known || !layout_known) {
+                if (src.layout) {
+                    src.spare_layouts.push_back(*src.layout);
+                }
                 view.layout = std::move(layout);
                 src.layout = span(item);
                 layout_known = known;
+            } else {
+                src.spare_layouts.push_back(span(item));
             }
             break;
         }
@@ -296,6 +301,7 @@ void Lowering::view_block(const Node& node)
                     Severity::Warning, span(item), "`autonumber` is already set here; remove one");
             }
             autonumber = &item;
+            src.autonumber.push_back(span(item));
             break;
         case NodeType::ViewNote:
         case NodeType::ViewText:

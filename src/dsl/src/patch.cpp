@@ -11,6 +11,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -94,19 +95,32 @@ namespace patching {
 
     } // namespace
 
+    std::optional<std::string_view> after_on_its_line(std::string_view src, Span span)
+    {
+        const std::size_t ls = line_start(src, span.from);
+        if (!trim(src.substr(ls, span.from - ls)).empty()) {
+            return std::nullopt;
+        }
+        auto after = src.substr(span.to, line_end(src, span.to) - span.to);
+        // A `;` there is an error of this statement alone.
+        const auto stray = after.substr(0, after.find_first_not_of(" \t;")).rfind(';');
+        after.remove_prefix(stray == std::string_view::npos ? 0 : stray + 1);
+        return blank_or_comment(after) ? std::optional(after) : std::nullopt;
+    }
+
     TextEdit deletion(std::string_view src, Span span)
     {
-        std::size_t ls = line_start(src, span.from);
-        std::size_t le = line_end(src, span.to);
-        auto before = src.substr(ls, span.from - ls);
-        auto after = src.substr(span.to, le - span.to);
-        if (trim(before).empty() && blank_or_comment(after)) {
-            return { u32(ls), u32(std::min(le + 1, src.size())), "" };
+        const std::size_t ls = line_start(src, span.from);
+        if (after_on_its_line(src, span)) {
+            return { u32(ls), u32(std::min(line_end(src, span.to) + 1, src.size())), "" };
         }
         if (span.to < src.size() && src[span.to] == ' ') {
             return { span.from, span.to + 1, "" };
         }
-        if (span.from > 0 && src[span.from - 1] == ' ') {
+        // The rest of the line keeps its place: shallower than the lines after it, it would take
+        // them in.
+        if (span.from > 0 && src[span.from - 1] == ' '
+            && !trim(src.substr(ls, span.from - ls)).empty()) {
             return { span.from - 1, span.to, "" };
         }
         return { span.from, span.to, "" };
@@ -512,27 +526,15 @@ namespace patching {
                         return Edits { { s->second.decl.from, s->second.decl.to,
                             join(lines, "\n") } };
                     },
-                    [&](const op::SetLayout& o) -> Plan {
-                        auto v = map.views.find(o.view);
-                        const View* view = parsed.model.views.find(o.view);
-                        if (v == map.views.end() || !view) {
-                            return std::nullopt;
-                        }
-                        View changed = *view;
-                        changed.layout = o.layout;
-                        std::string text = print_layout(changed);
-                        // A layout that is all defaults is written as no `layout` at all.
-                        if (text.empty()) {
-                            return v->second.layout ? Edits { deletion(src, *v->second.layout) }
-                                                    : Edits { };
-                        }
-                        if (v->second.layout) {
-                            return Edits { { v->second.layout->from, v->second.layout->to, text } };
-                        }
-                        return insert_into_body(src, v->second.body, text);
-                    },
+                    [&](const op::SetLayout& o) -> Plan { return plan_set_layout(src, parsed, o); },
                     [&](const op::SetSelectors& o) -> Plan {
                         return plan_set_selectors(src, parsed, o);
+                    },
+                    [&](const op::SetViewOf& o) -> Plan {
+                        return plan_set_view_of(src, parsed, o);
+                    },
+                    [&](const op::SetAutonumber& o) -> Plan {
+                        return plan_set_autonumber(src, parsed, o);
                     },
                     [&](const op::AddHint& o) -> Plan {
                         auto v = map.views.find(o.view);
@@ -778,6 +780,40 @@ namespace patching {
                     [](const Diagnostic& d) { return d.severity == Severity::Error; }));
         }
 
+        /// The first error of `after` that `before` does not have, or has fewer times.
+        const Diagnostic* new_error(const ParseResult& before, const ParseResult& after)
+        {
+            std::map<std::string_view, std::size_t> known;
+            for (const Diagnostic& d : before.diagnostics) {
+                if (d.severity == Severity::Error) {
+                    ++known[d.message];
+                }
+            }
+            auto found = std::ranges::find_if(after.diagnostics, [&](const Diagnostic& d) {
+                if (d.severity != Severity::Error) {
+                    return false;
+                }
+                const auto had = known.find(d.message);
+                if (had == known.end() || had->second == 0) {
+                    return true;
+                }
+                --had->second;
+                return false;
+            });
+            return found == after.diagnostics.end() ? nullptr : &*found;
+        }
+
+        /// The first line of `text` that `other` does not have in its place, or of `other` where
+        /// `text` ends, without its blanks.
+        std::string first_other_line(std::string_view text, std::string_view other)
+        {
+            const auto differs = std::ranges::mismatch(text, other).in1;
+            const auto at = static_cast<std::size_t>(differs - text.begin());
+            const std::string_view in = at < text.size() ? text : other;
+            const std::size_t from = line_start(in, at);
+            return std::string(trim(in.substr(from, line_end(in, at) - from)));
+        }
+
         /// The end of a run of removals of hints or of decorations (`Removal`) from `i`, view by
         /// view, each at a lower index than the one before in its view, so each still names what it
         /// named in the first parse.
@@ -962,12 +998,21 @@ namespace patching {
 
 std::string apply_edits(std::string_view source, std::vector<TextEdit> edits)
 {
-    std::string out(source);
+    // In one pass, so that many edits cost no more than the text they are in.
+    std::string out;
+    out.reserve(source.size());
+    std::size_t at = 0;
+    // Of two at one place, the one listed last is written first.
     std::stable_sort(edits.begin(), edits.end(),
         [](const TextEdit& a, const TextEdit& b) { return b.from < a.from; });
-    for (const auto& e : edits) {
-        out.replace(e.from, e.to - e.from, e.insert);
+    for (const auto& e : std::views::reverse(edits)) {
+        if (at < e.from) {
+            out += source.substr(at, e.from - at);
+        }
+        out += e.insert;
+        at = std::max<std::size_t>(at, e.to);
     }
+    out += source.substr(std::min(at, source.size()));
     return out;
 }
 
@@ -1260,11 +1305,21 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
         const ParseResult& final_parse = current_parse ? *current_parse : parsed;
         // The printer writes an `on` relative to its block, so its text cannot tell a line from an
         // element of that name: what each element is on is compared too.
-        if (patching::error_count(final_parse) > patching::error_count(parsed)
-            || print(final_parse.model) != print(expected)
+        if (patching::error_count(final_parse) > patching::error_count(parsed)) {
+            minimal = false;
+        } else if (const std::string wanted = print(expected); print(final_parse.model) != wanted
             || !patching::same_attachments(final_parse.model, expected)
             || patching::other_memberships(final_parse.model, expected)) {
-            minimal = false;
+            const auto* of = std::get_if<op::SetViewOf>(&op);
+            const auto view
+                = of ? parsed.source_map.views.find(of->view) : parsed.source_map.views.end();
+            if (view != parsed.source_map.views.end()
+                && patching::only_adds_to_view(
+                    final_parse.model, expected, wanted, of->view, view->second)) {
+                expected = final_parse.model;
+            } else {
+                minimal = false;
+            }
         }
     }
     if (!minimal) {
@@ -1287,6 +1342,19 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
         }
         if (auto why = patching::other_attachments(current_parse->model, expected)) {
             return Error { "The text could not keep this edit: " + *why };
+        }
+        // A name the printer has no other spelling for can be hidden by the edit too, as a line's
+        // name is by an element nearer to its view.
+        if (const std::string back = print(current_parse->model); back != current) {
+            auto why = patching::hidden_line(source, parsed, expected);
+            if (const Diagnostic* error
+                = why ? nullptr : patching::new_error(parsed, *current_parse)) {
+                why = error->message;
+            }
+            return Error { "The text could not keep this edit: "
+                + (why ? *why
+                       : "\"" + patching::first_other_line(current, back)
+                            + "\" would not read the same") };
         }
         edits = diff_edit(source, current);
     }

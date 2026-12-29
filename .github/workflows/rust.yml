@@ -1,23 +1,11 @@
 name: Rust bindings
 
+# The Rust crates: format, clippy, tests and an example.
+# Not on each push or pull request: once a week, and by hand (Actions, "Run workflow", or
+# `gh workflow run rust.yml --ref <branch>`) for a change that touches the bindings or the core's API.
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'CMakeLists.txt'
-      - 'cmake/**'
-      - 'src/**'
-      - 'bindings/rust/**'
-      - 'assets/builtin/**'
-      - '.github/workflows/rust.yml'
-  pull_request:
-    paths:
-      - 'CMakeLists.txt'
-      - 'cmake/**'
-      - 'src/**'
-      - 'bindings/rust/**'
-      - 'assets/builtin/**'
-      - '.github/workflows/rust.yml'
+  schedule:
+    - cron: '47 4 * * 1'
   workflow_dispatch:
 
 concurrency:

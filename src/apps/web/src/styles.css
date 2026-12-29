@@ -1665,6 +1665,21 @@ dd-app .zoom-control .zoom-fit svg {
   font: inherit;
   box-sizing: border-box;
 }
+/* The box around the chips is the field; the line typed into it has none of its own. */
+.properties .dd-tags {
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+.properties .dd-tags input {
+  border: none;
+  padding: 1px 0;
+  min-height: 23px;
+  background: none;
+}
+/* A box to tick, at the end of its line. */
+.panel-section-body > label.tick {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
 .dd-style-grid {
   grid-template-columns: minmax(72px, 34%) minmax(0, 1fr);
   gap: 10px 6px;

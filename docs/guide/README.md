@@ -22,8 +22,9 @@ the [DSL reference](../dsl/README.md); the guide links to it rather than repeati
 - [Drawing ER diagrams on the canvas](er-diagrams.md): adding the er library's entities,
   attributes and relationships from Add, attributes that go into the selected entity, the line
   kind a line drawn between two ER elements takes, and picking each end's cardinality.
-- [What a view shows](what-a-view-shows.md): how a shape you add joins the view you are looking
-  at, and removing a shape from one view while the file and the other views keep it.
+- [What a view shows](what-a-view-shows.md): choosing what a view is of and what it shows, how a
+  shape you add joins the view you are looking at, and removing a shape from one view while the
+  file and the other views keep it.
 - [Annotating a view](annotating-a-view.md): adding a note, a line of text, a box or a legend
   to a view from Add shape's Annotate group, where each goes, and editing its text and look in
   that view only.

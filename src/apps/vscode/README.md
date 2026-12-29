@@ -167,7 +167,9 @@ Use Undo to revert a change in the source and on the canvas together.
 Open **Properties** with nothing selected, or run **DiaDraw: Show Diagram Properties**
 from the canvas. A pinned panel returns to the diagram when you clear a selection.
 
-- Pick the active view’s layout, direction and spacing in **View**.
+- Pick what the active view is of, what it shows and what it leaves out in **View**, and its
+  layout, direction and spacing. For a sequence diagram, choose there whether its messages are
+  numbered.
 - Edit the title and description in **General**. Rename the file in VS Code’s Explorer.
 - Use the **…** button beside **Theme** to pick a theme, or type a new name to create one.
   **Advanced** edits the active view’s theme and notation. Clear the override to inherit

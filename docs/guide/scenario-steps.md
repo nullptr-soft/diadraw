@@ -36,6 +36,11 @@ them. Rows leave out the braces: the indentation shows what is inside what.
   few presses take it anywhere.
 - **Remove** takes the selected row out, with the steps inside it.
 
+To number the messages, click an empty part of the canvas and tick **Number the messages** under
+**View** in the properties panel. It writes `autonumber` in the view, not in the scenario, so another
+view of the same scenario keeps its messages as they are. There too, **Shows** and **Except** pick
+[whose lifelines the view draws](what-a-view-shows.md#choosing-what-it-shows).
+
 ## On the canvas
 
 A sequence diagram's steps are edited on the diagram too, in every app:
