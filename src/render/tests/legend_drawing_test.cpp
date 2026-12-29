@@ -251,7 +251,7 @@ TEST(LegendDrawing, TakesItsLook)
 
 TEST(LegendDrawing, ListsLibraryKindsByTheirLabelAndLineKinds)
 {
-    const auto r = test::parse_clean(R"(use "uml@^1"
+    const auto r = test::parse_clean(R"(import "uml"
 
 model {
   item = uml:class "Item"
@@ -273,7 +273,7 @@ view v {
 
 TEST(LegendDrawing, ListsAnInstanceAsWhatItIsAnInstanceOfUnlessItHasALookOfItsOwn)
 {
-    const std::string model = R"(use "c4@^1"
+    const std::string model = R"(import "c4"
 
 model {
   bank = system "Bank" {
@@ -304,7 +304,7 @@ view v {
 
 TEST(LegendDrawing, ListsAnInstanceByItsOwnKindTagAndShape)
 {
-    const std::string model = R"(use "c4@^1"
+    const std::string model = R"(import "c4"
 
 kind replica = c4:instance { fill "#00ff00" }
 
@@ -355,7 +355,7 @@ TEST(LegendDrawing, ListsInstancesTheSameWhicheverIsWrittenFirst)
           "      i3 = replica of bank.web\n    }\n  }\n";
     auto document
         = [](const std::string& first, const std::string& second, const std::string& order) {
-              return "use \"c4@^1\"\n\nkind replica = c4:instance { shape cylinder }\n\nmodel {\n"
+              return "import \"c4\"\n\nkind replica = c4:instance { shape cylinder }\n\nmodel {\n"
                   + first + second + "}\n\nview v {\n  include " + order
                   + "\n  legend\n}\n\nstyle c4:instance tag \"hot\" { fill \"#ff0000\" }\n";
           };
@@ -384,7 +384,7 @@ TEST(LegendDrawing, ListsInstancesTheSameWhicheverIsWrittenFirst)
 
 TEST(LegendDrawing, SaysWhoseTagAnInstanceOfItsOwnLookCarries)
 {
-    const auto r = test::parse_clean(R"(use "c4@^1"
+    const auto r = test::parse_clean(R"(import "c4"
 
 model {
   bank = system "Bank" {
@@ -416,7 +416,7 @@ style c4:instance tag "hot" { fill "#ff0000" }
 
 TEST(LegendDrawing, DrawsAKindsSampleInTheShapeItsDeclarationGives)
 {
-    const auto r = test::parse_clean(R"(use "c4@^1"
+    const auto r = test::parse_clean(R"(import "c4"
 
 kind db = container { shape cylinder }
 kind replica = c4:instance { shape cylinder }

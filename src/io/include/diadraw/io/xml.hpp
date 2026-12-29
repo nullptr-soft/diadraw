@@ -4,6 +4,7 @@
 // attributes and text, nothing else. Malformed markup is skipped, never fatal. The importers that
 // share it (draw.io, BPMN) depend on its exact behaviour, so it is a port, not a general parser.
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -12,9 +13,22 @@
 
 namespace dd::io {
 
+/// The most attributes `parse_xml` keeps on one element; it drops new ones past that. Real files
+/// have tens at most, and a draw.io shape's custom properties are attributes too. The bound keeps
+/// what looks attributes up one by one, here and in the importers, from growing with a hostile
+/// file.
+inline constexpr std::size_t kMaxXmlAttributes = 1024;
+
+/// How many elements deep `parse_xml` reads; it drops what is nested deeper, text included, and
+/// reads on after it. The deepest file in the corpus has 11 levels. The tree is read, and freed, by
+/// functions that call themselves for each level, so without a bound a hostile file overflows the
+/// stack. Whatever else builds an `XmlNode` tree from a file must keep to it too.
+inline constexpr std::size_t kMaxXmlDepth = 128;
+
 struct XmlNode {
     std::string name;
     /// In document order; a repeated attribute keeps its first place and takes the last value.
+    /// At most `kMaxXmlAttributes`.
     std::vector<std::pair<std::string, std::string>> attrs;
     std::vector<std::unique_ptr<XmlNode>> children;
     std::string text;
@@ -67,7 +81,7 @@ struct XmlNode {
     return n ? n->text_content() : std::string();
 }
 
-/// Parses XML into a `#document` root node.
+/// Parses XML into a `#document` root node, whose tree is at most `kMaxXmlDepth` elements deep.
 std::unique_ptr<XmlNode> parse_xml(std::string_view xml);
 
 /// Calls `f` on the node and every descendant, parents first.

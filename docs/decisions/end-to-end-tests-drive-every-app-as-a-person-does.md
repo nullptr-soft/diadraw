@@ -10,6 +10,11 @@ Xvfb (the Linux Tauri app follows once step 3 builds it). Andriy chose three thi
 2026-12-12: the runner is written in TypeScript, the Tauri desktop app is covered from the start,
 and the macOS and Windows real-input runs happen before each release.
 
+(Note, December 2026: the native macOS, GTK and Windows apps are retired for the desktop app ([the
+desktop app decision](the-desktop-app-is-the-web-app-in-tauri.md)). Their interpreters, the C++
+automation ids and the GTK adapter are gone; the steps for the native apps' real input now drive the
+desktop app on each system instead ([the backlog](../backlog.md#end-to-end-tests)).)
+
 The goal: one suite of scenarios, written once, that every app (macOS, GTK, Windows, the web
 and the Tauri desktop app) passes the way a person would use it, with real clicks, drags and keystrokes, so that the
 platform parity rule ("every feature on every platform") is something a test checks.

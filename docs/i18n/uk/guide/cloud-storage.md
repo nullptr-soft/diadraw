@@ -41,8 +41,8 @@ DiaDraw просить у кожного сервісу найменший до�
 3. **Google Auth Platform › Branding:** назва застосунку, адреса підтримки й домашня сторінка (адреса сайту). **Audience:** External; поки застосунок у режимі «Testing», увійти можуть лише перелічені там тестові користувачі, тож опублікуйте його, коли він має працювати для всіх.
 4. **Data Access:** додайте область доступу `https://www.googleapis.com/auth/drive.file`. Це нечутлива область, тож застосунку не потрібна перевірка безпеки від Google.
 5. **Clients › Create client › Web application** (для вебзастосунку):
-   - Authorised JavaScript origins: origin сайту, наприклад `https://mykulyak.github.io`, і `http://localhost:5173` для `npm run dev:web`.
-   - Authorised redirect URIs: файл `oauth.html` застосунку, наприклад `https://mykulyak.github.io/diadraw/app/oauth.html`, і `http://localhost:5173/oauth.html`.
+   - Authorised JavaScript origins: origin сайту, наприклад `https://nullptr-soft.github.io`, і `http://localhost:5173` для `npm run dev:web`.
+   - Authorised redirect URIs: файл `oauth.html` застосунку, наприклад `https://nullptr-soft.github.io/diadraw/app/oauth.html`, і `http://localhost:5173/oauth.html`.
    - Його **client ID** — це `VITE_GOOGLE_CLIENT_ID` нижче.
 6. **Clients › Create client › Desktop app** (для застосунків macOS, Linux і Windows). Його **client ID** і **client secret** — це `DIADRAW_GOOGLE_CLIENT_ID` і `DIADRAW_GOOGLE_CLIENT_SECRET` нижче. (Google видає секрет навіть для настільних застосунків; він потрапляє в кожну копію, тож не є секретним, а вхід натомість захищає PKCE.)
 
@@ -51,7 +51,7 @@ DiaDraw просить у кожного сервісу найменший до�
 У [центрі адміністрування Microsoft Entra](https://entra.microsoft.com/), **App registrations › New registration**:
 
 1. Назва: «DiaDraw». Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**.
-2. **Authentication › Add a platform › Single-page application** (для вебзастосунку), з адресами перенаправлення `https://mykulyak.github.io/diadraw/app/oauth.html` і `http://localhost:5173/oauth.html`.
+2. **Authentication › Add a platform › Single-page application** (для вебзастосунку), з адресами перенаправлення `https://nullptr-soft.github.io/diadraw/app/oauth.html` і `http://localhost:5173/oauth.html`.
 3. **Authentication › Add a platform › Mobile and desktop applications** (для настільних застосунків), із власною адресою перенаправлення `http://localhost`. (На `localhost` приймається будь-який порт.)
 4. **API permissions › Add a permission › Microsoft Graph › Delegated:** `Files.ReadWrite.AppFolder` і `offline_access`.
 5. **Application (client) ID** на сторінці огляду — це водночас `VITE_ONEDRIVE_CLIENT_ID` і `DIADRAW_ONEDRIVE_CLIENT_ID` нижче. Секрету немає.

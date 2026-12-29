@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -169,7 +170,10 @@ struct ViewSource {
     /// The view's id after `view`.
     Span name;
     Span body;
+    /// Its `layout …` statement, the one that counts.
     std::optional<Span> layout;
+    /// Its other `layout …` statements, which the one that counts wins over.
+    std::vector<Span> spare_layouts;
     /// One span per hint, in the order of `view.hints`.
     std::vector<Span> hints;
     /// For each `route` hint, by its index in `hints`: what names the relationship, as written.
@@ -184,6 +188,8 @@ struct ViewSource {
     std::optional<Span> theme;
     /// The view's `notation …` statement.
     std::optional<Span> notation;
+    /// Its `autonumber` statements: one counts, and none in a view that is not a scenario's.
+    std::vector<Span> autonumber;
 };
 
 /// One `key value` line of a `style` block or a theme.
@@ -193,7 +199,8 @@ struct EntrySource {
     Span span;
 };
 
-/// A `style` block, in the order of `model.styles`.
+/// A `style` block, in the order of `model.styles`. For a block an import brought
+/// (StyleRule::imported_from), every span is empty: it is written in another file.
 struct StyleSource {
     Span decl;
     /// `container tag "legacy"`, between `style` and the body.
@@ -205,7 +212,8 @@ struct StyleSource {
     std::optional<Span> kind;
 };
 
-/// A `theme name { … }` declaration, in the order of `model.themes`.
+/// A `theme name { … }` declaration, in the order of `model.themes`. For a theme an import brought
+/// (ThemeDef::imported_from), every span is empty: it is written in another file.
 struct ThemeSource {
     Span decl;
     Span name;
@@ -220,6 +228,8 @@ struct ThemeSource {
 
 /// A `kind name = base { … }` declaration, in the order of `model.kinds`.
 struct KindSource {
+    /// For a kind an import brought (KindDef::imported_from), every span is empty: it is written in
+    /// another file.
     Span decl;
     Span name;
     /// The base after `=`, when written.
@@ -242,11 +252,11 @@ struct ReferenceSource {
     std::uint32_t count = 0;
     /// What it names.
     Endpoint target;
-    /// Where its `.` is when it is anchored at the top level (`.shop.db`): its parts are then the
-    /// target's whole path.
+    /// Where its leading dot is when it is anchored at the top level (`.shop.db`): its parts are
+    /// then the target's whole path.
     std::optional<std::uint32_t> anchor;
 
-    /// Where the whole reference is written, its leading `.` included, given its parts
+    /// Where the whole reference is written, its leading dot included, given its parts
     /// (SourceMap::parts), which must not be empty.
     [[nodiscard]] Span whole(std::span<const Span> parts) const
     {
@@ -278,12 +288,14 @@ struct SourceMap {
     std::map<GroupId, GroupSource, std::less<>> groups;
     std::map<ViewId, ViewSource, std::less<>> views;
     std::map<ElementId, ScenarioSource, std::less<>> scenarios;
-    /// `use` statements by alias.
+    /// library imports by alias.
     std::map<std::string, Span, std::less<>> libraries;
+    /// `import` statements, in the order of `model.imports`.
+    std::vector<Span> imports;
     /// The `theme …` statement that sets `model.theme` (the last one).
     std::optional<Span> theme;
-    /// Every top-level `use`, `theme`, `kind`, `style`, `model` and `view` statement, in source
-    /// order: where new top-level statements go.
+    /// Every top-level `use`, `import`, `theme`, `kind`, `style`, `model` and `view` statement,
+    /// in source order: where new top-level statements go.
     std::vector<Span> statements;
     std::vector<StyleSource> styles;
     std::vector<ThemeSource> themes;
@@ -312,6 +324,37 @@ struct SourceMap {
     }
 };
 
+/// Reads the file at `path` (made by import_path, `/` between its parts) for an `import`: its
+/// text, or nothing when it cannot be read. The host's: the core never reads a disk.
+using ImportReader = std::function<std::optional<std::string>(const std::string& path)>;
+
+/// Whether an `import` names a file: its string ends in `.draw` (in any case), as in
+/// `import "people.draw"`. Any other string names a library: `import "uml"`.
+[[nodiscard]] bool names_file(std::string_view written);
+
+/// The file an `import` in the file at `from` names by `written`: `from`'s folder and `written`
+/// joined, with `/` between the parts. `.` and `..` parts are resolved, and a backslash in `from`
+/// is read as `/`, so a Windows path works too.
+[[nodiscard]] std::string import_path(std::string_view from, std::string_view written);
+/// `path` as written from the folder of the file at `from`: `people.draw`, `../shared/a.draw`.
+[[nodiscard]] std::string relative_import_path(std::string_view from, std::string_view path);
+/// Why an edit of the text at `file` cannot change an item an import brought from `path`:
+/// `Element "customer" is declared in people.draw: open that file to change it`, where `item` is
+/// `Element "customer" is declared`.
+[[nodiscard]] std::string open_imported_file(
+    std::string_view item, std::string_view file, std::string_view path);
+
+struct ParseResult;
+
+/// The imported files a host's parses have lowered, by path, kept between parses of one text so
+/// that an edit does not read and lower them again. The host empties it when a file may have
+/// changed on disk, or the libraries it parses with did, and keeps only the files its last parse
+/// imported. Not synchronised: one thread parses with it. A file whose own imports could not all
+/// be read is not kept, so it is read again once they can be.
+struct ImportCache {
+    std::map<std::string, std::shared_ptr<const ParseResult>, std::less<>> parsed;
+};
+
 /// What lowering knows besides the source.
 struct ParseOptions {
     /// The manifests of libraries the document uses that are not built in, by alias. Lowering
@@ -320,6 +363,22 @@ struct ParseOptions {
     std::function<const Json*(std::string_view alias)> libraries;
     /// What their kinds are built on, for the facts a kind inherits.
     KindBaseResolver kind_bases;
+    /// Where the text lives, which its imports are read relative to; empty for a text with no file
+    /// yet, whose imports are errors.
+    std::string file;
+    /// Reads the files its imports name; without one, an import is an error.
+    ImportReader imports;
+    /// Imported files lowered by earlier parses, read before the reader is asked; without one, each
+    /// parse reads them. A ParseResult's options keep it, so a parse made with them (the patcher's,
+    /// a completion's) reads it too.
+    std::shared_ptr<const ImportCache> import_cache;
+    /// Where this parse keeps the files it lowers: the host's own parse sets it (with import_cache
+    /// on the same cache), and only that one, since another parse may be made with other libraries.
+    /// A ParseResult's options never hold it.
+    std::shared_ptr<ImportCache> keep_imports;
+    /// Whether the result keeps the operations that build its model (ParseResult::operations), for
+    /// a host that hands them on. An editor does not: they hold every element once more.
+    bool keep_operations = false;
 };
 
 struct ParseResult {
@@ -327,24 +386,31 @@ struct ParseResult {
     /// Sorted by position.
     std::vector<Diagnostic> diagnostics;
     SourceMap source_map;
-    /// The operations that build `model` from an empty model, in order.
+    /// The operations that build `model` from an empty model, in order; empty unless it was parsed
+    /// with ParseOptions::keep_operations.
     std::vector<Operation> operations;
     Tree tree;
     /// What it was parsed with: dsl::update_source parses its patches the same way.
     ParseOptions options;
+    /// Every file its imports read, through other files too, as import_path made their paths: what
+    /// a host watches to read the text again when one changes.
+    std::vector<std::string> imported_files;
 };
 
 /// Parses DiaDraw source into a model. Never fails: problems become diagnostics.
 ParseResult parse(std::string_view source);
 ParseResult parse(std::string_view source, const ParseOptions& options);
 
-/// What a host parses with for the libraries a text uses: given its `use` lines as lowering reads
-/// them (never empty), the options for those libraries, or nullopt when lowering knows them all.
+/// What a host parses with for the libraries a text uses: given its library imports as lowering
+/// reads them (never empty), the options for those libraries, or nullopt when lowering knows them
+/// all.
 using OptionsForUses
     = std::function<std::optional<ParseOptions>(const std::vector<LibraryUse>& uses)>;
-/// Parses with the options `options_for` gives for the text's `use` lines, asked once they are
-/// read: one parse however the libraries turn out.
-ParseResult parse(std::string_view source, const OptionsForUses& options_for);
+/// Parses with the options `options_for` gives for the text's library imports, asked once they are
+/// read: one parse however the libraries turn out. `base` gives what is the text's own and the
+/// options for its libraries keep: its file, its import reader and caches, and keep_operations.
+ParseResult parse(
+    std::string_view source, const OptionsForUses& options_for, const ParseOptions& base = { });
 
 /// Where the fact at index `fact` of an element's (or with `relationship`, a relationship's)
 /// `facts` is written: the clause of its value at index `value`, or its first clause. For
@@ -367,8 +433,9 @@ std::optional<Span> reference_span(const ParseResult& parsed, const library::Unk
 /// it is a declaration missing its `=`, an error (missing_equals_message). Lowering checks the
 /// kinds whose facts it knows, hosts those of libraries on disk. `in_use` is the model's
 /// kinds_in_use, for a caller with many problems.
-std::pair<Severity, std::string> fact_problem_message(std::string_view source, const Model& model,
-    Span at, const library::FactProblem& problem, const NameSet* in_use = nullptr);
+std::pair<Severity, std::string> fact_problem_message(std::string_view source,
+    const ParseResult& parsed, Span at, const library::FactProblem& problem,
+    const NameSet* in_use = nullptr);
 
 /// Sets each diagnostic's `line` and `column` from its span's start in `source`, as lowering
 /// does: 1-based, the column in UTF-16 code units.
@@ -383,7 +450,7 @@ void merge_diagnostics(ParseResult& parsed, std::vector<Diagnostic> more);
 /// (`"""` … `"""`, see docs/dsl/syntax.md) also loses a blank first and last line and the
 /// indentation its lines share.
 std::string unquote(std::string_view literal);
-/// A string literal for `text`, escaping `\`, `"` and newlines.
+/// A string literal for `text`, escaping backslashes, `"` and newlines.
 std::string quote(std::string_view text);
 /// A block string for `text` when it spans lines: `"""`, its lines one step deeper than `indent`,
 /// then `"""` on a line of its own at `indent`. Text a block cannot hold as it is gets
@@ -396,8 +463,9 @@ Style parse_style_text(std::string_view text);
 std::string print_style_text(const Style& style);
 /// A `style` block value as written: bare when it is a number or a word, quoted otherwise.
 std::string print_style_value(std::string_view value);
-/// One `key value` entry of a block: an on-off key's `1` and `0` as `true` and `false`, any other
-/// value as print_style_value writes it.
+/// One `key value` entry of a block: an on-off key's `1` and `0` as `true` and `false`, the numbers
+/// of a key that takes several as `0, 10` (is_number_list_key), any other value as
+/// print_style_value writes it.
 std::string print_style_entry(std::string_view key, std::string_view value);
 /// A look as the entries of a block write it on one line, `fontSize 18 bold true`, without the
 /// braces (print_style_entry for each).

@@ -46,8 +46,8 @@ gets the same: a library of predefined styles, applied by tagging an item.
 - **The inspectors show the styles as swatches,** above the fields, in every app: one per
   predefined style of the view's theme that has a look for what is selected (an element's look
   for an element, a line's for a line), in the fill and line colour it gives an element, pressed
-  for the one the item has; none for an item that keeps a draw.io import's own look (its
-  `style "…"` or the tag blocks the importer wrote), which no theme draws. A click gives the
+  for the one the item has; none for an item that keeps a draw.io import's own look (the
+  blocks the importer wrote for it), which no theme draws. A click gives the
   selected items the theme draws the tag in one undoable edit, and takes off them the other
   styles that only set colours and set a key the clicked one sets: a colour replaces a colour,
   while a declared theme's `legacy` that only dashes the box stays. A style that says more than a

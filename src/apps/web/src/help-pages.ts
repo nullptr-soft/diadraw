@@ -1,11 +1,9 @@
 /**
  * Help's pages on the website: Concepts, the tutorial, the language reference, the user guide and
- * the libraries. The Help menu's items open them in a new tab. The native apps list the same
- * pages in their Help menus from src/host/include/host/help_pages.hpp; the tests check that the
- * two lists agree.
+ * the libraries. The Help menu's items open them in a new tab.
  */
 
-/** The website. Keep in step with DIADRAW_WEBSITE_URL in src/host/CMakeLists.txt by hand. */
+/** The website. */
 export const WEBSITE_URL = 'https://nullptr-soft.github.io/diadraw/';
 
 export type HelpPageId = 'concepts' | 'tutorial' | 'language' | 'guide' | 'libraries';

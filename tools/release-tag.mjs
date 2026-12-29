@@ -5,9 +5,8 @@
 // release. See docs/releasing.md.
 //
 // It refuses when the tag is already there, when the public branch's VERSION differs from this
-// checkout's (the sync pull request with the version bump is not merged yet), or when the GTK
-// app's AppStream metadata lists no release for the version (the bump did not go through
-// `npm run version:bump`). Nothing changes in this checkout: no local tag is made.
+// checkout's (the sync pull request with the version bump is not merged yet). Nothing changes in
+// this checkout: no local tag is made.
 //
 // Usage (from anywhere in the private checkout):
 //   npm run release:tag [-- --dry-run] [-- --branch main] [-- --public URL]
@@ -16,7 +15,6 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const DEFAULT_PUBLIC_URL = 'https://github.com/nullptr-soft/diadraw.git';
-const METAINFO = 'src/apps/gtk/data/com.diadraw.DiaDraw.metainfo.xml';
 
 const USAGE = `Usage: node tools/release-tag.mjs [options]
 
@@ -50,7 +48,7 @@ function git(args, { allowFail = false } = {}) {
 }
 
 /** The checks before tagging, on the files' contents; returns the problems found. */
-export function releaseProblems({ publicVersion, localVersion, metainfo, tagExists }) {
+export function releaseProblems({ publicVersion, localVersion, tagExists }) {
   const problems = [];
   if (!/^\d+\.\d+\.\d+$/.test(publicVersion)) {
     problems.push(`the public VERSION holds "${publicVersion}", not MAJOR.MINOR.PATCH`);
@@ -60,9 +58,6 @@ export function releaseProblems({ publicVersion, localVersion, metainfo, tagExis
       `the public branch is at version ${publicVersion} but this checkout at ${localVersion}: ` +
         'merge the sync pull request that brings the version bump first',
     );
-  }
-  if (!metainfo.includes(`<release version="${publicVersion}"`)) {
-    problems.push(`${METAINFO} lists no release ${publicVersion}; bump with npm run version:bump`);
   }
   if (tagExists) {
     problems.push(`the public repository already has the tag v${publicVersion}`);
@@ -96,7 +91,6 @@ function main(argv) {
   const problems = releaseProblems({
     publicVersion,
     localVersion: git(['show', 'HEAD:VERSION']),
-    metainfo: git(['show', `${commit}:${METAINFO}`]),
     tagExists: git(['ls-remote', '--tags', url, `refs/tags/${tag}`]) !== '',
   });
   if (problems.length) {

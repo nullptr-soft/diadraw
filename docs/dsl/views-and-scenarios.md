@@ -23,6 +23,9 @@ view people {
   too: `include bpmn:task` picks the user tasks and the service tasks, and `include process`
   the elements of `kind phase = process`. A `c4:instance` is picked as written, by `c4:instance`,
   a kind declared on it and its own tags, though it is drawn as the element its `of` names.
+  A name right before `tag "…"` is its kind, so a tag on its own after a name goes on a line of
+  its own: `include mail`, then `include tag "legacy"`. A view can have several `include` and
+  `exclude` lines, which add up.
 - A name is an element when one resolves from the view's scope (`shop.web`, or `web` inside
   `view … of shop`); otherwise it is a kind, when it is built in, a used library's or some
   element's. No element is named after a kind, so the two never meet. Anything else is an
@@ -33,10 +36,26 @@ view people {
   with its ports), inside an outline of its parent (one level up, and no further); a top-level neighbour is a plain box. Lines that reach
   only such an outline are not drawn. Without a scope `**` is `*`. The second star means the
   neighbours, not a deeper level: what is inside the scope's children is still lifted to them.
-- `exclude` removes from whatever the view holds, the neighbours and their parents too, and a
-  parent it removes is not added for its neighbour: `include **` with `exclude person` leaves
-  out the people around a system. `exclude **` is `exclude *`, with a warning.
-- A kind or a tag in `include` or `exclude` that picks nothing in the view is a warning.
+- `exclude` removes from whatever the view holds, the neighbours and their parents too:
+  `include **` with `exclude person` leaves out the people around a system. `exclude **` is
+  `exclude *`, with a warning.
+- An element that `exclude` picks, by its name, its kind, a tag or `*`, takes everything inside it,
+  whether or not the view would draw that element: `exclude shop` leaves out the shop, its containers
+  and their components, and `exclude system` every system with what it holds. Inside means written in
+  the element's block; an element that belongs to a group by `in` is not inside it.
+- `include shop` draws the shop alone; `*` and the other names say what else is drawn. To draw what is
+  inside a container without its frame, leave the container out of `include`:
+  `include shop.web shop.db`.
+- `exclude` wins. `include shop.web` with `exclude shop` does not draw `shop.web`, and a warning says
+  so. A kind or a tag in `include` gets one too when everything it picks is left out and some of it
+  only because of what it is inside. What `exclude` picks itself gets none: `include mail` with
+  `exclude mail`.
+- In a `view … of x`, `x` and the elements it is in are excluded alone, since the view is of what
+  they hold. In a `view … of shop`, `include **` with `exclude shop` draws the shop's containers and
+  neighbours without its outline; in a `view … of shop.api`, `include **` with `exclude system` leaves
+  out the other systems and keeps the shop's other containers.
+- A kind or a tag in `include` that picks nothing in the view is a warning, and so is one in
+  `exclude` that leaves nothing out.
 - A view without `include` includes `*`. A scoped view whose element has nothing inside it (or
   only ports), and that names no element of its own, is a warning: it shows nothing.
 - A view draws a line between two `c4:instance`s in one `c4:environment` for each line between
@@ -139,7 +158,7 @@ view login of login {
   `view … of login`.
 - The view decides how the steps are drawn. Which participants it draws: without `include`, every
   element the steps name; with `include`, exactly what it lists, as in any view
-  (`include user web api`); `exclude` leaves one out. In a sequence the steps of a participant the
+  (`include user web api`); `exclude` leaves one out, or every one inside a container it names. In a sequence the steps of a participant the
   view does not draw are not drawn, with a warning. The order of the lifelines: they come in the
   order the steps first name them, and `order api web user` puts those in that order, each pulled
   forward to just before the first one that must follow it, the others keeping their order. As in
@@ -156,8 +175,9 @@ view login of login {
   }
   ```
 
-- A view of a scenario is drawn with `layout sequence`; without a `layout` statement it gets it.
-  The printer writes the layout of every view of a scenario, `layout layered` included.
+- A view of a scenario is drawn with `layout sequence`; without a `layout` statement, or with
+  one that names no algorithm, it gets it. The printer writes the algorithm of a scenario's view
+  when it is another, `layout layered` included.
 - With a box layout (`layered`, `fixed`, `grid`, …) the view draws the scenario on the boxes, as
   C4's dynamic diagrams do: each element the steps name is a box, drawn as in any view (with its
   ports, inside its parent when the view shows the parent), and each message is a line between

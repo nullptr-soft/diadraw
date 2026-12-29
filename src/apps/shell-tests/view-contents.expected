@@ -1,0 +1,48 @@
+ok   styles
+ok   set of shop
+ok   set shows neighbours
+ok   set shows list
+ok   set include web, person
+ok   set exclude tag "old"
+ok   set of
+ok   undo
+ok   redo
+FAIL set autonumber true
+ok   view steps
+ok   set shows list
+ok   set include user, shop.web
+ok   set of shop
+ok   set of login
+ok   set autonumber true
+FAIL set shows neighbours
+--- text
+model {
+  user = person "User"
+  shop = system "Shop" {
+    web = container "Web"
+    db = container "Orders" tag "old"
+    web -> db "reads"
+  }
+  mail = system "Mail"
+  user -> shop.web "browses"
+  shop.web -> mail "sends"
+  login = scenario "Log in" {
+    user -> shop.web "opens"
+    shop.web -> shop.db "looks up"
+  }
+}
+
+// The first page.
+view main {   // everything
+  include shop.web person
+  exclude tag "old"
+  layout direction right   // as people read
+}
+
+view steps of login {
+  order user shop.web   // the user first
+  include user shop.web
+  autonumber
+}
+--- status
+

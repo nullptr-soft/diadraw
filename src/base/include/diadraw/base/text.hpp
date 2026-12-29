@@ -14,7 +14,7 @@
 
 namespace dd {
 
-/// A character of ECMAScript `\s` in the C locale: space, \t, \n, \v, \f or \r.
+/// A character of ECMAScript `\s` in the C locale: space, `\t`, `\n`, `\v`, `\f` or `\r`.
 [[nodiscard]] constexpr bool is_ascii_space(char c) { return c == ' ' || (c >= '\t' && c <= '\r'); }
 
 /// A character that `\w` matches, which `\b` treats as part of a word.
@@ -27,6 +27,16 @@ namespace dd {
 [[nodiscard]] constexpr char ascii_lower(char c)
 {
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+/// `s` with its ASCII capitals in lower case.
+[[nodiscard]] inline std::string ascii_lowered(std::string_view s)
+{
+    std::string out(s);
+    for (char& c : out) {
+        c = ascii_lower(c);
+    }
+    return out;
 }
 
 /// Whether `text` starts with `prefix`, ignoring ASCII case.
@@ -135,7 +145,7 @@ void append_utf8(std::string& out, std::uint32_t cp);
 /// `s` with its `\r\n` and lone `\r` line breaks (as Windows text and native multi-line fields give
 /// them) turned into `\n`.
 [[nodiscard]] std::string normalize_line_breaks(std::string_view s);
-/// Collapses runs of JavaScript whitespace into one space: `s.replace(/\s+/g, ' ')`.
+/// Collapses runs of JavaScript whitespace into one space: ``s.replace(/\s+/g, ' ')``.
 [[nodiscard]] std::string collapse_whitespace(std::string_view s);
 
 /// JavaScript's `Number(string)`: trims, `""` is 0, hex/octal/binary prefixes, else NaN.

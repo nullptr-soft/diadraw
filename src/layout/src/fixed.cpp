@@ -15,7 +15,6 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -390,11 +389,11 @@ Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
         return nullptr;
     };
     // Adornments are placed on their parents last; they neither make a container nor size one.
-    std::unordered_set<std::string_view> ids;
+    std::unordered_map<std::string_view, const LayoutNode*> node_of;
     std::unordered_map<std::string_view, ContainerPadding>
         pads; // where a container's differs from Top's
     for (const auto& n : graph.nodes) {
-        ids.insert(n.id);
+        node_of.emplace(n.id, &n);
         if (n.header != ContainerHeader::Top || n.tab > 0) {
             pads.emplace(n.id, container_padding(n));
         }
@@ -402,7 +401,7 @@ Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
     std::vector<bool> is_adornment(graph.nodes.size());
     for (std::size_t i = 0; i < graph.nodes.size(); ++i) {
         const auto& n = graph.nodes[i];
-        is_adornment[i] = n.anchor && n.parent && ids.count(*n.parent);
+        is_adornment[i] = n.anchor && n.parent && node_of.count(*n.parent);
     }
     std::unordered_map<std::string_view, const LayoutNode*> adornments;
     for (std::size_t i = 0; i < graph.nodes.size(); ++i) {
@@ -484,7 +483,11 @@ Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
             + pad.right;
         double y1 = max_of(kids.begin(), kids.end(), [](const Box& k) { return k.y + k.height; })
             + pad.bottom;
-        nodes.set(id, Box { x0, y0, x1 - x0, y1 - y0 });
+        Size size { x1 - x0, y1 - y0 };
+        if (auto node = node_of.find(id); node != node_of.end()) {
+            size = container_size(*node->second, size);
+        }
+        nodes.set(id, Box { x0, y0, size.width, size.height });
     }
     // Adornments on the spot of their parent's box, a carrier before what it carries (an adornment
     // can carry one). Its size is its own (`size`); a `pin … at` does not move it off its parent.

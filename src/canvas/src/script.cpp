@@ -8,7 +8,6 @@
 #include <system_error>
 
 #include "diadraw/base/text.hpp"
-#include "diadraw/complete/completer.hpp"
 
 namespace dd::canvas {
 
@@ -390,6 +389,10 @@ bool ScriptRun::Run::perform()
     if (cmd == "add-port" && n > 1) {
         return shell_.add_port(w[1]);
     }
+    if (cmd == "remove-from-view" && n > 1) {
+        // remove-from-view <element>: Edit › Remove from This View on it
+        return shell_.remove_from_view(w[1]);
+    }
     // provided-interface <element> / required-interface <element>: Edit › Add Provided Interface
     // or Add Required Interface; switch-interface <relationship>: Edit › Provided ⇄ Required
     if ((cmd == "provided-interface" || cmd == "required-interface") && n > 1) {
@@ -679,20 +682,6 @@ ScriptRun::ScriptRun(ScriptShell& shell)
 ScriptRun::~ScriptRun() = default;
 void ScriptRun::step(std::string_view line) { run_->step(line); }
 std::string ScriptRun::finish() { return run_->finish(); }
-
-CompletionList completion_list(const complete::Completer& completer)
-{
-    CompletionList out;
-    if (!completer.is_open()) {
-        return out;
-    }
-    out.labels.reserve(completer.items().size());
-    for (const auto& item : completer.items()) {
-        out.labels.push_back(item.label);
-    }
-    out.selected = completer.selected();
-    return out;
-}
 
 std::vector<std::string> script_words(std::string_view line)
 {

@@ -36,6 +36,7 @@ export const bindings: Record<string, string> = {
   'edit-label': '',
   connect: '',
   'add-port': '',
+  'remove-from-view': '',
   reverse: '',
   style: '',
   'open-inside': '',

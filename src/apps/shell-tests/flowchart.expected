@@ -14,7 +14,7 @@ ok   open-inside loop1
 views: main loop1*
 ok   views
 --- text
-use "flowchart@^1" as fc
+import "flowchart" as fc
 
 // a comment that must survive
 model {

@@ -51,7 +51,7 @@ export const GROUP_STATEMENTS_ID = 'group-statements';
 /** The picker of view commands: new, rename and remove view. */
 export const VIEW_ACTIONS_ID = 'view-actions';
 
-/** A key as the ids spell it: the web's `sourceRole` is `source-role`, as in the native apps. */
+/** A key as the ids spell it: the web's `sourceRole` is `source-role`, as the end-to-end tests name a field. */
 const spelled = (key: string): string => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** A field of the selected element in the properties panel, by its key: element.name, element.tags. */

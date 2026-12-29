@@ -1,5 +1,5 @@
-// File › Examples: every app lists corpus/*.draw, and every example opens cleanly: no parse
-// errors or warnings, and every view lays out and renders with every hint honoured.
+// The examples (host/examples.hpp) are corpus/*.draw, and every one opens cleanly: no parse errors
+// or warnings, and every view lays out and renders with every hint honoured.
 
 #include <gtest/gtest.h>
 
@@ -8,8 +8,10 @@
 #include <string>
 #include <vector>
 
-#include "host/document.hpp"
+#include "diadraw/model/views.hpp"
+#include "host/diagram.hpp"
 #include "host/examples.hpp"
+#include "host/files.hpp"
 
 namespace examples_test {
 
@@ -58,23 +60,22 @@ TEST(Examples, ParseAndRenderEveryView)
 {
     for (const auto& e : examples()) {
         SCOPED_TRACE(std::string(e.name));
-        Document doc { std::string(e.source), "" };
-        for (const auto& d : doc.session().parsed().diagnostics) {
+        Analysis analysis = analyze(e.source);
+        for (const auto& d : analysis.parse.diagnostics) {
             ADD_FAILURE() << "line " << d.line << ": " << d.message;
         }
-        doc.refresh();
-        ASSERT_FALSE(doc.views().empty());
-        const std::vector<std::string> views = doc.views(); // refresh() replaces the list
-        for (const auto& view : views) {
+        for (const auto& warning : analysis.library_warnings) {
+            ADD_FAILURE() << warning;
+        }
+        const Model model = with_default_view(analysis.parse.model);
+        const LibraryArt art = analysis.libraries.set.renderer();
+        ASSERT_FALSE(model.views.keys().empty());
+        for (const auto& view : model.views.keys()) {
             SCOPED_TRACE(view);
-            doc.choose_view(view);
-            auto refreshed = doc.refresh();
-            EXPECT_TRUE(refreshed.render.has_value());
-            EXPECT_FALSE(refreshed.error) << refreshed.status;
-            EXPECT_EQ(refreshed.status, "");
-            auto svg = doc.svg();
-            ASSERT_TRUE(svg.ok()) << svg.error().message;
-            EXPECT_EQ(svg->rfind("<svg", 0), 0u);
+            auto rendered = render_view(model, view, art);
+            ASSERT_TRUE(rendered) << rendered.error().message;
+            EXPECT_EQ(rendered->svg.rfind("<svg", 0), 0u);
+            EXPECT_TRUE(rendered->ignored_hints.empty());
         }
     }
 }

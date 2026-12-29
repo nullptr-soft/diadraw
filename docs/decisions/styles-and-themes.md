@@ -2,9 +2,11 @@
 
 - **Blocks restyle the theme, inline styles replace it.** A `style` block changes only the keys
   it sets, so a `container` block that sets `fill` keeps the theme's stroke, text colour and bold
-  label. An inline `style "…"` keeps its meaning from draw.io imports: it switches the item to
-  draw.io's defaults for what it leaves out. That way imported drawings render as before and a
-  block never makes a model element look imported.
+  label. A draw.io import's look, first an inline `style "…"` and now the block of its tag under
+  the `drawio` theme (see "A draw.io import is drawn with the drawio theme"), switches the item to
+  draw.io's defaults for what it leaves out. That way imported drawings render as before. Under
+  any other theme a block never makes an element look imported, and under `drawio` one that only
+  names an item does not either.
 - **Specificity, not only order.** `*` < kind < tag < kind and tag, then document order within a
   step, then the inline style; close to CSS, and independent of where a block sits in the file.
 - **Themes are built in and named.** `default`, `dark`, `mono` and fourteen more (light ones such as

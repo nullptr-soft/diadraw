@@ -31,7 +31,7 @@ enum class NodeType : std::uint8_t {
     Error, ///< Skipped or missing input (Lezer's ⚠ node).
     // Structure
     Document,
-    UseDecl,
+    UseDecl, ///< `use "uml"`: the old spelling of a library's `import`, read for its error
     ModelBlock,
     ModelBody,
     ElementDecl,
@@ -132,9 +132,11 @@ enum class NodeType : std::uint8_t {
     Fact, ///< `trigger timer`, `condition "ok"`: a fact the item's kind declares, and its value
     NotationDecl, ///< `notation er:chen` in a view: how the view draws a library's kinds
     ViewLegend, ///< `legend [name] [anchor] [{ look }]` in a view: a key to what it draws
+    ImportDecl, ///< `import "uml" [as u]`: a library; `import "people.draw"`: another file's model
+    ViewArrow, ///< `[name =] memo -> db [{ look }]` in a view: a line between decorations
 };
 
-/// The grammar's name for a node type, e.g. "ElementDecl".
+/// The grammar's name for a node type, such as "ElementDecl".
 std::string_view node_name(NodeType type);
 
 struct Node {
@@ -169,9 +171,42 @@ struct Tree {
     /// Where a block string that is never closed opens. It runs to the end, so there is one at
     /// most.
     std::optional<std::uint32_t> unclosed_block_string;
+    /// Whether a block is nested deeper than kMaxNesting, so that the tree leaves its text out.
+    bool nested_too_deep = false;
+    /// Where each line that continues a statement starts (its first token), in order: the lines the
+    /// parser read as indented under their statement (docs/dsl/syntax.md, "Lines and statements").
+    /// A line that starts with `{` or `}` is never one.
+    std::vector<std::uint32_t> continued_lines;
 };
 
-/// Parses DiaDraw source. Never fails: problems become `Error` nodes in the tree.
+/// The width of the indentation of the line `at` is on, as the parser measures it: the blanks at
+/// the line's start (spaces, tabs and the other whitespace the lexer skips, a no-break space
+/// included), each one column; a byte order mark takes none.
+[[nodiscard]] std::size_t line_indentation(std::string_view source, std::size_t at);
+
+/// The blanks the line `at` is on starts with, up to `at`: those line_indentation counts.
+[[nodiscard]] std::string_view line_blanks(std::string_view source, std::size_t at);
+
+/// Whether the token at `at` starts its line as the parser reads it: a line break comes between it
+/// and the token before it, a line break inside a comment included. `comments` are the tree's, in
+/// order.
+[[nodiscard]] bool starts_its_line(
+    std::string_view source, const std::vector<Comment>& comments, std::size_t at);
+
+/// Whether the line `at` is on goes on with the statement that starts at `statement`, by the line
+/// rules (docs/dsl/syntax.md, "Lines and statements"): the statement starts its line, and `at`'s
+/// line is indented deeper. (A line that starts with `{` goes on with it too; the parser checks
+/// that.)
+[[nodiscard]] bool continues_statement(std::string_view source,
+    const std::vector<Comment>& comments, std::size_t statement, std::size_t at);
+
+/// How many blocks in braces may be open at once, the `model` block's included, so an element is at
+/// most this many levels deep (docs/dsl/syntax.md, "Lines and statements"). What reads the tree and
+/// the model it gives may call itself once per level.
+inline constexpr std::size_t kMaxNesting = 500;
+
+/// Parses DiaDraw source. Never fails: problems become `Error` nodes in the tree. A block nested
+/// deeper than kMaxNesting is not read: its body holds one `Error`, from its `{` to its `}`.
 Tree parse_syntax(std::string_view source);
 
 /// One token as the lexer reads it, before parsing.
@@ -198,10 +233,11 @@ struct Lexed {
 Lexed lex_source(std::string_view source);
 
 /// Opens and closes a block string, which spans lines (see docs/dsl/syntax.md).
-inline constexpr std::string_view kBlockQuote = R"(""")";
+// Not a raw string: Doxygen 1.9.8 leaves the whole header out at `R"(""")"`.
+inline constexpr std::string_view kBlockQuote = "\"\"\"";
 
-/// Where a block string whose text starts at `from` ends: the offset just after its closing `"""`,
-/// or `npos` when it is not closed. A `\` escapes the byte after it. The lexer scans a whole
+/// Where a block string whose text starts at `from` ends: the offset just after its closing quotes,
+/// or `npos` when it is not closed. A backslash escapes the byte after it. The lexer scans a whole
 /// source with it, the highlighter one line at a time.
 [[nodiscard]] std::size_t block_string_close(std::string_view text, std::size_t from);
 

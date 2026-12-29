@@ -5,6 +5,7 @@
 #include "lowering.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,6 +15,10 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "diadraw/base/color.hpp"
+#include "diadraw/dsl/print.hpp"
+#include "diadraw/library/builtin.hpp"
 
 namespace dd::dsl {
 
@@ -205,12 +210,84 @@ std::string print_style_text(const Style& style)
     return out;
 }
 
+namespace {
+
+    /// Whether `v` is a number as the language writes one: `12`, `-0.5`.
+    bool is_number(std::string_view v)
+    {
+        std::size_t i = !v.empty() && v[0] == '-' ? 1 : 0;
+        std::size_t digits = 0;
+        while (i < v.size() && v[i] >= '0' && v[i] <= '9') {
+            ++i, ++digits;
+        }
+        if (digits == 0) {
+            return false;
+        }
+        if (i == v.size()) {
+            return true;
+        }
+        if (v[i] != '.' || i + 1 == v.size()) {
+            return false;
+        }
+        ++i;
+        while (i < v.size() && v[i] >= '0' && v[i] <= '9') {
+            ++i;
+        }
+        return i == v.size();
+    }
+
+    /// A number written another way (`1e2`, `.5`: from a model made without a text) as the language
+    /// writes it, without an exponent; none when `value` is no number.
+    std::optional<std::string> number_written(std::string_view value)
+    {
+        if (trim(value).empty()) {
+            return std::nullopt;
+        }
+        std::string written = plain_number(js_to_number(value));
+        return is_number(written) ? std::optional(std::move(written)) : std::nullopt;
+    }
+
+    /// `value` (`0,10`) as the language writes it, `0, 10`; none when a part of it is no number.
+    std::optional<std::string> number_list(std::string_view value)
+    {
+        std::string out;
+        for (;;) {
+            const std::size_t comma = value.find(',');
+            const std::string_view part = trim(value.substr(0, comma));
+            if (is_number(part)) {
+                out += part;
+            } else {
+                const auto number = number_written(part);
+                if (!number) {
+                    return std::nullopt;
+                }
+                out += *number;
+            }
+            if (comma == std::string_view::npos) {
+                return out;
+            }
+            out += ", ";
+            value.remove_prefix(comma + 1);
+        }
+    }
+
+} // namespace
+
 std::string print_style_entry(std::string_view key, std::string_view value)
 {
     std::string out(key);
     out += ' ';
     if (boolean_style_key(key) && (value == "1" || value == "0")) {
         out += value == "1" ? "true" : "false";
+    } else if (color_style_key(key) && named_color(written_color(trim(value)))) {
+        // A colour name, written in lower case and without a `#` before it.
+        out += written_color(trim(value));
+    } else if (auto numbers = is_number_list_key(key) ? number_list(value) : std::nullopt) {
+        out += *numbers;
+    } else if (auto number = numeric_style_key(key) && !boolean_style_key(key) && !is_number(value)
+            ? number_written(value)
+            : std::nullopt) {
+        out += *number;
     } else {
         out += print_style_value(value);
     }
@@ -241,28 +318,7 @@ std::string print_style_value(std::string_view value)
                 || c == '_';
         });
     };
-    auto number = [](std::string_view v) {
-        std::size_t i = !v.empty() && v[0] == '-' ? 1 : 0;
-        std::size_t digits = 0;
-        while (i < v.size() && v[i] >= '0' && v[i] <= '9') {
-            ++i, ++digits;
-        }
-        if (digits == 0) {
-            return false;
-        }
-        if (i == v.size()) {
-            return true;
-        }
-        if (v[i] != '.' || i + 1 == v.size()) {
-            return false;
-        }
-        ++i;
-        while (i < v.size() && v[i] >= '0' && v[i] <= '9') {
-            ++i;
-        }
-        return i == v.size();
-    };
-    return word(value) || number(value) ? std::string(value) : quote(value);
+    return word(value) || is_number(value) ? std::string(value) : quote(value);
 }
 
 std::string relationship_id(const Endpoint& source, const Endpoint& target, int index)
@@ -329,6 +385,9 @@ namespace lowering {
             { "lineWidth", "strokeWidth" },
             { "weight", "fontStyle (1 is bold) or bold" },
             { "fontWeight", "bold" },
+            // The manifest's word for a kind that draws its label; a document hides the kind's
+            // text with kindText.
+            { "kindLabel", "kindText" },
         };
         for (const auto& [from, to] : kSynonyms) {
             if (ascii_iequals(from, key)) {
@@ -341,14 +400,33 @@ namespace lowering {
     ParseResult Lowering::run()
     {
         const Node& top = result_.tree.root;
-        for (const Node* use : top.all(NodeType::UseDecl)) {
-            use_decl(*use);
+        // The libraries first, in the order they are written, then the files, whose libraries
+        // join them.
+        for (const auto& child : top.children) {
+            if (child.type == NodeType::UseDecl) {
+                use_decl(child);
+            } else if (child.type == NodeType::ImportDecl && imports_library(child)) {
+                library_import(child);
+            }
         }
-        syntax_errors(); // after the uses: a hint knows a library's alias (`uml : class`)
+        // Before anything reads the model: an imported file's libraries count as this file's,
+        // and its elements are there for the references to them.
+        for (const Node* decl : top.all(NodeType::ImportDecl)) {
+            if (!imports_library(*decl)) {
+                import_decl(*decl);
+            }
+        }
+        syntax_errors(); // after the libraries: a hint knows a library's alias (`uml : class`)
         dotted_library_names(top);
         // The host's options for these libraries, before anything reads a manifest.
         if (options_for_ && model().libraries && !model().libraries->empty()) {
             if (auto given = options_for_(*model().libraries)) {
+                // The file and its reader are the text's, whatever its libraries give.
+                given->file = std::move(options_.file);
+                given->imports = std::move(options_.imports);
+                given->import_cache = std::move(options_.import_cache);
+                given->keep_imports = std::move(options_.keep_imports);
+                given->keep_operations = options_.keep_operations;
                 options_ = std::move(*given);
                 result_.options = options_;
             }
@@ -367,6 +445,7 @@ namespace lowering {
         for (const auto& child : top.children) {
             switch (child.type) {
             case NodeType::UseDecl:
+            case NodeType::ImportDecl:
             case NodeType::ThemeDecl:
             case NodeType::ThemeDef:
             case NodeType::KindDef:
@@ -394,7 +473,7 @@ namespace lowering {
             if (!result_.source_map.model) {
                 result_.source_map.model = span(*body);
             }
-            model_body(*body, { }, std::nullopt);
+            model_body(*body);
         }
         // A line's name is known before any line is lowered, so an end or an `on` may name a line
         // declared after it.
@@ -417,6 +496,7 @@ namespace lowering {
         for (const auto& on : pending_on_) {
             resolve_on(on);
         }
+        report_retired_notes(); // with what each is on resolved
         for (const auto& cut : pending_cut_short_) {
             resolve_cut_short(cut); // after the lines add theirs
         }
@@ -439,6 +519,7 @@ namespace lowering {
         check_lines_into_loops();
         std::stable_sort(result_.diagnostics.begin(), result_.diagnostics.end(),
             [](const Diagnostic& a, const Diagnostic& b) { return a.span.from < b.span.from; });
+        result_.options.keep_imports.reset(); // only the parse it was given to keeps files
         return std::move(result_);
     }
 
@@ -463,19 +544,84 @@ namespace lowering {
             report(Severity::Error, at, inverse.error().message);
             return false;
         }
-        result_.operations.push_back(std::move(op));
+        if (options_.keep_operations) {
+            result_.operations.push_back(std::move(op));
+        }
         return true;
     }
 
+    bool Lowering::imports_library(const Node& node) const
+    {
+        const Node* spec = node.child(NodeType::String);
+        return spec && !names_file(unquote(text(*spec)));
+    }
+
     void Lowering::use_decl(const Node& node)
+    {
+        const Node* word = node.first_child();
+        const Node* spec = node.child(NodeType::String);
+        if (!word || !spec) {
+            return; // a syntax error says what is missing
+        }
+        const std::string written = unquote(text(*spec));
+        // `use` never read a file: `import` does, so that is the line to write.
+        if (names_file(written)) {
+            report(Severity::Error, span(*word),
+                "A file is imported: write import " + std::string(text(*spec)));
+            return;
+        }
+        // The line to write instead, as the printer writes it: a built-in library without a
+        // range, as the apps write it now (convert every file of a model together, or two
+        // ranges of one library warn).
+        auto [name, range] = parse_library_spec(written);
+        if (name.empty()) {
+            report(Severity::Error, span(*word),
+                "Libraries are imported now: write import and the library's name");
+            return;
+        }
+        if (is_library_name(name)) {
+            const Node* alias = node.child(NodeType::Name);
+            const LibraryUse instead { name, library::is_builtin_library(name) ? "*" : range,
+                alias ? std::string(text(*alias)) : default_library_alias(name) };
+            report(Severity::Error, span(*word),
+                "Libraries are imported now: write " + print_use(instead));
+        } else {
+            report(Severity::Error, span(*word),
+                "Libraries are imported now: write import instead of use");
+        }
+        // Still read, so the kinds it names do not report errors of their own.
+        library_import(node);
+    }
+
+    std::string Lowering::unimported_alias(std::string_view alias)
+    {
+        std::string message = "No library is imported as \"" + std::string(alias) + "\"; write ";
+        for (const library::BuiltinLibraryInfo& b : library::builtin_libraries()) {
+            if (library::preferred_library_alias(b.name) == alias
+                || default_library_alias(b.name) == alias) {
+                return message + print_use({ std::string(b.name), "*", std::string(alias) });
+            }
+        }
+        return message + "import \"…\" as " + std::string(alias);
+    }
+
+    void Lowering::library_import(const Node& node)
     {
         const Node* spec = node.child(NodeType::String);
         if (!spec) {
             return;
         }
         auto [name, range] = parse_library_spec(unquote(text(*spec)));
+        if (name.empty()) {
+            report(Severity::Error, span(*spec),
+                "An import names a library or a file, such as \"uml\" or \"people.draw\"");
+            return;
+        }
         if (!is_library_name(name)) {
-            report(Severity::Error, span(*spec), "\"" + name + "\" is not a library name");
+            report(Severity::Error, span(*spec),
+                "\"" + name
+                    + "\" is not a library name; a file's path ends in .draw, such as "
+                      "\"people.draw\"");
             return;
         }
         const Node* alias_node = node.child(NodeType::Name);
@@ -532,30 +678,13 @@ namespace lowering {
 
 namespace {
 
-    /// Whether only spaces and tabs come before `at` on its line.
-    bool at_line_start(std::string_view source, std::size_t at)
-    {
-        for (std::size_t i = std::min(at, source.size()); i > 0; --i) {
-            const char c = source[i - 1];
-            if (c == '\n') {
-                return true;
-            }
-            if (c != ' ' && c != '\t') {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /// `b person` or `b flow.task`, a fact clause at `clause_at` on a line of its own whose value
-    /// is a kind (ids never are): the error for a declaration missing its `=`, or nothing.
-    std::optional<std::string> missing_equals_message(
-        std::string_view source, const Model& model, Span clause_at, const NameSet* in_use)
+    /// is a kind (ids never are): the error for a declaration missing its `=`, or nothing. `note`
+    /// follows it.
+    std::optional<std::string> missing_equals_message(std::string_view source, const Model& model,
+        Span clause_at, const NameSet* in_use, std::string_view note)
     {
         const std::size_t from = std::min<std::size_t>(clause_at.from, source.size());
-        if (!at_line_start(source, from)) {
-            return std::nullopt;
-        }
         const std::string_view clause
             = source.substr(from, std::min<std::size_t>(clause_at.to, source.size()) - from);
         const std::size_t gap = clause.find_first_of(" \t");
@@ -577,28 +706,43 @@ namespace {
         if (!kind) {
             return std::nullopt;
         }
-        return "A declaration starts with its name: " + std::string(name) + " = "
-            + std::string(value) + " \"…\"";
+        return "A declaration starts with its name, at the indentation of the declaration above: "
+            + std::string(name) + " = " + std::string(value) + " \"…\"" + std::string(note);
     }
 
 } // namespace
 
-std::pair<Severity, std::string> fact_problem_message(std::string_view source, const Model& model,
-    Span at, const library::FactProblem& problem, const NameSet* in_use)
+std::pair<Severity, std::string> fact_problem_message(std::string_view source,
+    const ParseResult& parsed, Span at, const library::FactProblem& problem, const NameSet* in_use)
 {
     const Severity severity = problem.error ? Severity::Error : Severity::Warning;
     if (problem.value || !problem.statement) {
         return std::pair { severity, problem.message };
     }
-    if (!at_line_start(source, at.from)) {
+    if (!starts_its_line(source, parsed.tree.comments, at.from)) {
         return std::pair { severity, problem.message };
     }
-    if (auto message = missing_equals_message(source, model, at, in_use)) {
+    // The line is indented under the declaration's first line: when the two mix tabs and spaces,
+    // say how a tab counts.
+    std::string note;
+    if (problem.relationship) {
+        if (auto r = parsed.source_map.relationships.find(problem.owner);
+            r != parsed.source_map.relationships.end()) {
+            note = lowering::tab_note(source, at.from, r->second.decl.from);
+        }
+    } else if (auto e = parsed.source_map.elements.find(problem.owner);
+        e != parsed.source_map.elements.end()) {
+        note = lowering::tab_note(source, at.from, e->second.decl.from);
+    }
+    if (auto message = missing_equals_message(source, parsed.model, at, in_use, note)) {
         return std::pair { Severity::Error, *message };
     }
     return std::pair { severity,
         problem.message
-            + "; a statement on a line of its own starts with its name: name = kind \"…\"" };
+            + "; this line is indented under the declaration, so it is its clause: a statement of "
+              "its own "
+              "starts with its name, at the declaration's indentation: name = kind \"…\""
+            + note };
 }
 
 std::optional<Span> fact_clause_span(const ParseResult& parsed, std::string_view owner,
@@ -647,6 +791,9 @@ std::optional<Span> reference_span(const ParseResult& parsed, const library::Unk
         const auto& kinds = parsed.model.kinds;
         for (std::size_t i = 0; i < kinds.size() && i < map.kinds.size(); ++i) {
             if (kinds[i].name == u.declared_kind) {
+                if (kinds[i].imported_from) {
+                    return std::nullopt; // written in another file
+                }
                 const KindSource& src = map.kinds[i];
                 return (u.kind ? src.base : src.shape).value_or(src.name);
             }
@@ -656,8 +803,8 @@ std::optional<Span> reference_span(const ParseResult& parsed, const library::Unk
     // A repeated `shape` is the last one written, as lowering keeps it.
     if (u.style_rule) { // the kind its selector names, or its `shape` entry
         const StyleSource* block = map.style(u.theme, *u.style_rule);
-        if (!block) {
-            return std::nullopt;
+        if (!block || block->decl == Span { }) {
+            return std::nullopt; // none, or written in another file
         }
         if (u.kind) {
             return block->kind.value_or(block->selector);
@@ -722,9 +869,10 @@ ParseResult parse(std::string_view source, const ParseOptions& options)
     return lowering::Lowering(source, options).run();
 }
 
-ParseResult parse(std::string_view source, const OptionsForUses& options_for)
+ParseResult parse(
+    std::string_view source, const OptionsForUses& options_for, const ParseOptions& base)
 {
-    lowering::Lowering lowering(source, { });
+    lowering::Lowering lowering(source, base);
     lowering.ask_options(options_for);
     return lowering.run();
 }

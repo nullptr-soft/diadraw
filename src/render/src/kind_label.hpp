@@ -15,8 +15,11 @@ namespace dd {
 /// not written (the last part of its id), draws the label once, as its name, unless the kind hides
 /// its name (`hideName`). An element that keeps an imported look is left as it is.
 ///
+/// Without `line` (the element's style says `kindText false`), the type line is not written: only
+/// a name that is not written is still the label.
+///
 /// Returns whether the kind draws its label (`kindLabel`), so that no other type line
 /// (add_c4_type) is written as well.
-[[nodiscard]] bool add_kind_label(Element& element, const KindArt* kind);
+[[nodiscard]] bool add_kind_label(Element& element, const KindArt* kind, bool line);
 
 } // namespace dd

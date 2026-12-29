@@ -30,6 +30,8 @@ export interface Draft {
   readonly text: string;
   /** The file or library name the text came from, if any. */
   readonly name?: string;
+  /** In the desktop app, the path of the file on disk the text came from, to save back to it. */
+  readonly path?: string;
   /**
    * Where the text was opened from or saved to besides a file: this browser's library, Google
    * Drive or OneDrive, and the diagram's id there.

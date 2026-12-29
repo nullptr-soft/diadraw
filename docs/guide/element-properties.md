@@ -18,7 +18,8 @@ line) and the inspector shows the relationship instead; see [Relationships](#rel
 
 The properties panel stays beside the canvas whatever is selected, so selecting never moves the
 diagram. It shows the inspector when exactly one element or one relationship is selected. With
-nothing selected it shows the document: the model's [title and description](#the-models-title-and-description),
+nothing selected it shows the document: the [layout of the view](layouts.md#setting-the-layout-from-the-canvas),
+the model's [title and description](#the-models-title-and-description),
 then its [theme and styles](styles-and-themes.md#theme-and-styles-of-the-document); with several
 items selected it says how many. For an element, the inspector's title is the
 element's id.
@@ -44,19 +45,22 @@ In the web app, Kind and Shape suggest the built-in names as you type. Shape and
 element's own style block, the one that names it (`style orders { shape cylinder fill "#fff" }`):
 the first change writes the block above the model, and clearing both removes it. Shared styles
 lists the other blocks that apply. Style takes the keys the
-[DSL reference](../dsl/freeform.md) lists. An element imported from draw.io (it has
-`prop "drawio.id"`) keeps its shape on its declaration instead, and its look in the tag blocks the
-import wrote for it, such as `style tag "blue ellipse" { … }`.
+[DSL reference](../dsl/freeform.md) lists. In a diagram imported from draw.io the
+import wrote each look once, shape and all, in the block of a tag such as
+`style tag "blue ellipse" { … }`; a change in the inspector goes in the element's own block, over
+it.
 
 ### Sections in the web app
 
 The web app folds the inspector into sections, so the fields you change most come first:
 
 - An element has **General** (Label, which is the Name above, Kind, Id, Shape, Classifiers and
-  Description), **Appearance** (the style editor), **Layout** (Attached to and In groups) and
+  Description), **Appearance** (the style editor), **Layout** (Attached to, In groups and, for a
+  container in a layered view, the [Direction](layouts.md#containers) of what is inside it) and
   **Advanced** (Tags, Facts, Compartments, Properties and Shared styles).
-- A relationship has **General** (Label, Kind and Name), **Appearance** (with the line's Start
-  and End arrowheads), **Ends** (each end's role, multiplicity and the rest) and **Advanced**.
+- A relationship has **General** (Label and Arrow), **Connection style** (with the line's Start
+  and End arrowheads), **Ends** (each end's role, multiplicity and the rest) and **Advanced**
+  (Kind, Name, In groups, Classifiers, Tags, Facts and Properties).
 
 Advanced and Ends start folded. Click a section's title to open or fold it: the web app remembers
 which sections you opened, in this browser, for every document. Hover over a field's title to see
@@ -79,34 +83,32 @@ field above describes.
 - **Description** and **Compartments** grow with their text; Return starts a new
   line, and leaving the field applies it.
 - **Style** is a visual editor. Elements get colour buttons for the fill, line and text, line width,
-  line style (solid, dashed, dotted, …), rounded corners, opacity, font size, bold, italic and underline, and the label's alignment
-  and position. Relationships get the line's colour, width, line style (solid, dashed, dotted,
+  line style (solid, dashed, dotted, …), rounded corners, opacity, font size, bold, italic and underline, the label's alignment
+  and position, and **Kind text**, which unticked hides the kind's text beside the name
+  (`[Container: Java]` shows `[Java]`, writing `kindText false`). Relationships get the line's colour, width, line style (solid, dashed, dotted,
   dash and dot, …), a double line, right-angle routing, curves and rounded corners, the start and
   end (arrows, diamonds, circles, bars, crow's foot ends, each shown with a preview) and whether
-  they are filled, and the label's colour and size. Each control
+  they are filled, and the label's colour, size and position along the line (start, middle or
+  end). A port also gets its side and whether its name sits inside or outside its owner. Each control
   writes one key and leaves the others as they are; setting a control back to its default (or the
   ⓧ beside a colour) removes its key. Keys without a control are kept in **Other**, as
   `key=value;…`, and **Clear style** removes the whole style.
 - **Colour buttons** open a palette of preset colours: greys from white to black, then light,
   bright and dark shades of ten hues. Picking the same swatches keeps colours consistent across
   elements and diagrams. **Custom…** opens a colour picker for any other colour, and
-  **Default** (**Inherited** in the web app) removes the key. Every app (macOS, Linux, web) offers the same swatches.
+  **Default** (**Inherited** in the web app) removes the key.
 - **Properties** is a table of keys and values: edit a cell, add a row with +, or select one and
   remove it with −.
 
 The web app differs in a few details: Tags are chips with × to remove one (Enter or a comma adds
 the tag typed, Backspace in the empty field removes the last), and each property row has its own −.
 Its **Custom…** turns the palette into a colour picker of its own, beside the button: a square
-for saturation and brightness (arrow keys move it too), a hue slider, and a hex field. **Use**
-or Enter writes the colour, and **Back** returns to the swatches.
+for saturation and brightness (arrow keys move it too), a hue slider, and a field for a hex colour
+or a web colour name such as `forestgreen`. **Use** or Enter writes the colour (a name typed there
+is written as the name), and **Back** returns to the swatches. A colour button shows a named
+colour in its colour.
 A relationship's Name field shows the
 id DiaDraw derives from its ends, greyed, until you type a name.
-
-The Linux (GTK) app has the same controls, with a few differences in how they look: Kind and
-Shape are entries with a ▾ button that lists the choices, grouped by library. Classifiers and Tags
-are chips with × to remove one, and an entry below them that adds one on Enter or a comma (its ▾
-lists the document's classifiers or tags). Each property row has its own −. **Custom…** in a colour button's palette opens
-GNOME's colour chooser.
 
 ### Applying a change
 
@@ -156,8 +158,8 @@ model "Order system" description """
 }
 ```
 
-Click an empty part of the canvas and the properties panel shows them as its first two fields,
-under **Model**:
+Click an empty part of the canvas and the properties panel shows them as the first two fields
+under **General**:
 
 | Field       | Writes                            | How to fill it in                                    |
 | ----------- | --------------------------------- | ---------------------------------------------------- |
@@ -177,6 +179,7 @@ A relationship's inspector is titled with its line as you would write it, such a
 | Field                                            | Writes                         | How to fill it in                                                                                 |
 | ------------------------------------------------ | ------------------------------ | ------------------------------------------------------------------------------------------------- |
 | Label                                            | the label in quotes            | any text; left empty, the line has no label                                                       |
+| Arrow                                            | `->` or `<->`                  | pick one: one way, or both ways with an arrowhead at each end                                     |
 | Source role                                      | `source "…"`                   | the role the source plays, such as `owner`; left empty, it has none                               |
 | Source multiplicity                              | `source multiplicity "…"`      | the text at the source's end, such as `1`; left empty, that end is bare                           |
 | Source navigable                                 | `navigable` or `not navigable` | pick one: an open arrowhead, a cross, or unspecified                                              |
@@ -195,14 +198,19 @@ A relationship's inspector is titled with its line as you would write it, such a
 | Properties                                       | one `prop "…" "…"` per key     | one `key=value` per line                                                                          |
 | Facts                                            | one `name value` clause each   | one per line, the facts the line's kind declares, such as `identifying true`; the hint lists them |
 
-Picking an end's navigability, aggregation or ownership applies it at once; the other
-fields apply as for elements. The elements at the ends of a line are not in the inspector: to
-reconnect it, edit the text. An end that a line's kind presets (`uml:composes` presets a composite
-source) is not shown in its pop-ups, which show only what the line itself writes. A line's style is
-the style block that names it, so a line needs a Name before it can have one. Styling a line
-without a name names it first, as DiaDraw names a line a route needs: from up to four words of its
-label, or else from its ends (`a_b`), with `2`, `3`, … after a name already taken. The line's
-`route` follows the new name. Type a Name of your own first to choose it.
+Picking the arrow, or an end's navigability, aggregation or ownership, applies it at once; the
+other fields apply as for elements. Changing the arrow keeps the line's kind (`->>` becomes
+`<-[async]->`) and everything else on the line. When the line's own style hides the arrowhead at
+the source (`startArrow none`), a note under Arrow says so and has a button that takes it back. A
+`bpmn:association` says its direction in Facts instead (`towards both`).
+
+The elements at the ends of a line are not in the inspector: to reconnect it, edit the text. An end
+that a line's kind presets (`uml:composes` presets a composite source) is not shown in its pop-ups,
+which show only what the line itself writes. A line's style is the style block that names it, so a
+line needs a Name before it can have one. Styling a line without a name names it first, as DiaDraw
+names a line a route needs: from up to four words of its label, or else from its ends (`a_b`), with
+`2`, `3`, … after a name already taken. The line's `route` follows the new name. Type a Name of
+your own first to choose it.
 
 ### Naming a relationship from the inspector
 
@@ -293,5 +301,4 @@ becomes
 - **A whole kind's look** belongs in a `style` block rather than in each element's Style field:
   the inspector's Shared styles field edits the blocks that apply to the element (see
   [Styles and themes on the canvas](styles-and-themes.md)).
-- **Where it is available:** the web app, the macOS app and the Linux (GTK) app. The Windows
-  app does not have the inspector yet.
+- **Where it is available:** the web app and the desktop app.

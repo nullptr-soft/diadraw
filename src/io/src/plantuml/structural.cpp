@@ -144,7 +144,7 @@ namespace {
     }
 
     /// Gives a relationship the uml kind its style draws, in place of the style, with the library's
-    /// `use`.
+    /// `import`.
     void set_uml_kind(ModelBuilder& b, RelationshipInit& init)
     {
         if (!init.style) {
@@ -154,7 +154,7 @@ namespace {
         if (!kind) {
             return;
         }
-        init.kind = b.use_library("uml", "^1", "uml") + ':' + std::string(*kind);
+        init.kind = b.use_library("uml", "*", "uml") + ':' + std::string(*kind);
         init.style.reset();
     }
 
@@ -363,7 +363,7 @@ void Parser::parse_structural()
             return false;
         }
         const std::string uml
-            = b.use_library("uml", "^1", "uml"); // in use already: the class is one of its kinds
+            = b.use_library("uml", "*", "uml"); // in use already: the class is one of its kinds
         if (named->kind != uml + ":class") {
             return false;
         }
@@ -381,7 +381,8 @@ void Parser::parse_structural()
         int line = 0; // the first member's
     };
     std::vector<std::pair<std::string, Members>> members;
-    int note_count = 0;
+    // Free notes by their PlantUML name (`note "…" as N`): their index in `decorations`.
+    std::map<std::string, std::size_t, std::less<>> floating_notes;
 
     auto name_of = [&](std::string_view n) -> const std::string* {
         auto it = names.find(n);
@@ -438,8 +439,7 @@ void Parser::parse_structural()
             // after `Order --> Colour` makes it a uml:enumeration.
             if (init.kind != "class") {
                 if (library::is_uml_keyword_kind(init.kind)) {
-                    const std::string uml_kind
-                        = b.use_library("uml", "^1", "uml") + ':' + init.kind;
+                    const std::string uml_kind = b.use_library("uml", "*", "uml") + ':' + init.kind;
                     b.patch(k, [&](Element& e) {
                         e.kind = uml_kind;
                         e.shape.reset();
@@ -647,7 +647,8 @@ void Parser::parse_structural()
             continue;
         }
 
-        // Notes become note elements, linked to what they are about.
+        // Notes become the view's notes: beside what they are about, or free. A free one that a
+        // link joins to an element is attached to it (see the relationships below).
         if (auto m = kNote.exec(t); m && kNoteStart.test(t)) {
             std::optional<std::string> body = m->get(3);
             std::string target = trim(m->view(2));
@@ -667,19 +668,18 @@ void Parser::parse_structural()
                 drop(line, "note on link");
                 continue;
             }
-            std::string note_name = floating
-                ? (floating->has(2) ? floating->str(2) : floating->str(1))
-                : "note" + std::to_string(++note_count);
-            std::string label = plain_label(
+            Decoration note { DecorationKind::Note };
+            note.text = plain_label(
                 floating && floating->has(2) ? floating->view(1) : std::string_view(*body));
-            std::string key = declare(note_name, { "note", label, "note", std::nullopt });
-            if (!floating && !target.empty()) {
-                if (const std::string* about = name_of(read_name(target).name)) {
-                    RelationshipInit init;
-                    init.style = Style { { "endArrow", "none" }, { "dashed", "1" } };
-                    b.add_relationship(key, *about, std::move(init));
-                }
+            if (floating) {
+                floating_notes[floating->has(2) ? floating->str(2) : floating->str(1)]
+                    = decorations.size();
+            } else if (const std::string* about
+                = target.empty() ? nullptr : name_of(read_name(target).name)) {
+                note.reference = *about;
+                note.placement = note_placement(m->view(1));
             }
+            decorations.push_back(std::move(note));
             continue;
         }
 
@@ -802,7 +802,7 @@ void Parser::parse_structural()
                     std::string to = endpoint(parent, false);
                     bool implements = g.view(1) == "implements";
                     RelationshipInit init;
-                    init.kind = b.use_library("uml", "^1", "uml")
+                    init.kind = b.use_library("uml", "*", "uml")
                         + (implements ? ":realizes" : ":inherits");
                     b.add_relationship(key, to, std::move(init));
                 }
@@ -852,7 +852,7 @@ void Parser::parse_structural()
                 ? *known
                 : declare(r.name, { "component", std::nullopt, "interface", std::nullopt });
             RelationshipInit init;
-            init.kind = b.use_library("uml", "^1", "uml")
+            init.kind = b.use_library("uml", "*", "uml")
                 + (mark[0] == mark[1] ? ":requires" : ":provides");
             if (m->has(7) && !m->view(7).empty()) {
                 init.label = plain_label(m->view(7));
@@ -867,6 +867,33 @@ void Parser::parse_structural()
             auto am = arrow_regex().exec(arrow_text);
             if (am && am->view(0) == arrow_text) {
                 Arrow arrow = parse_arrow(*am);
+                // A link to a free note attaches the note to the element at its other end; a
+                // view's note is not an element, so the link itself is not one of the model's.
+                auto note_at = [&](std::string_view raw) {
+                    auto it = floating_notes.find(trim(raw));
+                    return it == floating_notes.end() ? std::optional<std::size_t> { }
+                                                      : std::optional<std::size_t>(it->second);
+                };
+                const auto from_note = note_at(m->view(1));
+                const auto to_note = note_at(m->view(5));
+                if (from_note || to_note) {
+                    Decoration& note = decorations[from_note ? *from_note : *to_note];
+                    if (from_note && to_note) {
+                        drop(line, "link between notes");
+                        continue;
+                    }
+                    std::string other = endpoint(from_note ? m->view(5) : m->view(1), !from_note);
+                    if (note.reference && *note.reference != other) {
+                        drop(line, "note linked to more than one element");
+                    } else {
+                        note.reference = std::move(other);
+                        note.placement = Placement::RightOf;
+                        if (m->has(6) && !trim(m->view(6)).empty()) {
+                            drop(line, "label of a link to a note");
+                        }
+                    }
+                    continue;
+                }
                 std::string from = endpoint(m->view(1), true);
                 std::string to = endpoint(m->view(5), false);
                 std::optional<std::string> source_mult = m->get(2), target_mult = m->get(4);
@@ -913,7 +940,7 @@ void Parser::parse_structural()
                 const bool cue
                     = source_mult || target_mult || (class_like(b, from) && class_like(b, to));
                 if (auto ends = association(arrow, cue)) {
-                    init.kind = b.use_library("uml", "^1", "uml") + ":associates";
+                    init.kind = b.use_library("uml", "*", "uml") + ":associates";
                     std::tie(init.source_end, init.target_end) = std::move(*ends);
                 } else {
                     init.style = std::move(style);
@@ -924,7 +951,7 @@ void Parser::parse_structural()
                             // PlantUML diagrams often write the plural: <<includes>>, <<extends>>.
                             if (auto own = line_keyword_kind(*keyword)) {
                                 init.kind
-                                    = b.use_library("uml", "^1", "uml") + ':' + std::string(*own);
+                                    = b.use_library("uml", "*", "uml") + ':' + std::string(*own);
                                 init.label.reset();
                             }
                         }
@@ -945,7 +972,7 @@ void Parser::parse_structural()
                     const bool use = at_target && near == ">" && far.empty() && arrow.dashed;
                     if (plain || socket || use) {
                         at_ball = true;
-                        init.kind = b.use_library("uml", "^1", "uml")
+                        init.kind = b.use_library("uml", "*", "uml")
                             + (plain ? ":provides" : ":requires");
                         init.style.reset();
                         if (use && init.label && guillemet_word(*init.label) == "use") {
@@ -966,7 +993,7 @@ void Parser::parse_structural()
                         // `[Shop]` is a uml:component then, as a line from the canvas needs it to
                         // be.
                         const std::string uml_component
-                            = b.use_library("uml", "^1", "uml") + ":component";
+                            = b.use_library("uml", "*", "uml") + ":component";
                         b.patch(from, [&](Element& e) {
                             if (e.kind == "component") {
                                 e.kind = uml_component;

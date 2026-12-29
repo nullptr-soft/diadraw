@@ -8,30 +8,17 @@
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/io/import.hpp"
 #include "helpers.hpp"
+#include "import_report_helpers.hpp"
 
 namespace dd::io::mermaid_test {
 
 using test::contains;
 
+using test::import_report::dropped;
+
 namespace {
 
-    /// The import's text, which must read back without a diagnostic.
-    std::string imported(const ImportResult& r)
-    {
-        std::string text = dsl::print(r.model);
-        test::parse_clean(text);
-        return text;
-    }
-
-    bool dropped(const ImportResult& r, std::string_view message)
-    {
-        for (const auto& d : r.report.dropped) {
-            if (contains(d.message, std::string(message))) {
-                return true;
-            }
-        }
-        return false;
-    }
+    std::string imported(const ImportResult& r) { return test::import_report::printed(r); }
 
 } // namespace
 
@@ -147,9 +134,11 @@ TEST(Mermaid, ReadsASequenceDiagramAsAScenario)
              "db = database \"Orders\"", "Checkout = scenario {", "U -> W \"Place order\"",
              "activate W", "db --> W \"id\"", "alt \"paid\" {", "} else \"failed\" {",
              "W ->> U \"Retry\"", "note \"inside a highlight\" over U W", "W -> new P \"charge\"",
-             "P --> W \"done\"", "destroy P", "deactivate W", "layout sequence", "autonumber" }) {
+             "P --> W \"done\"", "destroy P", "deactivate W", "autonumber" }) {
         EXPECT_TRUE(contains(text, line)) << line << "\n" << text;
     }
+    // A scenario's view is a sequence without saying so.
+    EXPECT_FALSE(contains(text, "layout")) << text;
     // The destroy comes after the message P sends.
     EXPECT_LT(text.find("P --> W"), text.find("destroy P")) << text;
 }
@@ -211,7 +200,7 @@ TEST(Mermaid, ReadsAClassDiagramAsUmlClasses)
     EXPECT_TRUE(dropped(r, "Styling and interaction are not imported: style"));
     EXPECT_EQ(r.report.dropped.size(), 2u);
     const std::string text = imported(r);
-    for (const char* line : { "use \"uml@^1\"", "group \"Shapes\" {",
+    for (const char* line : { "import \"uml\"", "group \"Shapes\" {",
              "Shape = uml:class \"Shape<T>\" classifier \"interface\"",
              "attribute \"+String name\"", "method \"+area() double\"",
              "Circle = uml:class \"Round circle\"", "Colour = uml:enumeration", "literal \"RED\"",
@@ -289,7 +278,7 @@ TEST(Mermaid, ReadsAnErDiagramAsTheErLibrarysKinds)
     EXPECT_TRUE(dropped(r, "Could not read the attribute: this is not an attribute"));
     const std::string text = imported(r);
     for (const char* line :
-        { "use \"er@^1\"", "CUSTOMER = er:entity", "LINE_ITEM = er:entity \"LINE-ITEM\"",
+        { "import \"er\"", "CUSTOMER = er:entity", "LINE_ITEM = er:entity \"LINE-ITEM\"",
             "p = er:entity \"Person\" {", "name = er:attribute classifier \"string\" key true",
             "email = er:attribute classifier \"string\" alternate \"AK1\"",
             "phone = er:attribute classifier \"string\" alternate \"AK2\"",
@@ -460,8 +449,7 @@ TEST(Mermaid, ReadsWhatTheSecondReviewRoundFound)
 {
     // Floating class notes are one line each: what follows them is still read.
     ImportResult cls = import_mermaid("classDiagram\n  note \"n1\"\n  note \"n2\"\n  class Foo\n");
-    EXPECT_TRUE(contains(imported(cls), "remark1 = note \"n1\"")) << imported(cls);
-    EXPECT_TRUE(contains(imported(cls), "remark2 = note \"n2\"")) << imported(cls);
+    EXPECT_TRUE(contains(imported(cls), "  note \"n1\"\n  note \"n2\"\n")) << imported(cls);
     EXPECT_TRUE(contains(imported(cls), "Foo = ")) << imported(cls);
 
     // Attribute names in other scripts: UTF-8 bytes are not blanks.

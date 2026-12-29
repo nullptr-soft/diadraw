@@ -670,7 +670,7 @@ TEST(Connectors, LinesOnALineDrawnAsConnectorsHangFromItsSourcePart)
   c = process
   go = a -> b
   dep = c -> go
-  n = note "about go" on go
+  n = process "about go" on go
 }
 view v {
   connector "1" go
@@ -736,7 +736,7 @@ TEST(Connectors, TheExportKeepsTheEndsAndWhatHangsFromTheLine)
   go = a -> b
     source "from" multiplicity "1"
   dep = c -> go
-  n = note "about go" on go
+  n = process "about go" on go
 }
 view v { connector "1" go }
 )");
@@ -780,7 +780,7 @@ view v {
 TEST(Connectors, NoPartEndsInAKindsOrItsOwnMarkAtItsConnector)
 {
     // A flowchart jump's kind draws a bar at its start; a line's own style a diamond at its end.
-    auto r = parse(R"(use "flowchart@^1" as fc
+    auto r = parse(R"(import "flowchart" as fc
 model {
   a = process
   b = process
@@ -859,7 +859,7 @@ view v { connector "1" go }
 TEST(Connectors, OnlyAnArrowheadIsRepeatedAtAConnector)
 {
     // A generalization's hollow triangle is a mark of its own: not drawn at the connector.
-    auto r = parse(R"(use "uml@^1" as uml
+    auto r = parse(R"(import "uml" as uml
 model {
   a = process
   b = process

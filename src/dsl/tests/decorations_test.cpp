@@ -137,7 +137,10 @@ TEST(Decorations, SurviveJson)
 
 TEST(Decorations, ReportProblems)
 {
-    auto r = parse(R"(model { a = process  b = process }
+    auto r = parse(R"(model {
+  a = process
+  b = process
+}
 view v {
   include *
   note n "one" below a
@@ -154,9 +157,13 @@ view v {
 
 TEST(Decorations, KeywordsStayContextual)
 {
-    // Elements may still be called text or box (note is a kind), and a list ends where a
-    // decoration starts.
-    auto r = parse(R"(model { text = process  box = process  memo = note "memo" }
+    // Elements may still be called text or box (note is the base of the comment kinds): a list
+    // ends with its line.
+    auto r = parse(R"(model {
+  text = process
+  box = process
+  memo = process "memo"
+}
 view v {
   include text box
   note "about text" right of text
@@ -169,6 +176,65 @@ view v {
     ASSERT_EQ(v.decorations.size(), 1u);
     EXPECT_EQ(v.decorations[0].reference, "text");
     EXPECT_EQ(v.hints.size(), 1u);
+}
+
+// A note is the view's: an element of kind note is an error that shows the line to write, with
+// its words and the element it was on, by its id. A kind built on note is no error.
+TEST(Decorations, AnElementHasNoKindNote)
+{
+    auto r = parse("kind remark = note { }\nmodel {\n  a = process\n  m = note \"x\"\n  r = remark "
+                   "\"y\"\n}\n");
+    ASSERT_EQ(r.diagnostics.size(), 1u) << ::testing::PrintToString(messages(r));
+    EXPECT_EQ(r.diagnostics[0].severity, Severity::Error);
+    EXPECT_EQ(r.diagnostics[0].line, 4);
+    EXPECT_NE(r.diagnostics[0].message.find("in a view, note \"x\";"), std::string::npos)
+        << r.diagnostics[0].message;
+    EXPECT_NE(r.diagnostics[0].message.find("uml:comment"), std::string::npos);
+    auto on = parse("model {\n  a = process\n  m = note \"why\" on a\n}\n");
+    ASSERT_EQ(on.diagnostics.size(), 1u) << ::testing::PrintToString(messages(on));
+    EXPECT_NE(on.diagnostics[0].message.find("note \"why\" right of a;"), std::string::npos)
+        << on.diagnostics[0].message;
+    // A nested element by its id; a line anchors no view's note, so none is named.
+    auto nested = parse("model {\n  s = system {\n    w = container\n    n = note \"why\" on w\n  "
+                        "}\n  a = process\n  l = a -> s\n  m = note \"line\" on l\n}\n");
+    ASSERT_EQ(nested.diagnostics.size(), 2u) << ::testing::PrintToString(messages(nested));
+    EXPECT_NE(nested.diagnostics[0].message.find("note \"why\" right of s.w;"), std::string::npos)
+        << nested.diagnostics[0].message;
+    EXPECT_NE(nested.diagnostics[1].message.find("in a view, note \"line\";"), std::string::npos)
+        << nested.diagnostics[1].message;
+}
+
+// A document's `style note` styles the elements of kinds built on note; with none, it warns,
+// since a view's notes take their look from the theme. An id cannot be note, the base's name.
+TEST(Decorations, ADocumentsStyleNoteNeedsAKindBuiltOnNote)
+{
+    auto alone = parse("style note { fill \"#ff0000\" }\nmodel {\n  a = process\n}\n");
+    ASSERT_EQ(alone.diagnostics.size(), 1u) << ::testing::PrintToString(messages(alone));
+    EXPECT_NE(alone.diagnostics[0].message.find("theme's `style note`"), std::string::npos);
+    auto built = parse(
+        "kind remark = note { }\nstyle note { fill \"#ff0000\" }\nmodel {\n  r = remark\n}\n");
+    EXPECT_TRUE(built.diagnostics.empty()) << ::testing::PrintToString(messages(built));
+    auto chained = parse("kind remark = note { }\nkind aside = remark { }\nstyle note { fill "
+                         "\"#ff0000\" }\nmodel {\n  r = aside\n}\n");
+    EXPECT_TRUE(chained.diagnostics.empty()) << ::testing::PrintToString(messages(chained));
+    // A library's comment keeps its library's look: the rule that styles it names it.
+    auto library = parse("import \"uml\"\nstyle note { fill \"#ff0000\" }\nmodel {\n  c = "
+                         "uml:comment \"x\"\n}\n");
+    ASSERT_EQ(library.diagnostics.size(), 1u) << ::testing::PrintToString(messages(library));
+    EXPECT_NE(library.diagnostics[0].message.find("style uml:comment"), std::string::npos);
+    auto themed
+        = parse("theme t {\n  style note { fill \"#ff0000\" }\n}\nmodel {\n  a = process\n}\n");
+    EXPECT_TRUE(themed.diagnostics.empty()) << ::testing::PrintToString(messages(themed));
+    auto typo
+        = parse("theme t {\n  style nte { fill \"#ff0000\" }\n}\nmodel {\n  a = process\n}\n");
+    ASSERT_EQ(typo.diagnostics.size(), 1u) << ::testing::PrintToString(messages(typo));
+    EXPECT_NE(typo.diagnostics[0].message.find("note"), std::string::npos)
+        << typo.diagnostics[0].message;
+    auto named = parse("model {\n  note = process\n}\n");
+    ASSERT_EQ(named.diagnostics.size(), 1u) << ::testing::PrintToString(messages(named));
+    EXPECT_NE(named.diagnostics[0].message.find("is the base of the kinds drawn as a note"),
+        std::string::npos)
+        << named.diagnostics[0].message;
 }
 
 TEST(Decorations, AreLaidOutBesideWhatTheyAnnotate)
@@ -584,7 +650,7 @@ TEST(Decorations, ALookInAnElementsBodyPointsToAStyleRule)
                                     "style a.b { fill \"#f00\" }",
             "An element's look goes in a style rule that names it: write style a.c { fill \"#0f0\" "
             "}",
-            "Unexpected \"->\"; one relationship per statement: write each arrow on its own "
+            "Unexpected \"->\"; one relationship per statement: write each -> on its own "
             "line" }));
     // A word on its own line is a declaration being typed, not a look.
     auto typing = parse("model {\n  anchor\n  b = system\n}\n");

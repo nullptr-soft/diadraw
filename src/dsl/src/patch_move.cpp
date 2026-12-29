@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -80,15 +82,29 @@ namespace {
         return ends_a_group_list(word) && after_an_in_lists_first_group(src, map, at);
     }
 
+    /// Whether `at` is in an arrow of a view that has a note, text, box or legend named `written`.
+    bool names_a_decoration_where_an_arrow_ends(
+        const ParseResult& parsed, const Span& at, std::string_view written)
+    {
+        auto arrow = arrow_at(parsed, at);
+        return arrow && std::ranges::any_of(arrow->view->decorations, [&](const Decoration& d) {
+            return d.kind != DecorationKind::Arrow && d.name == written;
+        });
+    }
+
     /// `written`, a name reference_to gives for `id` at `at`, unless it is a word that reads
     /// otherwise there: a clause's word after an `in` list's first group (it would end the list)
     /// or `lost`, `found` or `new` in a scenario's steps (a message end's words). Then `id` from
-    /// the top level, which reads the same everywhere.
+    /// the top level, which reads the same everywhere. So is an arrow's end that a decoration of
+    /// its view is named, which a bare name reads as first.
     std::string written_there(const ParseResult& parsed, std::string_view src, const Span& at,
         std::string written, const ElementId& id)
     {
         const auto& map = parsed.source_map;
         if (reads_as_a_clause_word(src, map, at, written)) {
+            return anchored_at_root(id);
+        }
+        if (names_a_decoration_where_an_arrow_ends(parsed, at, written)) {
             return anchored_at_root(id);
         }
         if (written == "lost" || written == "found" || written == "new") {
@@ -117,6 +133,29 @@ namespace {
     }
 
 } // namespace
+
+std::optional<ArrowAt> arrow_at(const ParseResult& parsed, const Span& at)
+{
+    for (const auto& [id, source] : parsed.source_map.views) {
+        if (at.from < source.body.from || source.body.to < at.to) {
+            continue;
+        }
+        // Lowering keeps one span per decoration, in order (ViewSource::decorations).
+        const View* view = parsed.model.views.find(id);
+        if (!view || source.decorations.size() != view->decorations.size()) {
+            return std::nullopt;
+        }
+        for (std::size_t i = 0; i < source.decorations.size(); ++i) {
+            const Span& span = source.decorations[i];
+            if (view->decorations[i].kind == DecorationKind::Arrow && span.from <= at.from
+                && at.to <= span.to) {
+                return ArrowAt { view, i };
+            }
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
 
 bool writes_word(std::string_view src, const SourceMap& map, std::string_view local)
 {
@@ -159,6 +198,86 @@ std::optional<std::vector<TextEdit>> hidden_references(std::string_view src,
             written_there(parsed, src, whole, std::move(*text), ref.target.element) });
     }
     return edits;
+}
+
+std::optional<std::vector<TextEdit>> references_from(std::string_view src,
+    const ParseResult& parsed, const ViewSource& vs, const View& view,
+    const std::vector<std::string>& scope)
+{
+    // An arrow's end reads a decoration's name first, as in written_there, whose other cases are
+    // not in a view's body. Lowering keeps one span per decoration, in the text's order.
+    std::set<std::string_view> decorations;
+    std::vector<Span> arrows;
+    if (vs.decorations.size() == view.decorations.size()) {
+        for (std::size_t i = 0; i < vs.decorations.size(); ++i) {
+            const Decoration& d = view.decorations[i];
+            if (d.kind == DecorationKind::Arrow) {
+                arrows.push_back(vs.decorations[i]);
+            } else if (d.name) {
+                decorations.insert(*d.name);
+            }
+        }
+    }
+    auto in_an_arrow = [&](const Span& at) {
+        auto next = std::ranges::upper_bound(arrows, at.from, { }, &Span::from);
+        return next != arrows.begin() && at.to <= std::prev(next)->to;
+    };
+    std::vector<TextEdit> edits;
+    for (const auto& ref : parsed.source_map.references) {
+        const auto parts = parsed.source_map.parts(ref);
+        if (parts.empty() || ref.anchor || ref.target.relationship) {
+            continue;
+        }
+        const Span whole = ref.whole(parts);
+        if (whole.from < vs.body.from || vs.body.to < whole.to
+            || resolve_reference(parsed.model, written_path(src, ref, parts), scope)
+                == ref.target) {
+            continue;
+        }
+        auto text = reference_to(parsed.model, scope, ref.target);
+        if (!text) {
+            return std::nullopt;
+        }
+        if (decorations.contains(*text) && in_an_arrow(whole)) {
+            text = anchored_at_root(ref.target.element);
+        }
+        edits.push_back({ whole.from, whole.to, std::move(*text) });
+    }
+    return edits;
+}
+
+std::optional<std::string> hidden_line(
+    std::string_view src, const ParseResult& parsed, const Model& after)
+{
+    std::map<std::uint32_t, const std::pair<const ViewId, ViewSource>*> bodies;
+    for (const auto& view : parsed.source_map.views) {
+        bodies.emplace(view.second.body.from, &view);
+    }
+    auto finds = [](const Model& model, const View* view, const std::vector<std::string>& path) {
+        const std::string_view of = view ? view->names_from() : std::string_view();
+        return resolve_reference(
+            model, path, of.empty() ? std::vector<std::string> { } : split_dots(of));
+    };
+    for (const auto& ref : parsed.source_map.references) {
+        const auto parts = parsed.source_map.parts(ref);
+        if (!ref.target.relationship || parts.empty()) {
+            continue;
+        }
+        const Span whole = ref.whole(parts);
+        const auto next = bodies.upper_bound(whole.from);
+        if (next == bodies.begin() || std::prev(next)->second->second.body.to < whole.to) {
+            continue;
+        }
+        const ViewId& id = std::prev(next)->second->first;
+        const auto path = written_path(src, ref, parts);
+        const auto found = finds(after, after.views.find(id), path);
+        if (found && !finds(parsed.model, parsed.model.views.find(id), path)) {
+            return "in view \"" + id + "\", \"" + join(path, ".") + "\" would be the element "
+                + found->element
+                + " and not the line of that name; give one of them another name first";
+        }
+    }
+    return std::nullopt;
 }
 
 Plan plan_change_element_id(
@@ -391,14 +510,8 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
     std::string text
         = apply_edits(src.substr(decl.decl.from, decl.decl.to - decl.decl.from), std::move(inner));
     // A comment after it on its line goes with it, as the deletion takes the whole line.
-    {
-        const std::size_t ls = line_start(src, decl.decl.from);
-        const std::size_t le = line_end(src, decl.decl.to);
-        const auto rest = src.substr(decl.decl.to, le - decl.decl.to);
-        if (trim(src.substr(ls, decl.decl.from - ls)).empty() && blank_or_comment(rest)
-            && !trim(rest).empty()) {
-            text.append(trim_end(rest));
-        }
+    if (const auto rest = after_on_its_line(src, decl.decl); rest && !trim(*rest).empty()) {
+        text.append(trim_end(*rest));
     }
     if (first_line < decl_line) {
         std::string above(src.substr(first_line, decl_line - first_line));
@@ -437,7 +550,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
         if (g == map.groups.end()) {
             return std::nullopt;
         }
-        outer.push_back(insert_into_body(src, g->second.body, text));
+        append(outer, insert_into_body(src, g->second.body, text));
     } else if (o.parent) {
         auto p = map.elements.find(*o.parent);
         if (p == map.elements.end()) {
@@ -445,7 +558,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
         }
         const ElementSource& parent = p->second;
         if (parent.body) {
-            outer.push_back(insert_into_body(src, *parent.body, text));
+            append(outer, insert_into_body(src, *parent.body, text));
         } else {
             const std::string at = indent_of(src, parent.decl.from);
             for (auto& l : lines) {
@@ -457,7 +570,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
                 { parent.decl.to, parent.decl.to, " {\n" + join(lines, "\n") + "\n" + at + "}" });
         }
     } else {
-        outer.push_back(insert_top_level(src, parsed, text));
+        append(outer, insert_top_level(src, parsed, text));
     }
     return disjoint(std::move(outer));
 }

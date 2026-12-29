@@ -1,12 +1,12 @@
 # Moving boxes
 
-Drag a box to move it. It stays where you let go, in every view, whatever its layout. Letting go
-writes one line into the view:
+Drag a box to move it. It stays where you let go, in every view, whatever its layout, unless it
+goes [into another container](#moving-a-box-into-a-container). Letting go writes one line into the
+view:
 
 ```
 view main {
   include *
-  layout layered direction down
   pin db at 262, 246
 }
 ```
@@ -57,8 +57,8 @@ Click a box to select it. Shift-click (or Command-click on macOS, Ctrl-click on 
 adds a box or a line to the selection, or takes it out again. To pick out a region, press on an
 empty part of the canvas and drag a band over it: everything wholly inside the band is selected,
 boxes and lines alike (hold Shift or Command/Ctrl to add to what is already selected). On the
-canvas, Command-A (Ctrl-A in the Windows and Linux apps, and in the web app on Windows and Linux) selects everything in the view, and Escape or a click
-on empty canvas clears it. Clicking one of several selected boxes, without dragging, selects it
+canvas, Command-A (Ctrl-A on Windows and Linux) selects everything in the view, and Escape or a
+click on empty canvas clears it. Clicking one of several selected boxes, without dragging, selects it
 alone.
 
 Drag any one of the selected boxes and they all move together, keeping their places relative to
@@ -68,7 +68,6 @@ for every box, as one change, so a single Undo puts them all back:
 ```
 view main {
   include *
-  layout layered direction down
   pin api at 262, 120
   pin db at 262, 246
 }
@@ -76,17 +75,25 @@ view main {
 
 A group always lands where you let go: Option (Alt) does not place it by its neighbours. In a
 `layout fixed` view, a line whose two ends both move keeps its shape, because its bend points move
-with it. Delete (or Backspace) removes everything selected.
+with it. Delete (or Backspace) removes everything selected from the file;
+[**Remove from this view**](what-a-view-shows.md#removing-a-shape-from-one-view) leaves it out of
+this view only.
 
 Pressing inside a container selects the container rather than starting a band, so start a band
 outside it, or select its boxes with Shift-click.
 
 ## Moving a box into a container
 
-Drag a box over another container and let go: it moves into that container. While you drag,
-the container it would go into is outlined and the box says `into Shop`. Drag a box off the
-container it is drawn in, onto empty canvas, and it moves out, to the container around that one
-or to the top level (`out of Shop`). Its declaration moves in the text, last in its new
+Drag a box over another box and let go, with the pointer inside it: the box moves into it.
+That box may already hold others or hold nothing yet, which makes it a container. While you
+drag, the box it would go into is outlined and the dragged box says `into Shop`; with boxes
+inside boxes, the smallest one under the pointer is the one. A person, a decision, a UML actor or
+any other element [that can't contain others](../dsl/ports-and-groups.md#what-can-contain-other-elements)
+takes nothing in: over one, the box goes into the container around it. Nor do ports, tables and
+their rows, adornments, boxes drawn on another box's edge and the frame of a
+`group "Backend" { … }`: to put a box in a group, move its declaration there in the text. Drag a
+box off the container it is drawn in, onto empty canvas, and it moves out, to the container around
+that one or to the top level (`out of Shop`). Its declaration moves in the text, last in its new
 container, with the comment at the end of its line and the comments right above it, and
 everything that names it follows its new id:
 
@@ -104,17 +111,21 @@ model {
 ```
 
 Here `web` was dragged from `shop` into `edge`, so `shop.web` became `edge.web` in the line, in
-every view's `pin` and `route`, and in every other reference; what it holds moves with it. As
-with any drop, it stays where you let go (a `pin … at` line); with Option (Alt) held, no new line
-is written and the layout places it in its new container, by the lines the view already has for
-it (a `layout fixed` view still pins it). A box cannot go into itself or into a box it holds, nor
-into a container that already holds a box of the same name. When its name would hide another
-element from a line written in the new container (a `web` there meant the top-level `web`), that
-line names the other one from the top level instead, `.web`. When the text cannot be changed in
-place, the move is refused rather than printing the whole file: when a view names a scenario
-inside it (move it in the text then). The status line says why. Ports, a table's rows, adornments and boxes drawn on another box's edge stay
-where they are (a drag only moves them), several selected boxes move together without changing
-containers, and sequence views do not move boxes between containers. Undo puts it back.
+every view's `route`, and in every other reference; what it holds moves with it. The layout places
+it in its new container, with or without Option (Alt), so no `pin` is written, and what placed it
+before goes: its own `pin`, a `pin … at` on anything inside it, a `pin` between it and a box it left
+behind, and its name in an `align` or `order`. That is so in every view that drew it where it was,
+except a sequence view, which keeps the order of its lifelines, and a `layout fixed` one, which
+keeps its pins. Its `size` and `rotate` stay. Drag it again inside the container to place it there.
+Dropped in a `layout fixed` view, which has no automatic places, the box is pinned where you let go.
+A box cannot go into itself or into a box it holds, nor into a container that already holds a box of
+the same name. When its name would hide another element from a line written in the new container (a
+`web` there meant the top-level `web`), that line names the other one from the top level instead,
+`.web`. When the text cannot be changed in place, the move is refused rather than printing the whole
+file: when a view names a scenario inside it (move it in the text then). The status line says why.
+Ports, a table's rows, adornments and boxes drawn on another box's edge stay where they are (a drag
+only moves them), several selected boxes move together without changing containers, and sequence
+views do not move boxes between containers. Undo puts it back.
 
 ## Putting a box back
 

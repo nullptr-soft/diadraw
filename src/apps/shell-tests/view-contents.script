@@ -1,0 +1,23 @@
+# What a view is of and what it shows, from the View section shown while nothing is selected. Each
+# part is written on its own line of the view, and the comments beside it stay.
+styles
+set of shop
+set shows neighbours
+# The list has nothing to write until something is on it.
+set shows list
+set include web, person
+set exclude tag "old"
+# The names keep what they name when the view is of something else.
+set of
+undo
+redo
+# Only a scenario's view numbers its messages; one that shows boxes has no such field.
+set autonumber true
+view steps
+set shows list
+set include user, shop.web
+set of shop
+set of login
+set autonumber true
+# A scenario has no neighbours.
+set shows neighbours

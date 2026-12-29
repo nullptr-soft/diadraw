@@ -1,5 +1,5 @@
 ---
-# No Language key: the same style for C++ and for the macOS app's Objective-C++ (.mm and its .h).
+# No Language key: one style for every C++ source.
 # BasedOnStyle:  WebKit
 AccessModifierOffset: -4
 AlignAfterOpenBracket: DontAlign

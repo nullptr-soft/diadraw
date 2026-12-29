@@ -8,7 +8,7 @@ the DiaDraw CLI. The DiaDraw repository's `corpus/` folder has fuller examples o
 
 One model, two views: the system from outside, and its containers.
 
-```
+```diadraw
 style tag "external" { fill "#999999" }
 
 model {
@@ -29,19 +29,19 @@ model {
 
 view context {
   include customer shop mail
-  layout layered direction right
+  layout direction right
 }
 
 view containers of shop {
   include *
-  layout layered direction right
+  layout direction right
   pin db below api
 }
 ```
 
 ## Flowchart
 
-```
+```diadraw
 model {
   begin  = start "Start"
   form   = process "Show login form"
@@ -60,7 +60,6 @@ model {
 
 view login {
   include *
-  layout layered direction down
 }
 ```
 
@@ -68,7 +67,7 @@ view login {
 
 Messages live in the view; the model only declares the participants.
 
-```
+```diadraw
 model {
   user = person "User"
   web  = container "Web app"
@@ -94,7 +93,6 @@ model {
 }
 
 view login of login {
-  layout sequence
   autonumber
 }
 ```
@@ -106,8 +104,8 @@ line says about each end is a `source …` or `target …` clause under it: a ro
 `multiplicity "0..*"`, `navigable`, `composite`. The kind of line is the uml library's relationship
 kind (`uml:associates`, `uml:composes`, `uml:inherits`, …), which brings its drawing.
 
-```
-use "uml@^1" as uml
+```diadraw
+import "uml"
 
 model {
   shape_ = uml:class "Shape" classifier "interface" method "+ area(): double"
@@ -124,7 +122,7 @@ model {
 
 view classes {
   include *
-  layout layered direction up
+  layout direction up
 }
 ```
 
@@ -133,8 +131,8 @@ view classes {
 The uml library's kinds carry their drawing: `uml:initial` is a solid dot, `uml:final` a ring,
 `uml:fork` and `uml:join` solid bars, `uml:state` a rounded box.
 
-```
-use "uml@^1" as uml
+```diadraw
+import "uml"
 
 model {
   initial = uml:initial ""
@@ -152,13 +150,13 @@ model {
 
 view lifecycle {
   include *
-  layout layered direction right
+  layout direction right
 }
 ```
 
 Partitions are groups their actions name with `in`; drawn as `swimlane` they are lanes:
 
-```
+```diadraw
 kind partition = group { shape swimlane }
 
 model {
@@ -172,8 +170,8 @@ model {
 
 ## UML use case diagram
 
-```
-use "uml@^1" as uml
+```diadraw
+import "uml"
 
 style relationship { endArrow none }
 style uml:actor { fill "#ffffff" fontColor "#1e293b" }   // stick figures, named below
@@ -190,7 +188,7 @@ model {
 
 view usecases {
   include *
-  layout layered direction right spacing 60
+  layout direction right spacing 60
   size customer 48, 64
 }
 ```
@@ -204,8 +202,8 @@ nodes stay in their pool and name their lane with `in`, after their facts (a lan
 child lanes). For exact positions, use a `layout fixed` view with `pin … at … size` as
 `corpus/bpmn-01-order-process.draw` does.
 
-```
-use "bpmn@^1" as bpmn
+```diadraw
+import "bpmn"
 
 style relationship { endArrow block endFill true }
 
@@ -233,7 +231,7 @@ model {
 
 view process {
   include **
-  layout layered direction right
+  layout direction right
 }
 ```
 
@@ -241,7 +239,7 @@ view process {
 
 Only when the user wants exact positions.
 
-```
+```diadraw
 style a { fill "#dae8fc" }
 
 model {
@@ -261,7 +259,15 @@ view page1 {
 
 ## Notes, titles and frames
 
-```
+```diadraw
+model {
+  shop = system "Shop" {
+    web = container "Web app"
+    api = container "API"
+    db = database "Orders DB"
+  }
+}
+
 view checkout of shop {
   include *
   text "Checkout, container level" { fontSize 18 bold true }

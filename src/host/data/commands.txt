@@ -1,7 +1,6 @@
 // The commands of every app's menus, in menu order: what each is called, where it goes, its
 // shortcut and when it can run (docs/decisions/menus-and-commands-are-described-once.md). The
-// native apps read it through dd::host::command_menus() (host/commands.hpp), and the web app
-// reads the same file (src/apps/web/src/commands.ts).
+// web app reads it (src/apps/web/src/commands.ts).
 //
 // `# Menu` starts a menu, `---` starts a new group within it (the apps draw a separator), and
 // every other line is seven fields separated by tabs:
@@ -53,6 +52,7 @@ add-provided-interface	do	Add Provided Interface	-	one-element	all	Add an interf
 add-required-interface	do	Add Required Interface	-	one-element	all	Add an interface the selected element or port requires, drawn as a socket
 switch-interface	do	Provided ⇄ Required	-	one-line	all	Switch the selected line between providing and requiring its interface
 fit	do	Size to Fit Content	Primary+Alt+= | windows -	elements	all	Size the selected elements to fit their content
+remove-from-view	do	Remove from This View	-	elements	all	Leave the selected elements out of this view only
 draw-connectors	do	Draw as Connectors…	-	one-line	all	Draw the selected line as a pair of labelled connectors
 draw-line	do	Draw as Line	-	one-line	mac,gtk,windows	Draw the selected connectors as a line again
 ---
@@ -67,6 +67,7 @@ group-statements	switch	Group Statements	-	always	mac,gtk,windows	Write an eleme
 # View
 text-pane	switch	Show Text Pane	Primary+B	always	all	Show or hide the text
 properties-panel	switch	Show Properties Panel	Primary+Alt+B | windows Primary+Shift+B	always	all	Show or hide the properties
+pin	switch	Pin Properties	-	always	mac,gtk	Keep Properties open when the canvas selection clears
 ---
 grid	switch	Show Grid	Primary+'	always	all	Show the grid that drags and resizes line up with
 grid-size	menu	Grid Size	-	always	all	The grid's step (choosing one shows the grid)

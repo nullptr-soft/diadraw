@@ -31,6 +31,7 @@ import { readCheckNotation, writeCheckNotation } from './check-settings';
 import { completion, type CompletionDriver } from './completion';
 import { diadraw } from './language';
 import { changedRanges, type Range, setFlash, setLinked, sourceMarks } from './source-marks';
+import { tabKey } from './tab-key';
 
 /**
  * The selection, distinct from the other places its word appears: the selection (a declaration
@@ -39,7 +40,7 @@ import { changedRanges, type Range, setFlash, setLinked, sourceMarks } from './s
  */
 const MARKS: Extension = EditorView.theme({
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground':
-    { backgroundColor: 'color-mix(in srgb, var(--accent, #2563eb) 22%, transparent)' },
+    { backgroundColor: 'color-mix(in srgb, var(--accent, #2563eb) 35%, transparent)' },
   '.cm-selectionMatch': {
     backgroundColor: 'color-mix(in srgb, var(--accent, #2563eb) 7%, transparent)',
     borderBottom: '1px dotted color-mix(in srgb, var(--accent, #2563eb) 45%, transparent)',
@@ -57,8 +58,6 @@ const DARK: Extension = [
       '&': { color: 'var(--fg, #e2e8f0)', backgroundColor: 'var(--bg, #1d2125)' },
       '.cm-content': { caretColor: 'var(--fg, #e2e8f0)' },
       '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--fg, #e2e8f0)' },
-      '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground':
-        { backgroundColor: '#2f4a6d' },
       '.cm-gutters': {
         backgroundColor: 'var(--panel, #2c333a)',
         color: 'var(--muted, #9fadbc)',
@@ -98,6 +97,8 @@ const DARK: Extension = [
  * The pane's own styles: its heading with the settings menu, the editor filling the middle, the
  * status line under it, and the editor's context menu. The colours are the page's (`--fg`,
  * `--panel`…), which reach into the shadow root, with the light ones as fallbacks.
+ * The current line's tint is translucent, because CodeMirror paints the selection behind the lines:
+ * an opaque one hides what is selected in it.
  */
 const PANE_CSS = `
   :host { display: flex; flex-direction: column; min-height: 0; overflow: hidden; position: relative; }
@@ -161,7 +162,7 @@ const PANE_CSS = `
   .cm-editor .cm-content {padding-top:12px;}
   .cm-editor .cm-lineNumbers .cm-gutterElement {min-width:32px;}
   .cm-editor .cm-foldGutter .cm-gutterElement {padding-inline:6px;}
-  .cm-editor .cm-activeLine,.cm-editor .cm-activeLineGutter {background:var(--selected,#eaf1ff);}
+  .cm-editor .cm-activeLine,.cm-editor .cm-activeLineGutter {background:color-mix(in srgb,var(--accent,#2563eb) 9%,transparent);}
   .status .problems[data-errors] { color: var(--error, #b91c1c); cursor: pointer; }
   .status .problems[data-warnings]:not([data-errors]) { color: var(--warning, #a16207); cursor: pointer; }
 `;
@@ -225,6 +226,8 @@ export class TextPane extends HTMLElement {
   #hoverSent: number | undefined;
   /** Light (CodeMirror's own colours) or dark (`DARK`); see `dark`. */
   #colours = new Compartment();
+  /** Tab's indentation level, the indent size Format uses. */
+  #tab = new Compartment();
   #dark = false;
 
   /** Supplies diagnostics for the current text; set by the app before `load`. */
@@ -286,7 +289,10 @@ export class TextPane extends HTMLElement {
         ),
     );
     indent.value = String(chosen);
-    indent.addEventListener('change', () => writeIndentSize(Number(indent.value)));
+    indent.addEventListener('change', () => {
+      writeIndentSize(Number(indent.value));
+      this.#view?.dispatch({ effects: this.#tab.reconfigure(tabKey(this.indentSize)) });
+    });
     const wrap = root.querySelector<HTMLSelectElement>('[data-role="wrap"]')!;
     wrap.append(
       ...WRAP_CHOICES.map((c) =>
@@ -569,6 +575,7 @@ export class TextPane extends HTMLElement {
           MARKS,
           sourceMarks,
           this.#colours.of(this.#dark ? DARK : []),
+          this.#tab.of(tabKey(this.indentSize)),
           EditorView.contentAttributes.of({ id: TEXT_PANE_ID }),
           diadraw(
             (t) => {

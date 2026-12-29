@@ -170,7 +170,7 @@ TEST(DrawioGcp, ReadsAProductCardAsItsProduct)
     EXPECT_NE(cell(r.model, "c4-icon"), nullptr);
     EXPECT_FALSE(cell(r.model, "c7")->kind.starts_with("gcp:"));
     ASSERT_TRUE(r.model.libraries.has_value());
-    EXPECT_EQ(r.model.libraries->size(), 1u); // `use "gcp@^1"`
+    EXPECT_EQ(r.model.libraries->size(), 1u); // `import "gcp"`
 }
 
 TEST(DrawioGcp, ReadsZonesAsBoundariesHoldingTheBoxesInside)

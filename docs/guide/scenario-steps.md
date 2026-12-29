@@ -5,8 +5,8 @@ or, with a box layout, its messages as numbered lines between boxes.
 Every app shows those steps in a **Steps** panel beside the canvas while such a view is on it,
 below the properties.
 
-To start one, choose **New Sequence Diagram…** in the view menu (beside the view picker, and in
-the View menu of the macOS and Windows apps) and give the scenario a name. It is written at the
+To start one, choose **New Sequence Diagram…** in the view menu (beside the view picker) and give
+the scenario a name. It is written at the
 end of the model block, with a first message between two elements of the view you were on, so
 its lifelines show at once: `checkout = scenario { web -> db "message" }`. The canvas moves to the
 view that draws it, which takes the scenario's name. With fewer than two boxes on the view that a lifeline can stand for (a port or a table's row cannot),
@@ -35,6 +35,11 @@ them. Rows leave out the braces: the indentation shows what is inside what.
   into a frame when it passes the frame's first or last line, and out of it the same way, so a
   few presses take it anywhere.
 - **Remove** takes the selected row out, with the steps inside it.
+
+To number the messages, click an empty part of the canvas and tick **Number the messages** under
+**View** in the properties panel. It writes `autonumber` in the view, not in the scenario, so another
+view of the same scenario keeps its messages as they are. There too, **Shows** and **Except** pick
+[whose lifelines the view draws](what-a-view-shows.md#choosing-what-it-shows).
 
 ## On the canvas
 

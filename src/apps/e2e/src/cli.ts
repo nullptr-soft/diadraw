@@ -4,11 +4,12 @@
  *   npm run e2e -- --platform web [--url <served app>] [--headed] [--slow-mo <ms>]
  *                  [--results <dir>] [<scenario>…]
  *   npm run e2e -- --platform web-in-process [<scenario>…]
- *   npm run e2e -- --platform gtk [--app <diadraw-gtk>] [<scenario>…]   (in gtk/run.sh's image)
+ *   npm run e2e -- --platform tauri-in-process [--app <diadraw-desktop>] [<scenario>…]
  *
  * `web` drives the web app with real input; `web-in-process` runs each script inside the app's
  * test build (`npm run build:e2e -w @diadraw/web`) with the interpreter the native apps use.
- * `gtk` drives the GTK app with real input under Xvfb, through AT-SPI and XTest (gtk/helper.py).
+ * `tauri-in-process` runs each script inside the desktop app built on that test build, through
+ * tauri-driver (Linux and Windows).
  *
  * Each scenario's log goes to <results>/<platform>/<name>.log, and where it differs from the
  * expected one, the difference to <name>.diff. The exit status is 1 when a scenario failed or
@@ -21,7 +22,7 @@ import { parseArgs } from 'node:util';
 import type { Adapter } from './adapter.ts';
 import { runScenario, type ScenarioResult } from './runner.ts';
 import { loadScenarios } from './script.ts';
-import { GtkAdapter } from './gtk/adapter.ts';
+import { TauriAdapter } from './tauri/adapter.ts';
 import { WebAdapter } from './web/adapter.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -36,6 +37,8 @@ const { values, positionals } = parseArgs({
     'slow-mo': { type: 'string' },
     chromium: { type: 'string' },
     app: { type: 'string' },
+    driver: { type: 'string' },
+    'native-driver': { type: 'string' },
     results: { type: 'string', default: join(root, 'src/apps/e2e/results') },
     scenarios: { type: 'string', default: join(root, 'src/apps/shell-tests') },
   },
@@ -53,10 +56,13 @@ function adapterFor(platform: string): Adapter {
       ...(values.chromium ? { executablePath: values.chromium } : {}),
     });
   }
-  if (platform === 'gtk') {
-    // The dev preset's build, beside the checkout (../diadraw-build/dev), as gtk/run.sh makes it.
-    return new GtkAdapter({
-      app: values.app ?? join(root, '../diadraw-build/dev/apps/gtk/diadraw-gtk'),
+  if (platform === 'tauri-in-process') {
+    // The debug build that the README's steps make, on the web app's test build.
+    const exe = process.platform === 'win32' ? 'diadraw-desktop.exe' : 'diadraw-desktop';
+    return new TauriAdapter({
+      app: values.app ?? join(root, 'src/apps/desktop/src-tauri/target/debug', exe),
+      ...(values.driver ? { driver: values.driver } : {}),
+      ...(values['native-driver'] ? { nativeDriver: values['native-driver'] } : {}),
     });
   }
   throw new Error(`no adapter for ${platform} yet (see docs/decisions)`);

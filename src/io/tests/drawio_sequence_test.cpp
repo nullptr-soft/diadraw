@@ -108,8 +108,9 @@ namespace {
 TEST(Drawio, ImportsLifelinesWithAHeadAndADashedLine)
 {
     ImportResult r = import_drawio(kSequence);
-    const Element* object = r.model.elements.find("Object");
-    const Element* actor = r.model.elements.find("umlLifeline");
+    const Model drawn = test::as_drawn(r.model);
+    const Element* object = drawn.elements.find("Object");
+    const Element* actor = drawn.elements.find("umlLifeline");
     ASSERT_TRUE(object && actor);
     EXPECT_EQ(object->shape, std::optional<std::string>("lifeline"));
     EXPECT_EQ(actor->shape, std::optional<std::string>("lifeline"));
@@ -152,7 +153,7 @@ TEST(Drawio, RoutesSequenceMessagesAsDrawioDoes)
     ImportResult r = import_drawio(kSequence);
     const View& v = *r.model.views.find("Page_1");
     // Fractions of the bars and lifelines, so the messages stay on them when they move.
-    const RouteHint* call = route_of(v, "umlLifeline->Object.shape_");
+    const RouteHint* call = route_of(v, "umlLifeline_shape_");
     ASSERT_NE(call, nullptr);
     EXPECT_TRUE(call->points.empty());
     EXPECT_EQ(call->exit, (Point { 0.5, 0.25 }));
@@ -173,34 +174,33 @@ TEST(Drawio, RoutesSequenceMessagesAsDrawioDoes)
     using Points = std::vector<std::pair<double, double>>;
     // (The ends are kept as fractions to four places, so they land within a hundredth of a pixel.)
     // From the actor's line to the bar's fixed point 5 below its top, straight across.
-    EXPECT_EQ(points("umlLifeline->Object.shape_"), (Points { { 100, 155 }, { 215, 155 } }));
+    EXPECT_EQ(points("umlLifeline_shape_"), (Points { { 100, 155 }, { 215, 155 } }));
     // The return leaves 5 above the bar's bottom; its stale waypoint (y 225) does not count.
-    EXPECT_EQ(points("Object.shape_->umlLifeline"), (Points { { 215, 365 }, { 100, 365 } }));
+    EXPECT_EQ(points("shape__umlLifeline"), (Points { { 215, 365 }, { 100, 365 } }));
     // To the other lifeline's bar, from the side of this one facing it.
-    EXPECT_EQ(points("Object.shape_->Object2.shape_"), (Points { { 225, 315 }, { 375, 315 } }));
+    EXPECT_EQ(points("shape__shape_"), (Points { { 225, 315 }, { 375, 315 } }));
     // The self-call: a loop out to the right, its waypoints moved by its lifeline's position.
-    EXPECT_EQ(points("Object.shape_->Object.shape_2"),
+    EXPECT_EQ(points("shape__shape_2"),
         (Points { { 225, 230 }, { 255, 230 }, { 255, 260 }, { 235, 260 } }));
 
     // Labels where draw.io puts them: above the line (verticalAlign=bottom), at their spot along
     // it.
-    const EdgeRoute* dispatch = geometry.edges.find("umlLifeline->Object.shape_");
+    const EdgeRoute* dispatch = geometry.edges.find("umlLifeline_shape_");
     ASSERT_TRUE(dispatch && dispatch->label);
     EXPECT_NEAR(dispatch->label->x + dispatch->label->width / 2, 168.2, 0.1);
     EXPECT_NEAR(dispatch->label->y + dispatch->label->height, 153, 0.01);
-    const EdgeRoute* back = geometry.edges.find("Object.shape_->umlLifeline");
+    const EdgeRoute* back = geometry.edges.find("shape__umlLifeline");
     ASSERT_TRUE(back && back->label);
     EXPECT_NEAR(back->label->x + back->label->width / 2, 167.2, 0.1);
     // "self call" starts right of the loop's middle leg (align=left, 5 px off the line).
-    const EdgeRoute* self = geometry.edges.find("Object.shape_->Object.shape_2");
+    const EdgeRoute* self = geometry.edges.find("shape__shape_2");
     ASSERT_TRUE(self && self->label);
     EXPECT_EQ(self->label->x, 262);
     EXPECT_NEAR(self->label->y + self->label->height / 2, 240, 0.01);
 
     // The oval start of the second dispatch is drawn.
     const std::string svg = render_svg(view, geometry);
-    const std::string second
-        = dd::test::item_svg(svg, "dd-edge", "Object.shape_-&gt;Object2.shape_");
+    const std::string second = dd::test::item_svg(svg, "dd-edge", "shape__shape_");
     EXPECT_NE(second.find("marker-start=\"url(#dd-m-oval-f-"), std::string::npos) << second;
 }
 
@@ -291,9 +291,10 @@ TEST(Drawio, RoutesPinnedSelfAndOutOfReachMessages)
       <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="90" y="70"/></Array></mxGeometry></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
+    const Model drawn = test::as_drawn(r.model);
     const View& v = *r.model.views.find("Main");
     auto route = [&](const std::string& drawio_id) -> const RouteHint* {
-        for (const auto& rel : r.model.relationships) {
+        for (const auto& rel : drawn.relationships) {
             if (const std::string* id = rel.properties.find("drawio.id"); id && *id == drawio_id) {
                 return route_of(v, rel.id);
             }
@@ -320,7 +321,7 @@ TEST(Drawio, RoutesPinnedSelfAndOutOfReachMessages)
 
     // A huge label y is bounded on import, so the spot along the line survives.
     const Relationship* both = nullptr;
-    for (const auto& rel : r.model.relationships) {
+    for (const auto& rel : drawn.relationships) {
         if (const std::string* id = rel.properties.find("drawio.id"); id && *id == "both") {
             both = &rel;
         }
@@ -366,9 +367,10 @@ TEST(Drawio, DrawsADashedLifelineWithOneDashPattern)
 {
     // dashed=1 dashes the head and the line through the paint; the line takes no second pattern,
     // which would make the SVG invalid.
-    auto r = dsl::parse(R"(model {
-  a = process "A" shape lifeline style "dashed=1" prop "drawio.id" "d1"
-  b = process "B" shape lifeline style "lifelineDashed=0" prop "drawio.id" "d2"
+    auto r = dsl::parse(R"(theme drawio
+model {
+  a = process "A" prop "drawio.id" "d1"
+  b = process "B" prop "drawio.id" "d2"
 }
 view v {
   include *
@@ -376,6 +378,8 @@ view v {
   pin a at 0, 0 size 100, 300
   pin b at 200, 0 size 100, 300
 }
+style a { shape lifeline dashed true }
+style b { shape lifeline lifelineDashed false }
 )");
     ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
     auto view = dd::test::ok(resolve_view(r.model, "v"));
@@ -398,11 +402,12 @@ TEST(Drawio, ExportsLifelinesAndMessagesBackToDrawio)
 {
     // DSL lifelines go out as umlLifeline; a straight message keeps its y in one waypoint and its
     // label's spot in its geometry, so draw.io draws it where it was.
-    auto r = dsl::parse(R"(model {
-  a = process "A" shape lifeline style "participant=umlActor" prop "drawio.id" "d1"
-  b = process "B" shape lifeline prop "drawio.id" "d2"
+    auto r = dsl::parse(R"(theme drawio
+model {
+  a = process "A" prop "drawio.id" "d1"
+  b = process "B" prop "drawio.id" "d2"
   caption = process "Caption" prop "drawio.id" "d4"
-  a -> b "call" style "edgeStyle=sequenceEdgeStyle;verticalAlign=bottom;labelAt=0.25,3;labelOffset=1,2" prop "drawio.id" "d3"
+  a_b = a -> b "call" prop "drawio.id" "d3"
 }
 view v {
   include *
@@ -412,6 +417,9 @@ view v {
   pin caption at 400, 0 size 80, 40
   route a -> b from 0.5, 0.5 to 0.5, 0.5
 }
+style a { shape lifeline participant umlActor }
+style b { shape lifeline }
+style a_b { edgeStyle sequenceEdgeStyle verticalAlign bottom labelAt 0.25, 3 labelOffset 1, 2 }
 )");
     ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
     auto view = dd::test::ok(resolve_view(r.model, "v"));
@@ -431,12 +439,13 @@ view v {
         << drawio;
     // The caption keeps the page as drawn when it is read back (not a scenario).
     ImportResult again = import_drawio(drawio);
-    const Relationship* call = again.model.relationships.find("A->B");
+    const Model drawn = test::as_drawn(again.model);
+    const Relationship* call = drawn.relationships.find("A_B");
     ASSERT_TRUE(call && call->style);
     ASSERT_TRUE(call->style->find("labelAt") && call->style->find("labelOffset"));
     EXPECT_EQ(*call->style->find("labelAt"), "0.25,3");
     EXPECT_EQ(*call->style->find("labelOffset"), "1,2");
-    const RouteHint* back = route_of(*again.model.views.find("v"), "A->B");
+    const RouteHint* back = route_of(*again.model.views.find("v"), "A_B");
     ASSERT_NE(back, nullptr);
     EXPECT_EQ(back->exit, (Point { 0.5, 0.5 }));
     EXPECT_EQ(back->entry, (Point { 0.5, 0.5 }));
@@ -714,12 +723,13 @@ TEST(Drawio, ReadsAPageOfOnlyASequenceDiagramAsAScenario)
         + sequence_message("m5", "tick", "endArrow=block;", "", "b", 30)
         + sequence_message("m6", "bye", "endArrow=block;", "a", "", 380));
     ImportResult r = import_drawio(xml);
+    const Model drawn = test::as_drawn(r.model);
     const Scenario* scenario = r.model.scenarios.find("Main");
     ASSERT_NE(scenario, nullptr);
     // The participants, as the PlantUML importer writes them.
-    const Element* actor = r.model.elements.find("lifeline");
-    const Element* server = r.model.elements.find("Server");
-    const Element* session = r.model.elements.find("Session");
+    const Element* actor = drawn.elements.find("lifeline");
+    const Element* server = drawn.elements.find("Server");
+    const Element* session = drawn.elements.find("Session");
     ASSERT_TRUE(actor && server && session);
     EXPECT_EQ(actor->kind, "person");
     EXPECT_EQ(actor->shape, std::optional<std::string>("actor"));
@@ -828,9 +838,10 @@ TEST(Drawio, ReadsASequenceDiagramScenarioOnlyWhenItIsAllItHolds)
         ImportResult r = import_drawio(drawio_page(vertex("a", "A", kLifeline, 0, 0, 100, 300)
             + vertex("b", "B", kLifeline, 200, 0, 100, 300) + extra
             + sequence_message("m", "call", message_style, "a", "b", 100)));
-        const Element* a = r.model.elements.find("A");
+        const Model drawn = test::as_drawn(r.model);
+        const Element* a = drawn.elements.find("A");
         return r.model.scenarios.empty() && a && a->shape == std::optional<std::string>("lifeline")
-            && r.model.relationships.find("A->B");
+            && drawn.relationships.find("A->B");
     };
     EXPECT_TRUE(kept(vertex("n", "Note", "shape=note;", 400, 0, 80, 40))) << "a note";
     EXPECT_TRUE(kept(vertex("o", "", "ellipse;", 45, 50, 10, 10, "b"))) << "a marker on a lifeline";
@@ -861,7 +872,8 @@ TEST(Drawio, KeepsTheSpotOfALabelCellOnALine)
           R"(<mxCell id="l" value="moved" style="edgeLabel;html=1;" vertex="1" connectable="0" parent="e">)"
           R"(<mxGeometry x="0.0174" y="3" relative="1" as="geometry"><mxPoint x="27" y="53" as="offset"/></mxGeometry></mxCell>)");
     ImportResult r = import_drawio(xml);
-    const Relationship* e = line(r.model, "e");
+    const Model drawn = test::as_drawn(r.model);
+    const Relationship* e = line(drawn, "e");
     ASSERT_TRUE(e && e->style);
     EXPECT_EQ(e->label, std::optional<std::string>("moved"));
     ASSERT_TRUE(e->style->find("labelAt"));
@@ -875,7 +887,8 @@ TEST(Drawio, KeepsTheSpotOfALabelCellOnALine)
           R"(<mxCell id="l1" value="one" style="edgeLabel;" vertex="1" parent="e"><mxGeometry x="0.5" relative="1" as="geometry"/></mxCell>)"
           R"(<mxCell id="l2" value="two" style="edgeLabel;" vertex="1" parent="e"><mxGeometry x="-0.5" relative="1" as="geometry"/></mxCell>)");
     ImportResult r2 = import_drawio(two);
-    const Relationship* e2 = line(r2.model, "e");
+    const Model r2_drawn = test::as_drawn(r2.model);
+    const Relationship* e2 = line(r2_drawn, "e");
     ASSERT_TRUE(e2);
     EXPECT_FALSE(e2->style && e2->style->find("labelAt"));
     // The edge's own text keeps the edge's spot, beside a cell.
@@ -885,7 +898,8 @@ TEST(Drawio, KeepsTheSpotOfALabelCellOnALine)
           R"(<mxGeometry x="0.25" relative="1" as="geometry"/></mxCell>)"
           R"(<mxCell id="l" value="cell" style="edgeLabel;" vertex="1" parent="e"><mxGeometry x="-0.5" relative="1" as="geometry"/></mxCell>)");
     ImportResult r3 = import_drawio(own);
-    const Relationship* e3 = line(r3.model, "e");
+    const Model r3_drawn = test::as_drawn(r3.model);
+    const Relationship* e3 = line(r3_drawn, "e");
     ASSERT_TRUE(e3 && e3->style && e3->style->find("labelAt"));
     EXPECT_EQ(*e3->style->find("labelAt"), "0.25");
     // A UML association whose own text is its source end's: the line's label is the cell, at its
@@ -896,7 +910,8 @@ TEST(Drawio, KeepsTheSpotOfALabelCellOnALine)
           R"(<mxGeometry x="-1" relative="1" as="geometry"/></mxCell>)"
           R"(<mxCell id="l" value="owns" style="edgeLabel;" vertex="1" parent="e"><mxGeometry x="0.3" y="-10" relative="1" as="geometry"/></mxCell>)");
     ImportResult r4 = import_drawio(uml);
-    const Relationship* e4 = line(r4.model, "e");
+    const Model r4_drawn = test::as_drawn(r4.model);
+    const Relationship* e4 = line(r4_drawn, "e");
     ASSERT_TRUE(e4);
     EXPECT_EQ(e4->label, std::optional<std::string>("owns"));
     ASSERT_TRUE(e4->style && e4->style->find("labelAt"));

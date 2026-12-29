@@ -1,6 +1,6 @@
 // UML use case diagram: actors outside the system boundary, use cases inside it, «include» and
 // «extend» dependencies, and an actor that specialises another.
-use "uml@^1" as uml
+import "uml"
 
 style relationship { endArrow none }   // associations between actors and use cases
 style uml:actor { fill "#ffffff" fontColor "#1e293b" }   // stick figures, named below
@@ -34,5 +34,5 @@ model {
 
 view usecases {
   include *
-  layout layered direction right spacing 60   // room for the actors' names
+  layout direction right spacing 60   // room for the actors' names
 }

@@ -1,0 +1,13 @@
+model {
+  user = person "Customer"
+  shop = system "Shop" {
+    web = container "Web app"
+    api = container "API"
+    web -> api "calls"
+  }
+  user -> shop.web "browses"
+}
+
+view main {
+  include *
+}

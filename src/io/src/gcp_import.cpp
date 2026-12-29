@@ -87,7 +87,7 @@ bool plantuml::gcp_kind(Parser& parser, const std::string& key, std::string_view
         return false;
     }
     const std::string library(kGcpLibrary);
-    const std::string alias = parser.b.use_library(library, "^1", library);
+    const std::string alias = parser.b.use_library(library, "*", library);
     parser.b.patch(key, [&](Element& e) {
         make_kind(*name, alias, e.kind, e.classifiers, e.facts);
         e.shape.reset();
@@ -149,7 +149,7 @@ void structurizr::GcpKinds::finish()
         return;
     }
     const std::string library(kGcpLibrary);
-    const std::string alias = b_.use_library(library, "^1", library);
+    const std::string alias = b_.use_library(library, "*", library);
     if (alias == kGcpLibrary) {
         return;
     }

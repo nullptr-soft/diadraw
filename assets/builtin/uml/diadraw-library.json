@@ -47,7 +47,8 @@
       "style": {
         "fontStyle": "0"
       },
-      "compartments": ["attribute", "method"]
+      "compartments": ["attribute", "method"],
+      "canContain": false
     },
     "usecase": {
       "label": "Use case",
@@ -59,7 +60,8 @@
           "name": "extension",
           "title": "extension points"
         }
-      ]
+      ],
+      "canContain": false
     },
     "actor": {
       "label": "Actor",
@@ -67,7 +69,8 @@
       "description": "Someone or something outside the system: a stick figure with its name underneath.",
       "base": "actor",
       "width": 48,
-      "height": 64
+      "height": 64,
+      "canContain": false
     },
     "state": {
       "label": "State",
@@ -81,7 +84,8 @@
       "category": "Control nodes",
       "description": "Where a state machine or an activity starts: a solid dot.",
       "base": "circle",
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     },
     "final": {
       "label": "Final node",
@@ -93,21 +97,24 @@
       "hideName": true,
       "style": {
         "strokeWidth": "4"
-      }
+      },
+      "canContain": false
     },
     "fork": {
       "label": "Fork",
       "category": "Control nodes",
       "description": "Splits a flow into parallel flows: a solid bar.",
       "base": "bar",
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     },
     "join": {
       "label": "Join",
       "category": "Control nodes",
       "description": "Joins parallel flows into one: a solid bar.",
       "base": "bar",
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     },
     "datatype": {
       "label": "Data type",
@@ -172,7 +179,8 @@
       "height": 32,
       "style": {
         "verticalLabelPosition": "bottom"
-      }
+      },
+      "canContain": false
     },
     "collaboration": {
       "label": "Collaboration",
@@ -190,7 +198,8 @@
       "base": "ellipse",
       "style": {
         "dashed": "1"
-      }
+      },
+      "canContain": false
     },
     "package": {
       "label": "Package",
@@ -231,7 +240,8 @@
       "base": "note",
       "style": {
         "fontStyle": "0"
-      }
+      },
+      "canContain": false
     },
     "constraint": {
       "label": "Constraint",
@@ -240,7 +250,8 @@
       "base": "note",
       "style": {
         "fontStyle": "0"
-      }
+      },
+      "canContain": false
     },
     "generalizationset": {
       "label": "Generalization set",
@@ -249,7 +260,8 @@
       "base": "text",
       "style": {
         "fontStyle": "0"
-      }
+      },
+      "canContain": false
     },
     "node": {
       "label": "Node",
@@ -310,7 +322,8 @@
       "base": "circle",
       "width": 28,
       "height": 28,
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     },
     "deephistory": {
       "label": "Deep history",
@@ -319,29 +332,26 @@
       "base": "circle",
       "width": 28,
       "height": 28,
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     },
     "entrypoint": {
       "label": "Entry point",
       "category": "States",
-      "description": "Where a transition enters a state machine: a small circle on its boundary, its name underneath.",
+      "description": "Where a transition enters a state: a port, a small circle on the state's edge.",
+      "kind": "port",
       "base": "circle",
       "width": 16,
-      "height": 16,
-      "style": {
-        "verticalLabelPosition": "bottom"
-      }
+      "height": 16
     },
     "exitpoint": {
       "label": "Exit point",
       "category": "States",
-      "description": "Where a transition leaves a state machine: a small crossed circle on its boundary, its name underneath.",
+      "description": "Where a transition leaves a state: a port, a small crossed circle on the state's edge.",
+      "kind": "port",
       "base": "circle",
       "width": 16,
-      "height": 16,
-      "style": {
-        "verticalLabelPosition": "bottom"
-      }
+      "height": 16
     },
     "junction": {
       "label": "Junction",
@@ -350,7 +360,8 @@
       "base": "circle",
       "width": 14,
       "height": 14,
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     },
     "decision": {
       "label": "Decision",
@@ -359,7 +370,8 @@
       "base": "rhombus",
       "width": 40,
       "height": 40,
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     },
     "terminate": {
       "label": "Terminate",
@@ -368,7 +380,8 @@
       "base": "circle",
       "width": 24,
       "height": 24,
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     },
     "activity": {
       "label": "Activity",
@@ -380,13 +393,15 @@
       "label": "Action",
       "category": "Activities",
       "description": "A single step of an activity: a rounded box.",
-      "base": "rounded"
+      "base": "rounded",
+      "canContain": false
     },
     "callbehavior": {
       "label": "Call behavior action",
       "category": "Activities",
       "description": "An action that runs another activity: a rounded box with a rake.",
-      "base": "rounded"
+      "base": "rounded",
+      "canContain": false
     },
     "sendsignal": {
       "label": "Send signal action",
@@ -395,7 +410,8 @@
       "base": "rect",
       "style": {
         "spacingRight": "16"
-      }
+      },
+      "canContain": false
     },
     "acceptevent": {
       "label": "Accept event action",
@@ -404,7 +420,8 @@
       "base": "rect",
       "style": {
         "spacingLeft": "16"
-      }
+      },
+      "canContain": false
     },
     "accepttime": {
       "label": "Accept time event action",
@@ -415,41 +432,40 @@
       "height": 32,
       "style": {
         "verticalLabelPosition": "bottom"
-      }
+      },
+      "canContain": false
     },
     "objectnode": {
       "label": "Object node",
       "category": "Activities",
       "description": "Objects flowing through an activity: a box.",
-      "base": "rect"
+      "base": "rect",
+      "canContain": false
     },
     "parameternode": {
       "label": "Activity parameter node",
       "category": "Activities",
       "description": "An activity's input or output: a box on its boundary.",
-      "base": "rect"
+      "base": "rect",
+      "canContain": false
     },
     "inputpin": {
       "label": "Input pin",
       "category": "Activities",
-      "description": "A value an action takes: a small box on its boundary, its name underneath.",
+      "description": "A value an action takes: a port, a small box on the action's edge.",
+      "kind": "port",
       "base": "rect",
       "width": 12,
-      "height": 12,
-      "style": {
-        "verticalLabelPosition": "bottom"
-      }
+      "height": 12
     },
     "outputpin": {
       "label": "Output pin",
       "category": "Activities",
-      "description": "A value an action gives: a small box on its boundary with an arrow out, its name underneath.",
+      "description": "A value an action gives: a port, a small box on the action's edge with an arrow out.",
+      "kind": "port",
       "base": "rect",
       "width": 12,
-      "height": 12,
-      "style": {
-        "verticalLabelPosition": "bottom"
-      }
+      "height": 12
     },
     "flowfinal": {
       "label": "Flow final",
@@ -458,7 +474,8 @@
       "base": "circle",
       "width": 24,
       "height": 24,
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     },
     "merge": {
       "label": "Merge",
@@ -467,7 +484,8 @@
       "base": "rhombus",
       "width": 40,
       "height": 40,
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     },
     "partition": {
       "label": "Activity partition",
@@ -513,7 +531,8 @@
       "base": "rect",
       "width": 36,
       "height": 12,
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     }
   },
   "relationships": {

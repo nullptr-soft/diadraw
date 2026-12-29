@@ -1,9 +1,8 @@
 #pragma once
 
-// File › Examples: the sample documents every app offers (corpus/*.draw, compiled into the
-// host library at configure time; the core does not carry them). The web app reads the same
-// files (src/apps/web/src/examples.ts), so every app lists the same examples under the same
-// names. Choosing one opens it as a new, untitled document.
+// The sample documents (corpus/*.draw, compiled into the host library at configure time; the core
+// does not carry them), which the MCP server offers by name. The web app's File › Examples reads
+// the same files (src/apps/web/src/examples.ts).
 
 #include <span>
 #include <string_view>
@@ -12,7 +11,7 @@ namespace dd::host {
 
 struct Example {
     std::string_view
-        name; ///< the file name without `.draw`, e.g. "uml-01-class-library"; the menu label
+        name; ///< the file name without `.draw`, such as "uml-01-class-library"; the menu label
     std::string_view source; ///< the document's text
 };
 

@@ -89,6 +89,12 @@ inline constexpr std::string_view kLoopEndPort = "#end";
     return port == kLoopBeginPort ? PortSide::North : PortSide::South;
 }
 
+/// The room a container leaves round its children: its name above them, down its left side, or
+/// in a loop's limits above and below them.
+struct ContainerPadding {
+    double top = 0, left = 0, bottom = 0, right = 0;
+};
+
 struct LayoutNode {
     std::string id;
     double width = 0;
@@ -102,18 +108,30 @@ struct LayoutNode {
     std::optional<Anchor> anchor = std::nullopt;
     /// Where a container's name goes, which its children keep clear of.
     ContainerHeader header = ContainerHeader::Top;
-    /// The height of a tab over a container's body that holds its name (a UML package's folder):
-    /// its children keep the container's padding below the tab, not below its top. 0 for none.
+    /// The height of the header a container draws its name in at its top (a UML package's folder
+    /// tab, a state's name over its line, a node's keyword line and name): its children keep the
+    /// container's padding below it, not below its top. 0 for none.
     double tab = 0;
+    /// Room its outline takes beyond that on each side (a UML node's depth, at its top and on one
+    /// side), which its children keep their padding inside of.
+    ContainerPadding depth = { };
+    /// The least width that holds the header's text and marks (and its depth), however narrow its
+    /// children are.
+    double least_width = 0;
     /// The groups this node is `in` that are nodes of the graph and lay out their members (see
     /// Grouping), in the order written.
     std::vector<std::string> in = { };
     /// How the node lays out the nodes `in` it.
     Grouping grouping = Grouping::None;
+    /// `width` and `height` come from a `size` the view writes for it: a container is at least that
+    /// large, however little room its children take (container_size).
+    bool sized = false;
 };
 
 /// The least height of a folder's tab that holds a container's name (a UML package's).
 inline constexpr double kFolderTabMin = 22;
+/// The least height of the header over the line under a UML state's name.
+inline constexpr double kStateHeaderMin = 24;
 /// The height of a line of text, per pixel of its font size.
 inline constexpr double kLineHeight = 1.25;
 
@@ -121,18 +139,28 @@ inline constexpr double kLineHeight = 1.25;
 struct ContainerLook {
     std::string shape;
     Style look;
-    /// The height of the text in the tab its name is drawn in over its body (LayoutNode::tab), with
-    /// the name at `tab_name_size`: the layout sizes it again for a `fontSize` its style sets, and
-    /// keeps it at least kFolderTabMin. 0 for no tab.
+    /// The height of the header its name is drawn in at its top (LayoutNode::tab): a folder's tab,
+    /// a state's header down to its line, or down to the name's last line (a node's, under its
+    /// depth), with the name at `tab_name_size`. The layout sizes it again for a `fontSize` its
+    /// style sets, and keeps it at least `tab_least`. 0 for no tab.
     double tab = 0;
+    double tab_least = kFolderTabMin;
+    /// The widths of the header's name (at `tab_name_size`) and of its keyword line, and the room
+    /// beside them (its insets, and a mark in the corner such as a component's icon), from which
+    /// the layout makes LayoutNode::least_width. A container drawn as a dashed boundary has no tab
+    /// (`tab` 0, `head_room` above 0): `head_name` is its whole title on one line in the theme's
+    /// small type, and `head_keyword_plain` the same without its kind's text.
+    double head_name = 0;
+    double head_keyword = 0;
+    /// The keyword line's width without its kind's stereotype (`kindText false`): its classifiers.
+    double head_keyword_plain = 0;
+    double head_room = 0;
     double tab_name_size = 0;
+    /// How much of `tab` its kind's stereotype takes (a UML profile's «profile»), which the layout
+    /// takes off when its look (its declared kinds' under the style blocks) says `kindText false`.
+    double tab_kind_text = 0;
 };
 
-/// The room a container leaves round its children: its name above them, down its left side, or
-/// in a loop's limits above and below them.
-struct ContainerPadding {
-    double top, left, bottom, right;
-};
 /// The room on a container's sides that hold no name. It stays wider than the margin lines keep
 /// from shapes (16 px), so a line round a member at the container's edge runs inside the outline,
 /// not on it.
@@ -163,7 +191,25 @@ inline constexpr double kContainerPadding = 20;
 /// The room `node` leaves round its children.
 [[nodiscard]] constexpr ContainerPadding container_padding(const LayoutNode& node)
 {
-    return container_padding(node.header, node.tab);
+    ContainerPadding pad = container_padding(node.header, node.tab);
+    pad.top += node.depth.top;
+    pad.left += node.depth.left;
+    pad.bottom += node.depth.bottom;
+    pad.right += node.depth.right;
+    return pad;
+}
+
+/// The size of a container whose children, with its padding, take `wrapped`: that, or the `size`
+/// the view writes for it where that is larger. The room it adds is on the right and at the bottom,
+/// so the children keep their place under its name; so is the room its header needs
+/// (`least_width`).
+[[nodiscard]] constexpr Size container_size(const LayoutNode& node, Size wrapped)
+{
+    const double width = std::max(wrapped.width, node.least_width);
+    if (!node.sized) {
+        return { width, wrapped.height };
+    }
+    return { std::max(width, node.width), std::max(wrapped.height, node.height) };
 }
 
 /// How a line runs between its ends (a relationship's `edgeStyle`): as the engine routes it, in one
@@ -199,6 +245,9 @@ struct LayoutEdge {
     EdgeRouting routing = EdgeRouting::Default;
     /// Where a fixed layout puts the label; elsewhere the engine picks a clear spot.
     std::optional<LabelAnchor> label_anchor = std::nullopt;
+    /// Where a `labelAt` in the user's words puts the label along the line (start, middle or end),
+    /// from its own style or a style block, in every layout. It wins over label_anchor.
+    std::optional<LabelSpot> label_spot = std::nullopt;
     /// A line drawn by its imported draw.io style: at right angles, a fixed layout bends it through
     /// its waypoints as draw.io does (each waypoint sets one segment) rather than through each
     /// point.
@@ -476,6 +525,12 @@ struct ResolvedView; // diadraw/model/views.hpp
 /// Sizes elements and edge labels before layout. The renderer supplies one that matches its theme.
 struct Measure {
     std::function<Size(const Element&)> node;
+    /// As `node`, with the look the view's style blocks give the element over its declared kinds'
+    /// (rule_style), for the keys that change its size: `kindText false` drops its kind's text.
+    /// When it is set and a block or a declared kind sets such a key, the layout calls it in place
+    /// of `node` (with_style_blocks), so a `node` replaced after create_measure is not called then;
+    /// unset means `node`.
+    std::function<Size(const Element&, const Style&)> node_in_look;
     /// The label's size, from the line and the classifier line drawn under its label (its kind's
     /// keyword and its classifiers: relationship_classifier_line).
     std::function<std::optional<Size>(const Relationship&, const std::optional<std::string>& line)>

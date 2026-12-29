@@ -100,7 +100,7 @@ view v { include * }
 
 TEST(TagLooks, AColourTagGoesOverALibraryKindsOwnColoursAndUnderTheDocumentsBlocks)
 {
-    auto parsed = test::parse_clean(R"(use "cmmn@^1"
+    auto parsed = test::parse_clean(R"(import "cmmn"
 style tag "green" { stroke "#000000" }
 model {
   s = cmmn:stage "S" tag "blue"
@@ -230,7 +230,7 @@ view v { include * }
 // An instance of an element with a colour tag is drawn in that colour, as the element is.
 TEST(TagLooks, AnInstanceTakesThePredefinedStyleOfWhatItIsAnInstanceOf)
 {
-    auto parsed = test::parse_clean(R"(use "c4@^1"
+    auto parsed = test::parse_clean(R"(import "c4"
 model {
   shop = system "Shop" {
     api = container "API" tag "blue"

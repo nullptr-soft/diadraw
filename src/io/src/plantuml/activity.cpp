@@ -135,7 +135,7 @@ void Parser::parse_activity()
     static const Regex kEndGroup("^end\\s*(group|partition)$", "i");
     static const Regex kLane(R"re(^\|(?:#[\w#]+\|)?([^|]+)\|\s*$)re");
     static const Regex kNote(
-        R"re(^(?:floating\s+)?note\s+(left|right|top|bottom)?\s*(?::\s*(.*))?$)re", "i");
+        R"re(^(floating\s+)?note\s+(left|right|top|bottom)?\s*(?::\s*(.*))?$)re", "i");
     static const Regex kEndNote("^end\\s*note$", "i");
     static const Regex kConnector(
         R"re(^(detach|break|backward\s*:.*|\(\w\)|label\s+\w+|goto\s+\w+)\s*;?$)re", "i");
@@ -362,7 +362,7 @@ void Parser::parse_activity()
             continue;
         }
         if (auto m = kNote.exec(t)) {
-            std::optional<std::string> body = m->get(2);
+            std::optional<std::string> body = m->get(3);
             if (!body) {
                 std::vector<std::string> rest;
                 while (++i < lines.size() && !kEndNote.test(trim(lines[i].text))) {
@@ -370,12 +370,14 @@ void Parser::parse_activity()
                 }
                 body = join(rest, "\n");
             }
-            std::string key = node("note", plain_label(*body), "note");
-            if (last) {
-                RelationshipInit init;
-                init.style = Style { { "endArrow", "none" }, { "dashed", "1" } };
-                b.add_relationship(key, *last, std::move(init));
+            // The view's note, beside the step before it.
+            Decoration note { DecorationKind::Note };
+            note.text = plain_label(*body);
+            if (last && !m->has(1)) {
+                note.reference = *last;
+                note.placement = note_placement(m->view(2));
             }
+            decorations.push_back(std::move(note));
             continue;
         }
         if (kConnector.test(t)) {

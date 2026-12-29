@@ -13,7 +13,7 @@ body:
     id: app
     attributes:
       label: App
-      options: [macOS, Linux (GTK), Windows, Web, Desktop (Tauri), VS Code, CLI]
+      options: [Web, Desktop (Tauri), VS Code, CLI]
   - type: input
     id: version
     attributes:

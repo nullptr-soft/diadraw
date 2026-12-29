@@ -1,5 +1,4 @@
 target_sources(diadraw PRIVATE
-  src/canvas.cpp
   src/guides.cpp
   src/script.cpp
 )

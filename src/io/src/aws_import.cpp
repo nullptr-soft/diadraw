@@ -215,7 +215,7 @@ bool plantuml::aws_kind(
     std::string alias(kAwsLibrary);
     if (uses_library(*name)) {
         const std::string library(kAwsLibrary);
-        alias = parser.b.use_library(library, "^1", library);
+        alias = parser.b.use_library(library, "*", library);
     }
     parser.b.patch(key, [&](Element& e) {
         make_kind(*name, row->name.view(), alias, false, e.kind, e.shape, e.classifiers, e.facts);
@@ -295,7 +295,7 @@ void structurizr::AwsKinds::finish()
         return;
     }
     const std::string library(kAwsLibrary);
-    const std::string alias = b_.use_library(library, "^1", library);
+    const std::string alias = b_.use_library(library, "*", library);
     if (alias == kAwsLibrary) {
         return;
     }

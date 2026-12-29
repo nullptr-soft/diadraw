@@ -1,14 +1,19 @@
 import { html } from 'lit';
-import type { PropertyDeclarations } from 'lit';
+import type { PropertyDeclarations, PropertyValues } from 'lit';
 import { live } from 'lit/directives/live.js';
 import type { DocumentFields } from './style-fields';
 import { BUILT_IN_THEMES } from './style-fields';
 import './controls';
 import { styleId } from './automation-ids';
 import { LightElement, typingIn } from './lit-field';
-import { workspaceField } from './editor-dialog';
-import { i } from './menu-bar';
+import { kindTextField, workspaceField } from './workspace-field';
+import { unsafeHTML } from 'lit/directives/unsafe-html.js';
+import { icon } from './menus';
 import { section } from './sections';
+import './selectors-control';
+import type { ContentsField, Shows, ViewContents } from './view-contents';
+import type { LayoutField, ViewLayout } from './view-layout';
+import { DIRECTIONS, LAYOUTS, layoutChoice } from './view-layout';
 
 const FIELDS: readonly {
   key: keyof DocumentFields;
@@ -84,33 +89,17 @@ const SECTIONS: readonly {
   },
 ];
 
-/** The view the canvas shows: its name, and how it is laid out. */
-export interface ViewSummary {
-  readonly id: string;
-  readonly layout: string;
-  readonly direction: string;
-}
-
-const DIRECTIONS: Readonly<Record<string, string>> = {
-  down: 'top to bottom',
-  up: 'bottom to top',
-  right: 'left to right',
-  left: 'right to left',
-};
-
-/** `layered`, `right`: "Layered, left to right". */
-export function layoutSummary(view: ViewSummary): string {
-  const name = view.layout ? view.layout[0]!.toUpperCase() + view.layout.slice(1) : 'Automatic';
-  const direction = view.layout === 'layered' ? DIRECTIONS[view.direction] : undefined;
-  return direction ? `${name}, ${direction}` : name;
-}
-
 /**
  * `<dd-style-panel>`: the model's title and description, and the document's theme and `style`
  * blocks, as fields, in the inspector's place while nothing is selected. Committing a field (Enter, leaving it
  * after a change, or a change in one of its controls) fires `dd-document-update` with all the
  * fields as typed; Escape puts the field back. Set `fields` to show them, or undefined to hide the
  * panel.
+ *
+ * Its first section is the view the canvas shows. `contents` is what it is of and what it shows, and
+ * a change of one part fires `dd-contents-update` with the field and its new text. `layout` is how it
+ * is laid out, and a change of its algorithm, direction or spacing fires `dd-layout-update` the same
+ * way.
  *
  * The themes are fields that suggest the themes there are; the style blocks are a list, each with
  * a selector and the visual style editor, as are a declared theme's rules; its keys are colour
@@ -121,14 +110,24 @@ export class StylePanel extends LightElement {
     shown: { state: true },
     backdrop: { attribute: false },
     diagram: { attribute: false },
+    externalFile: { attribute: false },
+    pick: { attribute: false },
     themes: { attribute: false },
     notations: { attribute: false },
     selectors: { attribute: false },
+    kindText: { attribute: false },
+    layout: { attribute: false },
+    contents: { attribute: false },
+    listing: { state: true },
   };
 
   /** The editor background and document name are independent of diagram style. */
   declare backdrop: string;
   declare diagram: string;
+  /** A host with its own file manager handles renaming outside this panel. */
+  declare externalFile: boolean;
+  /** A host can supply a native picker in place of datalist suggestions. */
+  declare pick: ((key: keyof DocumentFields) => void) | undefined;
   /** The fields shown, or undefined while the panel is hidden. */
   declare private shown: DocumentFields | undefined;
   /** Theme names to suggest besides the built-in ones. */
@@ -137,6 +136,15 @@ export class StylePanel extends LightElement {
   declare notations: readonly { readonly ref: string; readonly label: string }[];
   /** What the style blocks' selector pickers offer (field-editors.ts selectorChoices). */
   declare selectors: readonly string[];
+  /** Whether the document shows a kind's text beside its elements' names (showsKindText); the
+   * Show kind text box changes it through the app, as the Appearance dialog's does. */
+  declare kindText: boolean;
+  /** How the view the canvas shows is laid out, or undefined with no view. */
+  declare layout: ViewLayout | undefined;
+  /** What the view the canvas shows is of and shows, or undefined with no view. */
+  declare contents: ViewContents | undefined;
+  /** The view that is to show only what it lists, while there is nothing on its list to write. */
+  declare private listing: string | undefined;
   /** Set when the declared theme changed: its fields show the new one's even while typed in. */
   #newTheme = false;
   /** Set while Escape takes the focus away, so that leaving the field does not write it. */
@@ -148,8 +156,13 @@ export class StylePanel extends LightElement {
     this.themes = [];
     this.notations = [];
     this.selectors = [];
+    this.externalFile = false;
     this.diagram = 'Untitled';
     this.backdrop = 'Follow editor';
+    this.kindText = true;
+    this.layout = undefined;
+    this.contents = undefined;
+    this.listing = undefined;
     this.addEventListener('change', (e) => this.#changed(e));
     this.addEventListener('keydown', (e) => this.#keydown(e));
   }
@@ -175,8 +188,33 @@ export class StylePanel extends LightElement {
     this.hidden = !fields;
   }
 
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    // It has its list, or another view is shown.
+    if (
+      changed.has('contents') &&
+      (this.contents?.view !== this.listing || this.contents?.shows === 'list')
+    ) {
+      this.listing = undefined;
+    }
+  }
+
   protected override updated(): void {
     this.#newTheme = false;
+    const options = this.layout?.options;
+    for (const picker of this.querySelectorAll<HTMLSelectElement>('select[data-layout]')) {
+      if (options) {
+        picker.value =
+          picker.dataset.layout === 'direction'
+            ? options.direction
+            : layoutChoice(options.algorithm).algorithm;
+      }
+    }
+    const { contents } = this;
+    for (const picker of this.querySelectorAll<HTMLSelectElement>('select[data-contents]')) {
+      if (contents) {
+        picker.value = picker.dataset.contents === 'of' ? contents.of : this.#shows(contents);
+      }
+    }
   }
 
   protected override render() {
@@ -202,10 +240,32 @@ export class StylePanel extends LightElement {
         ${this.notations.map((n) => html`<option value=${n.ref} label=${n.label}></option>`)}
       </datalist>
       <div class="subject">
-        ${i('shapes')}
+        ${unsafeHTML(icon('shapes'))}
         <div>${this.diagram}<small>Diagram</small></div>
       </div>
-      ${section('document.general', 'General', true, html`${field('title')}${field('description')}${field('theme')}<button class="tool" data-action="rename-diagram">Rename diagram…</button>`)}
+      ${
+        this.layout || this.contents
+          ? section(
+              'document.view',
+              'View',
+              true,
+              html`${this.contents ? this.#contents(this.contents) : ''}${
+                this.layout ? this.#layout(this.layout) : ''
+              }`,
+            )
+          : ''
+      }
+      ${section(
+        'document.general',
+        'General',
+        true,
+        html`${field('title')}${field('description')}${field('theme')}
+          ${
+            this.externalFile
+              ? ''
+              : html`<button class="tool" data-action="rename-diagram">Rename diagram…</button>`
+          }`,
+      )}
       ${section(
         'document.appearance',
         'Appearance',
@@ -214,9 +274,172 @@ export class StylePanel extends LightElement {
           <div class="workspace-sample" data-tone=${this.backdrop}>
             <span>${fields.theme || 'Default'}</span>
           </div>
+          ${kindTextField(this.kindText)}
           <button class="tool" data-action="export">Preview export</button>`,
       )}
       ${SECTIONS.map((s) => this.#section(s, fields, typed))}`;
+  }
+
+  /** What the picker says the view shows: a list also before there is anything on it. */
+  #shows({ view, shows }: ViewContents): Shows {
+    return this.listing === view ? 'list' : shows;
+  }
+
+  /**
+   * What the view is of, what it shows of that and what it leaves out, and whether a scenario's
+   * messages are numbered. Which entry a picker shows is set once its options are there (`updated`).
+   */
+  #contents(contents: ViewContents) {
+    const shows = this.#shows(contents);
+    const way = contents.ways.find((w) => w.value === shows);
+    const groups = [...new Set(contents.subjects.map((s) => s.group))];
+    const list = (field: 'include' | 'exclude', label: string, value: string) =>
+      html`<div class="field">
+        <span title="In the text: ${field}, in the view">${label}</span
+        ><dd-selectors
+          data-contents=${field}
+          id=${styleId(field)}
+          label=${label}
+          .suggestions=${contents.suggestions}
+          .value=${value}
+        ></dd-selectors>
+      </div>`;
+    return html`<label
+        ><span title="In the text: view … of">View of</span
+        ><select data-contents="of" id=${styleId('of')}>
+          <option value="">The whole diagram</option>
+          ${groups.map(
+            (group) =>
+              html`<optgroup label=${group}>
+                ${contents.subjects
+                  .filter((s) => s.group === group)
+                  .map((s) => html`<option value=${s.value}>${s.label}</option>`)}
+              </optgroup>`,
+          )}
+        </select></label
+      ><label
+        ><span title="In the text: include, in the view">Shows</span
+        ><select data-contents="shows" id=${styleId('shows')}>
+          ${contents.ways.map((w) => html`<option value=${w.value}>${w.label}</option>`)}
+        </select></label
+      ><small class="layout-note"
+        >${
+          shows === contents.shows
+            ? way?.about
+            : 'Add a name, a kind or a tag; until then the view stays as it is'
+        }</small
+      >
+      ${
+        shows === 'list'
+          ? list('include', 'List', contents.shows === 'list' ? contents.include : '')
+          : ''
+      }
+      ${list('exclude', 'Except', contents.exclude)}
+      ${
+        contents.autonumber !== undefined
+          ? html`<label class="tick"
+              ><span title="In the text: autonumber, in the view">Number the messages</span
+              ><input
+                type="checkbox"
+                data-contents="autonumber"
+                id=${styleId('autonumber')}
+                .checked=${live(contents.autonumber)}
+            /></label>`
+          : ''
+      }`;
+  }
+
+  /** Fires a part of what the view shows as it was picked or typed. */
+  #commitContents(control: HTMLElement & { value: string }): void {
+    const { contents } = this;
+    const field = control.dataset.contents as ContentsField;
+    if (!contents) {
+      return;
+    }
+    if (field === 'shows') {
+      // Nothing to write until there is something on the list.
+      const listing = control.value === 'list' && contents.shows !== 'list';
+      this.listing = listing ? contents.view : undefined;
+      if (listing) {
+        void this.updateComplete.then(() =>
+          this.querySelector<HTMLInputElement>('[data-contents="include"] input')?.focus(),
+        );
+        return;
+      }
+    }
+    const value =
+      control instanceof HTMLInputElement && control.type === 'checkbox'
+        ? String(control.checked)
+        : control.value;
+    if (field === 'include' && !value) {
+      this.listing = contents.view; // the list stays for the next thing to go on it
+    }
+    this.dispatchEvent(
+      new CustomEvent('dd-contents-update', { detail: { field, value }, bubbles: true }),
+    );
+  }
+
+  /**
+   * The view's layout: its algorithm, and the direction and spacing when that one reads them.
+   * Which entry a picker shows is set once its options are there (`updated`).
+   */
+  #layout({ options, scenario }: ViewLayout) {
+    const choice = layoutChoice(options.algorithm);
+    // Outside a scenario's view a sequence has no steps to draw: offered only where it is set.
+    const choices = LAYOUTS.filter((l) => l.algorithm !== 'sequence' || scenario || l === choice);
+    const spacing = this.querySelector<HTMLInputElement>('[data-layout="spacing"]');
+    const shown = String(options.spacing ?? '');
+    return html`<label
+        ><span title="In the text: layout, in the view">Layout</span
+        ><select data-layout="algorithm" id=${styleId('layout')}>
+          ${choices.map((l) => html`<option value=${l.algorithm}>${l.label}</option>`)}
+        </select></label
+      ><small class="layout-note">${choice.about}</small>
+      ${
+        choice.direction
+          ? html`<label
+              ><span title="In the text: layout … direction">Direction</span
+              ><select data-layout="direction" id=${styleId('direction')}>
+                ${DIRECTIONS.map((d) => html`<option value=${d.value}>${d.label}</option>`)}
+              </select></label
+            >`
+          : ''
+      }
+      ${
+        choice.spacing
+          ? html`<label
+              ><span title="In the text: layout … spacing, in pixels">Spacing</span
+              ><input
+                type="number"
+                min="0"
+                step="any"
+                placeholder="Automatic"
+                data-layout="spacing"
+                id=${styleId('spacing')}
+                .value=${live(spacing && typingIn(spacing) ? spacing.value : shown)}
+            /></label>`
+          : ''
+      }`;
+  }
+
+  /** Fires a field of the View section as typed; a spacing that is not one goes back. */
+  #commitLayout(control: HTMLInputElement | HTMLSelectElement): void {
+    const options = this.layout?.options;
+    const field = control.dataset.layout as LayoutField;
+    if (!options) {
+      return;
+    }
+    const now = String(options[field] ?? '');
+    if (!control.validity.valid) {
+      control.value = now;
+    } else if (control.value !== now) {
+      this.dispatchEvent(
+        new CustomEvent('dd-layout-update', {
+          detail: { field, value: control.value },
+          bubbles: true,
+        }),
+      );
+    }
   }
 
   /** One section of the panel, its fields folded into it. */
@@ -268,6 +491,17 @@ export class StylePanel extends LightElement {
         ></textarea>
       </label>`;
     }
+    if (!f.control && this.pick) {
+      return html`<div class="field" ?data-declared=${f.declared} ?hidden=${f.declared && !declared}>
+        <label for=${styleId(f.key)}>${label}</label>
+        <div class="style-choice">
+          <input data-field=${f.key} id=${styleId(f.key)} placeholder=${f.hint ?? ''}
+            spellcheck="false" .value=${live(typed(f))} />
+          <button type="button" aria-label="Choose ${f.label}" title="Choose ${f.label}"
+            @click=${() => this.pick?.(f.key)}>…</button>
+        </div>
+      </div>`;
+    }
     return f.control === 'dd-style-blocks'
       ? html`<div class="field" ?data-declared=${f.declared} ?hidden=${f.declared && !declared}>
           ${label}<dd-style-blocks
@@ -303,12 +537,16 @@ export class StylePanel extends LightElement {
     }
     if (target.dataset.field) {
       this.#commit();
+    } else if (target.dataset.layout) {
+      this.#commitLayout(target as HTMLInputElement | HTMLSelectElement);
+    } else if (target.dataset.contents) {
+      this.#commitContents(target as HTMLElement & { value: string });
     }
   }
 
   #keydown(e: KeyboardEvent): void {
     const field = e.target as HTMLElement;
-    if (!field.dataset.field) {
+    if (!field.dataset.field && !field.dataset.layout) {
       return;
     }
     if (e.key === 'Escape') {
@@ -318,7 +556,11 @@ export class StylePanel extends LightElement {
       this.requestUpdate();
     } else if (e.key === 'Enter' && field.tagName === 'INPUT') {
       e.preventDefault();
-      this.#commit();
+      if (field.dataset.layout) {
+        this.#commitLayout(field as HTMLInputElement);
+      } else {
+        this.#commit();
+      }
     }
   }
 

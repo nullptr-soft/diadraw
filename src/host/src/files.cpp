@@ -1,7 +1,8 @@
 #include "host/files.hpp"
 
+#include <algorithm>
 #include <fstream>
-#include <sstream>
+#include <limits>
 
 #ifdef _WIN32
 #include "diadraw/base/text.hpp"
@@ -35,6 +36,11 @@ std::string path_utf8(const fs::path& path)
 
 std::optional<std::string> read_file(const std::string& path)
 {
+    return read_file(path, std::numeric_limits<std::size_t>::max());
+}
+
+std::optional<std::string> read_file(const std::string& path, std::size_t limit)
+{
     fs::path p = utf8_path(path);
     std::error_code ec;
     // A directory opens as an empty stream on POSIX; it is not an empty document.
@@ -45,9 +51,39 @@ std::optional<std::string> read_file(const std::string& path)
     if (!in) {
         return std::nullopt;
     }
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
+    std::string out;
+    while (in && out.size() < limit) {
+        const std::size_t read = out.size();
+        const std::size_t block = std::max(read, std::size_t { 64 } * 1024);
+        out.resize(read + std::min(block, limit - read));
+        in.read(out.data() + read, static_cast<std::streamsize>(out.size() - read));
+        out.resize(read + static_cast<std::size_t>(in.gcount()));
+    }
+    out.shrink_to_fit(); // an import holds a whole folder of small files
+    return out;
+}
+
+std::optional<fs::path> file_beneath(const fs::path& folder, std::string_view asset)
+{
+    const fs::path relative = utf8_path(asset).lexically_normal();
+    if (relative.empty() || relative.has_root_path() || *relative.begin() == "..") {
+        return std::nullopt;
+    }
+    std::error_code ec;
+    const fs::path base = fs::canonical(folder, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    fs::path file = fs::canonical(base / relative, ec);
+    if (ec || !fs::is_regular_file(file, ec)) {
+        return std::nullopt;
+    }
+    // Part by part, the drive first: no relative path leads from one drive to another, and a text
+    // that starts with `..` may be an ordinary name.
+    if (std::ranges::mismatch(base, file).in1 != base.end()) {
+        return std::nullopt;
+    }
+    return file;
 }
 
 bool write_file(const std::string& path, std::string_view bytes)

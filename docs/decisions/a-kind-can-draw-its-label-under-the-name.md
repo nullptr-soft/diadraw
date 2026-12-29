@@ -43,3 +43,15 @@ elements for DiaDraw", which the owner approved; the design itself is not in the
 - **The line is bracketed,** as a classifier line is everywhere else, rather than plain grey as
   Google's own diagrams draw it. A plainer line for some kinds would need every node drawing to
   know about it; it can come later as a style key for the classifier line.
+- **A document can hide the kind's text with `kindText false`** (December 2026, at the owner's
+  request that showing it be optional). It is a style key (principle 1: whether text is shown is
+  a look), so `style * { kindText false }` hides it everywhere and a kind, tag or element block
+  just there. It covers all the text a kind adds beside a name, the label above, C4's type line
+  and a kind's `stereotype`, since a reader wants the drawing without the kind's words whichever
+  mechanism wrote them. It is a word of its own, not the manifest's `kindLabel`: that one says a
+  kind draws its label, this one that a document hides the kind's text (principle 3). The
+  element's own classifiers stay, a name that is not written is still the label, and the layout
+  sizes the box without the line. A theme's rule, a block for lines and a relationship kind's
+  body warn (the layout reads sizes from the document's blocks and kinds, and a line's keyword is
+  its meaning); a manifest's `style` warns, pointing a kind at `kindLabel`, and a library's key is
+  dropped when it loads; `kindLabel` written in a document warns that the key is `kindText`.

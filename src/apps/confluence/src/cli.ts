@@ -59,7 +59,7 @@ export async function main(argv: readonly string[], env = process.env): Promise<
   }
 
   const dd = await loadDiaDraw();
-  // Resolves `use` of libraries like the native CLI: diadraw-lock.json beside each file.
+  // Resolves `import` of libraries like the native CLI: diadraw-lock.json beside each file.
   dd.setFileSystem(nodeFileSystem(env));
   const rendered: Rendered[] = [];
   for (const file of files) {

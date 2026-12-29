@@ -21,7 +21,7 @@ struct StencilSvg {
 
 struct StencilSet {
     std::string name; ///< `mxgraph.aws4`, from the `<shapes name>` attribute
-    std::string file; ///< the file the set came from in draw.io's sources, e.g. `aws4.xml`
+    std::string file; ///< the file the set came from in draw.io's sources, such as `aws4.xml`
     std::vector<StencilSvg> shapes;
     struct Skipped {
         std::string name, reason;

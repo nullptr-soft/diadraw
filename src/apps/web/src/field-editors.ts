@@ -1,10 +1,10 @@
 import type { Model, PaletteItem, RelationshipKindItem } from '@diadraw/wasm';
+import { quote } from './element-fields';
 import { BUILT_IN_THEMES } from './style-fields';
 
 // What the inspector's controls need beyond the fields themselves: the choices its pickers offer
-// and the keys of the visual style editor. The same rules as the native apps'
-// host/field_editors.cpp. The fields stay text, so a control writes the same string a person
-// could have typed.
+// and the keys of the visual style editor. The fields stay text, so a control writes the same
+// string a person could have typed.
 
 // ── Choices ──────────────────────────────────────────────────────────────────────────────────
 
@@ -78,7 +78,6 @@ export const BUILTIN_KINDS: readonly string[] = [
   'decision',
   'start',
   'end',
-  'note',
   'group',
   'port',
 ];
@@ -321,17 +320,16 @@ export const selectorTarget = (selector: string): StyleTarget =>
 
 /**
  * The selectors a block picker offers: `*`, `relationship`, every kind, every relationship kind
- * after `relationship`, and tag selectors; as host/field_editors.cpp.
+ * after `relationship`, and tag selectors.
  */
 export function selectorChoices(choices: FieldChoices): string[] {
-  const quoted = (tag: string) => `"${tag.replace(/["\\]/g, '\\$&')}"`;
   return [
     '*',
     'relationship',
     ...choices.kinds.map((k) => k.value),
     ...choices.relationshipKinds.map((k) => `relationship ${k.value}`),
-    ...choices.tags.map((t) => `tag ${quoted(t)}`),
-    ...choices.tags.map((t) => `relationship tag ${quoted(t)}`),
+    ...choices.tags.map((t) => `tag ${quote(t)}`),
+    ...choices.tags.map((t) => `relationship tag ${quote(t)}`),
   ];
 }
 
@@ -391,8 +389,7 @@ const pick = (...pairs: [string, string][]): Choice[] =>
 const grouped = (group: string, ...pairs: [string, string][]): Choice[] =>
   pairs.map(([value, label]) => ({ value, label, group }));
 
-// draw.io's names, so a file it wrote shows its ends here; the group sections the pop-up. As the
-// native apps' host/field_editors.cpp lists them.
+// draw.io's names, so a file it wrote shows its ends here; the group sections the pop-up.
 const ARROWHEADS = [
   ...pick(['', 'Automatic'], ['none', 'None']),
   ...grouped(
@@ -424,7 +421,6 @@ const ARROWHEADS = [
   ),
 ];
 
-// As the native apps' host/field_editors.cpp lists them.
 const LINE_STYLES = pick(
   ['', 'Solid'],
   [PLAIN_DASHES, 'Dashed'],
@@ -486,6 +482,9 @@ const ELEMENT_KEYS: readonly StyleKey[] = [
     section: 'Text',
   },
   { key: 'fontStyle', label: 'Style', control: 'fontStyle', fallback: '0', section: 'Text' },
+  // The kind's text beside the name (`[Container: Java]`'s Container, a product's "Cloud SQL", a
+  // stereotype's «dataType»): unticked writes `kindText false`.
+  { key: 'kindText', label: 'Kind text', control: 'flag', fallback: '1', section: 'Text' },
   {
     key: 'align',
     label: 'Align',
@@ -528,6 +527,15 @@ const ELEMENT_KEYS: readonly StyleKey[] = [
       ['east', 'East (right)'],
       ['west', 'West (left)'],
     ),
+    section: 'Port',
+    portOnly: true,
+  },
+  // Where a port's name goes (`style api.ops { labelAt inside }`), shown for ports only.
+  {
+    key: 'labelAt',
+    label: 'Name',
+    control: 'choice',
+    choices: pick(['', 'Outside its owner'], ['inside', 'Inside its owner']),
     section: 'Port',
     portOnly: true,
   },
@@ -609,6 +617,15 @@ const RELATIONSHIP_KEYS: readonly StyleKey[] = [
     max: 96,
     step: 1,
     fallback: '11',
+    section: 'Label',
+  },
+  // Where the label goes along the line (`style pay { labelAt end }`); by default the layout
+  // finds it a clear place.
+  {
+    key: 'labelAt',
+    label: 'Position',
+    control: 'choice',
+    choices: pick(['', 'Where it fits'], ['start', 'Start'], ['middle', 'Middle'], ['end', 'End']),
     section: 'Label',
   },
 ];
@@ -791,11 +808,27 @@ export function withOtherStyle(style: string, target: StyleTarget, other: string
   return sorted(styleEntries(style)) === sorted(out) ? style : styleText(out);
 }
 
-/** A colour as `#rrggbb` (lower case) when it is one: `#abc` and `#AABBCC` are read, `none` is not. */
+/** The web's named colours, name to `#rrggbb`: the core's list, given at start (setNamedColors). */
+let colorNames: ReadonlyMap<string, string> = new Map();
+
+/** Gives the colour fields the web's named colours, from the core (`DiaDraw.namedColors`). */
+export function setNamedColors(colors: Readonly<Record<string, string>>): void {
+  colorNames = new Map(Object.entries(colors));
+}
+
+/** The `#rrggbb` of a web colour name in any case (`ForestGreen`), or undefined. */
+export function namedColor(value: string): string | undefined {
+  return colorNames.get(value.trim().toLowerCase());
+}
+
+/**
+ * A colour as `#rrggbb` (lower case) when it is one: `#abc`, `#AABBCC` and a web colour name
+ * (`aliceblue`) are read, `none` is not.
+ */
 export function normalizedColor(value: string): string | undefined {
   const v = value.trim();
   if (!/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(v)) {
-    return undefined;
+    return namedColor(v);
   }
   const hex = v.slice(1).toLowerCase();
   return hex.length === 3 ? `#${[...hex].map((c) => c + c).join('')}` : `#${hex}`;

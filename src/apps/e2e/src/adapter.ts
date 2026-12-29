@@ -37,7 +37,7 @@ export interface Session {
 }
 
 export interface Adapter {
-  /** `web`, `web-in-process`, `gtk`, `macos`, `windows`, `tauri-linux`, … */
+  /** `web`, `web-in-process`, `tauri-in-process`, … */
   readonly platform: string;
   /** The commands this adapter can perform; a scenario using another is not run yet. */
   readonly commands: ReadonlySet<string>;

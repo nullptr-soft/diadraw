@@ -69,7 +69,7 @@ namespace {
 
     std::string org(const std::string& layout)
     {
-        return std::string(kOrg) + "view v { include * layout " + layout + " }";
+        return std::string(kOrg) + "view v {\n  include *\n  layout " + layout + "\n}";
     }
 
     const std::vector<std::string> kOrgIds { "ceo", "cto", "cfo", "dev", "ops", "acc" };
@@ -115,11 +115,13 @@ TEST(TreeLayout, PutsChildrenOneRankBelowTheirParentCentredUnderIt)
 
 TEST(TreeLayout, FollowsTheDirection)
 {
-    auto g = lay_out(std::string(kOrg) + "view v { include * layout tree direction right }", "v");
+    auto g = lay_out(
+        std::string(kOrg) + "view v {\n  include *\n  layout tree direction right\n}", "v");
     expect_tidy(g, kOrgIds);
     const Box& ceo = *g.nodes.find("ceo");
     EXPECT_GT(g.nodes.find("cto")->x, ceo.x + ceo.width);
-    auto up = lay_out(std::string(kOrg) + "view v { include * layout tree direction up }", "v");
+    auto up
+        = lay_out(std::string(kOrg) + "view v {\n  include *\n  layout tree direction up\n}", "v");
     EXPECT_LT(up.nodes.find("cto")->y, up.nodes.find("ceo")->y);
 }
 
@@ -133,7 +135,8 @@ TEST(GridLayout, FillsRowsOfTheSquareRootInViewOrder)
     EXPECT_GT(g.nodes.find("dev")->y, g.nodes.find("ceo")->y);
     EXPECT_EQ(g.nodes.find("dev")->x, g.nodes.find("ceo")->x);
     auto columns = lay_out(
-        std::string(kOrg) + "view v { include * layout grid direction right spacing 10 }", "v");
+        std::string(kOrg) + "view v {\n  include *\n  layout grid direction right spacing 10\n}",
+        "v");
     EXPECT_EQ(columns.nodes.find("ceo")->x, columns.nodes.find("cfo")->x);
     EXPECT_EQ(columns.nodes.find("cto")->y - columns.nodes.find("ceo")->y,
         columns.nodes.find("ceo")->height + 10);
@@ -154,7 +157,10 @@ TEST(RadialLayout, PutsTheBestConnectedNodeInTheMiddle)
   hub -> d
   d -> e
 }
-view v { include * layout radial })",
+view v {
+  include *
+  layout radial
+})",
         "v");
     expect_tidy(g, { "hub", "a", "b", "c", "d", "e" });
     Point hub = g.nodes.find("hub")->center();
@@ -202,8 +208,10 @@ TEST(LayoutAlgorithms, EveryEngineWrapsContainersAroundTheirChildren)
   shop.api -> shop.db
   shop.api -> mail
 }
-view v { include web shop shop.ui shop.api shop.db mail layout )")
-                + algorithm + " }",
+view v {
+  include web shop shop.ui shop.api shop.db mail
+  layout )") + algorithm
+                + "\n}",
             "v");
         expect_tidy(g, { "web", "shop", "mail" });
         expect_tidy(g, { "shop.ui", "shop.api", "shop.db" });
@@ -216,8 +224,8 @@ view v { include web shop shop.ui shop.api shop.db mail layout )")
 
 TEST(LayoutAlgorithms, HintsTheEngineMissesAreAppliedAfterwards)
 {
-    auto g
-        = lay_out(std::string(kOrg) + "view v { include * layout grid\n pin acc above ceo }", "v");
+    auto g = lay_out(
+        std::string(kOrg) + "view v {\n  include *\n  layout grid\n  pin acc above ceo\n}", "v");
     EXPECT_LE(g.nodes.find("acc")->y + g.nodes.find("acc")->height, g.nodes.find("ceo")->y + 1);
 }
 

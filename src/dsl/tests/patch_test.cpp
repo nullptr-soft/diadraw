@@ -54,6 +54,17 @@ view everything { include customer shop }
 
 } // namespace
 
+TEST(ApplyEdits, WritesEachInItsPlaceInAnyOrder)
+{
+    const std::string text = "0123456789";
+    EXPECT_EQ(apply_edits(text, { }), text);
+    EXPECT_EQ(apply_edits(text, { { 8, 10, "" }, { 0, 1, "abc" }, { 4, 4, "-" } }), "abc123-4567");
+    // Of two at one place, the one listed last is written first.
+    EXPECT_EQ(apply_edits(text, { { 2, 2, "A" }, { 2, 2, "B" } }), "01BA23456789");
+    EXPECT_EQ(apply_edits(text, { { 2, 4, "R" }, { 2, 2, "I" } }), "01IR456789");
+    EXPECT_EQ(apply_edits(text, { { 2, 2, "I" }, { 2, 4, "R" } }), "01RI456789");
+}
+
 TEST(UpdateSource, RenamesByReplacingOnlyTheLabel)
 {
     auto r = update(op::RenameElement { "shop.web", "Storefront" });
@@ -81,11 +92,10 @@ TEST(UpdateSource, AddsTopLevelAndNestedElementsAtTheRightIndentation)
 
 TEST(UpdateSource, OpensABodyWhenAddingTheFirstChild)
 {
-    auto r
-        = update(op::AddElement { make_element("customer.app", "component", "App", "customer") });
+    auto r = update(op::AddElement { make_element("customer.app", "port", "App", "customer") });
     EXPECT_TRUE(r.minimal);
-    EXPECT_TRUE((has(r.source,
-        "customer = person \"Customer\" {\n    app = component \"App\"\n  }   // the buyer")));
+    EXPECT_TRUE((has(
+        r.source, "customer = person \"Customer\" {\n    app = port \"App\"\n  }   // the buyer")));
 }
 
 TEST(UpdateSource, RemovesAnElementWithItsRelationshipsAndHintsKeepingComments)
@@ -138,11 +148,26 @@ TEST(UpdateSource, WritesHintsAndLayoutIntoTheView)
         "vertically\n}"));
     r = update(op::RemoveHint { "checkout", 0 });
     EXPECT_FALSE(has(r.source, "pin db"));
+    // The defaults are not written: a layout that is all defaults takes its line away.
     r = update(op::SetLayout { "checkout", { "layered", Direction::Down, { } } });
-    EXPECT_TRUE(has(r.source, "  layout layered direction down\n"));
+    EXPECT_FALSE(has(r.source, "layout")) << r.source;
+    r = update(op::SetLayout { "checkout", { "tree", Direction::Down, 40.0 } });
+    EXPECT_TRUE(has(r.source, "  layout tree spacing 40\n")) << r.source;
     r = update(op::SetLayout { "everything", { "layered", Direction::Up, { } } });
+    // A one-line body takes a second statement on a line of its own; the default layered
+    // direction is not written.
     EXPECT_TRUE(
-        (has(r.source, "view everything { include customer shop layout layered direction up }")));
+        (has(r.source, "view everything {\n  include customer shop\n  layout direction up\n}")))
+        << r.source;
+    r = update(op::SetLayout { "everything", { "layered", Direction::Down, { } } });
+    EXPECT_TRUE((has(r.source, "view everything { include customer shop }"))) << r.source;
+    // A body over several lines whose `}` ends the last statement's line keeps its text, and the
+    // `}` moves to a line of its own.
+    r = update(op::SetLayout { "v", { "layered", Direction::Up, { } } },
+        "model {\n  a = process\n  b = process\n}\nview v {\n  include a\n  exclude b }\n");
+    EXPECT_EQ(r.source,
+        "model {\n  a = process\n  b = process\n}\nview v {\n  include a\n  exclude b\n  layout "
+        "direction up\n}\n");
 }
 
 TEST(UpdateSource, AddsAndRemovesViews)
@@ -183,6 +208,58 @@ TEST(UpdateSource, FallsBackToReprintingWhenAPatchCannotExpressTheChange)
     EXPECT_FALSE(r.minimal);
 }
 
+// The text has no exponents (`1e+21`), so a very big or very small number is written out in digits.
+TEST(UpdateSource, WritesNumbersWithoutAnExponent)
+{
+    const std::string source = "model {\n  a = system\n  b = system\n  l = a -> b\n}\n\n"
+                               "view v {\n  include *  // all\n}\n";
+    for (const double d : { 1e21, -1e300, 1e-7, 5.551115123125783e-17 }) {
+        const RouteHint route { "l", { { d, 1 } }, Point { d, 0 }, std::nullopt };
+        const auto r = test::ok(update_source(source,
+            op::Batch { { op::AddHint { "v", PinAtHint { "a", d, 0, { }, { } }, { } },
+                op::AddHint { "v", route, { } } } }));
+        EXPECT_TRUE(r.minimal) << d;
+        const auto& hints = r.result.model.views.find("v")->hints;
+        ASSERT_EQ(hints.size(), 2u) << r.source;
+        EXPECT_EQ(std::get<PinAtHint>(hints[0]).x, d) << r.source;
+        EXPECT_EQ(std::get<RouteHint>(hints[1]), route) << r.source;
+    }
+}
+
+// A model read from JSON may hold what no text says: an element without an id or in a group that is
+// not there, and groups in a circle or in one that is not there.
+TEST(Print, EndsForAModelNoTextSays)
+{
+    Model model
+        = parse("model {\n  a = system\n  log_in = scenario \"Log in\" {\n    a -> a \"b\"\n"
+                "  }\n}\n")
+              .model;
+    const auto add = [&](const std::string& id, std::optional<std::string> group) {
+        Element e = *model.elements.find("a");
+        e.id = e.name = id;
+        e.group = std::move(group);
+        model.elements.set(id, e);
+    };
+    add("", std::nullopt);
+    add("b", "one");
+    add("c", "two");
+    add("d", "sub");
+    add("e", "ghost");
+    model.groups.set("one", Group { "one", "One", "two" });
+    model.groups.set("two", Group { "two", "Two", "one" });
+    model.groups.set("sub", Group { "sub", "Sub", "lost" });
+    model.groups.set("lost", Group { "lost", "Lost", "nowhere" });
+    const std::string text = print(model);
+    EXPECT_NE(text.find("  e = system\n  group \"Lost\" {\n    group \"Sub\" {\n      d = system\n"
+                        "    }\n  }\n  group \"One\" {\n    b = system\n    group \"Two\" {\n"
+                        "      c = system\n    }\n  }\n"),
+        std::string::npos)
+        << text;
+    const auto scenario = text.find("scenario \"Log in\"");
+    ASSERT_NE(scenario, std::string::npos) << text;
+    EXPECT_EQ(text.find("scenario", scenario + 1), std::string::npos) << text;
+}
+
 TEST(UpdateSource, RejectsInvalidOperations)
 {
     EXPECT_FALSE((update_source(kSource, op::RemoveElement { "nope" }).ok()));
@@ -191,16 +268,16 @@ TEST(UpdateSource, RejectsInvalidOperations)
 TEST(UpdateSource, PatchesAddingAndRemovingAUseInPlace)
 {
     const std::string src
-        = "// Libraries first.\nuse \"c4@^1\"\nuse \"aws-icons@^2.1\" as aws\n\nmodel {\n}\n";
+        = "// Libraries first.\nimport \"c4\"\nimport \"aws-icons@^2.1\" as aws\n\nmodel {\n}\n";
     auto added = update(op::UseLibrary { { "plantuml-gcp", "^1", "gcp" }, { } }, src);
     EXPECT_TRUE(added.minimal);
     EXPECT_TRUE(
-        has(added.source, "use \"aws-icons@^2.1\" as aws\nuse \"plantuml-gcp@^1\" as gcp\n"));
+        has(added.source, "import \"aws-icons@^2.1\" as aws\nimport \"plantuml-gcp@^1\" as gcp\n"));
     auto removed = update(op::UnuseLibrary { "aws" }, added.source);
     EXPECT_TRUE(removed.minimal);
     EXPECT_TRUE(removed.model.libraries->size() == 2);
-    auto first = update(op::UseLibrary { { "c4", "^1", "c4" }, { } }, "model {\n}\n");
-    EXPECT_TRUE((first.source == "use \"c4@^1\"\n\nmodel {\n}\n"));
+    auto first = update(op::UseLibrary { { "c4", "*", "c4" }, { } }, "model {\n}\n");
+    EXPECT_TRUE((first.source == "import \"c4\"\n\nmodel {\n}\n"));
 }
 
 TEST(Patch, DiffEditNeverSplitsAUTF8Character)
@@ -225,7 +302,8 @@ namespace {
 
 view v {
   include *
-  pin b below a pin c below b
+  pin b below a
+  pin c below b
 }
 
 view w { include * }
@@ -238,7 +316,7 @@ view w { include * }
 
 } // namespace
 
-TEST(UpdateSource, RemovingEveryHintOnALineTakesTheLine)
+TEST(UpdateSource, RemovingNeighbouringHintsTakesTheirLines)
 {
     auto r = update(remove_both(), kHints);
     EXPECT_TRUE(r.minimal);
@@ -251,37 +329,19 @@ namespace {
     std::string with_body(const std::string& body)
     {
         std::string source = kHints;
-        const std::string from = "  include *\n  pin b below a pin c below b\n";
+        const std::string from = "  include *\n  pin b below a\n  pin c below b\n";
         source.replace(source.find(from), from.size(), body);
         return source;
     }
 
 } // namespace
 
-TEST(UpdateSource, RemovingHintsAfterAStatementLeavesTheStatementTidy)
+TEST(UpdateSource, RemovingHintsKeepsTheLinesBetweenThem)
 {
-    auto r = update(remove_both(), with_body("  include * pin b below a pin c below b\n"));
-    EXPECT_TRUE(r.minimal);
-    EXPECT_TRUE(has(r.source, "view v {\n  include *\n}\n")) << r.source;
-}
-
-TEST(UpdateSource, RemovingHintsOnNeighbouringLinesTakesThoseLines)
-{
-    auto r = update(remove_both(), with_body("  include *\n  pin b below a\n  pin c below b\n"));
-    EXPECT_TRUE(r.minimal);
-    EXPECT_TRUE(has(r.source, "view v {\n  include *\n}\n")) << r.source;
-}
-
-TEST(UpdateSource, RemovingHintsOnTwoLinesKeepsEachLineItsOwnRest)
-{
-    // What stays on each line stays on that line, with its own comment.
-    auto r = update(
-        remove_both(), with_body("  include * pin b below a\n  pin c below b pin a below c\n"));
+    auto r = update(remove_both(),
+        with_body("  include *\n  pin b below a\n  pin c below b // gone\n  pin a below c\n"));
     EXPECT_TRUE(r.minimal);
     EXPECT_TRUE(has(r.source, "view v {\n  include *\n  pin a below c\n}\n")) << r.source;
-    r = update(remove_both(), with_body("  include * pin b below a\n  pin c below b // keep?\n"));
-    EXPECT_TRUE(r.minimal);
-    EXPECT_TRUE(has(r.source, "view v {\n  include *\n}\n")) << r.source;
 }
 
 TEST(UpdateSource, HintsAppendedTogetherKeepTheirOrder)
@@ -295,7 +355,7 @@ TEST(UpdateSource, HintsAppendedTogetherKeepTheirOrder)
         kHints);
     EXPECT_TRUE(r.minimal);
     EXPECT_TRUE(
-        has(r.source, "  pin b below a pin c below b\n  pin a at 1, 0\n  pin b at 2, 0\n}\n"))
+        has(r.source, "  pin b below a\n  pin c below b\n  pin a at 1, 0\n  pin b at 2, 0\n}\n"))
         << r.source;
     EXPECT_TRUE(has(r.source, "view w {\n  include *\n  pin a at 3, 0\n  pin c at 4, 0\n}\n"))
         << r.source;

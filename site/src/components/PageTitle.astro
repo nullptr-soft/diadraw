@@ -1,0 +1,104 @@
+---
+// Starlight's page title with two controls under it, for people who work with an AI assistant:
+// Copy page puts the page's Markdown copy on the clipboard, and View as Markdown opens it. The
+// copy is written by scripts/markdown-copies.mjs when the site is built, so under `astro dev`
+// there is none and Copy page says that it could not copy.
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+
+const { entry } = Astro.locals.starlightRoute;
+const copy = `${Astro.url.pathname.replace(/\/?$/, '/')}index.md`;
+---
+
+<Default />
+{
+  entry.id !== '404' && (
+    <div class="page-actions">
+      <button
+        type="button"
+        class="copy-page"
+        title={Astro.locals.t('diadraw.copyPageTitle')}
+        data-copy={copy}
+        data-copied={Astro.locals.t('diadraw.copied')}
+        data-failed={Astro.locals.t('diadraw.copyFailed')}
+      >
+        {Astro.locals.t('diadraw.copyPage')}
+      </button>
+      <a href={copy}>{Astro.locals.t('diadraw.viewMarkdown')}</a>
+      <span class="copy-status" role="status" />
+    </div>
+  )
+}
+
+<script>
+  /** The text of the page's Markdown copy. */
+  async function markdown(address: string): Promise<string> {
+    const response = await fetch(address);
+    if (!response.ok) {
+      throw new Error(`${address}: ${response.status}`);
+    }
+    return response.text();
+  }
+
+  /** Puts the page's Markdown copy on the clipboard. */
+  async function copy(address: string): Promise<void> {
+    const text = markdown(address);
+    try {
+      // The clipboard takes a promise, so the write starts inside the click: Safari refuses a
+      // write that starts only after the fetch has ended.
+      const blob = text.then((value) => new Blob([value], { type: 'text/plain' }));
+      await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+    } catch {
+      // A browser without ClipboardItem, or one that takes no promise in it.
+      await navigator.clipboard.writeText(await text);
+    }
+  }
+
+  for (const button of document.querySelectorAll<HTMLButtonElement>('button.copy-page')) {
+    const status = button.parentElement?.querySelector('.copy-status');
+    button.addEventListener('click', async () => {
+      const { copied = '', failed = '' } = button.dataset;
+      const said = await copy(button.dataset.copy ?? '').then(
+        () => copied,
+        () => failed,
+      );
+      if (status) {
+        status.textContent = said;
+        setTimeout(() => {
+          status.textContent = '';
+        }, 2500);
+      }
+    });
+  }
+</script>
+
+<style>
+  .page-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    margin-top: 0.5rem;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  .page-actions button,
+  .page-actions a {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--sl-color-gray-2);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+    cursor: pointer;
+  }
+  .page-actions button:hover,
+  .page-actions a:hover {
+    color: var(--sl-color-text-accent);
+  }
+  @media print {
+    .page-actions {
+      display: none;
+    }
+  }
+</style>

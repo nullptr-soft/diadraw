@@ -140,7 +140,8 @@ bool hint_satisfied(
 bool hint_satisfied(const LayoutHint& hint, const OrderedMap<Box>& nodes, Direction direction)
 {
     // Routes, sizes, turns, connectors and directions are applied as they are written, never
-    // weighed against the layout.
+    // weighed against the layout (a container's `size` that does nothing, and a turn the
+    // drawing does not show, are reported by layout_nodes).
     if (std::holds_alternative<RouteHint>(hint) || std::holds_alternative<SizeHint>(hint)
         || std::holds_alternative<RotateHint>(hint) || std::holds_alternative<ConnectorHint>(hint)
         || std::holds_alternative<DirectionHint>(hint)) {

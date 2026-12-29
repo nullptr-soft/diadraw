@@ -24,7 +24,7 @@ using namespace dd;
 
 namespace {
 
-    const char* const kSource = R"dd(use "er@^1"
+    const char* const kSource = R"dd(import "er"
 
 kind ours = er:relates {
   fontColor "#008800"
@@ -77,7 +77,7 @@ model {
 
   audit = er:entity "Audit"
   audit -> employs "checks"
-  memo = note "about employs" on employs
+  memo = process "about employs" on employs
 
   vehicles = er:category "kind"
   truck = er:entity "Truck"
@@ -88,13 +88,13 @@ model {
   temp = er:entity "Temp"
   temp -[er:subtype]-> worker "agency" in terms
   others = er:category "other"
-  why = note "about other" on others
+  why = process "about other" on others
 
   animal = er:entity "Animal"
   pets = er:category "pets"
   dog = er:entity "Dog"
   dog -[er:subtype]-> animal in pets
-  pnote = note "about pets" on pets
+  pnote = process "about pets" on pets
   cat = er:entity "Cat"
   cat -[er:subtype]-> animal
     source "feline"
@@ -429,7 +429,7 @@ TEST(ErNotations, BarkerNestsTheSameWhateverTheLinesOrder)
 {
     auto parents = [](const char* lines) {
         const std::string source
-            = std::string("use \"er@^1\"\nmodel {\n  animal = er:entity \"Animal\"\n"
+            = std::string("import \"er\"\nmodel {\n  animal = er:entity \"Animal\"\n"
                           "  mammal = er:entity \"Mammal\"\n  cow = er:entity \"Cow\"\n"
                           "  bull = er:entity \"Bull\"\n  s = er:category \"s\"\n")
             + lines + "}\nview barker {\n  include *\n  notation er:barker\n}\n";

@@ -1,8 +1,10 @@
 #include "diadraw/layout/json.hpp"
 
 #include <array>
+#include <cmath>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "diadraw/model/json.hpp"
 
@@ -225,6 +227,51 @@ SequenceGeometry sequence_from_json(const Json& json)
     each(json, "refs",
         [&](const Json& r) { seq.refs.emplace_back(box_at(r.get("box")), r.string_at("label")); });
     return seq;
+}
+
+Json to_json(const std::vector<DecorationGeometry>& decorations)
+{
+    Json out = Json::array();
+    for (const auto& d : decorations) {
+        Json decoration(Json::Object { { "index", d.index }, { "box", to_json(d.box) } });
+        if (!d.connector.empty()) {
+            Json points = Json::array();
+            for (const auto& p : d.connector) {
+                points.push(point_json(p));
+            }
+            decoration.set("connector", std::move(points));
+        }
+        out.push(std::move(decoration));
+    }
+    return out;
+}
+
+std::vector<DecorationGeometry> decorations_from_json(const Json& json)
+{
+    std::vector<DecorationGeometry> out;
+    if (!json.is_array()) {
+        return out;
+    }
+    for (const auto& d : json.as_array()) {
+        const Json* index = d.get("index");
+        const Json* box = d.get("box");
+        if (!index || !index->is_number() || !box || !box->is_object()) {
+            continue;
+        }
+        // Below a billion: far past any view's list, and within what converts to an index.
+        const double n = index->as_number();
+        if (!(n >= 0 && n < 1e9 && n == std::floor(n))) {
+            continue;
+        }
+        DecorationGeometry g;
+        g.index = static_cast<std::size_t>(n);
+        g.box = box_at(box);
+        each(d, "connector", [&](const Json& p) {
+            g.connector.push_back({ number_at(&p, "x"), number_at(&p, "y") });
+        });
+        out.push_back(std::move(g));
+    }
+    return out;
 }
 
 } // namespace dd

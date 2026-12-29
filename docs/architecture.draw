@@ -6,9 +6,8 @@ model {
   diadraw = system "DiaDraw" {
     group "Apps and integrations" {
       web = container "Web app" classifier "Web Components, CodeMirror 6"
-      desktop = container "Desktop app" classifier "Tauri 2"
       vscode = container "VS Code extension" classifier "LSP client, webview"
-      native = container "Native shells" classifier "AppKit, gtkmm, WinUI"
+      desktop = container "Desktop app" classifier "Tauri 2"
       cli = container "CLI" classifier "C++"
     }
     group "Engine" {
@@ -34,7 +33,6 @@ model {
   diadraw.wasm -> diadraw.editor "gestures"
   diadraw.wasm -> diadraw.importers "import"
   diadraw.wasm -> diadraw.lsp "LSP messages"
-  diadraw.native -> diadraw.editor "gestures, C ABI"
   diadraw.editor -> diadraw.dsl "operations"
   diadraw.lsp -> diadraw.dsl "parse"
   diadraw.cli -> diadraw.dsl "parse"
@@ -48,10 +46,9 @@ model {
 
 view containers of diadraw {
   include **
-  layout layered direction down
 }
 
 view engine of diadraw {
   include dsl editor core diadraw.layout render   // bare `layout` would start a layout statement
-  layout layered direction right
+  layout direction right
 }

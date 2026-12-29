@@ -38,7 +38,7 @@ namespace {
         return out;
     }
 
-    constexpr const char* kShop = R"(use "gcp@^1"
+    constexpr const char* kShop = R"(import "gcp"
 
 model {
   shop = gcp:project "shop-prod" {
@@ -109,7 +109,7 @@ TEST(GcpKinds, ProductsBoundariesAndTheOtherProductAreKinds)
 
 TEST(GcpKinds, ProductsAreTheBuiltInKindTheyAre)
 {
-    auto r = dsl::parse(R"(use "gcp@^1"
+    auto r = dsl::parse(R"(import "gcp"
 model {
   db = gcp:cloudsql "Orders"
   bq = gcp:bigquery "Analytics"
@@ -187,7 +187,7 @@ TEST(GcpKinds, TheGoogleThemeColoursLinesByTheirTags)
 TEST(GcpKinds, AnUnknownCategoryIsReported)
 {
     const auto m
-        = messages_in("use \"gcp@^1\"\nmodel {\n  x = gcp:product \"X\" category netwrking\n}\n");
+        = messages_in("import \"gcp\"\nmodel {\n  x = gcp:product \"X\" category netwrking\n}\n");
     ASSERT_EQ(m.size(), 1U) << testing::PrintToString(m);
     EXPECT_TRUE(test::contains(m[0], "netwrking")) << m[0];
     EXPECT_TRUE(test::contains(m[0], "networking")) << m[0];
@@ -196,10 +196,10 @@ TEST(GcpKinds, AnUnknownCategoryIsReported)
 TEST(GcpKinds, AProductWithNoCategoryIsAPlainTileWithItsNameUnderneath)
 {
     auto r = dsl::parse(
-        "use \"gcp@^1\"\nmodel {\n  x = gcp:product \"New thing\"\n}\nview v {\n  include *\n}\n");
+        "import \"gcp\"\nmodel {\n  x = gcp:product \"New thing\"\n}\nview v {\n  include *\n}\n");
     ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics[0].message;
     EXPECT_TRUE(
-        messages_in("use \"gcp@^1\"\nmodel {\n  x = gcp:product \"New thing\"\n}\n").empty());
+        messages_in("import \"gcp\"\nmodel {\n  x = gcp:product \"New thing\"\n}\n").empty());
     const std::string x = test::item_svg(test::render_with_libraries(r.model, "v"), "dd-node", "x");
     EXPECT_TRUE(test::contains(x, "viewBox=\"0 0 512 512\"")) << x;
     EXPECT_TRUE(test::contains(x, "stroke=\"#9aa0a6\"")) << x;
@@ -208,7 +208,7 @@ TEST(GcpKinds, AProductWithNoCategoryIsAPlainTileWithItsNameUnderneath)
 
 TEST(GcpKinds, AProductWithChildrenIsABoundaryTitledWithTheProduct)
 {
-    auto r = dsl::parse(R"(use "gcp@^1"
+    auto r = dsl::parse(R"(import "gcp"
 model {
   k = gcp:gke "Prod" {
     a = gcp:cloudrun "A"

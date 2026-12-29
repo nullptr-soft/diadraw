@@ -66,9 +66,10 @@ struct TableRow {
     const std::vector<Element>& elements, const std::vector<KindDef>& kinds, const Measure& measure,
     const NameSet& ports = { });
 
-/// An element's anchor on its parent, from its style: `anchor=X,Y` (fractions of the parent's box)
-/// and `anchorOffset=DX,DY` (pixels, 0,0 when missing). Nothing without a parent or a valid anchor.
-std::optional<Anchor> anchor_of(const Element& element);
+/// An element's anchor on its parent, from the block that names it: `anchor X, Y` (fractions of
+/// the parent's box) and `anchorOffset DX, DY` (pixels, 0,0 when missing). Nothing without a
+/// parent or a valid anchor.
+[[nodiscard]] std::optional<Anchor> anchor_of(const Element& element, const NamedLooks& looks);
 /// The box of an adornment anchored on `parent`, `size` big.
 Box anchored_box(const Anchor& anchor, const Box& parent, Size size);
 
@@ -76,8 +77,19 @@ Box anchored_box(const Anchor& anchor, const Box& parent, Size size);
 /// `align` (left, center, right: the side of the point the label starts on) and `verticalAlign`
 /// (top, middle, bottom). Nothing when the style sets none of them.
 [[nodiscard]] std::optional<LabelAnchor> label_anchor_of(const std::optional<Style>& style);
+/// The anchor of a line in a view: from its style, and where that has none, from the `labelAt` and
+/// `labelOffset` of the block that names it and the `align` and `verticalAlign` of `ruled`, what
+/// all its blocks say, if given.
+[[nodiscard]] std::optional<LabelAnchor> label_anchor_of(
+    const Relationship& line, const NamedLooks& looks, const Style* ruled = nullptr);
 /// The label box for `anchor` on the route through `points`.
 [[nodiscard]] Box label_at(const std::vector<Point>& points, Size size, const LabelAnchor& anchor);
+/// The label box for a line's `labelAt start`, `middle` or `end` on the route through `points`:
+/// centred halfway along it, or on it near that end, past the end's arrowhead, multiplicity and
+/// role, and halfway along a route too short for that. The `offset` and `side` of `from` move it
+/// from there; its `along` and `away` are not read.
+[[nodiscard]] Box label_at_spot(
+    const std::vector<Point>& points, Size size, LabelSpot spot, LabelAnchor from = { });
 
 /// The box of a group drawn around its members (Grouping::Around): round their boxes, with room
 /// for the group's name above them (or under the `tab` it is drawn in, LayoutNode::tab), down their
@@ -85,6 +97,9 @@ Box anchored_box(const Anchor& anchor, const Box& parent, Size size);
 /// above and below them (ContainerHeader::Limits). `members` must not be empty.
 [[nodiscard]] Box around_members(
     const std::vector<Box>& members, ContainerHeader header = ContainerHeader::Top, double tab = 0);
+/// The same for the group `node` draws: with its outline's depth (LayoutNode::depth) beyond that
+/// room, and at least as wide as its header (LayoutNode::least_width).
+[[nodiscard]] Box around_members(const std::vector<Box>& members, const LayoutNode& node);
 /// Places the groups of a graph (Grouping) round their members' boxes in `geometry`, innermost
 /// first, and grows the containers they are declared in round them, except those in `keep`.
 /// Every lane is boxed too, unless `boxed_lanes` (by node index) says which: the layered engine
@@ -155,9 +170,9 @@ inline constexpr double kMinParallelLineGap = kParallelLineGap / 2;
 /// apart and centred on it, ordered so that they cross as little as possible where they leave it.
 /// Each run keeps its direction and the runs beside it keep theirs. An end moves only along a
 /// side of an unturned box that is not in `outlined` (the nodes drawn smaller than their boxes,
-/// whose lines end on the outline), an end at a port along its port's outer side; an end at a
-/// table's row stays, and so does a line an exclusive arc crosses. A moved line keeps its points as
-/// routed in EdgeRoute::routed.
+/// whose lines end on the outline), an end at a port along the outer side of its port's box,
+/// whatever the port's shape; an end at a table's row stays, and so does a line an exclusive arc
+/// crosses. A moved line keeps its points as routed in EdgeRoute::routed.
 void separate_parallel_lines(Geometry& geometry, const LayoutGraph& graph,
     const std::set<std::string, std::less<>>& outlined = { }, double gap = kParallelLineGap);
 /// Drops points that lie on a straight line between their neighbours.

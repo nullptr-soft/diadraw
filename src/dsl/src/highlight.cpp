@@ -11,6 +11,7 @@ namespace {
 
     constexpr std::string_view kKeywords[] = {
         "use",
+        "import",
         "as",
         "model",
         "view",

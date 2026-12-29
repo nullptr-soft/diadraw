@@ -136,7 +136,7 @@ void Reader::read_requirement()
             return it->second;
         }
         if (uml.empty()) {
-            uml = b.use_library("uml", "^1", "uml");
+            uml = b.use_library("uml", "*", "uml");
         }
         ElementInit init;
         init.kind = uml + ":class";

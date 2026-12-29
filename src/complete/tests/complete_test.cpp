@@ -88,7 +88,7 @@ namespace {
 
     TEST(Complete, ReplacesTheWholeWordTheCursorIsIn)
     {
-        EXPECT_EQ(replaced("use \"uml@^1\"\nmodel {\n  a = uml:cl|ass\n}\n"), "uml:class");
+        EXPECT_EQ(replaced("import \"uml\"\nmodel {\n  a = uml:cl|ass\n}\n"), "uml:class");
         EXPECT_EQ(replaced("model {\n  a = process\n  b = process\n  a -> b|\n}\n"), "b");
         EXPECT_EQ(replaced(std::string(kShop) + "view v {\n  include shop.w|\n}\n"), "shop.w");
         EXPECT_EQ(replaced("model {\n  a = |\n}\n"), "");
@@ -133,6 +133,9 @@ namespace {
         const auto top = labels("|");
         for (auto k : dsl::kTopLevelKeywords) {
             EXPECT_TRUE(has(top, k)) << k;
+        }
+        for (auto k : dsl::kOldTopLevelKeywords) {
+            EXPECT_FALSE(has(top, k)) << k;
         }
         const auto view = labels(std::string(kShop) + "view v {\n  |\n}\n");
         for (auto k : dsl::kViewKeywords) {
@@ -233,7 +236,7 @@ namespace {
 
     TEST(Complete, CompletesLibraryNamesInTheColonSpelling)
     {
-        const std::string head = "use \"uml@^1\"\nmodel {\n  a = ";
+        const std::string head = "import \"uml\"\nmodel {\n  a = ";
         const auto all = labels(head + "|\n}\n", true);
         EXPECT_TRUE(has(all, "uml:class"));
         EXPECT_TRUE(has(all, "container"));
@@ -251,10 +254,10 @@ namespace {
         EXPECT_EQ(replaced(head + "uml.clas|\n}\n", true), "uml.clas");
         // A relationship's kind, a theme and a notation likewise.
         const std::string lines
-            = "use \"uml@^1\"\nmodel {\n  a = uml:class\n  b = uml:class\n  a -[uml:|\n}\n";
+            = "import \"uml\"\nmodel {\n  a = uml:class\n  b = uml:class\n  a -[uml:|\n}\n";
         EXPECT_TRUE(has(labels(lines, true), "uml:inherits"));
         EXPECT_TRUE(has(
-            labels("use \"er@^1\"\nmodel {\n}\nview v {\n  notation er:|\n}\n", true), "er:chen"));
+            labels("import \"er\"\nmodel {\n}\nview v {\n  notation er:|\n}\n", true), "er:chen"));
     }
 
     TEST(Complete, WorksInTextThatDoesNotParse)
@@ -279,6 +282,13 @@ namespace {
             labels(view + "layout of shop |\n}\n"), (std::vector<std::string> { "direction" }));
         EXPECT_EQ(labels(view + "layout of shop direction |\n}\n"),
             (std::vector<std::string> { "down", "left", "right", "up" }));
+        // A view's layout without an algorithm: the view's default.
+        EXPECT_TRUE(has(labels(view + "layout |\n}\n"), "direction"));
+        EXPECT_TRUE(has(labels(view + "layout |\n}\n"), "spacing"));
+        EXPECT_EQ(labels(view + "layout direction |\n}\n"),
+            (std::vector<std::string> { "down", "left", "right", "up" }));
+        EXPECT_TRUE(has(labels(view + "layout direction right |\n}\n"), "spacing"));
+        EXPECT_FALSE(has(labels(view + "layout sequence |\n}\n"), "direction"));
     }
 
     TEST(Complete, CompletesAViewsHints)
@@ -307,14 +317,27 @@ namespace {
         EXPECT_TRUE(has(labels("theme |\n"), "dark"));
     }
 
+    TEST(Complete, CompletesTheWebsColourNamesForAColourKey)
+    {
+        const auto fills = run("style container {\n  fill fores|\n}\n").items;
+        const auto forest = std::ranges::find(fills, "forestgreen", &complete::Item::label);
+        ASSERT_NE(forest, fills.end());
+        EXPECT_EQ(forest->detail, "#228b22");
+        EXPECT_EQ(forest->kind, complete::ItemKind::Value);
+        EXPECT_TRUE(has(labels("style relationship {\n  stroke |\n}\n"), "aliceblue"));
+        EXPECT_TRUE(has(labels("style container {\n  fontColor |\n}\n"), "none"));
+        EXPECT_TRUE(has(labels("theme brand {\n  background |\n}\n"), "midnightblue"));
+        EXPECT_FALSE(has(labels("style container {\n  fontSize |\n}\n"), "aliceblue"));
+    }
+
     TEST(Complete, CompletesInAStringOnlyWhereItsWordsAreKnown)
     {
         const complete::Libraries libs(
             library::LibrarySet { }, { { "uml", "1.2.0", std::string("UML") } });
-        const Marked use = mark("use \"u|\"\n");
+        const Marked use = mark("import \"u|\"\n");
         const auto r = complete::complete(use.text, use.cursor, &libs);
         ASSERT_EQ(r.items.size(), 1u);
-        EXPECT_EQ(r.items[0].insert, "uml@^1\""); // over the closing quote
+        EXPECT_EQ(r.items[0].insert, "uml\""); // over the closing quote
         EXPECT_EQ(use.text.substr(r.replace.from, r.replace.to - r.replace.from), "u\"");
         // A tag: the tags the document uses, then the predefined styles of its theme.
         const auto tags
@@ -346,6 +369,29 @@ namespace {
         EXPECT_TRUE(labels("model {\n  a = process \"Bil|\"\n}\n").empty());
     }
 
+    TEST(Complete, WritesALibraryOnDiskWithItsMajorVersion)
+    {
+        const complete::Libraries libs(library::LibrarySet { },
+            { { "team-shapes", "2.1.3", std::nullopt }, { "loose", "", std::nullopt } });
+        auto inserts = [&](std::string_view marked) {
+            const Marked m = mark(marked);
+            std::vector<std::string> out;
+            for (const auto& item : complete::complete(m.text, m.cursor, &libs).items) {
+                out.push_back(item.insert);
+            }
+            return out;
+        };
+        EXPECT_TRUE(has(inserts("import \"team|\"\n"), "team-shapes@^2\""));
+        // No version known: no range.
+        EXPECT_TRUE(has(inserts("import \"loo|\"\n"), "loose\""));
+    }
+
+    TEST(Complete, OffersAsAfterALibrarysImportAndNotAfterAFiles)
+    {
+        EXPECT_TRUE(has(labels("import \"uml\" |\n"), "as"));
+        EXPECT_FALSE(has(labels("import \"people.draw\" |\n"), "as"));
+    }
+
     TEST(Complete, WritesTheAliasTheAppsGiveALibrary)
     {
         const complete::Libraries libs(library::LibrarySet { },
@@ -359,25 +405,25 @@ namespace {
             return out;
         };
         // `flowchart` takes `fc`, as the docs and the apps' Add write it; `uml` its own name.
-        EXPECT_TRUE(has(inserts("use \"f|\n"), "flowchart@^1\" as fc"));
-        EXPECT_TRUE(has(inserts("use \"u|\"\n"), "uml@^1\""));
+        EXPECT_TRUE(has(inserts("import \"f|\n"), "flowchart\" as fc"));
+        EXPECT_TRUE(has(inserts("import \"u|\"\n"), "uml\""));
         // An `as` written already stays.
-        EXPECT_TRUE(has(inserts("use \"f|\" as flow\n"), "flowchart@^1\""));
+        EXPECT_TRUE(has(inserts("import \"f|\" as flow\n"), "flowchart\""));
         // A name the document has is not taken: the next alias is.
         EXPECT_TRUE(
-            has(inserts("model {\n  fc = process\n}\nuse \"f|\n"), "flowchart@^1\" as fc2"));
-        // The `use` being written takes nothing from itself: no `as uml2` for the first one.
-        EXPECT_TRUE(has(inserts("use \"uml|\"\n"), "uml@^1\""));
-        EXPECT_TRUE(has(inserts("use \"flowchart|\"\n"), "flowchart@^1\" as fc"));
+            has(inserts("model {\n  fc = process\n}\nimport \"f|\n"), "flowchart\" as fc2"));
+        // The `import` being written takes nothing from itself: no `as uml2` for the first one.
+        EXPECT_TRUE(has(inserts("import \"uml|\"\n"), "uml\""));
+        EXPECT_TRUE(has(inserts("import \"flowchart|\"\n"), "flowchart\" as fc"));
         // Kinds written under the library's own name keep it: no alias that would make them
         // unknown.
-        EXPECT_TRUE(has(inserts("use \"flowchart|\"\nmodel {\n  a = flowchart:process\n}\n"),
-            "flowchart@^1\""));
+        EXPECT_TRUE(has(inserts("import \"flowchart|\"\nmodel {\n  a = flowchart:process\n}\n"),
+            "flowchart\""));
         EXPECT_TRUE(has(
-            inserts("use \"flowchart|\"\nkind step = flowchart:process {\n}\n"), "flowchart@^1\""));
+            inserts("import \"flowchart|\"\nkind step = flowchart:process {\n}\n"), "flowchart\""));
         EXPECT_TRUE(
-            has(inserts("use \"flowchart|\"\nstyle flowchart:process {\n  fill \"red\"\n}\n"),
-                "flowchart@^1\""));
+            has(inserts("import \"flowchart|\"\nstyle flowchart:process {\n  fill \"red\"\n}\n"),
+                "flowchart\""));
     }
 
     TEST(Complete, OffersSideOnlyWherePortsAreStyled)
@@ -390,6 +436,28 @@ namespace {
         EXPECT_FALSE(has(labels(doc + "style s {\n  |\n}\n"), "side"));
         EXPECT_TRUE(has(labels("kind plug = port {\n  |\n}\n"), "side"));
         EXPECT_FALSE(has(labels("kind db = container {\n  |\n}\n"), "side"));
+    }
+
+    TEST(Complete, OffersLabelAtWithTheWordsOfWhatTheBlockStyles)
+    {
+        const std::string doc = "model {\n  s = system {\n    p = port\n  }\n  t = system\n  "
+                                "calls = s -> t\n}\n";
+        EXPECT_TRUE(has(labels(doc + "style s.p {\n  |\n}\n"), "labelAt"));
+        EXPECT_TRUE(has(labels(doc + "style calls {\n  |\n}\n"), "labelAt"));
+        EXPECT_TRUE(has(labels(doc + "style relationship {\n  |\n}\n"), "labelAt"));
+        EXPECT_FALSE(has(labels(doc + "style system {\n  |\n}\n"), "labelAt"));
+        EXPECT_TRUE(has(labels("kind plug = port {\n  |\n}\n"), "labelAt"));
+        EXPECT_FALSE(has(labels("kind db = container {\n  |\n}\n"), "labelAt"));
+        EXPECT_FALSE(has(labels("kind calls = relationship {\n  |\n}\n"), "labelAt"));
+        // A theme does not place labels.
+        EXPECT_FALSE(has(labels("theme t {\n  style port {\n    |\n  }\n}\n"), "labelAt"));
+        EXPECT_FALSE(has(labels("theme t {\n  style relationship {\n    |\n  }\n}\n"), "labelAt"));
+        EXPECT_EQ(labels(doc + "style calls {\n  labelAt |\n}\n"),
+            (std::vector<std::string> { "start", "middle", "end" }));
+        EXPECT_EQ(labels(doc + "style s.p {\n  labelAt |\n}\n"),
+            (std::vector<std::string> { "inside", "outside" }));
+        // A number is typed after a comma.
+        EXPECT_TRUE(labels(doc + "style calls {\n  labelOffset 0, |\n}\n").empty());
     }
 
     TEST(Complete, NamesTheParticipantsAStepTakes)
@@ -496,7 +564,7 @@ namespace {
 
     TEST(Complete, IndentsASnippetOfSeveralLinesAsTheWordsLine)
     {
-        const Marked m = mark("use \"c4\"\nmodel {\n  c|\n}\n");
+        const Marked m = mark("import \"c4\"\nmodel {\n  c|\n}\n");
         const auto libs = libraries_of(m.text);
         const auto result = complete::complete(m.text, m.cursor, &libs);
         const auto found
@@ -548,6 +616,55 @@ namespace {
         EXPECT_FALSE(has(labels("kind http = port {\n}\nmodel {\n  a = |\n}\n"), "http"));
     }
 
+    TEST(Complete, OffersOnlyPortsInAnElementThatCannotContainOthers)
+    {
+        const auto kinds
+            = labels("kind socket = port { }\nmodel {\n  a = person {\n    x = |\n  }\n}\n");
+        EXPECT_TRUE(has(kinds, "port"));
+        EXPECT_TRUE(has(kinds, "socket"));
+        EXPECT_FALSE(has(kinds, "component"));
+        const std::string open = "model {\n  b = system\n  a = ";
+        EXPECT_FALSE(has(labels(open + "person {\n    |\n  }\n}\n"), "group"));
+        EXPECT_TRUE(has(labels(open + "person {\n    |\n  }\n}\n"), "b")); // a line may start
+        EXPECT_TRUE(has(labels(open + "system {\n    |\n  }\n}\n"), "group"));
+        // Nor is it offered as an element's group; a line may be in it.
+        const std::string two = "model {\n  who = person\n  box = system\n";
+        const auto groups = labels(two + "  x = process in |\n}\n");
+        EXPECT_FALSE(has(groups, "who"));
+        EXPECT_TRUE(has(groups, "box"));
+        EXPECT_TRUE(
+            labels(open + "system {\n    p = port {\n      x = |\n    }\n  }\n}\n").empty());
+        // A library on disk says it too.
+        auto manifest = Json::parse(R"({"name":"acme","version":"1.0.0","license":"MIT","kinds":{
+            "robot":{"base":"rect","canContain":false},"pin":{"kind":"port"}}})");
+        ASSERT_TRUE(manifest);
+        const complete::Libraries libs(library::LibrarySet { { { { "acme", "^1", "acme" },
+                                           std::make_shared<const Json>(std::move(*manifest)) } } },
+            { });
+        const Marked in = mark("import \"acme\"\nmodel {\n  r = acme:robot {\n    x = |\n  }\n}\n");
+        const auto offered = complete::complete(in.text, in.cursor, &libs);
+        auto offers = [&](std::string_view label) {
+            return std::ranges::any_of(
+                offered.items, [&](const auto& i) { return i.label == label; });
+        };
+        EXPECT_TRUE(offers("acme:pin"));
+        EXPECT_FALSE(offers("process"));
+    }
+
+    TEST(Complete, OffersNoteWhereABaseOrARuleMayNameIt)
+    {
+        // No element is a note: a note is the view's.
+        EXPECT_FALSE(has(labels("model {\n  a = |\n}\n"), "note"));
+        // A kind may be built on it, and a theme's rule colours every note.
+        EXPECT_TRUE(has(labels("kind remark = |\n"), "note"));
+        EXPECT_TRUE(has(labels("theme brand {\n  style |\n}\n"), "note"));
+        // A document's rule styles only the kinds it declares on note, so it is offered when one
+        // is used.
+        EXPECT_FALSE(has(labels("model {\n  a = process\n}\nstyle |\n"), "note"));
+        EXPECT_TRUE(
+            has(labels("kind remark = note { }\nmodel {\n  r = remark\n}\nstyle |\n"), "note"));
+    }
+
     TEST(Complete, OffersElementsAsAnElementsGroups)
     {
         const std::string doc
@@ -587,9 +704,9 @@ namespace {
         const auto element = labels("kind db = container {\n  |\n}\n");
         EXPECT_TRUE(has(element, "shape"));
         EXPECT_TRUE(has(labels("kind weak = rel|\n"), "relationship"));
-        // A note is on neither itself nor what it contains.
+        // An element is on neither itself nor what it contains.
         const auto on
-            = labels("model {\n  s = system {\n    w = container\n  }\n  n = note on |\n}\n");
+            = labels("model {\n  s = system {\n    w = container\n  }\n  n = process on |\n}\n");
         EXPECT_TRUE(has(on, "s"));
         EXPECT_FALSE(has(on, "n"));
         // A clause written once is not offered again.
@@ -621,14 +738,14 @@ namespace {
 
     TEST(Complete, SaysWhatAnOldSpellingMatches)
     {
-        const Marked m = mark("use \"uml\"\nmodel {\n  a = uml.cla|\n}\n");
+        const Marked m = mark("import \"uml\"\nmodel {\n  a = uml.cla|\n}\n");
         const auto libs = libraries_of(m.text);
         const auto r = complete::complete(m.text, m.cursor, &libs);
         ASSERT_FALSE(r.items.empty());
         EXPECT_EQ(r.items[0].label, "uml:class");
         EXPECT_EQ(r.items[0].filter, "uml.class");
         // Typed in the colon spelling: the label is what it matches.
-        const Marked colon = mark("use \"uml\"\nmodel {\n  a = uml:cla|\n}\n");
+        const Marked colon = mark("import \"uml\"\nmodel {\n  a = uml:cla|\n}\n");
         const auto c = complete::complete(colon.text, colon.cursor, &libs);
         ASSERT_FALSE(c.items.empty());
         EXPECT_TRUE(c.items[0].filter.empty());
@@ -708,29 +825,53 @@ namespace {
             const auto libs = libraries_of(old);
             for (const std::size_t typed_at :
                 { old.size() / 3, old.size() / 2, 2 * old.size() / 3 }) {
-                std::string text = old;
-                text.insert(
-                    text.find('\n', typed_at) + 1, "  "); // two spaces typed at a line's start
-                for (std::size_t at = 0; at <= text.size(); ++at) {
-                    const auto word
-                        = [&](std::size_t i) { return i < text.size() && is_ascii_word(text[i]); };
-                    if (at > 0 && word(at - 1) && word(at)) {
-                        continue;
+                // Two blanks typed at a line's end, which change nothing, or at the next line's
+                // start, which may indent that line under the one above and make it go on with
+                // that statement (then the text is parsed again).
+                const std::size_t line_end = old.find('\n', typed_at);
+                ASSERT_NE(line_end, std::string::npos) << name;
+                for (const std::size_t typed : { line_end, line_end + 1 }) {
+                    std::string text = old;
+                    text.insert(typed, "  ");
+                    for (std::size_t at = 0; at <= text.size(); ++at) {
+                        const auto word = [&](std::size_t i) {
+                            return i < text.size() && is_ascii_word(text[i]);
+                        };
+                        if (at > 0 && word(at - 1) && word(at)) {
+                            continue;
+                        }
+                        const auto a = complete::complete(text, at, parsed, old, &libs);
+                        const auto b = complete::complete(text, at, &libs);
+                        std::vector<std::string> la, lb;
+                        for (const auto& i : a.items) {
+                            la.push_back(i.label);
+                        }
+                        for (const auto& i : b.items) {
+                            lb.push_back(i.label);
+                        }
+                        ASSERT_EQ(la, lb) << " at " << at << ": "
+                                          << text.substr(at > 40 ? at - 40 : 0, 40) << "|";
                     }
-                    const auto a = complete::complete(text, at, parsed, old, &libs);
-                    const auto b = complete::complete(text, at, &libs);
-                    std::vector<std::string> la, lb;
-                    for (const auto& i : a.items) {
-                        la.push_back(i.label);
-                    }
-                    for (const auto& i : b.items) {
-                        lb.push_back(i.label);
-                    }
-                    ASSERT_EQ(la, lb)
-                        << " at " << at << ": " << text.substr(at > 40 ? at - 40 : 0, 40) << "|";
                 }
             }
         }
+    }
+
+    TEST(Complete, ParsesAgainWhenALinesIndentationChanged)
+    {
+        // A line indented under the one above goes on with its statement: `b` is then no name.
+        const std::string old = "model {\n  a = container\n  b = container\n}\n";
+        const auto parsed = dsl::parse(old);
+        std::string text = old;
+        text.insert(old.find("b ="), "  ");
+        EXPECT_FALSE(complete::complete_reading(text, text.size(), parsed, old));
+        const auto result = complete::complete(text, text.size(), parsed, old);
+        EXPECT_TRUE(
+            std::ranges::none_of(result.items, [](const auto& i) { return i.label == "b"; }));
+        // A change after the line's first word's start reads the parse.
+        text = old;
+        text.insert(old.find("container\n  b"), "x");
+        EXPECT_TRUE(complete::complete_reading(text, text.size(), parsed, old));
     }
 
     TEST(Complete, KnowsANameDeclaredOnALineTheParseHasNotSeen)
@@ -819,4 +960,27 @@ namespace {
     }
 
 } // namespace
+// A line indented under a statement goes on with it (docs/dsl/syntax.md, "Lines and statements"):
+// there, a declaration's next clause; a line at its indentation starts a statement of its own.
+TEST(Complete, ALineIndentedUnderAStatementGoesOnWithIt)
+{
+    // A class's compartment words, on the line under it only.
+    auto under = labels("import \"uml\"\nmodel {\n  a = uml:class \"A\"\n    |\n}\n", true);
+    EXPECT_TRUE(has(under, "attribute"));
+    EXPECT_TRUE(has(under, "method"));
+    EXPECT_FALSE(has(under, "group"));
+    auto own = labels("import \"uml\"\nmodel {\n  a = uml:class \"A\"\n  |\n}\n", true);
+    EXPECT_FALSE(has(own, "attribute"));
+    EXPECT_TRUE(has(own, "group"));
+    // An arrow's kind goes on across the line.
+    EXPECT_TRUE(has(labels("model {\n  a = process\n  b = process\n  a -[\n    |\n}\n"), "async"));
+    EXPECT_TRUE(labels("model {\n  a = process\n  b = process\n  a -[async\n    |\n}\n").empty());
+    // Under any other statement, nothing that would start a statement.
+    EXPECT_TRUE(
+        labels("model {\n  a = process\n}\nview v {\n  layout layered\n    |\n}\n").empty());
+    EXPECT_TRUE(labels("model {\n  a = process\n}\nview v {\n  include a\n    |\n}\n").empty());
+    EXPECT_TRUE(labels("import \"uml\"\n  |").empty());
+    EXPECT_TRUE(labels("model {\n  s = system {\n    a = process\n  }\n    |\n}\n").empty());
+}
+
 } // namespace complete_test

@@ -4,6 +4,7 @@
 // importer could not carry over, identifiers from arbitrary text, and ModelBuilder, which builds
 // models through core operations so imported models obey the same rules as edited ones.
 
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <optional>
@@ -49,6 +50,13 @@ struct IncludedFile {
 using IncludeResolver = std::function<std::optional<std::vector<IncludedFile>>(
     const std::string& path, const std::optional<std::string>& from)>;
 
+/// How many files an import reads through its includes, how much text they hold together, and how
+/// deep they include each other. What is past that is left out and reported, as is a file that
+/// includes itself. A resolver may stop reading one file past the first two.
+inline constexpr std::size_t kMaxIncludedFiles = 10'000;
+inline constexpr std::size_t kMaxIncludedBytes = 16 * 1024 * 1024;
+inline constexpr std::size_t kMaxIncludeDepth = 50;
+
 struct ImportResult {
     Model model;
     ImportReport report;
@@ -70,6 +78,8 @@ std::string to_identifier(std::string_view text, std::string_view fallback = "no
 
 /// Strips HTML tags and decodes the common entities; collapses whitespace.
 std::string plain_text(std::string_view html);
+/// Decodes character references: `&#65;`, `&#x41;` and the named ones of XML and common HTML. A
+/// number that is no character becomes U+FFFD; what is no reference stays as written.
 std::string decode_entities(std::string_view text);
 
 struct ElementInit {
@@ -97,7 +107,7 @@ struct RelationshipInit {
     std::optional<std::string> label;
     /// Empty entries are dropped.
     std::vector<std::string> classifiers;
-    /// `async` for a dashed flow, or a library's kind (`uml:inherits`, with its `use`).
+    /// `async` for a dashed flow, or a library's kind (`uml:inherits`, with its `import`).
     std::optional<std::string> kind;
     bool bidirectional = false;
     std::optional<Style> style;
@@ -125,6 +135,10 @@ struct ViewInit {
     bool autonumber = false;
     /// `notation alias:name`: the library notation the view is drawn in.
     std::optional<std::string> notation;
+    /// The view's notes, texts, boxes and legends, in order. Their `reference` and `around` name
+    /// elements by source id: one attached to an element that was never added is left free (no
+    /// anchor), and an element a box goes around that was never added is left out of it.
+    std::vector<Decoration> decorations;
 };
 
 class ModelBuilder {
@@ -135,10 +149,12 @@ public:
         std::optional<std::string> construct = { });
     void note(const std::string& message);
 
-    /// Adds `use "name@range" as alias` once; returns the alias, numbered (`fc2`) when an element,
-    /// a scenario or another library already has that name.
+    /// Adds `import "name@range" as alias` once; returns the alias, numbered (`fc2`) when an
+    /// element, a scenario or another library already has that name.
     std::string use_library(
         const std::string& name, const std::string& range, const std::string& alias);
+    /// `theme name` for the document (the draw.io importer's `theme drawio`).
+    void set_theme(const std::string& name);
 
     /// The DiaDraw id for a source id, if that element was added.
     [[nodiscard]] std::optional<ElementId> id(std::string_view source_id) const;
@@ -146,6 +162,13 @@ public:
     /// The source id an element was added under.
     [[nodiscard]] std::optional<std::string> key_of(std::string_view id) const;
 
+    /// Whether what the source draws inside the element added as `source_id` is its child: not when
+    /// its kind can't contain other elements (dd::can_contain). True for one not added.
+    [[nodiscard]] bool can_hold(std::string_view source_id);
+
+    /// Adds an element once. Inside one that can't hold it (can_hold), it goes beside that one, in
+    /// the container and the group that one is in, and result() notes how many did; a port stays,
+    /// on its owner's edge.
     ElementId add_element(const std::string& source_id, ElementInit init);
 
     /// Replaces fields of an element added earlier; `change` edits the element in place.
@@ -196,20 +219,30 @@ public:
     ViewId add_view(const std::string& name, ViewInit init = { });
 
     /// The model and the report. A look an importer gave an element or a line (`shape`, `style`)
-    /// becomes a style rule that names it, as a hand-written file writes it; only draw.io's items
-    /// (`prop "drawio.id"`) keep theirs on the declaration.
+    /// becomes a style rule that names it, as a hand-written file writes it. A document drawn with
+    /// the drawio theme (set_theme, is_drawio_theme) keeps them on the items here: its importer
+    /// writes one rule for the items that look alike.
     [[nodiscard]] ImportResult result() const;
     [[nodiscard]] const std::vector<ImportIssue>& dropped() const { return dropped_; }
     [[nodiscard]] const std::vector<std::string>& notes() const { return notes_; }
 
 private:
     void apply(const Operation& op);
+    /// What the libraries used so far say of their kinds.
+    const KindBaseResolver& kind_bases();
+    /// Whether a line of this style needs a name, for the style block that says it.
+    [[nodiscard]] bool needs_naming_block(const Style& style) const;
 
     Model model_;
     std::map<std::string, ElementId, std::less<>> ids_;
     std::map<ElementId, std::string, std::less<>> keys_;
     std::vector<ImportIssue> dropped_;
     std::vector<std::string> notes_;
+    /// The elements add_element put beside the one they were drawn in.
+    std::vector<ElementId> moved_out_;
+    /// kind_bases(), for as many libraries as were used then.
+    KindBaseResolver kind_bases_;
+    std::size_t kind_bases_for_ = 0;
     /// The kinds the elements and lines added so far are written with, kept as they are added so
     /// that choosing an id needs no scan of the model (is_kind_name).
     NameSet kinds_in_use_;

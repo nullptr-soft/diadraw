@@ -386,7 +386,7 @@ TEST(Sets, ALibraryKindOrShapeMakesOneTheCheckFinds)
     "kinds":{"spec":{"base":"category"}}})");
     ASSERT_TRUE(bundle);
     library::LibrarySet set({ { { "lib", "^1", "lib" }, std::make_shared<const Json>(*bundle) } });
-    std::string source = R"dd(use "lib@^1"
+    std::string source = R"dd(import "lib@^1"
 kind exclusive = group { shape lib:bar }
 model {
   alone = lib:spec "none"
@@ -517,7 +517,7 @@ TEST(Sets, ExportToDrawioAsACircleAndText)
 namespace {
 
     // The er library's kinds, built on `category` and `arc`, with a set's facts.
-    const char* const kErSets = R"dd(use "er@^1" as er
+    const char* const kErSets = R"dd(import "er" as er
 model {
   customer = er:entity "Customer"
   individual = er:entity "Person"
@@ -593,7 +593,7 @@ namespace {
     }
 
     // A set whose lines run between rows: the subtypes' rows and the supertype's.
-    const char* const kRowSet = R"dd(use "er@^1" as er
+    const char* const kRowSet = R"dd(import "er" as er
 model {
   customer = er:entity "Customer" { cid = er:attribute "id" }
   individual = er:entity "Person" { pid = er:attribute "id" }
@@ -649,7 +649,7 @@ TEST(CategorySet, AUnionsStemEndsAtTheRowItsLinesShare)
 {
     // A union's lines share their source, here a row: the stem runs from the circle to that row's
     // side of its table, and each line from the circle to a supertype.
-    std::string source = R"dd(use "er@^1" as er
+    std::string source = R"dd(import "er" as er
 model {
   owner = er:entity "Owner" { oid = er:attribute "id" }
   individual = er:entity "Person"
@@ -745,7 +745,7 @@ TEST(CategorySet, ItsMarksFollowTheFactsItsKindDeclaresDefaultsIncluded)
       "overlap":{"values":["disjoint","overlapping"],"default":"overlapping"}}}}})");
     ASSERT_TRUE(bundle);
     library::LibrarySet set({ { { "lib", "^1", "lib" }, std::make_shared<const Json>(*bundle) } });
-    std::string source = R"dd(use "lib@^1"
+    std::string source = R"dd(import "lib@^1"
 kind specialization = group { shape category }
 model {
   sup = lib:thing "Sup"
@@ -833,7 +833,7 @@ view schema {
 namespace {
 
     // Sets whose lines share a flowchart loop: one outside the loop, one inside it.
-    const char* const kLoopSets = R"dd(use "flowchart@^1" as fc
+    const char* const kLoopSets = R"dd(import "flowchart" as fc
 kind specialization = group { shape category }
 model {
   a = process "A"

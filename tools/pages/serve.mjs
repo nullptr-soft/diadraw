@@ -37,6 +37,7 @@ const types = {
   '.gz': 'application/gzip',
   '.xml': 'application/xml',
   '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
 };
 
 createServer((req, res) => {

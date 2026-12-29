@@ -6,7 +6,7 @@ ok   connect initial1 state1
 ok   add uml:acceptevent
 FAIL add uml:nosuchkind
 --- text
-use "uml@^1"
+import "uml"
 
 // a comment that must survive
 model {

@@ -20,7 +20,6 @@
 #include "diadraw/render/svg.hpp"
 #include "host/diagram.hpp"
 #include "host/examples.hpp"
-#include "host/field_editors.hpp"
 #include "host/files.hpp"
 #include "host/libraries.hpp"
 
@@ -59,13 +58,13 @@ model {
 }
 view checkout of shop {
   include *
-  layout layered direction right
+  layout direction right
   pin shop.db below shop.web
 }
 
 Work in a loop: write the document, call `check` until it reports no errors, call `render` and look at the image, then fix what looks wrong (direction, spacing, `pin` hints, labels) and render again. Prefer `path` to a .draw file in the user's project so the diagram stays in version control; use `source` for scratch work.
 
-`reference` lists element kinds, shapes, themes, layouts and libraries (`use "c4@^1"`; pass `library` to see a library's shapes). `examples` returns complete sample documents (C4, flowcharts, UML class/sequence/activity/state/use case/component, BPMN): read one close to what you need before writing a new kind of diagram. `import` converts Mermaid, PlantUML, Structurizr, draw.io and BPMN. The full language reference is in the chapters listed at https://github.com/mykulyak/diadraw/blob/main/docs/dsl/README.md.)";
+`reference` lists element kinds, shapes, themes, layouts and libraries (`import "c4"`; pass `library` to see a library's shapes). `examples` returns complete sample documents (C4, flowcharts, UML class/sequence/activity/state/use case/component, BPMN): read one close to what you need before writing a new kind of diagram. `import` converts Mermaid, PlantUML, Structurizr, draw.io and BPMN. The full language reference is in the chapters listed at https://github.com/mykulyak/diadraw/blob/main/docs/dsl/README.md.)";
 
     // ── JSON helpers ─────────────────────────────────────────────────────────────────────────────
 
@@ -216,8 +215,8 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
             from.set("enum", std::move(formats));
             p.set("from", std::move(from));
             Json properties = prop("string",
-                "draw.io: `drop` leaves out every `drawio.*` property but `drawio.id`; `keep` (the "
-                "default) keeps them for the draw.io export.");
+                "draw.io: `drop` leaves out every `drawio.*` property, `drawio.id` too; `keep` "
+                "(the default) keeps them for the draw.io export.");
             Json choices = Json::array();
             for (const char* c : { "keep", "drop" }) {
                 choices.push(c);
@@ -237,7 +236,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
             p.set("library",
                 prop("string",
                     "A library's name (such as `c4`, `bpmn` or `aws`): list its kinds, shapes and "
-                    "themes, and the `use` line that brings it in."));
+                    "themes, and the library import that brings it in."));
             p.set(
                 "search", prop("string", "Only entries containing this text (case-insensitive)."));
             tools.push(tool("reference", "DiaDraw reference",
@@ -640,9 +639,9 @@ namespace {
             };
 
             if (const std::string* name = string_arg(args, "library")) {
-                // Resolved as `use "<name>"` would resolve it (a range is allowed), under the alias
-                // a new `use` of it gets (`fc` for the flowchart library, as the docs and the apps'
-                // Add write it).
+                // Resolved as `import "<name>"` would resolve it (a range is allowed), under the
+                // alias a new `import` of it gets (`fc` for the flowchart library, as the docs and
+                // the apps' Add write it).
                 LibrarySpec spec = parse_library_spec(*name);
                 LibraryUse use { spec.name, spec.range,
                     library::preferred_library_alias(spec.name) };
@@ -660,10 +659,8 @@ namespace {
                 const auto& lib = resolution.set.libraries().front();
                 const Json* version = lib.bundle->get("version");
                 std::string v = version && version->is_string() ? version->as_string() : "";
-                std::string major = v.substr(0, v.find('.'));
-                out += "use \"" + spec.name + (major.empty() ? "" : "@^" + major) + "\""
-                    + (lib.use.alias == default_library_alias(spec.name) ? ""
-                                                                         : " as " + lib.use.alias)
+                out += dsl::print_use(
+                           { spec.name, library::new_import_range(spec.name, v), lib.use.alias })
                     + "\n";
                 if (const Json* d = lib.bundle->get("description"); d && d->is_string()) {
                     out += d->as_string() + "\n";
@@ -705,14 +702,13 @@ namespace {
                 words("Base shapes (`style x { shape … }`)", base_shapes());
                 words("Themes (`theme …`)", theme_names());
                 words("Layouts (`layout …`)", layouts);
-                words(
-                    "Directions (`layout layered direction …`)", { "right", "left", "down", "up" });
-                out += "Built-in libraries (`use \"name@^1\"`; call `reference` with `library` for "
+                words("Directions (`layout direction …`)", { "right", "left", "down", "up" });
+                out += "Built-in libraries (`import \"name\"`; call `reference` with `library` for "
                        "their shapes):\n";
                 for (const library::BuiltinLibraryInfo& b : library::builtin_libraries()) {
                     const std::string lib(b.name), description(b.description);
-                    // A library with an alias of its own says it (`flowchart`, written `use
-                    // "flowchart@^1" as fc`).
+                    // A library with an alias of its own says it (`flowchart`, written `import
+                    // "flowchart" as fc`).
                     const std::string alias = library::preferred_library_alias(lib);
                     const std::string as
                         = alias == default_library_alias(lib) ? "" : " (as " + alias + ")";
@@ -720,9 +716,9 @@ namespace {
                         description);
                 }
                 if (drawio_index()) {
-                    out += "draw.io's stencil sets are libraries too: `use \"drawio-<set>\"`, "
+                    out += "draw.io's stencil sets are libraries too: `import \"drawio-<set>\"`, "
                            "under the set's name "
-                           "without `drawio-` as its alias (for example `use \"drawio-aws4\" as "
+                           "without `drawio-` as its alias (for example `import \"drawio-aws4\" as "
                            "aws4`).\n";
                 }
             }

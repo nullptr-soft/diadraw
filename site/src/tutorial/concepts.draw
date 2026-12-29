@@ -1,8 +1,8 @@
 // DiaDraw in nine ideas: the Concepts page of the website (site/src/content/docs/concepts.mdx),
 // which the apps' Help opens. Each card is a live example of the idea it explains.
-use "uml@^1" as uml
-use "aws@^1" as aws
-use "bpmn@^1" as bpmn
+import "uml"
+import "aws"
+import "bpmn"
 
 style tag "external" { fill "#e5e7eb" stroke "#6b7280" fontColor "#374151" dashed true }
 style highlighted { fill "#fde68a" stroke "#d97706" fontColor "#78350f" }
@@ -85,7 +85,7 @@ view concepts {
   pin orders at 710, 175 size 100, 80
   pin approve at 830, 180 size 100, 70
   pin fn at 950, 165 size 80, 80
-  note "use \"uml@^1\"   // a library's kinds, under its alias\nbuyer = person \"Buyer\"\napprove = bpmn:usertask \"Approve\"" at 580, 295 size 460, 66 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
+  note "import \"uml\"   // a library's kinds, under its alias\nbuyer = person \"Buyer\"\napprove = bpmn:usertask \"Approve\"" at 580, 295 size 460, 66 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
   text "A kind says what an element is, and the kind draws it.\n13 kinds are built in (person, database, queue, …); libraries\nadd more: uml:class, bpmn:usertask, aws:lambda, er:entity." at 580, 373 size 460, 80 { fontSize 14 align left fontColor "#374151" }
 
   box "3  Nesting and ids" at 1080, 110 size 500, 360 { fontSize 18 bold true }
@@ -118,7 +118,7 @@ view concepts {
   pin v1 at 280, 955 size 200, 36
   pin v2 at 280, 1002 size 200, 36
   pin v3 at 280, 1049 size 200, 36
-  note "view checkout of shop {\n  include *\n  layout layered direction right\n}" at 60, 1095 size 460, 82 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
+  note "view checkout of shop {\n  include *\n  layout direction right\n}" at 60, 1095 size 460, 82 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
   text "A view picks (include, exclude), arranges (layout, pin,\nroute) and draws part of the model. One model, many views:\na context diagram, a container diagram, a sequence." at 60, 1189 size 460, 80 { fontSize 14 align left fontColor "#374151" }
 
   box "8  Style and theme" at 560, 910 size 500, 360 { fontSize 18 bold true }

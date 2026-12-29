@@ -1,5 +1,5 @@
 import { loadDiaDraw } from '@diadraw/wasm';
-import logo from '../../icons/diadraw.svg';
+import logo from './diadraw.svg';
 import './app';
 
 document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href = logo;

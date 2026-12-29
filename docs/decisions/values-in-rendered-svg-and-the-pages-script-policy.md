@@ -7,6 +7,13 @@
   colours and font family are escaped, so no value can end its attribute. Values that are valid
   colours have nothing to escape, so the SVG of ordinary documents is unchanged. Draw.io stencil
   sets, whose drawings become library shapes, get the same escaping.
+- **A paint never names something to fetch.** `fill="url(https://…)"` is a valid attribute, and a
+  page that shows the SVG would ask that address for a picture, which tells it who reads the page.
+  Escaping does not help, and pages that draw Markdown code blocks may have no policy of their own.
+  So the renderer draws a colour only when its CSS functions are ones that name a colour (`rgb`,
+  `light-dark`, …), with no CSS escape in it (`is_plain_paint` in `base/color.hpp`). Any other
+  value draws as if it were left out: the theme's colour, and the default theme's for a theme's
+  own key. Checking a document warns that such a value is no colour; building a library does not yet.
 - **A Content Security Policy as a second line.** The web app (`src/apps/web/src/csp.ts`, put in
   `index.html` by `vite.config.ts`) and the website (`site/scripts/csp.mjs`) carry a policy in a
   `<meta>` tag, since GitHub Pages cannot send headers. Scripts run only from the site's own files

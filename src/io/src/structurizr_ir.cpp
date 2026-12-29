@@ -5,6 +5,7 @@
 #include <functional>
 
 #include "aws_import.hpp"
+#include "diadraw/base/color.hpp"
 #include "diadraw/base/js_regex.hpp"
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
@@ -53,17 +54,6 @@ namespace structurizr {
                     out.emplace_back(part);
                 }
                 start = i + 1;
-            }
-        }
-        return out;
-    }
-
-    std::string ascii_lower(std::string_view s)
-    {
-        std::string out(s);
-        for (auto& c : out) {
-            if (c >= 'A' && c <= 'Z') {
-                c = static_cast<char>(c - 'A' + 'a');
             }
         }
         return out;
@@ -119,7 +109,7 @@ namespace structurizr {
                 { "shell", "rect" }, { "mobiledeviceportrait", "rect" },
                 { "mobiledevicelandscape", "rect" }, { "component", "rect" }
             };
-            auto it = kShapes.find(ascii_lower(name));
+            auto it = kShapes.find(ascii_lowered(name));
             return it == kShapes.end() ? nullptr : &it->second;
         }
 
@@ -151,7 +141,7 @@ namespace structurizr {
 
         bool dash_or_dot(std::string_view v)
         {
-            std::string l = ascii_lower(v);
+            std::string l = ascii_lowered(v);
             return l.find("dash") != std::string::npos || l.find("dot") != std::string::npos;
         }
 
@@ -166,13 +156,13 @@ namespace structurizr {
         {
             MappedStyle out;
             for (const auto& [k, v] : props.items) {
-                std::string key = ascii_lower(k);
+                std::string key = ascii_lowered(k);
                 if (key == "background") {
-                    out.style.set("fill", v);
+                    out.style.set("fill", written_color(v));
                 } else if (key == "color" || key == "colour") {
-                    out.style.set("fontColor", v);
+                    out.style.set("fontColor", written_color(v));
                 } else if (key == "stroke") {
-                    out.style.set("stroke", v);
+                    out.style.set("stroke", written_color(v));
                 } else if (key == "strokewidth") {
                     out.style.set("strokeWidth", v);
                 } else if (key == "border") {
@@ -210,10 +200,10 @@ namespace structurizr {
         {
             Style style;
             for (const auto& [k, v] : props.items) {
-                std::string key = ascii_lower(k);
+                std::string key = ascii_lowered(k);
                 if (key == "color" || key == "colour") {
-                    style.set("stroke", v);
-                    style.set("fontColor", v);
+                    style.set("stroke", written_color(v));
+                    style.set("fontColor", written_color(v));
                 } else if (key == "thickness") {
                     style.set("strokeWidth", v);
                 } else if (key == "style") {
@@ -221,7 +211,7 @@ namespace structurizr {
                 } else if (key == "dashed") {
                     style.set("dashed", v == "false" ? "0" : "1");
                 } else if (key == "routing") {
-                    if (ascii_lower(v).find("orthogonal") != std::string::npos) {
+                    if (ascii_lowered(v).find("orthogonal") != std::string::npos) {
                         style.set("edgeStyle", "orthogonalEdgeStyle");
                     }
                 } else if (key == "fontsize") {
@@ -358,7 +348,7 @@ namespace structurizr {
             }
             if (!shape && !Deployment::is_instance(e->type)) {
                 for (const auto& t : e->tags) {
-                    if (ascii_lower(t).find("database") != std::string::npos) {
+                    if (ascii_lowered(t).find("database") != std::string::npos) {
                         shape = "cylinder";
                         break;
                     }
@@ -554,7 +544,7 @@ namespace structurizr {
             if (auto m = kType.exec(e)) {
                 std::vector<std::string> types;
                 for (const auto& part : split(m->str(1), ',')) {
-                    std::string t = ascii_lower(js_trim(part));
+                    std::string t = ascii_lowered(js_trim(part));
                     std::string squeezed;
                     for (std::size_t i = 0; i < t.size();) {
                         std::size_t start = i;
@@ -565,7 +555,7 @@ namespace structurizr {
                     types.push_back(squeezed);
                 }
                 for (const auto& x : ws.elements) {
-                    if (includes(types, ascii_lower(type_name(x->type)))) {
+                    if (includes(types, ascii_lowered(type_name(x->type)))) {
                         out.push_back(x->key);
                     }
                 }
@@ -587,7 +577,8 @@ namespace structurizr {
                 }
                 return out;
             }
-            if (ascii_lower(e).rfind("relationship", 0) == 0 || e.find("->") != std::string::npos) {
+            if (ascii_lowered(e).rfind("relationship", 0) == 0
+                || e.find("->") != std::string::npos) {
                 const auto sep = kSplit.exec(e);
                 std::string first = sep ? e.substr(0, sep->index()) : e;
                 count(unknown_styles, "view expression " + first);

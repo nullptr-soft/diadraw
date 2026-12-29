@@ -12,7 +12,7 @@
     },
     {
       "name": "dev",
-      "displayName": "Debug with sanitizers, with this platform's app (AppKit on macOS, gtkmm on Linux)",
+      "displayName": "Debug with sanitizers: core, CLI and tests",
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
@@ -21,17 +21,12 @@
     },
     {
       "name": "core",
-      "displayName": "Debug with sanitizers: core, CLI and tests only, no native app",
-      "inherits": "dev",
-      "cacheVariables": {
-        "DIADRAW_BUILD_MACOS": "OFF",
-        "DIADRAW_BUILD_GTK": "OFF",
-        "DIADRAW_BUILD_WINUI": "OFF"
-      }
+      "displayName": "The same as dev, the name the docs and CI's unity jobs use",
+      "inherits": "dev"
     },
     {
       "name": "release",
-      "displayName": "Release, with this platform's app",
+      "displayName": "Release: core, CLI and tests",
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
@@ -40,13 +35,12 @@
     },
     {
       "name": "windows",
-      "displayName": "Windows: MSVC Release with the WinUI app",
+      "displayName": "Windows: MSVC RelWithDebInfo, core, CLI and tests",
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_C_COMPILER": "cl",
-        "CMAKE_CXX_COMPILER": "cl",
-        "DIADRAW_BUILD_WINUI": "ON"
+        "CMAKE_CXX_COMPILER": "cl"
       },
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     },
@@ -58,6 +52,18 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel"
       }
+    },
+    {
+      "name": "docs",
+      "displayName": "C++ API reference (needs Doxygen)",
+      "inherits": "base",
+      "cacheVariables": {
+        "DIADRAW_BUILD_DOCS": "ON",
+        "DIADRAW_BUILD_TESTS": "OFF",
+        "DIADRAW_BUILD_CLI": "OFF",
+        "DIADRAW_BUILD_BENCH": "OFF",
+        "DIADRAW_PNG_BACKEND": "none"
+      }
     }
   ],
   "buildPresets": [
@@ -65,11 +71,8 @@
     { "name": "core", "configurePreset": "core" },
     { "name": "release", "configurePreset": "release" },
     { "name": "windows", "configurePreset": "windows", "jobs": 2 },
-    { "name": "wasm", "configurePreset": "wasm" }
-  ],
-  "packagePresets": [
-    { "name": "release", "configurePreset": "release" },
-    { "name": "windows", "configurePreset": "windows" }
+    { "name": "wasm", "configurePreset": "wasm" },
+    { "name": "docs", "configurePreset": "docs", "targets": ["diadraw_docs"] }
   ],
   "testPresets": [
     {
@@ -78,35 +81,15 @@
       "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error" }
     },
-    {
-      "name": "headless",
-      "description": "Leave out the app's gesture tests (label gui), which open a window",
-      "hidden": true,
-      "filter": { "exclude": { "label": "gui" } }
-    },
-    {
-      "name": "gui-only",
-      "description": "Only the app's gesture tests (label gui), which open a window",
-      "hidden": true,
-      "filter": { "include": { "label": "gui" } }
-    },
     { "name": "dev", "inherits": "test-base", "configurePreset": "dev" },
-    { "name": "dev-headless", "inherits": ["test-base", "headless"], "configurePreset": "dev" },
-    { "name": "dev-gui", "inherits": ["test-base", "gui-only"], "configurePreset": "dev" },
     { "name": "core", "inherits": "test-base", "configurePreset": "core" },
-    { "name": "release", "inherits": ["test-base", "headless"], "configurePreset": "release" },
-    { "name": "windows", "inherits": "test-base", "configurePreset": "windows" },
-    {
-      "name": "windows-headless",
-      "inherits": ["test-base", "headless"],
-      "configurePreset": "windows"
-    },
-    { "name": "windows-gui", "inherits": ["test-base", "gui-only"], "configurePreset": "windows" }
+    { "name": "release", "inherits": "test-base", "configurePreset": "release" },
+    { "name": "windows", "inherits": "test-base", "configurePreset": "windows" }
   ],
   "workflowPresets": [
     {
       "name": "dev",
-      "displayName": "Configure, build and test (all tests, the app's gesture tests too)",
+      "displayName": "Configure, build and test the core and CLI with sanitizers",
       "steps": [
         { "type": "configure", "name": "dev" },
         { "type": "build", "name": "dev" },
@@ -114,17 +97,8 @@
       ]
     },
     {
-      "name": "dev-headless",
-      "displayName": "Configure, build and test without the gesture tests that open a window",
-      "steps": [
-        { "type": "configure", "name": "dev" },
-        { "type": "build", "name": "dev" },
-        { "type": "test", "name": "dev-headless" }
-      ]
-    },
-    {
       "name": "core",
-      "displayName": "Configure, build and test the core and CLI only (no GUI toolkit needed)",
+      "displayName": "Configure, build and test the core and CLI, as dev does",
       "steps": [
         { "type": "configure", "name": "core" },
         { "type": "build", "name": "core" },
@@ -133,37 +107,31 @@
     },
     {
       "name": "release",
-      "displayName": "Configure, build, test (without gesture tests) and package the native app",
+      "displayName": "Configure, build and test the core and CLI in Release",
       "steps": [
         { "type": "configure", "name": "release" },
         { "type": "build", "name": "release" },
-        { "type": "test", "name": "release" },
-        { "type": "package", "name": "release" }
+        { "type": "test", "name": "release" }
       ]
     },
     {
       "name": "windows",
-      "displayName": "Windows: configure, build, test and package the WinUI app",
+      "displayName": "Windows: configure, build and test the core and CLI",
       "steps": [
         { "type": "configure", "name": "windows" },
         { "type": "build", "name": "windows" },
-        { "type": "test", "name": "windows" },
-        { "type": "package", "name": "windows" }
-      ]
-    },
-    {
-      "name": "windows-headless",
-      "displayName": "Windows: configure, build and test without the gesture tests that open a window",
-      "steps": [
-        { "type": "configure", "name": "windows" },
-        { "type": "build", "name": "windows" },
-        { "type": "test", "name": "windows-headless" }
+        { "type": "test", "name": "windows" }
       ]
     },
     {
       "name": "wasm",
       "displayName": "WebAssembly: configure and build (its tests run with npm test)",
       "steps": [{ "type": "configure", "name": "wasm" }, { "type": "build", "name": "wasm" }]
+    },
+    {
+      "name": "docs",
+      "displayName": "Write the C++ API reference with Doxygen",
+      "steps": [{ "type": "configure", "name": "docs" }, { "type": "build", "name": "docs" }]
     }
   ]
 }

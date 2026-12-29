@@ -143,7 +143,8 @@ TEST(DrawioBpmn, ReadsLinesBetweenPoolsAndArtifacts)
     EXPECT_EQ(cell(r.model, "n")->kind, "bpmn:annotation");
     EXPECT_EQ(line(r.model, "m")->kind, std::optional<std::string>("bpmn:messageflow"));
     // An association drawn with its arrow at its start runs the other way.
-    const Relationship* a = line(r.model, "a");
+    const Model drawn = test::as_drawn(r.model);
+    const Relationship* a = line(drawn, "a");
     EXPECT_EQ(a->kind, std::optional<std::string>("bpmn:association"));
     EXPECT_EQ(fact_of(a->facts, "towards"), (std::vector<std::string> { "target" }));
     EXPECT_EQ(a->source.element, cell(r.model, "t")->id);
@@ -174,27 +175,28 @@ TEST(DrawioBpmn, DrawsGatewaysAndFlowsFromTheirKindsAndFacts)
             "t")
         + edge("d", "", std::string(kBpmnFlow) + "startArrow=dash;startFill=0;", "plain", "t"));
     ImportResult r = import_drawio(xml);
+    const Model drawn = test::as_drawn(r.model);
     // draw.io's plain diamond and a diamond BPMN does not define are an exclusive gateway with its
     // marker hidden, as BPMN's own importer writes one.
     for (const char* id : { "plain", "odd" }) {
-        const Element* g = cell(r.model, id);
+        const Element* g = cell(drawn, id);
         ASSERT_NE(g, nullptr);
         EXPECT_EQ(g->kind, "bpmn:exclusive");
         ASSERT_TRUE(g->style) << id;
         EXPECT_EQ(*g->style->find("gatewayMarker"), "0");
     }
-    EXPECT_FALSE(cell(r.model, "x")->style && cell(r.model, "x")->style->find("gatewayMarker"));
+    EXPECT_FALSE(cell(drawn, "x")->style && cell(drawn, "x")->style->find("gatewayMarker"));
     // A sequence flow's diamond and slash are its facts' to draw: not in its own style.
     for (const char* id : { "c", "d" }) {
-        const Relationship* flow = line(r.model, id);
+        const Relationship* flow = line(drawn, id);
         ASSERT_NE(flow, nullptr);
         EXPECT_FALSE(flow->style && flow->style->find("startArrow")) << id;
     }
 
     const std::string svg = dd::test::render_with_libraries(r.model, "Main");
-    const std::string marked = dd::test::item_svg(svg, "dd-node", cell(r.model, "x")->id);
-    const std::string plain = dd::test::item_svg(svg, "dd-node", cell(r.model, "plain")->id);
-    const std::string odd = dd::test::item_svg(svg, "dd-node", cell(r.model, "odd")->id);
+    const std::string marked = dd::test::item_svg(svg, "dd-node", cell(drawn, "x")->id);
+    const std::string plain = dd::test::item_svg(svg, "dd-node", cell(drawn, "plain")->id);
+    const std::string odd = dd::test::item_svg(svg, "dd-node", cell(drawn, "odd")->id);
     ASSERT_FALSE(marked.empty());
     // The X is the only path a gateway draws inside its diamond.
     auto paths = [](const std::string& node) {
@@ -333,8 +335,8 @@ TEST(DrawioBpmn, AttachesBoundaryEventsToTheirActivity)
     for (const auto& h : r.model.views.begin()->hints) {
         if (const auto* pin = std::get_if<PinAtHint>(&h); pin && pin->element == on_pay->id) {
             pinned = true;
-            EXPECT_EQ(pin->x, 180);
-            EXPECT_EQ(pin->y, 165);
+            EXPECT_EQ(pin->x, 80);
+            EXPECT_EQ(pin->y, 65);
         }
     }
     EXPECT_TRUE(pinned);
@@ -513,14 +515,15 @@ TEST(DrawioBpmn, KeepsAConditionsSpotAndExportsItAsTheLinesText)
             200, 200, 120)
         + cond);
     ImportResult r = import_drawio(xml);
-    const Relationship* ok = line(r.model, "ok");
+    const Model as_seen = test::as_drawn(r.model);
+    const Relationship* ok = line(as_seen, "ok");
     ASSERT_TRUE(ok && ok->style);
     EXPECT_EQ(ok->label, std::optional<std::string>("big"));
     EXPECT_EQ(ok->style->find("labelAt") ? *ok->style->find("labelAt") : "", "-0.5,10");
     EXPECT_EQ(ok->style->find("labelOffset") ? *ok->style->find("labelOffset") : "", "4,6");
-    const Element* sub = cell(r.model, "e");
+    const Element* sub = cell(as_seen, "e");
     const Element* start = nullptr;
-    for (const auto& el : r.model.elements) {
+    for (const auto& el : as_seen.elements) {
         if (el.parent == sub->id) {
             start = &el;
         }
@@ -551,21 +554,22 @@ TEST(DrawioBpmn, KeepsAConditionsSpotAndExportsItAsTheLinesText)
     // A line drawn to the start event gives it a shape of its own, so the line has an end.
     Model with_line = r.model;
     with_line.relationships.set("to_start",
-        make_relationship("to_start", Endpoint { cell(r.model, "t")->id, std::nullopt },
+        make_relationship("to_start", Endpoint { cell(as_seen, "t")->id, std::nullopt },
             Endpoint { start->id, std::nullopt }));
     const std::string drawn = drawio_of(with_line);
     EXPECT_NE(drawn.find("id=\"" + start->id + "\""), std::string::npos);
     // Read back, the sub-process holds that one start event, not another made for its marker.
     ImportResult again = import_drawio(drawn);
+    const Model again_drawn = test::as_drawn(again.model);
     const Element* sub_again = nullptr;
-    for (const auto& el : again.model.elements) {
+    for (const auto& el : again_drawn.elements) {
         if (el.kind == "bpmn:eventsubprocess") {
             sub_again = &el;
         }
     }
     ASSERT_NE(sub_again, nullptr);
     int starts = 0;
-    for (const auto& el : again.model.elements) {
+    for (const auto& el : again_drawn.elements) {
         if (el.parent == sub_again->id && el.kind == "bpmn:start") {
             ++starts;
         }

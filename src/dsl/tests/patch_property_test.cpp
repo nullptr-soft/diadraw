@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <random>
 #include <regex>
 #include <sstream>
@@ -96,6 +97,9 @@ namespace {
         switch (static_cast<int>(pick() * 14)) {
         case 0: {
             const Element* parent = pick() < 0.5 ? pick.choose(elements) : nullptr;
+            if (parent && parent->kind == "bpmn:lane") {
+                parent = nullptr; // a lane owns lanes only
+            }
             static const std::vector<std::string> kinds { "process", "container", "decision",
                 "database" };
             std::string local = "fresh" + tag;
@@ -204,9 +208,6 @@ namespace {
                 }
             }
             if (pick() < 0.3) {
-                u.shape = pick() < 0.3 ? std::nullopt : std::optional<std::string>("cylinder");
-            }
-            if (pick() < 0.3) {
                 u.description = pick() < 0.3 ? std::nullopt : std::optional("About " + tag);
             }
             if (pick() < 0.4) {
@@ -216,10 +217,6 @@ namespace {
                 if (pick() < 0.6) {
                     u.tags.push_back("t" + tag);
                 }
-            }
-            if (pick() < 0.3) {
-                u.style = pick() < 0.3 ? std::nullopt
-                                       : std::optional(Style { { "fill", "#" + tag + "0f0f0" } });
             }
             if (pick() < 0.4) {
                 Properties props;
@@ -232,11 +229,6 @@ namespace {
                     props.set("key" + tag, "value " + tag);
                 }
                 u.properties = std::move(props);
-            }
-            // Only a draw.io import keeps its look on the declaration; anything else writes a style
-            // rule.
-            if ((u.shape || u.style) && !keeps_inline_look(u.properties)) {
-                u.properties.set(std::string(kDrawioIdProperty), "d" + tag);
             }
             return op::UpdateElement { std::move(u) };
         }
@@ -273,15 +265,8 @@ namespace {
                     u.tags.push_back("t" + tag);
                 }
             }
-            if (pick() < 0.2) {
-                u.style = pick() < 0.3 ? std::nullopt
-                                       : std::optional(Style { { "stroke", "#" + tag + "0f0f0" } });
-            }
             if (pick() < 0.3) {
                 u.properties.set("key" + tag, "value " + tag);
-            }
-            if (u.style && !keeps_inline_look(u.properties)) {
-                u.properties.set(std::string(kDrawioIdProperty), "d" + tag);
             }
             std::optional<std::string> name
                 = dsl::is_identifier(r->id) ? std::optional(r->id) : std::nullopt;
@@ -413,6 +398,123 @@ TEST(UpdateSourceProperty, RandomEditsParseBackToTheExpectedModel)
     EXPECT_GT(relationship_edits, 50);
     EXPECT_GT(scenario_edits, 50);
     EXPECT_GT(static_cast<double>(minimal) / total, 0.9);
+}
+
+TEST(UpdateSourceProperty, RandomViewListsPatchInPlace)
+{
+    const auto files = corpus();
+    ASSERT_FALSE(files.empty());
+    Picker pick(7);
+    int total = 0;
+    for (int run = 0; run < 150; ++run) {
+        std::string source = *pick.choose(files);
+        for (int step = 0; step < 4; ++step) {
+            const auto parsed = dsl::parse(source);
+            std::vector<const View*> views;
+            for (const auto& v : parsed.model.views) {
+                views.push_back(&v);
+            }
+            std::vector<const Element*> elements;
+            for (const auto& e : parsed.model.elements) {
+                elements.push_back(&e);
+            }
+            const View* v = views.empty() ? nullptr : *pick.choose(views);
+            if (!v || elements.empty()) {
+                break;
+            }
+            // Names come and go in both lists, and a tag now and then.
+            op::SetSelectors lists { v->id, v->include, v->exclude };
+            for (auto* list : { &lists.include, &lists.exclude }) {
+                if (!list->empty() && pick() < 0.4) {
+                    list->erase(list->begin()
+                        + static_cast<std::ptrdiff_t>(pick() * static_cast<double>(list->size())));
+                }
+                if (pick() < 0.5) {
+                    list->insert(
+                        pick() < 0.5 ? list->begin() : list->end(), (*pick.choose(elements))->id);
+                }
+                if (pick() < 0.2) {
+                    list->push_back("tag:t" + std::to_string(step));
+                }
+            }
+            const auto result = dsl::update_source(source, lists, &parsed);
+            ASSERT_TRUE(result) << result.error().message;
+            const std::string at = "run " + std::to_string(run) + ": " + to_json(lists).dump();
+            EXPECT_TRUE(result->minimal) << at;
+            const View& after = *result->result.model.views.find(v->id);
+            if (!lists.include.empty()) {
+                EXPECT_EQ(after.include, lists.include) << at;
+            }
+            EXPECT_EQ(after.exclude, lists.exclude) << at;
+            EXPECT_EQ(dsl::apply_edits(source, result->edits), result->source) << at;
+            // Taking the lists back changes nothing else.
+            const auto undone = dsl::update_source(
+                result->source, op::SetSelectors { v->id, v->include, v->exclude });
+            ASSERT_TRUE(undone) << at;
+            EXPECT_EQ(dsl::print(undone->result.model), dsl::print(parsed.model)) << at;
+            ++total;
+            source = result->source;
+        }
+    }
+    EXPECT_GT(total, 300);
+}
+
+TEST(UpdateSourceProperty, RandomViewSubjectsPatchInPlace)
+{
+    const auto files = corpus();
+    ASSERT_FALSE(files.empty());
+    // Few files have scenarios, so they are picked from more often.
+    std::vector<std::string> with_scenarios;
+    std::ranges::copy_if(files, std::back_inserter(with_scenarios),
+        [](const std::string& text) { return !dsl::parse(text).model.scenarios.empty(); });
+    ASSERT_FALSE(with_scenarios.empty());
+    Picker pick(11);
+    int total = 0;
+    int scenarios = 0;
+    for (int run = 0; run < 120; ++run) {
+        std::string source = *pick.choose(pick() < 0.3 ? with_scenarios : files);
+        for (int step = 0; step < 4; ++step) {
+            const auto parsed = dsl::parse(source);
+            std::vector<const View*> views;
+            for (const auto& v : parsed.model.views) {
+                views.push_back(&v);
+            }
+            std::vector<const Element*> elements;
+            for (const auto& e : parsed.model.elements) {
+                elements.push_back(&e);
+            }
+            std::vector<const Scenario*> steps;
+            for (const auto& s : parsed.model.scenarios) {
+                steps.push_back(&s);
+            }
+            const View* v = views.empty() ? nullptr : *pick.choose(views);
+            if (!v || elements.empty()) {
+                break;
+            }
+            op::SetViewOf of { v->id, std::nullopt, std::nullopt };
+            if (!steps.empty() && pick() < 0.4) {
+                of.scenario = (*pick.choose(steps))->id;
+                ++scenarios;
+            } else if (pick() < 0.8) {
+                of.scope = (*pick.choose(elements))->id;
+            }
+            const auto result = dsl::update_source(source, of, &parsed);
+            ASSERT_TRUE(result) << result.error().message;
+            const std::string at = "run " + std::to_string(run) + ": " + to_json(of).dump();
+            EXPECT_TRUE(result->minimal) << at << "\n" << source;
+            const View& after = *result->result.model.views.find(v->id);
+            EXPECT_EQ(after.scope, of.scope) << at;
+            EXPECT_EQ(after.scenario, of.scenario) << at;
+            EXPECT_EQ(after.hints, v->hints) << at;
+            EXPECT_EQ(after.decorations, v->decorations) << at;
+            EXPECT_EQ(after.exclude, v->exclude) << at;
+            EXPECT_EQ(dsl::apply_edits(source, result->edits), result->source) << at;
+            ++total;
+            source = result->source;
+        }
+    }
+    EXPECT_GT(total, 250);
+    EXPECT_GT(scenarios, 30);
 }
 
 } // namespace patch_property_test

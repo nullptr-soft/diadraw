@@ -15,7 +15,7 @@ ok   text-key enter
 completions: none
 ok   completions
 ok   keys \n\s\sbot =\s
-completions: person* system container component database queue process decision +5
+completions: person* system container component database queue process decision +4
 ok   completions
 ok   keys conta
 completions: container*
@@ -31,12 +31,12 @@ ok   keys \n
 ok   caret 1 1
 ok   keys \n
 ok   caret 1 1
-ok   keys use "flow
+ok   keys import "flow
 completions: flowchart*
 ok   completions
 ok   text-key enter
 --- text
-use "flowchart@^1" as fc
+import "flowchart" as fc
 model {
   user = person "Customer"
   shop = system "Shop" {

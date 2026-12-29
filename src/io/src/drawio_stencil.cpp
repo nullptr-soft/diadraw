@@ -6,6 +6,7 @@
 #include <optional>
 #include <stdexcept>
 
+#include "diadraw/base/color.hpp"
 #include "diadraw/base/js_regex.hpp"
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
@@ -122,7 +123,7 @@ namespace {
         std::vector<State> states;
         std::string d, out;
         auto colour = [](const std::string* c, std::string_view fallback) {
-            if (!c || c->empty() || *c == "default") {
+            if (!c || c->empty() || *c == "default" || !is_plain_paint(*c)) {
                 return std::string(fallback);
             }
             return *c == "none" ? std::string("none") : *c;
@@ -376,7 +377,9 @@ namespace {
                 throw std::runtime_error("truncated");
             }
             streams[i] = std::string_view(data).substr(o, len); // subarray clamps, as in JavaScript
-            o += len;
+            // Past the end when the stream runs past it, without a sum that a 32-bit std::size_t
+            // could wrap around.
+            o = len <= data.size() - o ? o + len : data.size() + 1;
         }
         std::string_view ops = streams[0];
         std::vector<std::string> strs;
@@ -479,6 +482,9 @@ namespace {
             }
             // An even op opens the element: what follows are its children until a 255.
             if (!(op & 1)) {
+                if (parents.size() > kMaxXmlDepth) {
+                    throw std::runtime_error("nested too deep");
+                }
                 parents.push_back(raw);
             }
         }

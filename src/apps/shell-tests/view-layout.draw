@@ -1,0 +1,13 @@
+model {
+  user = person "User"
+  build = system "Build" {
+    compile = process "Compile"
+    test = process "Test"
+    compile -> test
+  }
+  user -> build.compile
+}
+
+view main {
+  include *   // everything
+}

@@ -3,7 +3,7 @@ ok   add c4:browserapp
 ok   add c4:instance
 FAIL add c4:nosuchkind
 --- text
-use "c4@^1"
+import "c4"
 
 // a comment that must survive
 model {

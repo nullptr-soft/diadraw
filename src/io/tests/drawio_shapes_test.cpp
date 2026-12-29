@@ -53,13 +53,14 @@ namespace {
 TEST(Drawio, ImportsUmlShapesWithTheirDrawioLooks)
 {
     ImportResult r = import_drawio(kUmlShapes);
+    const Model drawn = test::as_drawn(r.model);
     EXPECT_TRUE(r.report.dropped.empty());
     ASSERT_TRUE(r.report.unknown_styles);
     for (const auto& [key, count] : *r.report.unknown_styles) {
         ADD_FAILURE() << "unknown style key " << key;
     }
     auto style = [&](const std::string& id, const std::string& key) -> std::string {
-        const Element* e = r.model.elements.find(id);
+        const Element* e = drawn.elements.find(id);
         if (!e || !e->style) {
             return "<none>";
         }
@@ -68,12 +69,12 @@ TEST(Drawio, ImportsUmlShapesWithTheirDrawioLooks)
     };
     // The HTML label: entities decoded, the line break kept, the bold second line noted, and the
     // label centred although the box holds the icon.
-    const Element& comp = *r.model.elements.find("Annotation");
+    const Element& comp = *drawn.elements.find("Annotation");
     EXPECT_EQ(comp.name, "«Annotation»\nComponent");
     EXPECT_EQ(style("Annotation", "lineFontStyles"), "0,1");
     EXPECT_EQ(style("Annotation", "verticalAlign"), "middle");
     // The icon is a module, at its spot on the box's top right corner.
-    const Element& icon = *r.model.elements.find("Annotation.module");
+    const Element& icon = *drawn.elements.find("Annotation.module");
     EXPECT_EQ(icon.shape, std::optional<std::string>("module"));
     EXPECT_EQ(style("Annotation.module", "jettyWidth"), "8");
     // It is an adornment: anchored on the box's top right corner, with a size but no pin of its
@@ -93,24 +94,32 @@ TEST(Drawio, ImportsUmlShapesWithTheirDrawioLooks)
     EXPECT_EQ(style("Block", "size"), "10");
     EXPECT_EQ(style("Block", "spacingTop"), "8");
     EXPECT_EQ(style("package", "tabPosition"), "left");
-    EXPECT_EQ(style("Comment1_body", "size"), "25");
-    EXPECT_EQ(style("Comment1_body", "boundedLbl"), "1");
+    // The note is the view's note, in its colours where draw.io drew it.
+    EXPECT_FALSE(drawn.elements.find("Comment1_body"));
+    ASSERT_EQ(main_view.decorations.size(), 1u);
+    const Decoration& comment = main_view.decorations.front();
+    EXPECT_EQ(comment.kind, DecorationKind::Note);
+    EXPECT_EQ(comment.text, std::optional<std::string>("Comment1 body"));
+    EXPECT_EQ(comment.at, (std::optional<Point>(Point { 20, 220 })));
+    ASSERT_TRUE(comment.style);
+    EXPECT_EQ(*comment.style->find("fill"), "#d5e8d4");
+    EXPECT_EQ(*comment.style->find("stroke"), "#82b366");
 
     auto view = dd::test::ok(resolve_view(r.model, "Main"));
     auto geometry = dd::test::ok(layout(view, create_measure()));
     const Box* at = geometry.nodes.find("Annotation.module");
     ASSERT_NE(at, nullptr);
-    EXPECT_EQ(at->x, 433);
-    EXPECT_EQ(at->y, 77);
+    EXPECT_EQ(at->x, 383);
+    EXPECT_EQ(at->y, 7);
 
     const std::string svg = render_svg(view, geometry);
     auto node = [&](const std::string& id) { return dd::test::item_svg(svg, "dd-node", id); };
     // The cube turned south: its depth at the top right, 10 deep; the label below the depth.
     const std::string block = node("Block");
-    EXPECT_NE(block.find("<path d=\"M230,70 L60,70 L50,80 L50,190 L220,190 L230,180 Z\""),
-        std::string::npos)
+    EXPECT_NE(
+        block.find("<path d=\"M180,0 L10,0 L0,10 L0,120 L170,120 L180,110 Z\""), std::string::npos)
         << block;
-    EXPECT_GT(text_y(block, "Block"), 80);
+    EXPECT_GT(text_y(block, "Block"), 10);
     // The component: the first line plain, the second bold, both in the middle of the box.
     const std::string component = node("Annotation");
     ASSERT_TRUE(dd::test::contains(component, ">«Annotation»</text>")) << component;
@@ -120,15 +129,15 @@ TEST(Drawio, ImportsUmlShapesWithTheirDrawioLooks)
     EXPECT_TRUE(
         dd::test::contains(component, "font-weight=\"600\" fill=\"#000000\">Component</text>"))
         << component;
-    EXPECT_GT(text_y(component, "Component"), 115);
-    EXPECT_LT(text_y(component, "«Annotation»"), 115);
+    EXPECT_GT(text_y(component, "Component"), 45);
+    EXPECT_LT(text_y(component, "«Annotation»"), 45);
     // Modules: two jetties out of the left edge, the body half a jetty in.
     EXPECT_TRUE(dd::test::contains(node("Module"),
-        "<path d=\"M290,190 L380,190 L380,240 L290,240 L290,230 L280,230 "
-        "L280,220 L290,220 L290,210 L280,210 L280,200 L290,200 Z\""))
+        "<path d=\"M240,120 L330,120 L330,170 L240,170 L240,160 L230,160 "
+        "L230,150 L240,150 L240,140 L230,140 L230,130 L240,130 Z\""))
         << node("Module");
     EXPECT_TRUE(
-        dd::test::contains(node("Annotation.module"), "<path d=\"M437,77 L453,77 L453,97 L437,97"))
+        dd::test::contains(node("Annotation.module"), "<path d=\"M387,7 L403,7 L403,27 L387,27"))
         << node("Annotation.module");
     // Exported, it is draw.io's relative geometry again, and comes back as the same adornment.
     const std::string drawio
@@ -138,19 +147,15 @@ TEST(Drawio, ImportsUmlShapesWithTheirDrawioLooks)
         "as=\"geometry\"><mxPoint x=\"-27\" y=\"7\" as=\"offset\"/></mxGeometry>"))
         << drawio;
     ImportResult again = import_drawio(drawio);
-    const Element* icon_again = again.model.elements.find("Annotation.module");
+    const Model again_drawn = test::as_drawn(again.model);
+    const Element* icon_again = again_drawn.elements.find("Annotation.module");
     ASSERT_NE(icon_again, nullptr);
     ASSERT_TRUE(icon_again->style && icon_again->style->find("anchorOffset"));
     EXPECT_EQ(*icon_again->style->find("anchorOffset"), "-27,7");
     // The package: a square tab on the left.
-    EXPECT_TRUE(dd::test::contains(
-        node("package"), "<path d=\"M540,84 H540 V70 H580 V84 H670 V150 H540 Z\""))
+    EXPECT_TRUE(
+        dd::test::contains(node("package"), "<path d=\"M490,14 H490 V0 H530 V14 H620 V80 H490 Z\""))
         << node("package");
-    // The note: its corner folded 25 down, the fold drawn, the label under it.
-    const std::string note = node("Comment1_body");
-    EXPECT_TRUE(dd::test::contains(note, "<path d=\"M70,290 H225 L250,315 V380 H70 Z\"")) << note;
-    EXPECT_TRUE(dd::test::contains(note, "<path d=\"M225,290 V315 H250\"")) << note;
-    EXPECT_GT(text_y(note, "Comment1 body"), 315);
 }
 
 TEST(Drawio, FillsInDrawiosDefaultsForCubesNotesAndFolders)
@@ -162,14 +167,15 @@ TEST(Drawio, FillsInDrawiosDefaultsForCubesNotesAndFolders)
     <mxCell id="f" value="folder" vertex="1" parent="1" style="shape=folder;"><mxGeometry x="400" y="0" width="100" height="80" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
+    const Model drawn = test::as_drawn(r.model);
     auto style = [&](const std::string& id, const std::string& key) -> std::string {
-        const Element* e = r.model.elements.find(id);
+        const Element* e = drawn.elements.find(id);
         const std::string* v = e && e->style ? e->style->find(key) : nullptr;
         return v ? *v : "<none>";
     };
     EXPECT_EQ(style("cube", "direction"), "east");
     EXPECT_EQ(style("cube", "size"), "20");
-    EXPECT_EQ(style("note1", "size"), "30"); // a kind's name is not an id
+    EXPECT_FALSE(drawn.elements.find("note1")); // the page's note is its view's
     EXPECT_EQ(style("folder", "tabWidth"), "60");
     EXPECT_EQ(style("folder", "tabHeight"), "20");
     EXPECT_EQ(style("folder", "tabPosition"), "right");
@@ -189,11 +195,12 @@ TEST(Drawio, DrawsShapeKeysThatMakeNoSenseTheDefaultWay)
 {
     // Negative sizes and an unknown direction leave DiaDraw's own shapes; a name edited to another
     // number of lines takes the element's font style.
-    auto r = dsl::parse(R"(model {
-  c = process "C" shape cube style "size=-5;direction=up" prop "drawio.id" "d1"
-  f = process "F" shape folder style "tabWidth=-1;tabHeight=NaN" prop "drawio.id" "d2"
-  m = process "M" shape module style "jettyWidth=-3;jettyHeight=abc" prop "drawio.id" "d3"
-  n = process "one\ntwo\nthree" style "lineFontStyles=0,1" prop "drawio.id" "d4"
+    auto r = dsl::parse(R"(theme drawio
+model {
+  c = process "C" prop "drawio.id" "d1"
+  f = process "F" prop "drawio.id" "d2"
+  m = process "M" prop "drawio.id" "d3"
+  n = process "one\ntwo\nthree" tag "plain" prop "drawio.id" "d4"
 }
 view v {
   include *
@@ -203,6 +210,11 @@ view v {
   pin m at 400, 0 size 100, 60
   pin n at 0, 200 size 100, 80
 }
+style c { shape cube size -5 direction up }
+style f { shape folder tabWidth -1 tabHeight NaN }
+style m { shape module jettyWidth -3 jettyHeight abc }
+style tag "plain" { rounded false }
+style n { lineFontStyles 0, 1 }
 )");
     // The words where sizes go are reported, and drawn the default way all the same.
     ASSERT_EQ(r.diagnostics.size(), 2u);
@@ -225,9 +237,10 @@ view v {
 
 TEST(Drawio, ExportsModulesAndShapeKeysWrittenInTheDsl)
 {
-    auto r = dsl::parse(R"(model {
-  m = process "M" shape module style "jettyWidth=8;jettyHeight=4" prop "drawio.id" "d1"
-  c = process "C" shape cube style "direction=north;size=12;boundedLbl=1" prop "drawio.id" "d2"
+    auto r = dsl::parse(R"(theme drawio
+model {
+  m = process "M" prop "drawio.id" "d1"
+  c = process "C" prop "drawio.id" "d2"
 }
 view v {
   include *
@@ -235,6 +248,8 @@ view v {
   pin m at 0, 0 size 100, 50
   pin c at 200, 0 size 100, 50
 }
+style m { shape module jettyWidth 8 jettyHeight 4 }
+style c { shape cube direction north size 12 boundedLbl true }
 )");
     ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
     auto view = dd::test::ok(resolve_view(r.model, "v"));
@@ -251,7 +266,8 @@ view v {
         << drawio;
     EXPECT_TRUE(dd::test::contains(drawio, "direction=north")) << drawio;
     ImportResult again = import_drawio(drawio);
-    const Element* m = again.model.elements.find("M");
+    const Model back = test::as_drawn(again.model);
+    const Element* m = back.elements.find("M");
     ASSERT_NE(m, nullptr);
     EXPECT_EQ(m->shape, std::optional<std::string>("module"));
 }
@@ -267,8 +283,8 @@ model {
 view v {
   include *
   layout fixed
-  pin a at 500, 80 size 240, 120
-  pin b at 80, 320 size 240, 160
+  pin a at 420, 0 size 240, 120
+  pin b at 0, 240 size 240, 160
 }
 )");
     ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
@@ -279,8 +295,8 @@ view v {
     // draw.io has no such style and draws the line through its waypoints: the stubs' tips.
     EXPECT_TRUE(dd::test::contains(drawio, "edgeStyle=perpendicular;")) << drawio;
     EXPECT_TRUE(dd::test::contains(drawio,
-        "<Array as=\"points\"><mxPoint x=\"620\" y=\"216\"/><mxPoint x=\"336\" "
-        "y=\"400\"/></Array>"))
+        "<Array as=\"points\"><mxPoint x=\"540\" y=\"136\"/><mxPoint x=\"256\" "
+        "y=\"320\"/></Array>"))
         << drawio;
     // Imported again, the tips are not bend points: the layout adds them, and the line is the same.
     ImportResult again = import_drawio(drawio);
@@ -436,7 +452,8 @@ view v {
     const std::string drawio
         = export_drawio(r.model, { DrawioPage { "v", geometry.nodes, geometry.edges } });
     ImportResult again = import_drawio(drawio);
-    const Element* bus = again.model.elements.find("Events");
+    const Model back = test::as_drawn(again.model);
+    const Element* bus = back.elements.find("Events");
     ASSERT_NE(bus, nullptr) << drawio;
     EXPECT_EQ(bus->kind, "queue");
     EXPECT_EQ(bus->shape, std::optional<std::string>("queue"));
@@ -469,20 +486,21 @@ TEST(Drawio, ImportsTheDashPatternOfShapesAndDashedEdges)
       <mxGeometry relative="1" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
-    const Element& a = *r.model.elements.find("A");
+    const Model drawn = test::as_drawn(r.model);
+    const Element& a = *drawn.elements.find("A");
     ASSERT_TRUE(a.style);
     ASSERT_NE(a.style->find("dashed"), nullptr);
     EXPECT_EQ(*a.style->find("dashed"), "1");
     ASSERT_NE(a.style->find("dashPattern"), nullptr);
     EXPECT_EQ(*a.style->find("dashPattern"), "1 3");
     ASSERT_EQ(r.model.relationships.size(), 2u);
-    const Relationship* dashed = dd::test::drawio_pages::edge(r.model, "e");
+    const Relationship* dashed = dd::test::drawio_pages::edge(drawn, "e");
     ASSERT_TRUE(dashed && dashed->style && dashed->style->find("dashed"));
     EXPECT_EQ(*dashed->style->find("dashed"), "1");
     ASSERT_NE(dashed->style->find("dashPattern"), nullptr);
     EXPECT_EQ(*dashed->style->find("dashPattern"), "1 3");
     // draw.io draws no pattern on a solid line, so none comes over.
-    const Relationship* solid = dd::test::drawio_pages::edge(r.model, "s");
+    const Relationship* solid = dd::test::drawio_pages::edge(drawn, "s");
     ASSERT_TRUE(solid);
     EXPECT_TRUE(!solid->style || !solid->style->find("dashPattern"));
     // The pattern is drawn, and goes back to draw.io with the line.
@@ -511,8 +529,9 @@ TEST(Drawio, ImportsADoubleLineWithoutArrowheads)
       <mxGeometry relative="1" as="geometry"><mxPoint x="210" y="40" as="sourcePoint"/></mxGeometry></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
+    const Model drawn = test::as_drawn(r.model);
     for (const char* id : { "e", "d" }) {
-        const Relationship* line = dd::test::drawio_pages::edge(r.model, id);
+        const Relationship* line = dd::test::drawio_pages::edge(drawn, id);
         ASSERT_TRUE(line && line->style) << id;
         ASSERT_NE(line->style->find("double"), nullptr) << id;
         EXPECT_EQ(*line->style->find("double"), "1") << id;
@@ -563,8 +582,9 @@ TEST(Drawio, ReadsNoEndsOrKindFromADoubleLinesArrowheads)
         + vertex("b", "B", "rounded=0;", 200, 20, 80, 40)
         + line("d", "a", "b", "shape=link;html=1;startArrow=diamondThin;startFill=1;")
         + line("x", "a", "b", "shape=link;html=1;endArrow=cross;")));
+    const Model uml_drawn = test::as_drawn(uml.model);
     for (const char* id : { "d", "x" }) {
-        const Relationship* r = edge(uml.model, id);
+        const Relationship* r = edge(uml_drawn, id);
         ASSERT_TRUE(r && r->style) << id;
         EXPECT_FALSE(r->kind) << id;
         EXPECT_EQ(r->source_end.aggregation, Aggregation::None) << id;
@@ -579,7 +599,8 @@ TEST(Drawio, ReadsNoEndsOrKindFromADoubleLinesArrowheads)
         + line("m", "a", "b", "shape=link;html=1;")
         + R"(<mxCell id="m1" value="1" vertex="1" connectable="0" parent="m" style="edgeLabel;html=1;"><mxGeometry x="-1" relative="1" as="geometry"/></mxCell>)"
           R"(<mxCell id="m2" value="*" vertex="1" connectable="0" parent="m" style="edgeLabel;html=1;"><mxGeometry x="1" relative="1" as="geometry"/></mxCell>)"));
-    const Relationship* assoc = edge(ends.model, "m");
+    const Model ends_drawn = test::as_drawn(ends.model);
+    const Relationship* assoc = edge(ends_drawn, "m");
     ASSERT_TRUE(assoc && assoc->style);
     EXPECT_EQ(assoc->kind, std::optional<std::string>("uml:associates"));
     EXPECT_EQ(assoc->source_end.multiplicity, std::optional<std::string>("1"));
@@ -594,12 +615,13 @@ TEST(Drawio, ReadsNoEndsOrKindFromADoubleLinesArrowheads)
         + vertex("n", "Note", stencil + "annotation_1;", 200, 120, 80, 40)
         + line("c", "p", "t", "shape=link;html=1;endArrow=doubleBlock;")
         + line("a", "p", "n", "shape=link;html=1;dashed=1;endArrow=none;")));
-    const Relationship* carry = edge(flow.model, "c");
+    const Model flow_drawn = test::as_drawn(flow.model);
+    const Relationship* carry = edge(flow_drawn, "c");
     ASSERT_TRUE(carry);
     EXPECT_FALSE(carry->kind);
     ASSERT_TRUE(carry->style && carry->style->find("endArrow"));
     EXPECT_EQ(*carry->style->find("endArrow"), "none");
-    const Relationship* note = edge(flow.model, "a");
+    const Relationship* note = edge(flow_drawn, "a");
     ASSERT_TRUE(note && note->style);
     EXPECT_EQ(note->kind, std::optional<std::string>("fc:annotates"));
     EXPECT_EQ(note->style->find("startArrow"), nullptr);
@@ -618,7 +640,8 @@ TEST(Drawio, ImportsAUmlFrameWithItsNameInATab)
       <mxGeometry height="100" width="300" x="80" y="400" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
-    const Element& f = *r.model.elements.find("frame");
+    const Model drawn = test::as_drawn(r.model);
+    const Element& f = *drawn.elements.find("frame");
     EXPECT_EQ(f.shape, std::optional<std::string>("frame"));
     ASSERT_TRUE(f.style && f.style->find("fill"));
     EXPECT_EQ(*f.style->find("fill"), "#ffcc99");
@@ -630,21 +653,21 @@ TEST(Drawio, ImportsAUmlFrameWithItsNameInATab)
     const std::string frame = node("frame");
     // An unfilled outline that takes clicks in its empty parts, then the 60 × 30 tab with its
     // corner cut.
-    EXPECT_NE(frame.find("<rect x=\"80\" y=\"120\" width=\"320\" height=\"200\" fill=\"none\" "
+    EXPECT_NE(frame.find("<rect x=\"0\" y=\"0\" width=\"320\" height=\"200\" fill=\"none\" "
                          "stroke=\"#36393d\""),
         std::string::npos)
         << frame;
     EXPECT_NE(frame.find("pointer-events=\"all\""), std::string::npos);
-    EXPECT_NE(frame.find("<path d=\"M80,120 H140 V135 L130,150 H80 Z\" fill=\"#ffcc99\""),
-        std::string::npos)
+    EXPECT_NE(
+        frame.find("<path d=\"M0,0 H60 V15 L50,30 H0 Z\" fill=\"#ffcc99\""), std::string::npos)
         << frame;
     // The name sits in the tab, not in the middle of the frame.
     EXPECT_NE(frame.find(">frame</text>"), std::string::npos);
-    EXPECT_EQ(frame.find("y=\"220\""), std::string::npos) << frame;
+    EXPECT_EQ(frame.find("y=\"100\""), std::string::npos) << frame;
     // A longer name widens the tab instead of spilling out of it.
     const std::string longer = node("sd_a_much_longer_name");
     EXPECT_EQ(longer.find(" H140 "), std::string::npos) << longer;
-    EXPECT_NE(longer.find("<path d=\"M80,400 H"), std::string::npos) << longer;
+    EXPECT_NE(longer.find("<path d=\"M0,280 H"), std::string::npos) << longer;
 }
 
 TEST(Drawio, DrawsAUmlFrameOverTheBoxItIsStackedOn)
@@ -706,7 +729,8 @@ TEST(Drawio, ImportsAUmlFramesTabSizeAndBodyFill)
       <mxGeometry height="100" width="100" x="80" y="500" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
-    const Element& two = *r.model.elements.find("two");
+    const Model drawn = test::as_drawn(r.model);
+    const Element& two = *drawn.elements.find("two");
     ASSERT_TRUE(two.style);
     EXPECT_EQ(*two.style->find("tabWidth"), "110");
     EXPECT_EQ(*two.style->find("tabHeight"), "70");
@@ -722,36 +746,35 @@ TEST(Drawio, ImportsAUmlFramesTabSizeAndBodyFill)
     const std::string svg = render_svg(view, geometry);
     auto node = [&](const std::string& id) { return dd::test::item_svg(svg, "dd-node", id); };
     const std::string one = node("one");
-    EXPECT_NE(one.find("<rect x=\"80\" y=\"120\" width=\"240\" height=\"150\" fill=\"#ffffff\""),
+    EXPECT_NE(one.find("<rect x=\"0\" y=\"0\" width=\"240\" height=\"150\" fill=\"#ffffff\""),
         std::string::npos)
         << one;
-    EXPECT_NE(one.find("<path d=\"M80,120 H140 V135 L130,150 H80 Z\" fill=\"#FF0000\""),
-        std::string::npos)
+    EXPECT_NE(one.find("<path d=\"M0,0 H60 V15 L50,30 H0 Z\" fill=\"#FF0000\""), std::string::npos)
         << one;
     const std::string second = node("two");
-    EXPECT_NE(second.find("<rect x=\"360\" y=\"120\" width=\"240\" height=\"150\" fill=\"none\""),
+    EXPECT_NE(second.find("<rect x=\"280\" y=\"0\" width=\"240\" height=\"150\" fill=\"none\""),
         std::string::npos)
         << second;
-    EXPECT_NE(second.find("<path d=\"M360,120 H470 V175 L460,190 H360 Z\" fill=\"#FF0000\""),
+    EXPECT_NE(second.find("<path d=\"M280,0 H390 V55 L380,70 H280 Z\" fill=\"#FF0000\""),
         std::string::npos)
         << second;
     const std::string three = node("three");
-    EXPECT_NE(three.find("<rect x=\"80\" y=\"310\" width=\"240\" height=\"150\" fill=\"#FF8000\""),
+    EXPECT_NE(three.find("<rect x=\"0\" y=\"190\" width=\"240\" height=\"150\" fill=\"#FF8000\""),
         std::string::npos)
         << three;
     // A tab shallower than draw.io's default keeps its corner cut 15 deep.
-    EXPECT_NE(three.find("<path d=\"M80,310 H240 V315 L230,330 H80 Z\" fill=\"#00FF00\""),
+    EXPECT_NE(three.find("<path d=\"M0,190 H160 V195 L150,210 H0 Z\" fill=\"#00FF00\""),
         std::string::npos)
         << three;
     const std::string four = node("four");
     EXPECT_NE(
         four.find(
-            "<path d=\"M360,310 H490 V325 L480,340 H360 Z\" fill=\"#ffffff\" stroke=\"#000000\" "
+            "<path d=\"M280,190 H410 V205 L400,220 H280 Z\" fill=\"#ffffff\" stroke=\"#000000\" "
             "stroke-width=\"3\""),
         std::string::npos)
         << four;
     // A tab is at least draw.io's 10 × 15.
-    EXPECT_NE(node("five").find("<path d=\"M80,500 H90 V500 L80,515 H80 Z\""), std::string::npos)
+    EXPECT_NE(node("five").find("<path d=\"M0,380 H10 V380 L0,395 H0 Z\""), std::string::npos)
         << node("five");
 
     // Back in draw.io the frames keep their own style; one written in the DSL maps the keys back.
@@ -771,7 +794,8 @@ style sd { shape frame tabWidth 120 tabHeight 24 bodyFill "#eeeeee" }
     EXPECT_NE(drawio.find("height=24;"), std::string::npos) << drawio;
     EXPECT_NE(drawio.find("swimlaneFillColor=#eeeeee;"), std::string::npos) << drawio;
     ImportResult again = import_drawio(drawio);
-    const Element* sd = again.model.elements.find("sd");
+    const Model back = test::as_drawn(again.model);
+    const Element* sd = back.elements.find("sd");
     ASSERT_TRUE(sd && sd->style);
     EXPECT_EQ(*sd->style->find("tabWidth"), "120");
     EXPECT_EQ(*sd->style->find("tabHeight"), "24");
@@ -792,7 +816,8 @@ TEST(Drawio, ImportsAUmlFramesOddValuesSafely)
       <mxGeometry height="40" width="80" x="0" y="200" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
-    EXPECT_EQ(*r.model.elements.find("one")->style->find("bodyFill"), "#ffffff");
+    const Model drawn = test::as_drawn(r.model);
+    EXPECT_EQ(*drawn.elements.find("one")->style->find("bodyFill"), "#ffffff");
     ASSERT_TRUE(r.report.unknown_styles);
     EXPECT_EQ(r.report.unknown_styles->size(), 1u);
     EXPECT_EQ(r.report.unknown_styles->front().first, "height");
@@ -801,10 +826,10 @@ TEST(Drawio, ImportsAUmlFramesOddValuesSafely)
     auto view = dd::test::ok(resolve_view(r.model, "Main"));
     auto geometry = dd::test::ok(layout(view, create_measure()));
     const std::string svg = render_svg(view, geometry);
-    EXPECT_FALSE(r.model.elements.find("one")->style->find("tabWidth"));
-    EXPECT_FALSE(r.model.elements.find("one")->style->find("tabHeight"));
-    EXPECT_FALSE(r.model.elements.find("two")->style->find("tabWidth"));
-    EXPECT_FALSE(r.model.elements.find("two")->style->find("tabHeight"));
+    EXPECT_FALSE(drawn.elements.find("one")->style->find("tabWidth"));
+    EXPECT_FALSE(drawn.elements.find("one")->style->find("tabHeight"));
+    EXPECT_FALSE(drawn.elements.find("two")->style->find("tabWidth"));
+    EXPECT_FALSE(drawn.elements.find("two")->style->find("tabHeight"));
     const std::string one = dd::test::item_svg(svg, "dd-node", "one");
     EXPECT_NE(one.find("<rect x=\"0\" y=\"0\" width=\"240\" height=\"150\" fill=\"#ffffff\""),
         std::string::npos)
@@ -997,12 +1022,15 @@ style sd { shape frame )"
 
 TEST(Drawio, DrawsFramesWrittenInTheDslAndExportsThemAsUmlFrames)
 {
-    auto r = dsl::parse(R"(model {
-  sd = process "sd" shape frame prop "drawio.id" "d1"
-  loose = process "Loose" shape frame prop "drawio.id" "d2"
+    auto r = dsl::parse(R"(style sd { shape frame }
+style loose { shape frame }
+style sys { shape frame }
+model {
+  sd = process "sd"
+  loose = process "Loose"
   a = process "A"
   b = process "B"
-  sys = system "Billing platform\nwith a long name" shape frame prop "drawio.id" "d3" {
+  sys = system "Billing platform\nwith a long name" {
     api = container "API"
   }
   a -> b "calls"
@@ -1062,7 +1090,8 @@ view v {
         = export_drawio(r.model, { DrawioPage { "v", geometry.nodes, geometry.edges } });
     EXPECT_NE(drawio.find("shape=umlFrame"), std::string::npos) << drawio;
     ImportResult again = import_drawio(drawio);
-    const Element* sd = again.model.elements.find("sd");
+    const Model back = test::as_drawn(again.model);
+    const Element* sd = back.elements.find("sd");
     ASSERT_NE(sd, nullptr);
     EXPECT_EQ(sd->shape, std::optional<std::string>("frame"));
 }

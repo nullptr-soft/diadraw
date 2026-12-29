@@ -32,11 +32,10 @@ style bank.api.jdbc { side south }
 
 view context {
   include client staff bank mainframe mail
-  layout layered direction down
 }
 
 view containers of bank {
   include *
-  layout layered direction down spacing 60
+  layout spacing 60
   align bank.spa bank.mobile horizontally
 }

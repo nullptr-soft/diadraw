@@ -23,7 +23,7 @@ namespace {
 
     Model parse_ok(std::string_view source) { return test::parse_clean(source).model; }
 
-    const char* const kSource = R"dd(use "er@^1"
+    const char* const kSource = R"dd(import "er"
 
 model {
   customer = er:entity "Customer" {
@@ -302,7 +302,7 @@ TEST(ErLibrary, ALineFromARowGoesAroundItsTable)
 {
     // Stacked one above the other by the layered layout, a key to the table below leaves from the
     // row's side and goes round, never through the table.
-    const Model m = parse_ok(R"(use "er@^1"
+    const Model m = parse_ok(R"(import "er"
 model {
   a = er:entity "A" {
     id = er:attribute "id"
@@ -369,11 +369,11 @@ TEST(ErLibrary, AnEndsOwnSymbolKeepsItsMultiplicityText)
 
 TEST(ErLibrary, ATableWithAnotherChildIsABoundary)
 {
-    const Model m = parse_ok(R"(use "er@^1"
+    const Model m = parse_ok(R"(import "er"
 model {
   a = er:entity "A" {
     id = er:attribute "id"
-    remark = note "not a row"
+    remark = process "not a row"
   }
 }
 view main { include * }
@@ -427,7 +427,7 @@ TEST(ErLibrary, AnEntityHasNoCompartments)
 {
     // An entity's attributes are elements inside it: the er kinds declare no compartments, so a
     // compartment line on one, or on a kind declared on one, is the compartment check's error.
-    const auto r = dsl::parse(R"dd(use "er@^1"
+    const auto r = dsl::parse(R"dd(import "er"
 kind entity = er:entity { }
 model {
   a = er:entity "A" attribute "id: int"
@@ -446,7 +446,7 @@ TEST(ErLibrary, ATableOrRowKindOfYourOwnTakesNoCompartmentLines)
 {
     // Drawn as a table or a row by a declared kind's `shape`, with a compartment it declares: the
     // kind is warned about, and every line in it is an error, rows or not.
-    const auto r = dsl::parse(R"dd(use "er@^1"
+    const auto r = dsl::parse(R"dd(import "er"
 kind tb = container { shape table compartment c }
 kind rw = component { shape row compartment d }
 model {
@@ -558,7 +558,7 @@ TEST(ErLibrary, CheckRefusesALineOnATableKindOfALibraryOnDisk)
     const auto options
         = library::parse_options(std::make_shared<const library::LibrarySet>(resolved.set));
     ASSERT_TRUE(options);
-    const auto r = dsl::parse(R"dd(use "disk@^1"
+    const auto r = dsl::parse(R"dd(import "disk@^1"
 model {
   t = disk:tab "T" notes "x" {
     c = disk:col "C"
@@ -615,7 +615,7 @@ TEST(ErLibrary, AManifestTableKindWithCompartmentsIsWarnedAbout)
 
 TEST(ErLibrary, AKindOnATableOrARowDeclaresNoCompartments)
 {
-    const auto r = dsl::parse(R"dd(use "er@^1"
+    const auto r = dsl::parse(R"dd(import "er"
 kind col = er:attribute { compartment note }
 kind ent = er:entity { compartment notes }
 model { }
@@ -682,7 +682,7 @@ TEST(ErLibrary, DrawioExportDrawsTheCrowsFeet)
 
 TEST(ErLibrary, LinesBetweenTwoTablesKeepApart)
 {
-    const Model m = parse_ok(R"(use "er@^1"
+    const Model m = parse_ok(R"(import "er"
 model {
   a = er:entity "A" {
     id = er:attribute "id"
@@ -737,12 +737,12 @@ TEST(ErLibrary, RowsInACycleEndTheWalk)
 
 TEST(ErLibrary, ACompositeWithAnotherChildIsNoTable)
 {
-    const Model m = parse_ok(R"(use "er@^1"
+    const Model m = parse_ok(R"(import "er"
 model {
   a = er:entity "A" {
     id = er:attribute "id"
     name = er:attribute "name" {
-      remark = note "not a row"
+      remark = process "not a row"
     }
   }
 }
@@ -793,7 +793,7 @@ TEST(ErLibrary, FactsAreWrittenAsClauses)
 {
     // The er kinds' facts written in the text: a bool, a text read where a compartment's line could
     // be (the kind declares no compartment of that name), and a line's fact before its ends.
-    const char* const kFacts = R"dd(use "er@^1"
+    const char* const kFacts = R"dd(import "er"
 
 model {
   customer = er:entity "Customer" {
@@ -831,7 +831,7 @@ view main {
     const auto first_message = [](const char* clause) {
         const auto parsed = dsl::parse(
             std::string(
-                "use \"er@^1\"\nmodel {\n  e = er:entity \"E\" {\n    a = er:attribute \"a\" ")
+                "import \"er\"\nmodel {\n  e = er:entity \"E\" {\n    a = er:attribute \"a\" ")
             + clause + "\n  }\n  f = er:entity\n  e -> f\n}\n");
         return parsed.diagnostics.empty() ? std::string() : parsed.diagnostics.front().message;
     };
@@ -840,7 +840,7 @@ view main {
     EXPECT_TRUE(test::contains(note, "alternate")) << note;
     const std::string misspelt = first_message("alternat \"AK1\"");
     EXPECT_TRUE(test::contains(misspelt, "did you mean alternate?")) << misspelt;
-    const auto line = dsl::parse("use \"er@^1\"\nmodel {\n  e = er:entity\n  f = er:entity\n  e "
+    const auto line = dsl::parse("import \"er\"\nmodel {\n  e = er:entity\n  f = er:entity\n  e "
                                  "-[er:relates]-> f identifyng \"x\"\n}\n");
     ASSERT_FALSE(line.diagnostics.empty());
     EXPECT_TRUE(test::contains(line.diagnostics.front().message, "did you mean identifying?"))
@@ -851,7 +851,7 @@ TEST(ErLibrary, AFactGoesBeforeInAndBeforeALinesEnds)
 {
     // `in` takes the rest of its line's names, and an end's clause its line's end facts: a fact
     // written after either says where it goes.
-    const auto parsed = dsl::parse(R"dd(use "er@^1"
+    const auto parsed = dsl::parse(R"dd(import "er"
 model {
   g = container
   e = er:entity "E" {
@@ -869,8 +869,8 @@ model {
         (std::vector<std::string> { "`key` is a fact of er:attribute: write it before `in`",
             "Unknown element \"keyy\"; or write the fact `key` before `in`",
             "Unknown element \"true\"", "`identifying` is a fact of the line: write it before `in`",
-            "`identifying` is a fact of the line: write it before `source`, or on a line of "
-            "its own" }));
+            "`identifying` is a fact of the line: write it before `source`, or on a line "
+            "indented under the line's head" }));
     EXPECT_EQ(parsed.model.elements.find("e.b")->facts,
         (Facts { { "key", { "true" }, FactValueKind::Word } }));
 }

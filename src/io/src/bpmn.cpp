@@ -115,7 +115,7 @@ ImportResult import_bpmn(std::string_view xml, const BpmnOptions& options)
         r.report.stats = std::move(stats.counts);
         return r;
     }
-    b.use_library("bpmn", "^1", "bpmn");
+    b.use_library("bpmn", "*", "bpmn");
 
     // Every element by id (the last one wins).
     std::map<std::string, const XmlNode*, std::less<>> by_id;

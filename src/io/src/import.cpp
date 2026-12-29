@@ -5,10 +5,16 @@
 #include <algorithm>
 #include <cctype>
 #include <initializer_list>
+#include <string>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <variant>
+#include <vector>
 
 #include "diadraw/base/js_regex.hpp"
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/syntax.hpp"
 #include "diadraw/io/plantuml.hpp"
 #include "diadraw/io/xml.hpp"
 #include "mermaid/mermaid.hpp"
@@ -175,33 +181,106 @@ std::optional<Format> detect_format(std::string_view file_name, std::string_view
     return std::nullopt;
 }
 
+namespace {
+
+    /// How many blocks surround the deepest item in the text of an imported `model`: the elements
+    /// and groups that hold it, or its scenario and the frames in it, and the `model` block. An
+    /// element that holds nothing is printed without a block of its own.
+    std::size_t nesting(const Model& model)
+    {
+        std::unordered_map<std::string_view, std::size_t> group_depth;
+        std::vector<const Group*> groups;
+        for (const auto& first : model.groups) {
+            for (const Group* g = &first; g && !group_depth.contains(g->id);
+                g = g->parent ? model.groups.find(*g->parent) : nullptr) {
+                groups.push_back(g);
+            }
+            for (; !groups.empty(); groups.pop_back()) {
+                const Group& g = *groups.back();
+                const auto outer = g.parent ? group_depth.find(*g.parent) : group_depth.end();
+                group_depth[g.id] = 1 + (outer == group_depth.end() ? 0 : outer->second);
+            }
+        }
+        std::size_t deepest = 0;
+        std::unordered_map<std::string_view, std::size_t> element_depth;
+        std::vector<const Element*> elements;
+        for (const auto& first : model.elements) {
+            for (const Element* e = &first; e && !element_depth.contains(e->id);
+                e = e->parent ? model.elements.find(*e->parent) : nullptr) {
+                elements.push_back(e);
+            }
+            for (; !elements.empty(); elements.pop_back()) {
+                const Element& e = *elements.back();
+                const auto outer = e.parent ? element_depth.find(*e.parent) : element_depth.end();
+                const auto group = e.group ? group_depth.find(*e.group) : group_depth.end();
+                const std::size_t depth = 1 + (outer == element_depth.end() ? 0 : outer->second)
+                    + (group == group_depth.end() ? 0 : group->second);
+                element_depth[e.id] = depth;
+                deepest = std::max(deepest, depth); // the parents above it, and `model`
+            }
+        }
+        std::vector<std::pair<const std::vector<SequenceItem>*, std::size_t>> steps;
+        for (const auto& scenario : model.scenarios) {
+            steps.emplace_back(&scenario.steps, 1);
+        }
+        while (!steps.empty()) {
+            const auto [items, depth] = steps.back();
+            steps.pop_back();
+            deepest = std::max(deepest, depth + 1); // and `model`
+            for (const auto& item : *items) {
+                if (const auto* frame = std::get_if<SequenceFrame>(&item)) {
+                    for (const auto& section : frame->sections) {
+                        steps.emplace_back(&section.items, depth + 1);
+                    }
+                } else if (const auto* coregion = std::get_if<SequenceCoregion>(&item)) {
+                    steps.emplace_back(&coregion->items, depth + 1);
+                }
+            }
+        }
+        return deepest;
+    }
+
+    Result<ImportResult> import_as(
+        std::string_view data, Format format, const ImportOptions& options)
+    {
+        switch (format) {
+        case Format::Mermaid:
+            return import_mermaid(data);
+        case Format::Drawio:
+            return import_drawio(data, options.drawio);
+        case Format::Bpmn:
+            return import_bpmn(data, options.bpmn);
+        case Format::Dmn:
+            return import_dmn(data, options.keep_geometry);
+        case Format::Cmmn:
+            return import_cmmn(data, options.keep_geometry);
+        case Format::PlantUml:
+            try {
+                std::optional<std::string> file_name = options.file_name;
+                return import_plantuml(data, { file_name, options.resolve });
+            } catch (const std::exception& e) {
+                return fail(std::string("PlantUML import failed: ") + e.what());
+            }
+        case Format::Structurizr:
+            return import_structurizr(
+                data, { options.keep_geometry, options.file_name, options.resolve });
+        default:
+            return fail("Importing this format is not available in the C++ core yet");
+        }
+    }
+
+} // namespace
+
 Result<ImportResult> import_diagram(
     std::string_view data, Format format, const ImportOptions& options)
 {
-    switch (format) {
-    case Format::Mermaid:
-        return import_mermaid(data);
-    case Format::Drawio:
-        return import_drawio(data, options.drawio);
-    case Format::Bpmn:
-        return import_bpmn(data, options.bpmn);
-    case Format::Dmn:
-        return import_dmn(data, options.keep_geometry);
-    case Format::Cmmn:
-        return import_cmmn(data, options.keep_geometry);
-    case Format::PlantUml:
-        try {
-            std::optional<std::string> file_name = options.file_name;
-            return import_plantuml(data, { file_name, options.resolve });
-        } catch (const std::exception& e) {
-            return fail(std::string("PlantUML import failed: ") + e.what());
-        }
-    case Format::Structurizr:
-        return import_structurizr(
-            data, { options.keep_geometry, options.file_name, options.resolve });
-    default:
-        return fail("Importing this format is not available in the C++ core yet");
+    auto imported = import_as(data, format, options);
+    // Its text could not be read back, and what prints and draws a model follows its nesting.
+    if (imported && nesting(imported->model) > dsl::kMaxNesting) {
+        return fail("The diagram nests its blocks more than " + std::to_string(dsl::kMaxNesting)
+            + " levels deep, more than DiaDraw text can");
     }
+    return imported;
 }
 
 } // namespace dd::io

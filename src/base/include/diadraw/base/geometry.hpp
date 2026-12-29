@@ -62,11 +62,6 @@ struct Box {
     {
         return p.x > x && p.x < x + width && p.y > y && p.y < y + height;
     }
-    /// Whether `p` lies in the box turned `degrees` clockwise about its centre, edges included.
-    [[nodiscard]] bool contains_turned(Point p, double degrees) const
-    {
-        return contains(p.rotated(center(), -degrees));
-    }
     /// Whether `px` lies between the box's left and right edges, edges included.
     [[nodiscard]] constexpr bool spans_x(double px) const { return px >= x && px <= x + width; }
     /// Whether `py` lies between the box's top and bottom edges, edges included.

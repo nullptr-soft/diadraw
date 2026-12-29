@@ -1,0 +1,4 @@
+# Two balls: both interfaces are only provided, so joining them would connect nothing. A ball
+# dragged onto the other is only moved there, and both interfaces and their lines stay.
+drag-onto need pay
+selection

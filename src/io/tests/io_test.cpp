@@ -4,8 +4,17 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <tuple>
+
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
+#include "diadraw/dsl/syntax.hpp"
 #include "diadraw/io/codec.hpp"
 #include "diadraw/io/drawio.hpp"
 #include "diadraw/io/drawio_stencil.hpp"
@@ -37,6 +46,65 @@ TEST(Xml, ReadsChildrenByLocalNameAndTextInOrder)
     EXPECT_FALSE(root->attr_is("missing", ""));
     EXPECT_EQ(local_name("bpmn:task"), "task");
     EXPECT_EQ(local_name("task"), "task");
+}
+
+TEST(Xml, ReadsUnclosedConstructsInLinearTime)
+{
+    const auto start = std::chrono::steady_clock::now();
+    // Each opener starts a search to the end of the text, which must not happen for every one.
+    for (std::string_view open : { "<!--", "<?", "<![CDATA[", "<!DOCTYPE" }) {
+        SCOPED_TRACE(open);
+        std::string xml = "<root><!-- c --><?p?><![CDATA[<raw>]]><a/>";
+        for (int i = 0; i < 200'000; ++i) {
+            xml += open;
+        }
+        const auto doc = parse_xml(xml);
+        ASSERT_EQ(doc->children.size(), 1U);
+        EXPECT_EQ(doc->children[0]->children.size(), 1U);
+        EXPECT_TRUE(doc->children[0]->text.starts_with("<raw>"));
+    }
+    // Under 2 s under the sanitizers; a quadratic loop takes minutes.
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(60));
+
+    // One kind left open does not stop the others from closing.
+    const auto doc = parse_xml("<!-- <?p?><root><![CDATA[in]]></root>");
+    ASSERT_EQ(doc->children.size(), 1U);
+    EXPECT_EQ(doc->children[0]->text, "in");
+}
+
+TEST(Entities, DecodesCharacterReferencesAndNames)
+{
+    EXPECT_EQ(decode_entities("&#65;&#x42;&#X43;&#0000000000068;"), "ABCD");
+    EXPECT_EQ(decode_entities("&#x1F600;&#x10FFFF;"), "\xF0\x9F\x98\x80\xF4\x8F\xBF\xBF");
+    EXPECT_EQ(decode_entities("&AMP;&Lt;&gt;&quot;&apos;[&nbsp;]"), "&<>\"'[ ]");
+    EXPECT_EQ(decode_entities("&delta;&Delta;&frac12;"), "δΔ½"); // these names mind their case
+    for (std::string_view text : { "&", "&;", "&#;", "&#x;", "&#xZ;", "&#6A;", "&#65", "&nope;",
+             "&DELTA;", "& amp;", "&#-65;", "a & b; c" }) {
+        EXPECT_EQ(decode_entities(text), text);
+    }
+    EXPECT_EQ(decode_entities("&&&amp;"), "&&&");
+}
+
+TEST(Entities, ANumberThatIsNoCharacterIsTheReplacementCharacter)
+{
+    for (std::string_view text : { "&#0;", "&#xD800;", "&#57343;", "&#x110000;", "&#4294967361;",
+             "&#99999999999999999999999;", "&#xFFFFFFFFFFFFFFFFFFFFFFFF;" }) {
+        EXPECT_EQ(decode_entities(text), "\uFFFD") << text;
+    }
+    const auto doc = parse_xml("<a k='&#99999999999999999999999;'>&#99999999999999999999999;</a>");
+    ASSERT_EQ(doc->children.size(), 1U);
+    EXPECT_EQ(doc->children[0]->attr_or("k"), "\uFFFD");
+    EXPECT_EQ(doc->children[0]->text, "\uFFFD");
+}
+
+TEST(Labels, ReadStrayAmpersandsAndBracketsInLinearTime)
+{
+    const auto start = std::chrono::steady_clock::now();
+    const std::string ampersands(500'000, '&');
+    EXPECT_EQ(decode_entities(ampersands + ";"), ampersands + ";");
+    EXPECT_EQ(plain_text("<b>x</b>" + std::string(500'000, '<')).size(), 500'001U);
+    // Under 2 s under the sanitizers; a quadratic loop takes minutes.
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(60));
 }
 
 TEST(Identifiers, FollowTheDslRules)
@@ -151,6 +219,239 @@ TEST(Xml, ReadsElementsAttributesAndTextForgivingly)
     EXPECT_EQ(root.text, "text <here><raw> stray");
     ASSERT_EQ(root.children.size(), 2u);
     EXPECT_EQ(root.children[1]->text, "in");
+}
+
+/// `<root a0="0" a1="1" …` with `count` attributes, the tag left open.
+std::string root_with_attributes(std::size_t count)
+{
+    std::string xml = "<root";
+    for (std::size_t i = 0; i < count; ++i) {
+        const std::string n = std::to_string(i);
+        xml += " a" + n + "=\"" + n + "\"";
+    }
+    return xml;
+}
+
+TEST(Xml, KeepsOrderAndTheLastValueHoweverManyAttributesATagHas)
+{
+    // Around the size where finding a repeat goes from a scan to an index.
+    for (std::size_t count : { 1U, 63U, 64U, 65U, 66U, 200U }) {
+        SCOPED_TRACE(count);
+        const std::string last = "a" + std::to_string(count - 1);
+        const auto doc = parse_xml(
+            root_with_attributes(count) + " a0=\"first\" " + last + "='&lt;last&gt;' new=\"n\"/>");
+        ASSERT_EQ(doc->children.size(), 1U);
+        const auto& attrs = doc->children[0]->attrs;
+        ASSERT_EQ(attrs.size(), count + 1);
+        for (std::size_t i = 0; i < count; ++i) {
+            EXPECT_EQ(attrs[i].first, "a" + std::to_string(i));
+        }
+        EXPECT_EQ(attrs.front().second, count == 1 ? "<last>" : "first");
+        EXPECT_EQ(attrs[count - 1].second, "<last>");
+        EXPECT_EQ(attrs.back().first, "new");
+    }
+}
+
+TEST(Xml, DropsNewAttributesPastTheCapAndReadsOn)
+{
+    const auto full = parse_xml(root_with_attributes(kMaxXmlAttributes) + "/>");
+    ASSERT_EQ(full->children.size(), 1U);
+    EXPECT_EQ(full->children[0]->attrs.size(), kMaxXmlAttributes);
+
+    // A repeat of a kept attribute still counts, and what follows the tag is read as usual.
+    // Far past the cap: work that grew with the square of the attributes would show as a hang.
+    const auto doc = parse_xml(
+        root_with_attributes(100 * kMaxXmlAttributes) + " a0=\"again\"><child k=\"v\"/></root>");
+    ASSERT_EQ(doc->children.size(), 1U);
+    const XmlNode& root = *doc->children[0];
+    EXPECT_EQ(root.attrs.size(), kMaxXmlAttributes);
+    EXPECT_FALSE(root.attr("a" + std::to_string(kMaxXmlAttributes)));
+    EXPECT_EQ(root.attr_or("a0"), "again");
+    ASSERT_EQ(root.children.size(), 1U);
+    EXPECT_EQ(root.children[0]->attr_or("k"), "v");
+}
+
+/// How many elements deep the tree under `node` goes.
+std::size_t depth_of(const XmlNode& node)
+{
+    std::size_t deepest = 0;
+    for (const auto& c : node.children) {
+        deepest = std::max(deepest, 1 + depth_of(*c));
+    }
+    return deepest;
+}
+
+std::string repeated(std::string_view text, std::size_t count)
+{
+    std::string out;
+    for (std::size_t i = 0; i < count; ++i) {
+        out += text;
+    }
+    return out;
+}
+
+TEST(Xml, DropsWhatIsNestedPastTheDepthCapAndReadsOn)
+{
+    const auto nested = [](std::size_t depth) {
+        return "<r>" + repeated("<a>", depth - 1) + "in" + repeated("</a>", depth - 1)
+            + "<b>after</b></r>";
+    };
+    const auto full = parse_xml(nested(kMaxXmlDepth));
+    EXPECT_EQ(depth_of(*full), kMaxXmlDepth);
+    EXPECT_EQ(full->text_content(), "inafter");
+
+    // Dropped elements still pair with their end tags, so what follows them is where it belongs.
+    for (std::size_t depth : { kMaxXmlDepth + 1, kMaxXmlDepth + 2, std::size_t { 100'000 } }) {
+        SCOPED_TRACE(depth);
+        const auto doc = parse_xml(nested(depth));
+        EXPECT_EQ(depth_of(*doc), kMaxXmlDepth);
+        ASSERT_EQ(doc->children.size(), 1U);
+        ASSERT_EQ(doc->children[0]->children.size(), 2U);
+        EXPECT_EQ(doc->text_content(), "after");
+    }
+
+    // At the cap itself: a self-closing element and CDATA inside a dropped one go, the text of the
+    // deepest kept element stays.
+    const auto edge = parse_xml(repeated("<a>", kMaxXmlDepth) + "1<x/>2<y><![CDATA[no]]></y>3");
+    EXPECT_EQ(depth_of(*edge), kMaxXmlDepth);
+    EXPECT_EQ(edge->text_content(), "123");
+}
+
+TEST(Import, ADiagramNestedDeeperThanTheTextCanIsRefused)
+{
+    const auto subgraphs = [](std::size_t levels) {
+        std::string source = "flowchart TB\n";
+        for (std::size_t i = 0; i < levels; ++i) {
+            source += "subgraph s" + std::to_string(i) + "\n";
+        }
+        source += "a[Innermost]\n";
+        for (std::size_t i = 0; i < levels; ++i) {
+            source += "end\n";
+        }
+        return source;
+    };
+    const auto loops = [](std::size_t levels) {
+        std::string source = "sequenceDiagram\n";
+        for (std::size_t i = 0; i < levels; ++i) {
+            source += "loop again\n";
+        }
+        source += "a->>a: Innermost\n";
+        for (std::size_t i = 0; i < levels; ++i) {
+            source += "end\n";
+        }
+        return source;
+    };
+    const auto packages = [](std::size_t levels) {
+        std::string source = "@startuml\n";
+        for (std::size_t i = 0; i < levels; ++i) {
+            source += "package p" + std::to_string(i) + " {\n";
+        }
+        source += "component Innermost\n";
+        for (std::size_t i = 0; i < levels; ++i) {
+            source += "}\n";
+        }
+        return source + "@enduml\n";
+    };
+    const auto containers = [](std::size_t levels) {
+        std::string source
+            = "<mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"c0\" parent=\"0\"/>";
+        for (std::size_t i = 1; i <= levels + 1; ++i) {
+            source += "<mxCell id=\"c" + std::to_string(i) + "\" value=\""
+                + (i > levels ? "Innermost" : "Box")
+                + "\" style=\"swimlane\" vertex=\"1\" parent=\"c" + std::to_string(i - 1)
+                + "\"><mxGeometry width=\"100\" height=\"100\" as=\"geometry\"/></mxCell>";
+        }
+        return source + "</root></mxGraphModel>";
+    };
+    // `model` is a block, and so is the scenario that holds the loops.
+    const std::size_t limit = dsl::kMaxNesting - 1;
+    const std::tuple<std::string, std::string, Format> cases[] {
+        { subgraphs(limit), subgraphs(limit + 1), Format::Mermaid },
+        { loops(limit - 1), loops(limit), Format::Mermaid },
+        { packages(limit), packages(limit + 1), Format::PlantUml },
+        { containers(limit), containers(limit + 1), Format::Drawio },
+    };
+    for (const auto& [fits, too_deep, format] : cases) {
+        const auto imported = import_diagram(fits, format);
+        ASSERT_TRUE(imported) << imported.error().message;
+        const auto text = dsl::print(imported->model, dsl::kImportPrintOptions);
+        const auto parsed = dsl::parse(text);
+        EXPECT_TRUE(parsed.diagnostics.empty()) << parsed.diagnostics[0].message;
+        EXPECT_NE(text.find("Innermost"), std::string::npos);
+
+        const auto refused = import_diagram(too_deep, format);
+        ASSERT_FALSE(refused);
+        EXPECT_EQ(refused.error().message,
+            "The diagram nests its blocks more than 500 levels deep, more than DiaDraw text can");
+    }
+}
+
+TEST(Import, SurvivesDeeplyNestedXml)
+{
+    // The importers and the stencil reader walk the tree by recursion. What they make of such a
+    // file does not matter, only that they come back.
+    const auto nested = [](std::string xml, const std::string& element) {
+        for (int i = 0; i < 20'000; ++i) {
+            xml += "<" + element + " id=\"n" + std::to_string(i) + "\" name=\"N\">";
+        }
+        return xml;
+    };
+    EXPECT_TRUE(import_diagram(nested("<mxGraphModel><root>", "mxCell"), Format::Drawio));
+    EXPECT_TRUE(import_diagram(nested("<mxfile><diagram>", "object"), Format::Drawio));
+    EXPECT_TRUE(
+        import_diagram(nested("<definitions><process id=\"p\">", "subProcess"), Format::Bpmn));
+    EXPECT_TRUE(import_diagram(nested("<definitions>", "decision"), Format::Dmn));
+    EXPECT_TRUE(import_diagram(
+        nested("<definitions><case id=\"c\"><casePlanModel id=\"m\">", "stage"), Format::Cmmn));
+    (void)convert_stencil_set(
+        nested("<shapes name=\"s\"><shape name=\"x\"><foreground>", "path"), "s.xml");
+}
+
+/// `stencils.min.js` with one set, which opens `depth` elements inside each other and closes them.
+/// `ops_length` is the length it gives for its first stream, when not the true one.
+std::string packed_stencils(
+    std::size_t depth, std::optional<std::uint32_t> ops_length = std::nullopt)
+{
+    // The elements' ops (0, 0: opens the first name, with no attributes; 255: closes), three empty
+    // streams of numbers and the names, after the five lengths.
+    const std::string ops = repeated(std::string_view("\0\0", 2), depth) + repeated("\xFF", depth);
+    const std::string names = "shapes";
+    std::string data;
+    for (std::size_t length : { ops_length ? std::size_t { *ops_length } : ops.size(),
+             std::size_t { 0 }, std::size_t { 0 }, std::size_t { 0 }, names.size() }) {
+        for (int shift : { 24, 16, 8, 0 }) {
+            data.push_back(static_cast<char>((length >> shift) & 0xFF));
+        }
+    }
+    return "StencilRegistry.packages['deep.xml']='" + base64_encode(deflate_raw(data + ops + names))
+        + "';";
+}
+
+TEST(Stencils, RefusesAPackedSetNestedTooDeep)
+{
+    const auto fits = read_stencil_sets(packed_stencils(kMaxXmlDepth), "stencils.min.js");
+    ASSERT_EQ(fits.size(), 1U);
+    EXPECT_TRUE(fits[0].skipped.empty());
+
+    for (std::size_t depth : { kMaxXmlDepth + 1, std::size_t { 100'000 } }) {
+        SCOPED_TRACE(depth);
+        const auto sets = read_stencil_sets(packed_stencils(depth), "stencils.min.js");
+        ASSERT_EQ(sets.size(), 1U);
+        ASSERT_EQ(sets[0].skipped.size(), 1U);
+        EXPECT_EQ(sets[0].skipped[0].reason, "cannot inflate: nested too deep");
+    }
+}
+
+TEST(Stencils, RefusesAPackedSetWhoseStreamRunsPastItsEnd)
+{
+    // Where std::size_t has 32 bits, the second length and the 20 bytes before the stream sum to 0.
+    for (std::uint32_t length : { 0xFFFF'FFFFU, 0xFFFF'FFECU, 0x7FFF'FFFFU, 1'000U }) {
+        SCOPED_TRACE(length);
+        const auto sets = read_stencil_sets(packed_stencils(2, length), "stencils.min.js");
+        ASSERT_EQ(sets.size(), 1U);
+        ASSERT_EQ(sets[0].skipped.size(), 1U);
+        EXPECT_EQ(sets[0].skipped[0].reason, "cannot inflate: truncated");
+    }
 }
 
 TEST(Import, DetectsFormats)

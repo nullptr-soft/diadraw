@@ -11,7 +11,7 @@
 #include "diadraw/base/text.hpp"
 #include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/parse.hpp"
-#include "diadraw/library/builtin.hpp"
+#include "diadraw/model/views.hpp"
 
 namespace dd::dsl {
 
@@ -28,48 +28,15 @@ namespace {
         return out;
     }
 
-    std::string num(double d) { return format_number(d); }
-
-    /// The part of an item's style it writes inline: for one imported from draw.io, what the blocks
-    /// ImportedLooks folds under it (tag, kind-and-tag and naming blocks) do not already say, with
-    /// the libraries' kinds as a view resolves them. `looks` is the model's, made here on first
-    /// use.
-    template <class T>
-    std::optional<Style> own_style(
-        const T& item, const Model* model, std::optional<ImportedLooks>& looks)
-    {
-        if (!item.style || !model || !keeps_inline_look(item.properties)) {
-            return item.style;
-        }
-        if (!looks) {
-            looks.emplace(
-                model->styles, model->kinds, library::builtin_kind_bases(model->libraries));
-        }
-        const std::optional<Style> shared = looks->look(item, std::nullopt);
-        if (!shared) {
-            return item.style;
-        }
-        Style own;
-        for (const auto& [k, v] : *item.style) {
-            if (const std::string* said = shared->find(k); !said || *said != v) {
-                own.set(k, v);
-            }
-        }
-        if (own.empty()) {
-            return std::nullopt; // the blocks say it all, and make the item styled
-        }
-        return own;
-    }
+    std::string num(double d) { return plain_number(d); }
 
     /// ` style "…"` and one ` prop "key" "value"` per property.
-    template <class T>
-    std::string extras(const T& item, const Model* model, std::optional<ImportedLooks>& looks)
+    template <class T> std::string extras(const T& item)
     {
         std::string out;
-        // An empty style still marks the item as styled (drawn as its own shape), so it is printed,
-        // unless the blocks of an imported item give it all.
-        if (const auto style = own_style(item, model, looks)) {
-            out += " style " + quote(print_style_text(*style));
+        // Only a model made without a text has a style here, which the text's check then reports.
+        if (item.style) {
+            out += " style " + quote(print_style_text(*item.style));
         }
         for (const auto& [k, v] : item.properties) {
             out += " prop " + quote(k) + " " + quote(v);
@@ -113,7 +80,7 @@ namespace {
 std::string print_use(const LibraryUse& use)
 {
     std::string alias = use.alias == default_library_alias(use.name) ? "" : " as " + use.alias;
-    return "use " + quote(use.spec()) + alias;
+    return "import " + quote(use.spec()) + alias;
 }
 
 std::string print_endpoint(const Endpoint& e)
@@ -157,7 +124,7 @@ std::string Printer::element_head(const Element& element, std::string_view inden
     if (element.description) {
         line += " description " + quote_lines(*element.description, indent);
     }
-    line += extras(element, model_, looks_);
+    line += extras(element);
     // A compartment's lines go one to a line under the head, as its box shows them.
     for (const auto& c : element.compartments) {
         for (const auto& text : c.lines) {
@@ -310,7 +277,7 @@ std::string Printer::relationship(const Relationship& r, std::string_view indent
     if (auto in = in_text(nullptr, r.member_of, { })) {
         line += " " + *in;
     }
-    line += extras(r, model_, looks_);
+    line += extras(r);
     // Each end goes on a line of its own under the head, as the two ends of the line are drawn.
     for (const auto& end :
         { print_end("source", r.source_end), print_end("target", r.target_end) }) {
@@ -497,18 +464,42 @@ std::string Printer::hint(const LayoutHint& hint, std::string_view scope) const
     return "order " + names(std::get<OrderHint>(hint).elements);
 }
 
-std::string print_decoration(
-    const Decoration& d, const std::function<std::string(const std::string&)>& name_of)
+std::string print_decoration(const Decoration& d,
+    const std::function<std::string(const std::string&)>& name_of,
+    const std::vector<Decoration>* decorations)
 {
     auto name = [&](const std::string& id) { return name_of ? name_of(id) : id; };
-    std::string out(decoration_word(d.kind));
-    if (d.name) {
-        out += " " + *d.name;
+    std::string out;
+    if (d.kind == DecorationKind::Arrow && d.from && d.to) {
+        // Written as a relationship is in the model: `[name =] memo -> api`.
+        // An element end is written as the view names it (Printer::view_name), and from the top
+        // level when that name is a decoration's of the view, which a bare name reads as first.
+        auto end = [&](const DecorationEnd& e) {
+            if (e.decoration) {
+                return e.id;
+            }
+            std::string written = name(e.id);
+            if (decorations
+                && std::any_of(decorations->begin(), decorations->end(), [&](const Decoration& o) {
+                       return o.kind != DecorationKind::Arrow && o.name == written;
+                   })) {
+                return anchored_at_root(e.id);
+            }
+            return written;
+        };
+        out = (d.name ? *d.name + " = " : std::string()) + end(*d.from) + " -> " + end(*d.to);
+    } else {
+        out = decoration_word(d.kind);
+        if (d.name) {
+            out += " " + *d.name;
+        }
     }
     if (d.text && d.kind != DecorationKind::Legend) {
         out += " " + quote(*d.text); // a legend has none
     }
-    if (d.placement && d.reference) {
+    if (d.kind == DecorationKind::Arrow) {
+        // Its ends are written above.
+    } else if (d.placement && d.reference) {
         std::string_view placement = *d.placement == Placement::Below ? "below"
             : *d.placement == Placement::Above                        ? "above"
             : *d.placement == Placement::LeftOf                       ? "left of"
@@ -662,12 +653,18 @@ std::string Printer::scenario(const Scenario& scenario, int depth) const
 
 std::string print_layout(const View& view)
 {
-    std::string line = "layout " + view.layout.algorithm + " direction "
-        + std::string(direction_name(view.layout.direction));
-    if (view.layout.spacing) {
-        line += " spacing " + num(*view.layout.spacing);
+    const LayoutOptions& layout = view.layout;
+    std::string rest;
+    if (layout.algorithm != view.default_algorithm()) {
+        rest += " " + layout.algorithm;
     }
-    return line;
+    if (layout.direction != Direction::Down) {
+        rest += " direction " + std::string(direction_name(layout.direction));
+    }
+    if (layout.spacing) {
+        rest += " spacing " + num(*layout.spacing);
+    }
+    return rest.empty() ? std::string() : "layout" + rest;
 }
 
 /// A selector as `include` writes it: `*`, an element, `kind`, `kind tag "t"` or `tag "t"`.
@@ -684,21 +681,32 @@ std::string print_selector(const Selector& selector)
     return out;
 }
 
-namespace {
-
-    std::string print_selectors(const std::vector<Selector>& selectors,
-        const std::function<std::string(const std::string&)>& name)
-    {
-        std::string out;
-        for (const auto& s : selectors) {
-            // An element is named for the view; a kind or a tag is no element's name.
-            out += (out.empty() ? "" : " ")
-                + (parse_kind_selector(s) ? print_selector(s) : name(s));
-        }
-        return out;
+bool reads_as_its_tag(const Selector& before, const Selector& selector)
+{
+    const auto by = parse_kind_selector(selector);
+    if (!by || by->kind || is_wildcard_selector(before)) {
+        return false;
     }
+    const auto word = parse_kind_selector(before);
+    return !word || !word->tag;
+}
 
-} // namespace
+std::vector<std::string> Printer::selector_lists(
+    const std::vector<Selector>& selectors, std::string_view scope, const Selector* after) const
+{
+    std::vector<std::string> out(1);
+    const Selector* before = after;
+    for (const auto& s : selectors) {
+        if (before && reads_as_its_tag(*before, s)) {
+            out.emplace_back();
+        }
+        // An element is named for the view; a kind or a tag is no element's name.
+        out.back() += (out.back().empty() ? "" : " ")
+            + (parse_kind_selector(s) ? print_selector(s) : view_name(scope, s));
+        before = &s;
+    }
+    return out;
+}
 
 std::string Printer::view(const View& view)
 {
@@ -710,19 +718,23 @@ std::string Printer::view(const View& view)
     lines.push_back("view " + view.id + (of ? " of " + *of : "") + " {");
     const std::string_view scope = view.names_from();
     auto name = [&](const std::string& id) { return view_name(scope, id); };
-    std::string include = print_selectors(view.include, name);
-    // A scenario's view shows the participants without one; another view needs it to show anything.
-    if (!include.empty() || !view.scenario) {
-        lines.push_back(std::string(kIndent) + "include " + (include.empty() ? "*" : include));
+    auto write_lists = [&](const char* keyword, const std::vector<Selector>& selectors) {
+        for (const auto& list : selector_lists(selectors, scope)) {
+            lines.push_back(std::string(kIndent) + keyword + " " + list);
+        }
+    };
+    if (!view.include.empty()) {
+        write_lists("include", view.include);
+    } else if (!view.scenario) {
+        // A scenario's view shows the participants without one; another view needs it to show
+        // anything.
+        lines.push_back(std::string(kIndent) + "include *");
     }
     if (!view.exclude.empty()) {
-        lines.push_back(std::string(kIndent) + "exclude " + print_selectors(view.exclude, name));
+        write_lists("exclude", view.exclude);
     }
-    // A scenario's view without `layout` is a sequence, so its layout is always written.
-    bool is_default = !view.scenario && view.layout.algorithm == "layered"
-        && view.layout.direction == Direction::Down && !view.layout.spacing;
-    if (!is_default) {
-        lines.push_back(std::string(kIndent) + print_layout(view));
+    if (std::string layout = print_layout(view); !layout.empty()) {
+        lines.push_back(std::string(kIndent) + layout);
     }
     if (view.theme) {
         lines.push_back(std::string(kIndent) + "theme " + *view.theme);
@@ -734,7 +746,7 @@ std::string Printer::view(const View& view)
         lines.push_back(std::string(kIndent) + this->hint(hint, scope));
     }
     for (const auto& d : view.decorations) {
-        lines.push_back(std::string(kIndent) + print_decoration(d, name));
+        lines.push_back(std::string(kIndent) + print_decoration(d, name, &view.decorations));
     }
     if (view.autonumber.value_or(false)) {
         lines.push_back(std::string(kIndent) + "autonumber");
@@ -835,11 +847,19 @@ std::string print(const Model& model, const PrintOptions& options)
 std::string Printer::document(const PrintOptions& options)
 {
     const Model& model = *model_;
-    // Children by parent id ("" for top level), in model order.
+    // The top-level elements, and the children by parent id, in model order.
+    std::vector<const Element*> top;
     std::map<std::string, std::vector<const Element*>, std::less<>> children;
+    // What an import brought is written in its own file, not here.
     for (const auto& e : model.elements) {
-        std::string parent = e.parent && model.elements.contains(*e.parent) ? *e.parent : "";
-        children[parent].push_back(&e);
+        if (e.imported_from) {
+            continue;
+        }
+        if (e.parent && model.elements.contains(*e.parent)) {
+            children[*e.parent].push_back(&e);
+        } else {
+            top.push_back(&e);
+        }
     }
     auto kids_of = [&](const std::string& id) -> const std::vector<const Element*>& {
         static const std::vector<const Element*> kNone;
@@ -849,14 +869,27 @@ std::string Printer::document(const PrintOptions& options)
 
     std::vector<std::string> out;
     if (model.libraries) {
+        std::size_t written = 0;
         for (const auto& use : *model.libraries) {
-            out.push_back(print_use(use));
+            if (!use.imported_from) {
+                out.push_back(print_use(use));
+                ++written;
+            }
         }
-        if (!model.libraries->empty()) {
+        if (written) {
             out.emplace_back();
         }
     }
+    for (const auto& file : model.imports) {
+        out.push_back("import " + quote(file));
+    }
+    if (!model.imports.empty()) {
+        out.emplace_back();
+    }
     for (const auto& theme : model.themes) {
+        if (theme.imported_from) {
+            continue;
+        }
         out.push_back(print_theme_def(theme));
         out.emplace_back();
     }
@@ -865,11 +898,17 @@ std::string Printer::document(const PrintOptions& options)
         out.emplace_back();
     }
     for (const auto& kind : model.kinds) {
+        if (kind.imported_from) {
+            continue;
+        }
         out.push_back(print_kind_def(kind));
         out.emplace_back();
     }
     auto emit_styles = [&] {
         for (const auto& rule : model.styles) {
+            if (rule.imported_from) {
+                continue;
+            }
             out.push_back(print_style_rule(rule));
             out.emplace_back();
         }
@@ -880,33 +919,34 @@ std::string Printer::document(const PrintOptions& options)
 
     std::function<void(const Element&, int)> emit_element;
     std::function<void(const std::vector<const Element*>&, int)> emit_context;
-    // Scenarios by the element they are declared in ("" for the model block).
+    // Scenarios by the element they are declared in, and those of the model block.
     std::map<std::string, std::vector<const Scenario*>, std::less<>> scenarios;
+    std::vector<const Scenario*> top_scenarios;
     for (const auto& s : model.scenarios) {
+        if (s.imported_from) {
+            continue;
+        }
         auto dot = s.id.rfind('.');
-        std::string parent = dot == std::string::npos ? "" : s.id.substr(0, dot);
-        scenarios[model.elements.contains(parent) ? parent : ""].push_back(&s);
+        const std::string parent = dot == std::string::npos ? "" : s.id.substr(0, dot);
+        const bool within = dot != std::string::npos && model.elements.contains(parent);
+        (within ? scenarios[parent] : top_scenarios).push_back(&s);
     }
-    auto emit_scenarios = [&](const std::string& parent, int depth) {
-        auto it = scenarios.find(parent);
-        if (it == scenarios.end()) {
-            return;
-        }
-        for (const Scenario* s : it->second) {
-            out.push_back(scenario(*s, depth));
-        }
-    };
 
     emit_element = [&](const Element& e, int depth) {
         std::string pad = indent(depth);
         const auto& kids = kids_of(e.id);
-        if (kids.empty() && !scenarios.count(e.id)) {
+        const auto own_scenarios = scenarios.find(e.id);
+        if (kids.empty() && own_scenarios == scenarios.end()) {
             out.push_back(pad + element_head(e, pad));
             return;
         }
         out.push_back(pad + element_head(e, pad) + " {");
         emit_context(kids, depth + 1);
-        emit_scenarios(e.id, depth + 1);
+        if (own_scenarios != scenarios.end()) {
+            for (const Scenario* s : own_scenarios->second) {
+                out.push_back(scenario(*s, depth + 1));
+            }
+        }
         out.push_back(pad + "}");
     };
 
@@ -916,7 +956,8 @@ std::string Printer::document(const PrintOptions& options)
         std::vector<const Element*> ungrouped;
         std::set<std::string, std::less<>> used;
         for (const Element* e : items) {
-            if (e->group) {
+            // A model read from JSON may name a group that is not there.
+            if (e->group && model.groups.contains(*e->group)) {
                 by_group[*e->group].push_back(e);
                 used.insert(*e->group);
             } else {
@@ -926,16 +967,22 @@ std::string Printer::document(const PrintOptions& options)
         for (const Element* e : ungrouped) {
             emit_element(*e, depth);
         }
-        // Include ancestors of used groups so nesting prints correctly.
+        const auto parent_of = [&](const Group& group) {
+            return group.parent ? model.groups.find(*group.parent) : nullptr;
+        };
+        // Include ancestors of used groups so nesting prints correctly. One used already has its
+        // own listed, or is one of a circle read from JSON.
         for (const auto& g : std::set<std::string, std::less<>>(used)) {
-            const Group* group = model.groups.find(g);
-            for (auto p = group ? group->parent : std::nullopt; p;) {
-                used.insert(*p);
-                const Group* parent = model.groups.find(*p);
-                p = parent ? parent->parent : std::nullopt;
+            const Group* p = parent_of(*model.groups.find(g));
+            while (p && used.insert(p->id).second) {
+                p = parent_of(*p);
             }
         }
+        std::set<std::string_view> printed;
         std::function<void(const Group&, int)> emit_group = [&](const Group& group, int d) {
+            if (!printed.insert(group.id).second) {
+                return;
+            }
             std::string pad = indent(d);
             out.push_back(pad + "group " + quote(group.name) + " {");
             auto it = by_group.find(group.id);
@@ -952,24 +999,40 @@ std::string Printer::document(const PrintOptions& options)
             out.push_back(pad + "}");
         };
         for (const auto& group : model.groups) {
-            if (!group.parent && used.count(group.id)) {
+            if (!parent_of(group) && used.count(group.id)) {
                 emit_group(group, depth);
+            }
+        }
+        // Left are groups in a circle, and those in them: the first in the model starts a block.
+        if (printed.size() < used.size()) {
+            for (const auto& group : model.groups) {
+                if (used.count(group.id)) {
+                    emit_group(group, depth);
+                }
             }
         }
     };
 
     out.push_back(print_model_head(model) + " {");
-    emit_context(kids_of(""), 1);
-    if (!model.relationships.empty() && !model.elements.empty()) {
+    emit_context(top, 1);
+    auto own = [](const auto& items) {
+        return std::any_of(
+            items.begin(), items.end(), [](const auto& item) { return !item.imported_from; });
+    };
+    if (own(model.relationships) && !top.empty()) {
         out.emplace_back();
     }
     for (const auto& r : model.relationships) {
-        out.push_back(std::string(kIndent) + relationship(r, kIndent));
+        if (!r.imported_from) {
+            out.push_back(std::string(kIndent) + relationship(r, kIndent));
+        }
     }
-    if (scenarios.count("") && (!model.elements.empty() || !model.relationships.empty())) {
+    if (!top_scenarios.empty() && (!top.empty() || own(model.relationships))) {
         out.emplace_back();
     }
-    emit_scenarios("", 1);
+    for (const Scenario* s : top_scenarios) {
+        out.push_back(scenario(*s, 1));
+    }
     out.emplace_back("}");
 
     // The lines are counted once, for the first view with a route by its ends.
@@ -977,7 +1040,7 @@ std::string Printer::document(const PrintOptions& options)
         out.emplace_back();
         out.push_back(this->view(view));
     }
-    if (options.styles_last && !model.styles.empty()) {
+    if (options.styles_last && own(model.styles)) {
         out.emplace_back();
         emit_styles();
         out.pop_back(); // the blank line after the last block

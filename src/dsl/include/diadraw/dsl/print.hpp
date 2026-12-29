@@ -20,6 +20,7 @@ namespace dd::dsl {
 bool is_identifier(std::string_view s);
 /// The identifier an element is declared with inside its parent's body.
 std::string local_name(const Element& element);
+/// `import "uml" as u`: the line that imports a library (no `as` for its default alias).
 std::string print_use(const LibraryUse& use);
 std::string print_endpoint(const Endpoint& e);
 /// An end clause, `source "order" multiplicity "1" composite` (`keyword` is `source` or
@@ -67,11 +68,9 @@ inline constexpr PrintOptions kImportPrintOptions { .styles_last = true };
 
 /// Writes the parts of one model as its text. With the model, an element's head, its facts and
 /// groups, a scenario's steps and a route name what they refer to as short as that resolves from
-/// where they are written (name_in_scope, route_reference), and an item imported from draw.io
-/// writes only the look its blocks do not give it (ImportedLooks). Without one, every id is written
-/// whole and every style as it is. The imported looks are worked out once, when an item first
-/// needs them, and the numbers of the lines when count_lines asks, so one printer serves every part
-/// of a print or a patch. Not for use from two threads at once.
+/// where they are written (name_in_scope, route_reference). Without one, every id is written
+/// whole. The numbers of the lines are worked out when count_lines asks, so one printer serves
+/// every part of a print or a patch. Not for use from two threads at once.
 class Printer {
 public:
     /// Without a model: every id whole.
@@ -137,6 +136,12 @@ public:
     /// `login = scenario "Log in" { … }`, indented `depth` levels, without a trailing newline.
     /// Steps of a scenario declared in an element name elements as seen from there.
     [[nodiscard]] std::string scenario(const Scenario& scenario, int depth) const;
+    /// `selectors` as a view of `scope` lists them after `include` or `exclude`: one list, or more,
+    /// each for a statement of its own, where a tag would read as the tag of the one before it
+    /// (`reads_as_its_tag`). With `after`, the first list goes on after that selector, and is
+    /// empty when its first selector cannot.
+    [[nodiscard]] std::vector<std::string> selector_lists(const std::vector<Selector>& selectors,
+        std::string_view scope = { }, const Selector* after = nullptr) const;
     /// A `view` block, without a trailing newline.
     [[nodiscard]] std::string view(const View& view);
 
@@ -147,7 +152,6 @@ private:
     std::string document(const PrintOptions& options);
 
     const Model* model_ = nullptr;
-    std::optional<ImportedLooks> looks_; // the model's, made when an item first needs them
     std::optional<RouteNumbers> numbers_; // counted by count_lines
 };
 
@@ -156,14 +160,23 @@ private:
 void print_sequence(const std::vector<SequenceItem>& items, int depth,
     std::vector<std::string>& out,
     const std::function<std::string(const std::string&)>& name = { });
+/// The view's `layout` line, without the indent. It leaves out what is the default: the view's
+/// default algorithm (View::default_algorithm), `direction down` and the spacing when unset. A
+/// layout that is all defaults is the empty string: the view writes no `layout`.
 std::string print_layout(const View& view);
 /// A note, text, box or legend as written inside a view (one indent deep), without the indent.
 /// `name` writes each element it names (Printer::view_name); without it, ids are written whole.
-std::string print_decoration(
-    const Decoration& d, const std::function<std::string(const std::string&)>& name = { });
+/// An arrow's element end that would read as one of the view's decorations (`decorations`, its
+/// names) is written from the top level (`.memo`).
+std::string print_decoration(const Decoration& d,
+    const std::function<std::string(const std::string&)>& name = { },
+    const std::vector<Decoration>* decorations = nullptr);
 /// An `include` or `exclude` selector as written: `*`, an element, `container`,
 /// `container tag "legacy"` or `tag "legacy"`.
 std::string print_selector(const Selector& selector);
+/// Whether `selector`, a tag, written right after `before` would read as the tag of that name or
+/// kind: `mail tag "x"`.
+[[nodiscard]] bool reads_as_its_tag(const Selector& before, const Selector& selector);
 /// What a `style` block applies to, as written after `style`: `*`, `container`,
 /// `tag "external"`, `container tag "legacy"`, `relationship`, `relationship tag "async"`.
 std::string print_style_selector(const StyleRule& rule);

@@ -56,7 +56,7 @@ namespace {
         return c;
     }
 
-    const std::string kModel = R"(use "uml@^1"
+    const std::string kModel = R"(import "uml"
 
 model {
   package1 = uml:package "New package" {
@@ -105,7 +105,7 @@ TEST(ContainerLines, LinesKeepOffTheHeldSidesOfAPinnedPackage)
 {
     // Two lines down the right side, where the package can grow; round its top and down its
     // left, where it cannot, they would keep 4 px off the border.
-    const Geometry g = lay_out(R"(use "uml@^1"
+    const Geometry g = lay_out(R"(import "uml"
 
 model {
   package1 = uml:package "New package" {
@@ -146,7 +146,7 @@ view default {
 TEST(ContainerLines, AGrowingPackageStopsShortOfANodeOutsideIt)
 {
     // The line goes round `other`, outside the package: the package does not grow over it.
-    const Geometry g = lay_out(R"(use "uml@^1"
+    const Geometry g = lay_out(R"(import "uml"
 
 model {
   package1 = uml:package "New package" {
@@ -179,7 +179,7 @@ TEST(ContainerLines, AContainerInAPinnedOneKeepsItsLeftAndTop)
     // The package's lines keep off its left and top as the pinned outer package's do, so it
     // stays inside the outer one's padding; where the room is short of two margins, the line
     // shares it with the process it passes.
-    const Geometry g = lay_out(R"(use "uml@^1"
+    const Geometry g = lay_out(R"(import "uml"
 
 model {
   outer = uml:package "Outer" {
@@ -212,7 +212,7 @@ view default {
 
 TEST(ContainerLines, APackageGrowsRoundTheLabelOfALineInsideIt)
 {
-    const Geometry g = lay_out(R"(use "uml@^1"
+    const Geometry g = lay_out(R"(import "uml"
 
 model {
   package1 = uml:package "New package" {
@@ -242,7 +242,7 @@ TEST(ContainerLines, ALineKeepsInsideAContainerWhosePinIsMet)
 {
     // Only `p2.d`'s pin is missed, yet `outer.p1` holds its left and top, and its line from a to c
     // keeps inside it rather than going a long way round outside both packages.
-    const Geometry g = lay_out(R"(use "uml@^1"
+    const Geometry g = lay_out(R"(import "uml"
 
 model {
   outer = uml:package "Outer" {
@@ -292,7 +292,7 @@ TEST(ContainerLines, AGrownChildKeepsItsParentsPaddingNextToANodeOutside)
 {
     // `y` stops the outer package growing right, so the inner one stops short too, by the outer
     // one's padding.
-    const Geometry g = lay_out(R"(use "uml@^1"
+    const Geometry g = lay_out(R"(import "uml"
 
 model {
   outer = uml:package "Outer" {
@@ -327,7 +327,7 @@ TEST(ContainerLines, AnAlignedContainerHoldsItsGrownChildren)
 {
     // `outer` is in an align, so it keeps its size; the package in it grows only as far as
     // `outer` can hold it.
-    const Geometry g = lay_out(R"(use "uml@^1"
+    const Geometry g = lay_out(R"(import "uml"
 
 model {
   outer = uml:package "Outer" {
@@ -374,7 +374,7 @@ TEST(ContainerLines, AChildStaysInsideAParentThatStopsAtANodeOutside)
 {
     // `z` stops `outer` growing right, though it is not beside `outer.p1`: the package inside
     // stops with it, still in `outer` and clear of its padding.
-    const Geometry g = lay_out(R"(use "uml@^1"
+    const Geometry g = lay_out(R"(import "uml"
 
 model {
   outer = uml:package "Outer" {

@@ -12,7 +12,7 @@ import type { Diagnostic, FoldRange } from '@diadraw/wasm';
  */
 const KEYWORDS = new Set(
   (
-    'use as model view of group classifier shape tag description include exclude layout direction ' +
+    'use import as model view of group classifier shape tag description include exclude layout direction ' +
     'spacing pin at below above left right up down align horizontally vertically order ' +
     'style prop size route via from to scenario activate deactivate over divider delay ' +
     'ref autonumber alt opt loop par critical break else note theme notation relationship extends kind text box legend around rotate ' +

@@ -2,7 +2,8 @@
 
 // What the tests of the importers build their inputs with and look their results up by: draw.io
 // pages and cells, raw deflate streams, and the looks and compartments an import wrote. Each test
-// file names the ones it uses with a using-declaration.
+// file names the ones it uses with a using-declaration. What checks an import's report and printed
+// text is in import_report_helpers.hpp.
 
 #include <cmath>
 #include <string>

@@ -49,6 +49,11 @@ TEST(ApplyOperation, RejectsDuplicateIdsAndMissingParents)
 {
     auto model = build({ op::AddElement { shop_el() } });
     EXPECT_TRUE((contains(apply_error(model, op::AddElement { shop_el() }), "already exists")));
+    // An id without a last part has no name to write, and none to move it by.
+    for (const std::string id : { "", ".", "shop." }) {
+        EXPECT_EQ(apply_error(model, op::AddElement { make_element(id, "system") }),
+            "\"" + id + "\" is not an element name");
+    }
     EXPECT_TRUE((contains(apply_error(Model { }, op::AddElement { web_el() }), "Parent \"shop\"")));
 }
 
@@ -66,6 +71,43 @@ TEST(ApplyOperation, KeepsAPortOnAnOwnersEdgeAndEmpty)
     web.kind = "port";
     EXPECT_TRUE(
         apply_ok(model, op::UpdateElement { web }).model.elements.find("shop.web")->kind == "port");
+}
+
+TEST(ApplyOperation, KeepsElementsOutOfAKindThatCannotContainThem)
+{
+    auto model = build({ op::AddElement { shop_el() }, op::AddElement { web_el() },
+        op::AddElement { make_element("alice", "person") } });
+    // A child, but for a port, which sits on the edge, and a library's kind, which may be one.
+    EXPECT_TRUE((contains(
+        apply_error(model, op::AddElement { make_element("alice.x", "process", "X", "alice") }),
+        "\"alice\" (person) can't contain other elements")));
+    apply_ok(model, op::AddElement { make_element("alice.p", "port", "P", "alice") });
+    apply_ok(model, op::AddElement { make_element("alice.p", "uml:inputpin", "P", "alice") });
+    // A move into it.
+    EXPECT_TRUE(
+        (contains(apply_error(model, op::MoveElement { "shop.web", "alice", { }, { }, { }, { } }),
+            "can't contain other elements")));
+    // An element whose id has no last part, from a model read from JSON, has no name to move by.
+    Model nameless = model;
+    nameless.elements.set("shop.", make_element("shop.", "container", "Web", "shop"));
+    EXPECT_TRUE(
+        (contains(apply_error(nameless, op::MoveElement { "shop.", { }, { }, { }, { }, { } }),
+            "is not named by its place in the model")));
+    // A container that becomes one with something in it.
+    auto shop = shop_el();
+    shop.kind = "decision";
+    EXPECT_TRUE(
+        (contains(apply_error(model, op::UpdateElement { shop }), "\"shop.web\" can't be in it")));
+    // `in` it, too: joining one, and becoming one with a member.
+    auto member = make_element("x", "process");
+    member.member_of = { "alice" };
+    EXPECT_TRUE((contains(
+        apply_error(model, op::AddElement { member }), "\"alice\" (person) can't contain")));
+    member.member_of = { "box" };
+    auto joined
+        = build({ op::AddElement { make_element("box", "system") }, op::AddElement { member } });
+    EXPECT_TRUE((contains(apply_error(joined, op::UpdateElement { make_element("box", "person") }),
+        "\"x\" can't be in it")));
 }
 
 TEST(ApplyOperation, RenamesAnElementAndInvertsToTheOldName)
@@ -157,6 +199,8 @@ TEST(GroupViewAndHintOperations, AddsViewsEditsLayoutAndHintsAndInvertsEachStep)
     std::vector<Operation> steps {
         op::AddView { make_view("v", "shop") },
         op::SetLayout { "v", { "layered", Direction::Right, { } } },
+        op::SetSelectors { "v", { "shop.web", "kind:database" }, { "tag:old", "*" } },
+        op::SetSelectors { "v", { }, { } },
         op::AddHint { "v", PinHint { "shop.db", Placement::Below, "shop.web" }, { } },
         op::AddHint { "v", OrderHint { { "shop.web" } }, 0 },
         op::ReplaceHint { "v", 0, PinAtHint { "shop.web", 10, 20, 120, 60 } },
@@ -176,6 +220,72 @@ TEST(GroupViewAndHintOperations, AddsViewsEditsLayoutAndHintsAndInvertsEachStep)
     for (std::size_t i = steps.size(); i-- > 0;) {
         model = apply_ok(model, inverses[i]).model;
         EXPECT_TRUE(model == history[i]);
+    }
+}
+
+TEST(GroupViewAndHintOperations, SetsWhatAViewIsOf)
+{
+    Model model = base_model();
+    model.scenarios.set("login", Scenario { "login", "Log in" });
+    View view = make_view("v");
+    view.layout = { "layered", Direction::Right, 40 };
+    model.views.set("v", view);
+    auto set = [&](const Model& from, std::optional<ElementId> scope,
+                   std::optional<ElementId> scenario) {
+        auto [after, inverse]
+            = apply_ok(from, op::SetViewOf { "v", std::move(scope), std::move(scenario) });
+        EXPECT_TRUE(apply_ok(after, inverse).model == from);
+        return after;
+    };
+    const Model of_shop = set(model, "shop", std::nullopt);
+    view.scope = "shop";
+    EXPECT_EQ(*of_shop.views.find("v"), view);
+    // The usual layout and `include *` become those of a sequence, and back.
+    Model of_login = set(of_shop, std::nullopt, "login");
+    View drawn = make_view("v");
+    drawn.scenario = "login";
+    drawn.include.clear();
+    drawn.layout = { "sequence" };
+    EXPECT_EQ(*of_login.views.find("v"), drawn);
+    of_login = apply_ok(of_login, op::SetAutonumber { "v", true }).model;
+    EXPECT_EQ(of_login.views.find("v")->autonumber, true);
+    EXPECT_EQ(*set(of_login, std::nullopt, std::nullopt).views.find("v"), make_view("v"));
+    // What is said on purpose stays.
+    view.include = { "*", "shop.db" };
+    view.layout.algorithm = "grid";
+    model.views.set("v", view);
+    view.scope.reset();
+    view.scenario = "login";
+    EXPECT_EQ(*set(model, std::nullopt, "login").views.find("v"), view);
+}
+
+TEST(GroupViewAndHintOperations, RefusesSelectorsThatNameNothing)
+{
+    const Model model = apply_ok(base_model(), op::AddView { make_view("v", "shop") }).model;
+    auto refusal = [&](op::SetSelectors op) {
+        auto result = apply_operation(model, std::move(op));
+        return result ? std::string("accepted") : result.error().message;
+    };
+    EXPECT_EQ(refusal({ "w", { "*" }, { } }), "View \"w\" not found");
+    EXPECT_EQ(refusal({ "v", { "shop.web", "ghost" }, { } }),
+        "View \"v\" cannot include \"ghost\": there is no such element");
+    EXPECT_EQ(refusal({ "v", { "*" }, { "ghost" } }),
+        "View \"v\" cannot exclude \"ghost\": there is no such element");
+    EXPECT_EQ(refusal({ "v", { "**" }, { "**" } }),
+        "View \"v\" cannot exclude `**`: write `*`, which is all it shows");
+    EXPECT_EQ(refusal({ "v", { "**", "tag:x" }, { "*", "kind:c4:container tag:x" } }), "accepted");
+    EXPECT_EQ(refusal({ "v", { "tag:" }, { "tag:}\nview w { \"" } }), "accepted");
+    // On its own an element's name reads as the element; before a tag it is a kind, as in the text.
+    EXPECT_NE(refusal({ "v", { "kind:shop" }, { } }), "accepted");
+    EXPECT_NE(refusal({ "v", { "kind:shop.web" }, { } }), "accepted");
+    EXPECT_EQ(refusal({ "v", { "kind:shop.web tag:x" }, { "kind:shop tag:x" } }), "accepted");
+    // A kind is written as it is, so it may hold nothing but a name.
+    EXPECT_EQ(refusal({ "v", { "kind:" }, { } }),
+        "View \"v\" cannot include \"kind:\": that is not a kind's name");
+    for (const std::string kind :
+        { "", "x\n}\nview\tw\t{", "x}", "tag", "a-b", "c4:", ":x", "c4:x:y", "9a" }) {
+        EXPECT_NE(refusal({ "v", { "kind:" + kind }, { } }), "accepted") << kind;
+        EXPECT_NE(refusal({ "v", { "*" }, { "kind:" + kind + " tag:x" } }), "accepted") << kind;
     }
 }
 

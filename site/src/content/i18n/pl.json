@@ -6,5 +6,11 @@
   "diadraw.open": "Otwórz DiaDraw",
   "diadraw.openStep": "Otwórz ten krok w DiaDraw",
   "diadraw.viewAlt": "Widok {{view}} z pliku {{name}}.draw",
-  "diadraw.openDiagram": "Otwórz ten diagram w DiaDraw"
+  "diadraw.openDiagram": "Otwórz ten diagram w DiaDraw",
+  "diadraw.exampleAlt": "Diagram narysowany z tekstu powyżej",
+  "diadraw.copyPage": "Kopiuj stronę",
+  "diadraw.copyPageTitle": "Skopiuj tę stronę jako Markdown, aby wkleić ją do asystenta AI",
+  "diadraw.copied": "Skopiowano",
+  "diadraw.copyFailed": "Nie udało się skopiować",
+  "diadraw.viewMarkdown": "Pokaż jako Markdown"
 }

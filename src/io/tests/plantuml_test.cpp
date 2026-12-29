@@ -4,6 +4,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include "diadraw/base/js_regex.hpp"
 #include "diadraw/dsl/parse.hpp"
@@ -26,8 +31,62 @@ using test::io_helpers::lines_in;
 TEST(PlantUml, AFloatingQuotedNoteIsOneLine)
 {
     ImportResult r = import_plantuml("@startuml\nnote \"x\" as N1\nclass A\n@enduml\n");
-    EXPECT_TRUE(r.model.elements.find("N1"));
+    EXPECT_FALSE(r.model.elements.find("N1"));
     EXPECT_TRUE(r.model.elements.find("A"));
+    ASSERT_EQ(r.model.views.size(), 1u);
+    const auto& notes = r.model.views.begin()->decorations;
+    ASSERT_EQ(notes.size(), 1u);
+    EXPECT_EQ(notes[0].text, std::optional<std::string>("x"));
+    EXPECT_FALSE(notes[0].reference);
+}
+
+// A sequence has no direction, so `left to right direction` gives its view none, and its view
+// writes no `layout`: a scenario's view is a sequence without one.
+TEST(PlantUml, ASequenceTakesNoDirection)
+{
+    ImportResult r
+        = import_plantuml("@startuml\nleft to right direction\nAlice -> Bob : hi\n@enduml\n");
+    ASSERT_EQ(r.model.views.size(), 1u);
+    const View& v = *r.model.views.begin();
+    EXPECT_EQ(v.layout.algorithm, "sequence");
+    EXPECT_EQ(v.layout.direction, Direction::Down);
+    const std::string text = dsl::print(r.model);
+    EXPECT_EQ(text.find("layout"), std::string::npos) << text;
+}
+
+// A note is the view's: beside the element it is about, on the side PlantUML says, or attached by
+// a link to a free note. A link between two notes, or a second link from one, is reported.
+TEST(PlantUml, NotesBecomeTheViewsNotes)
+{
+    ImportResult r = import_plantuml(R"(@startuml
+class A
+class B
+note left of A : about A
+note bottom of B
+  two
+  lines
+end note
+note "free" as N1
+N1 .. A
+N1 .. B
+note "other" as N2
+N1 .. N2
+@enduml)");
+    for (const char* id : { "N1", "N2", "note1", "note2" }) {
+        EXPECT_FALSE(r.model.elements.find(id)) << id;
+    }
+    EXPECT_TRUE(r.model.relationships.empty());
+    ASSERT_EQ(r.model.views.size(), 1u);
+    const auto& notes = r.model.views.begin()->decorations;
+    ASSERT_EQ(notes.size(), 4u);
+    EXPECT_EQ(notes[0].text, std::optional<std::string>("about A"));
+    EXPECT_EQ(notes[0].reference, std::optional<std::string>("A"));
+    EXPECT_EQ(notes[0].placement, Placement::LeftOf);
+    EXPECT_EQ(notes[1].text, std::optional<std::string>("two\nlines"));
+    EXPECT_EQ(notes[1].placement, Placement::Below);
+    EXPECT_EQ(notes[2].reference, std::optional<std::string>("A"));
+    EXPECT_FALSE(notes[3].reference);
+    EXPECT_EQ(r.report.dropped.size(), 2u);
 }
 
 TEST(PlantUml, EachStereotypeIsAClassifier)
@@ -381,6 +440,237 @@ return done
     EXPECT_EQ(r.model.elements.find("web")->name, "Web App");
 }
 
+namespace {
+
+    std::string repeated(std::string_view text, std::size_t times)
+    {
+        std::string out;
+        for (std::size_t i = 0; i < times; ++i) {
+            out += text;
+        }
+        return out;
+    }
+
+    /// The name of the class `$x` names when `lines` have run, and what the import reported.
+    std::pair<std::string, std::vector<std::string>> value_of(const std::string& lines)
+    {
+        const ImportResult r
+            = import_plantuml("@startuml\n" + lines + "\nclass \"$x\" as Named\n@enduml\n");
+        std::vector<std::string> messages;
+        for (const auto& d : r.report.dropped) {
+            messages.push_back(d.message);
+        }
+        const Element* named = r.model.elements.find("Named");
+        return { named ? named->name : "", messages };
+    }
+
+    using Messages = std::vector<std::string>;
+
+} // namespace
+
+TEST(PlantUml, AnExpressionNestsUpToALimit)
+{
+    const Messages too_deep { "Expression is nested too deep" };
+    const std::pair<std::string, std::string> shapes[] {
+        { "1 ? ", " : \"no\"" }, // the branch taken
+        { "0 ? \"no\" : ", "" }, // the other one
+        { "(", ")" },
+        { "!!", "" },
+        { "- -", "" },
+        { "%string(", ")" },
+    };
+    for (const auto& [before, after] : shapes) {
+        SCOPED_TRACE(before);
+        const auto nested = [&](std::size_t levels) {
+            return "!$x = " + repeated(before, levels) + "7" + repeated(after, levels);
+        };
+        const auto [fits, none] = value_of(nested(50));
+        EXPECT_EQ(fits, before == "!!" ? "1" : "7");
+        EXPECT_EQ(none, Messages { });
+        EXPECT_EQ(value_of(nested(20'000)).second, too_deep);
+    }
+    // The line after it is read as ever.
+    EXPECT_EQ(value_of("!$y = " + repeated("(", 20'000) + "\n!$x = \"next\"").first, "next");
+}
+
+TEST(PlantUml, AnExpressionsDepthCountsTheFunctionsItCalls)
+{
+    // Within the depth of calls and within each expression's own, but not together.
+    std::string functions;
+    for (int i = 0; i < 10; ++i) {
+        functions += "!function $f" + std::to_string(i) + "()\n!return " + repeated("(", 60) + "$f"
+            + std::to_string(i + 1) + "()" + repeated(")", 60) + "\n!endfunction\n";
+    }
+    functions += "!function $f10()\n!return \"done\"\n!endfunction\n!$x = ";
+    EXPECT_EQ(value_of(functions + "$f8()"), (std::pair { std::string("done"), Messages { } }));
+    EXPECT_EQ(value_of(functions + "$f0()").second, (Messages { "Expression is nested too deep" }));
+}
+
+// What a crafted file repeats 2^40 times stops at a limit.
+const Messages kTooMuch { "Variables, macros and calls repeat too much; the rest is left out" };
+
+TEST(PlantUml, FunctionsThatCallTheNextOneTwiceComeToAnEnd)
+{
+    std::string calls;
+    for (int i = 0; i < 40; ++i) {
+        const std::string next = "$f" + std::to_string(i + 1) + "()";
+        calls += "!function $f" + std::to_string(i) + "()\n!return " + next + " + " + next
+            + "\n!endfunction\n";
+    }
+    EXPECT_EQ(value_of(calls + "!function $f40()\n!return 1\n!endfunction\n!$x = $f0()").second,
+        kTooMuch);
+}
+
+TEST(PlantUml, CallsAndExpressionsReachTheirLimitsTogether)
+{
+    // 49 procedures and functions, and as many levels of parentheses as fit in the last.
+    std::string nested;
+    for (int i = 0; i < 49; ++i) {
+        const std::string next = std::to_string(i + 1);
+        nested += "!procedure $p" + std::to_string(i) + "()\n!if 1\n$p" + next
+            + "()\n!endif\n!endprocedure\n";
+    }
+    const auto last = [&](std::size_t levels) {
+        return value_of(nested + "!procedure $p49()\n!global $x = " + repeated("(", levels) + "7"
+            + repeated(")", levels) + "\n!endprocedure\n$p0()");
+    };
+    // A level of parentheses is two of the 400, and so is the value in them.
+    EXPECT_EQ(last(199), (std::pair { std::string("7"), Messages { } }));
+    EXPECT_EQ(last(200).second, (Messages { "Expression is nested too deep" }));
+}
+
+TEST(PlantUml, LongFunctionsAndProceduresCountTheirLines)
+{
+    EXPECT_EQ(value_of("!function $f() !return 1" + repeated("+1", 5'000) + "\n"
+                  + repeated("!$x = $f()\n", 300))
+                  .second,
+        kTooMuch);
+    EXPECT_EQ(value_of("!procedure $p()\n" + repeated("\n", 5'000) + "!endprocedure\n"
+                  + repeated("$p()\n", 300))
+                  .second,
+        kTooMuch);
+}
+
+TEST(PlantUml, NothingIsLookedUpPastTheLimit)
+{
+    const auto start = std::chrono::steady_clock::now();
+    const std::string function
+        = "!function $f()\n!return 1\n'" + std::string(2'000'000, 'x') + "\n!endfunction\n";
+    EXPECT_EQ(value_of(function + "!$x = " + repeated("$f() + ", 100'000) + "1").second, kTooMuch);
+    // So is a long value, in an expression and in the text of a line.
+    const std::string value = "!$y = \"" + std::string(2'000'000, 'x') + "\"\n";
+    EXPECT_EQ(value_of(value + "!$x = " + repeated("$y + ", 100'000) + "1").second, kTooMuch);
+    EXPECT_EQ(value_of(value + repeated("$y ", 100'000)).second, kTooMuch);
+    // Looking for a text that nearly matches at each place.
+    const std::string hay = "!$y = \"" + std::string(1'500'000, 'a') + "\"\n!$z = \""
+        + std::string(700'000, 'a') + "b\"\n";
+    EXPECT_EQ(value_of(hay + "!$x = %strpos($y, $z)").second, kTooMuch);
+    // A call without its end is searched for to the end of the line.
+    EXPECT_EQ(value_of(repeated("%upper(", 40'000)).second, kTooMuch);
+    // About 9 s under the sanitizers; copying the function for each call takes minutes.
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(40));
+}
+
+TEST(PlantUml, PartsOfAFileCountOnlyForThemselves)
+{
+    PlantUmlOptions options;
+    options.resolve
+        = [](const std::string& path,
+              const std::optional<std::string>&) -> std::optional<std::vector<IncludedFile>> {
+        return std::vector<IncludedFile> { { path,
+            std::string(60'000, '\n')
+                + "!startsub S1\n!endsub\n!startsub S2\n!endsub\n!startsub S3\n!endsub\n" } };
+    };
+    const ImportResult r = import_plantuml("@startuml\n!includesub big!S1\n!includesub big!S2\n"
+                                           "!includesub big!S3\n!procedure $p()\n"
+            + repeated("\n", 5'000) + "!endprocedure\n" + repeated("$p()\n", 65)
+            + "class A\n@enduml\n",
+        options);
+    ASSERT_EQ(r.report.dropped.size(), 1U);
+    EXPECT_EQ(r.report.dropped[0].message, kTooMuch[0]);
+}
+
+TEST(PlantUml, ManyCallsInALargeDiagramStayWithinTheLimits)
+{
+    const std::string source = "!function $name($n) !return \"Service \" + $n\n"
+                               "!procedure $service($n, $kind=\"service\")\n"
+                               "!$x = $name($n)\n!endprocedure\n!$x = \"\"\n"
+        + repeated("$service(\"orders and invoices\")\n", 5'000);
+    EXPECT_EQ(value_of(source).second, Messages { });
+}
+
+TEST(PlantUml, RecursionIsReportedOnceForALine)
+{
+    EXPECT_EQ(value_of("!function $f()\n!return $f() + 1\n!endfunction\n!$x = $f()").second,
+        (Messages { "Preprocessor recursion is too deep" }));
+}
+
+TEST(PlantUml, MacrosAreFoundInLinearTime)
+{
+    const auto start = std::chrono::steady_clock::now();
+    std::string macros;
+    for (int i = 0; i < 8'000; ++i) {
+        macros += "!define N" + std::to_string(i) + " x\n";
+    }
+    EXPECT_EQ(value_of(macros + "' long\nclass \"" + repeated("word ", 40'000) + "\" as L").second,
+        Messages { });
+    const auto calls = value_of("!define P(x) x\nclass \"" + repeated("P(1) ", 40'000) + "\" as L");
+    EXPECT_EQ(calls.second, kTooMuch);
+    // About 3 s under the sanitizers; a search for each macro takes minutes.
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(40));
+}
+
+TEST(PlantUml, AVariableThatDoublesComesToAnEnd)
+{
+    EXPECT_EQ(value_of("!$x = \"ab\"\n" + repeated("!$x = $x + $x\n", 60)).second, kTooMuch);
+}
+
+TEST(PlantUml, MacrosThatDoubleComeToAnEnd)
+{
+    std::string macros;
+    for (int i = 40; i > 0; --i) {
+        const std::string next = "M" + std::to_string(i - 1);
+        macros += "!define M" + std::to_string(i) + " " + next + " " + next + "\n";
+    }
+    // A name is a whole word, also next to itself.
+    EXPECT_EQ(value_of("!define M ab\n!$x = \"M M,M $M xM Mx\"").first, "ab ab,ab $M xM Mx");
+    EXPECT_EQ(value_of(macros + "!define M0 0123456789\nnote \"M40\" as N").second, kTooMuch);
+}
+
+TEST(PlantUml, IncludesThatNeverEndAreLeftOut)
+{
+    // A name spelled another way each time, for the same file or for ever new ones.
+    const std::string deeper = "!$p = $p + \"./\"\n!include $p a.puml\nclass A\n";
+    const std::string source = "@startuml\n!$p = \"\"\n" + deeper + "@enduml\n";
+    for (const bool same_file : { true, false }) {
+        PlantUmlOptions options;
+        options.resolve
+            = [&](const std::string& path,
+                  const std::optional<std::string>&) -> std::optional<std::vector<IncludedFile>> {
+            return std::vector<IncludedFile> { { same_file ? "a.puml" : path, deeper } };
+        };
+        const ImportResult r = import_plantuml(source, options);
+        ASSERT_EQ(r.report.dropped.size(), 1U);
+        const std::string expected = same_file ? "Include left out, it includes itself: "
+                                               : "Include left out, nested more than 50 deep: ";
+        EXPECT_EQ(r.report.dropped[0].message.substr(0, expected.size()), expected);
+        EXPECT_TRUE(r.model.elements.find("A"));
+    }
+
+    PlantUmlOptions large;
+    large.resolve
+        = [](const std::string& path,
+              const std::optional<std::string>&) -> std::optional<std::vector<IncludedFile>> {
+        return std::vector<IncludedFile> { { path,
+            std::string(path == "b" ? kMaxIncludedBytes : 1, ' ') } };
+    };
+    const ImportResult r = import_plantuml(
+        "@startuml\n!include a\n!include b\n!include c\nclass A\n@enduml\n", large);
+    ASSERT_EQ(r.report.dropped.size(), 1U);
+    EXPECT_EQ(r.report.dropped[0].message,
+        "Includes left out: an import reads at most 10000 files and 16 MB");
+}
+
 TEST(PlantUml, C4WithDirectionsAndIncludes)
 {
     const char* src = R"(@startuml
@@ -397,6 +687,23 @@ Rel_R(user, api, "Uses")
     const View& v = *r.model.views.begin();
     ASSERT_EQ(v.hints.size(), 1u);
     EXPECT_EQ(std::get<PinHint>(v.hints[0]).placement, Placement::RightOf);
+}
+
+TEST(PlantUml, AC4TagsColourNameIsWrittenAsTheDocumentWritesIt)
+{
+    // PlantUML writes a colour name after a #, which no renderer reads.
+    const char* src = R"(@startuml
+!include <C4/C4_Container>
+AddElementTag("legacy", $bgColor="#Orange", $fontColor="white", $borderColor="#LightGray")
+Container(api, "API", "Go", $tags="legacy")
+@enduml)";
+    ImportResult r = import_plantuml(src);
+    const auto rule = std::ranges::find_if(
+        r.model.styles, [](const StyleRule& s) { return s.style.find("fill") != nullptr; });
+    ASSERT_NE(rule, r.model.styles.end());
+    EXPECT_EQ(*rule->style.find("fill"), "orange");
+    EXPECT_EQ(*rule->style.find("fontColor"), "white");
+    EXPECT_EQ(*rule->style.find("stroke"), "lightgray");
 }
 
 TEST(PlantUml, C4DatabasesAndQueuesAreTheirKinds)
@@ -440,7 +747,8 @@ TEST(PlantUml, AQueueKeywordIsAQueue)
     EXPECT_EQ(jobs->kind, "queue");
     EXPECT_FALSE(jobs->shape);
     EXPECT_EQ(component.model.elements.find("db")->kind, "database");
-    // Two participants outweigh the one component-diagram keyword, so this is a sequence diagram.
+    // Two participants outweigh the one component-diagram keyword, so this is a sequence
+    // diagram.
     ImportResult sequence = import_plantuml(
         "@startuml\nparticipant A\nparticipant B\nqueue Q\nA -> Q : push\n@enduml");
     EXPECT_TRUE(sequence.report.dropped.empty());

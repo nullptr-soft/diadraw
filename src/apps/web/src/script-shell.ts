@@ -19,6 +19,7 @@ import {
   selectedCompletionIndex,
 } from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
+import { answers as dialogAnswers } from './files';
 import {
   actionId,
   addId,
@@ -497,6 +498,14 @@ class WebScriptShell implements ScriptShell {
     return this.#click(this.#control(actionId('add-port'))) && this.text() !== before;
   }
 
+  removeFromView(element: string): boolean {
+    if (!this.#clickItem(element)) {
+      return false;
+    }
+    const before = this.text();
+    return this.#click(this.#control(actionId('remove-from-view'))) && this.text() !== before;
+  }
+
   addInterface(element: string, provided: boolean): boolean {
     if (!this.#clickItem(element)) {
       return false;
@@ -550,8 +559,7 @@ class WebScriptShell implements ScriptShell {
 
   openInside(element: string): void {
     if (this.#clickItem(element)) {
-      const open = this.#control<HTMLButtonElement>(actionId('open-inside'));
-      this.#click(open?.disabled ? this.#control(actionId('new-inside')) : open);
+      this.#click(this.#control(actionId('open-inside')));
     }
   }
 
@@ -823,7 +831,11 @@ class WebScriptShell implements ScriptShell {
         return false;
       }
     }
-    (field as HTMLInputElement).value = value;
+    if (field instanceof HTMLInputElement && field.type === 'checkbox') {
+      field.checked = value === 'true';
+    } else {
+      (field as HTMLInputElement).value = value;
+    }
     field.dispatchEvent(new Event('change', { bubbles: true }));
     flush();
     return true;
@@ -956,6 +968,20 @@ class WebScriptShell implements ScriptShell {
     this.#click(this.#control(actionId('properties-panel')));
   }
 
+  /**
+   * Shows the properties panel and pins it, as the app starts in a wide window: the scripts expect
+   * it, however wide the window they run in is.
+   */
+  pinPropertiesPanel(): void {
+    if (!this.propertiesPanelShown()) {
+      this.togglePropertiesPanel();
+    }
+    const pin = document.querySelector<HTMLElement>('header .menu [data-action="pin"]');
+    if (pin?.getAttribute('aria-checked') !== 'true') {
+      this.#click(pin ?? undefined);
+    }
+  }
+
   textPaneShown(): boolean {
     return shows(this.#textPane);
   }
@@ -1013,6 +1039,7 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
     return answer ?? suggested ?? '';
   };
   window.confirm = () => true;
+  dialogAnswers.ask = async () => true;
   Element.prototype.setPointerCapture = () => {};
   // Notes each message the status line shows, as it shows it (it clears it 2.5 s later).
   let flashed = '';
@@ -1026,11 +1053,19 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
   });
   status.observe(document.body, { subtree: true, childList: true, characterData: true });
   const errors: string[] = [];
-  const onError = (e: ErrorEvent) => errors.push(e.message);
+  const onError = (e: ErrorEvent) => {
+    // The browser's notice that a resize made within a frame is told to its observers in the next
+    // one. It reaches the page as an error event, but nothing threw.
+    if (!e.message.startsWith('ResizeObserver loop')) {
+      errors.push(e.message);
+    }
+  };
   window.addEventListener('error', onError);
   const run = dd.createScriptRun(shell);
   let typing = false;
   try {
+    shell.pinPropertiesPanel();
+    await settle();
     for (const line of script.split('\n')) {
       const command = line.trim().split(/\s+/)[0] ?? '';
       // `enter` types into a field without committing it, and the native shells never commit it.
@@ -1080,6 +1115,7 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
     window.removeEventListener('error', onError);
     window.prompt = prompt;
     window.confirm = confirm;
+    delete dialogAnswers.ask;
     Element.prototype.setPointerCapture = capture;
   }
 }

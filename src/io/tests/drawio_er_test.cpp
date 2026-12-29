@@ -142,32 +142,37 @@ namespace {
 
     TEST(Drawio, ExportsALineImportedWithoutItsPropertiesStraight)
     {
-        const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+        const std::string page = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="a" value="A" vertex="1" parent="1"><mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
     <mxCell id="b" value="B" vertex="1" parent="1"><mxGeometry x="200" y="200" width="80" height="40" as="geometry"/></mxCell>
-    <mxCell id="e" style="endArrow=classic;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+    <mxCell id="e" style="STYLE" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
-        DrawioOptions options;
-        options.keep_properties = false;
-        const ImportResult dropped = import_drawio(xml, options);
-        const std::string exported = export_page(dropped.model);
-        // draw.io's default line is straight, as DiaDraw draws it: not an elbow.
-        EXPECT_FALSE(test::contains(exported, "orthogonalEdgeStyle")) << exported;
-        EXPECT_TRUE(test::contains(exported, "edgeStyle=none")) << exported;
-        const ImportResult back = import_drawio(exported);
-        const LibraryArt art = test::builtin_art(dropped.model);
-        auto before = host::render_view(dropped.model, "Main", art);
-        auto after = host::render_view(back.model, "Main", art);
-        ASSERT_TRUE(before && after);
-        // The line itself: the first path in the SVG is the arrowhead's marker.
-        ASSERT_EQ(back.model.relationships.size(), 1u);
-        const std::string line_before = dd::test::item_svg(
-            before->svg, "dd-edge", escape_xml(dropped.model.relationships.begin()->id));
-        ASSERT_FALSE(line_before.empty()) << before->svg;
-        EXPECT_EQ(line_before,
-            dd::test::item_svg(
-                after->svg, "dd-edge", escape_xml(back.model.relationships.begin()->id)));
+        // The second line has no look at all, so no block is written for it.
+        for (const std::string style : { "endArrow=open;", "" }) {
+            std::string xml = page;
+            xml.replace(xml.find("STYLE"), 5, style);
+            DrawioOptions options;
+            options.keep_properties = false;
+            const ImportResult dropped = import_drawio(xml, options);
+            const std::string exported = export_page(dropped.model);
+            // draw.io's default line is straight, as DiaDraw draws it: not an elbow.
+            EXPECT_FALSE(test::contains(exported, "orthogonalEdgeStyle")) << exported;
+            EXPECT_TRUE(test::contains(exported, "edgeStyle=none")) << exported;
+            const ImportResult back = import_drawio(exported);
+            const LibraryArt art = test::builtin_art(dropped.model);
+            auto before = host::render_view(dropped.model, "Main", art);
+            auto after = host::render_view(back.model, "Main", art);
+            ASSERT_TRUE(before && after);
+            // The line itself: the first path in the SVG is the arrowhead's marker.
+            ASSERT_EQ(back.model.relationships.size(), 1u);
+            const std::string line_before = dd::test::item_svg(
+                before->svg, "dd-edge", escape_xml(dropped.model.relationships.begin()->id));
+            ASSERT_FALSE(line_before.empty()) << before->svg;
+            EXPECT_EQ(line_before,
+                dd::test::item_svg(
+                    after->svg, "dd-edge", escape_xml(back.model.relationships.begin()->id)));
+        }
     }
 
     /// The import's notes, one a line, for a failure's message.
@@ -582,7 +587,8 @@ TEST(Drawio, ImportsEntityRelationPagesAsTheErLibrary)
     EXPECT_EQ(kind("Supplier.country"), "er:attribute");
 
     // Crow's feet: each end's multiplicity, and a line on a row ends on its attribute.
-    const Relationship* places = relationship_between(m, "Customer", "Order");
+    const Model drawn = test::as_drawn(m);
+    const Relationship* places = relationship_between(drawn, "Customer", "Order");
     ASSERT_TRUE(places);
     EXPECT_EQ(places->kind, std::optional<std::string>("er:relates"));
     EXPECT_EQ(places->source_end.multiplicity, std::optional<std::string>("1"));
@@ -617,7 +623,13 @@ TEST(Drawio, ImportsEntityRelationPagesAsTheErLibrary)
     EXPECT_TRUE(holds(m.elements.find("STUDENT.Age")->facts, "derived"));
     EXPECT_EQ(kind("STUDENT.Name.First"), "er:attribute"); // a composite's part
     EXPECT_TRUE(holds(m.elements.find("DEPENDENT.Name")->facts, "partial"));
-    EXPECT_EQ(kind("A_note"), "note");
+    // The page's note is its view's note, not an element.
+    EXPECT_FALSE(m.elements.find("A_note"));
+    EXPECT_TRUE(std::any_of(m.views.begin(), m.views.end(), [](const View& v) {
+        return std::any_of(v.decorations.begin(), v.decorations.end(), [](const Decoration& d) {
+            return d.kind == DecorationKind::Note && d.text == "A note";
+        });
+    }));
     // The ties are the nesting: no line of their own.
     EXPECT_FALSE(relationship_between(m, "STUDENT.Ssn", "STUDENT"));
     // Participation runs from the entity. An end's multiplicity is how many of its element take
@@ -1105,7 +1117,8 @@ TEST(Drawio, AnInheritedColourIsItsContainers)
             + vertex("in", "In", "fillColor=inherit;strokeColor=inherit;fontColor=inherit;", 10, 10,
                 50, 30, "box")))
                         .model;
-    const Element* in = m.elements.find("Box.In");
+    const Model drawn = test::as_drawn(m);
+    const Element* in = drawn.elements.find("Box.In");
     ASSERT_TRUE(in && in->style);
     EXPECT_EQ(in->style->find("fill") ? *in->style->find("fill") : "", "#dae8fc");
     EXPECT_EQ(in->style->find("stroke") ? *in->style->find("stroke") : "", "#6c8ebf");
@@ -1119,8 +1132,9 @@ TEST(Drawio, AnInheritedColourComesThroughContainersThatInheritIt)
                             + vertex("mid", "Mid", "fillColor=inherit;", 10, 10, 200, 150, "box")
                             + vertex("in", "In", "fillColor=inherit;", 10, 10, 50, 30, "mid")))
               .model;
+    const Model drawn = test::as_drawn(m);
     for (const char* id : { "Box.Mid", "Box.Mid.In" }) {
-        const Element* e = m.elements.find(id);
+        const Element* e = drawn.elements.find(id);
         ASSERT_TRUE(e && e->style) << id;
         EXPECT_EQ(e->style->find("fill") ? *e->style->find("fill") : "", "#dae8fc") << id;
     }
@@ -1251,19 +1265,20 @@ TEST(Drawio, AnErRowsKeptKeyTextGoesBackWhileItSaysItsFacts)
     Model m = import_drawio(pages).model;
     EXPECT_EQ(*m.elements.find("Order.customer_id")->properties.find("drawio.key"), "FK1,FK2");
     EXPECT_EQ(*m.elements.find("Customer.email")->properties.find("drawio.key"), "FK1,AK1");
-    const Element& id = *m.elements.find("Customer.id");
+    const Model drawn = test::as_drawn(m);
+    const Element& id = *drawn.elements.find("Customer.id");
     ASSERT_TRUE(id.style && id.style->find("fontStyle"));
     EXPECT_EQ(*id.style->find("fontStyle"), "4"); // not the palette's key row: its own
     std::string exported = export_view(m, "Crow");
     EXPECT_TRUE(test::contains(cell_text(exported, "or1-key"), R"(value="FK1,FK2")")) << exported;
     EXPECT_TRUE(test::contains(cell_text(exported, "cr2-key"), R"(value="FK1,AK1")")) << exported;
     EXPECT_TRUE(test::contains(cell_text(exported, "cr1-name"), "fontStyle=4;")) << exported;
-    const Element* note = cell(m, "or2");
+    const Element* note = cell(drawn, "or2");
     ASSERT_TRUE(note && note->style && note->style->find("fontStyle"));
     EXPECT_EQ(*note->style->find("fontStyle"), "4");
     EXPECT_TRUE(test::contains(cell_text(exported, "or2-name"), "fontStyle=4;")) << exported;
     // A one-cell row in the palette's key row look: a key, its look all the kind's, written back.
-    const Element* code = cell(m, "or3");
+    const Element* code = cell(drawn, "or3");
     ASSERT_TRUE(code);
     EXPECT_TRUE(holds(code->facts, "key"));
     EXPECT_FALSE(code->style) << dsl::print(m);
@@ -1559,7 +1574,7 @@ TEST(Cost, DeepBarkerSupertypesAndInheritedColoursAddLittleToADeepPage)
     // A page nested `n` deep costs what its depth costs (its ids grow with it); Barker's supertypes
     // and `inherit` colours add a part of that, not another factor of `n`.
     constexpr int kDepth = 150;
-    const Model inherited = import_drawio(nested_page_of(3, "inherit")).model;
+    const Model inherited = test::as_drawn(import_drawio(nested_page_of(3, "inherit")).model);
     const Element* inner = inherited.elements.find("B0.B1.B2");
     ASSERT_TRUE(inner && inner->style && inner->style->find("fill"));
     EXPECT_EQ(*inner->style->find("fill"), "#dae8fc");
@@ -2029,7 +2044,8 @@ TEST(Drawio, AnErLineKeepsItsArrowheadsThroughADrawioRoundTrip)
             + R"(" target=")" + (c.from_diamond ? "e" : "r") + R"(" style=")" + c.style
             + R"("><mxGeometry relative="1" as="geometry"/></mxCell>)");
         const Model first = import_drawio(xml).model;
-        const Relationship* line = relationship_between(first, "DEPENDENT", "HAS");
+        const Model drawn = test::as_drawn(first);
+        const Relationship* line = relationship_between(drawn, "DEPENDENT", "HAS");
         ASSERT_TRUE(line) << c.style;
         EXPECT_EQ(line->kind, std::optional<std::string>("er:participates")) << c.style;
         auto arrow = [](const Relationship& r, const char* key) -> std::optional<std::string> {
@@ -2038,7 +2054,7 @@ TEST(Drawio, AnErLineKeepsItsArrowheadsThroughADrawioRoundTrip)
         };
         EXPECT_EQ(arrow(*line, "startArrow"), c.start) << c.style << dsl::print(first);
         EXPECT_EQ(arrow(*line, "endArrow"), c.end) << c.style << dsl::print(first);
-        const Model back = import_drawio(export_page(first, "Main")).model;
+        const Model back = test::as_drawn(import_drawio(export_page(first, "Main")).model);
         const Relationship* again = relationship_between(back, "DEPENDENT", "HAS");
         ASSERT_TRUE(again) << c.style;
         EXPECT_EQ(again->style, line->style) << c.style << dsl::print(back);

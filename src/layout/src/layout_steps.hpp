@@ -102,6 +102,9 @@ struct LayoutFinish {
     void clip_to_outlines() { dd::clip_to_outlines(g, graph, view, measure); }
     void route_lines_on_lines(); // line_routes.cpp
     void route_by_edge_style(); // line_routes.cpp
+    /// Moves the label of each line with a `labelAt start`, `middle` or `end` there, after every
+    /// other step has routed the line.
+    void place_label_spots(); // line_routes.cpp
     [[nodiscard]] std::set<std::string, std::less<>> outlined_elements() const; // outlines.cpp
 };
 

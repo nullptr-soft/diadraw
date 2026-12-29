@@ -141,11 +141,30 @@ TEST(Neighbours, ExcludeTakesFromEverythingTheViewHolds)
         (std::vector<std::string> { "bank", "bank.gateway", "shop", "shop.api", "shop.web" }));
 }
 
-TEST(Neighbours, AnExcludedParentIsNotAdded)
+TEST(Neighbours, AnExcludedParentTakesTheNeighboursInsideIt)
 {
-    auto v = resolved("view v of shop {\n  include **\n  exclude bank\n}\n");
-    EXPECT_EQ(ids(v),
-        (std::vector<std::string> { "bank.gateway", "customer", "shop", "shop.api", "shop.web" }));
+    const std::vector<std::string> rest { "customer", "shop", "shop.api", "shop.web" };
+    EXPECT_EQ(ids(resolved("view v of shop {\n  include **\n  exclude bank\n}\n")), rest);
+    // The tag is only on the bank, which the view draws as the gateway's outline.
+    EXPECT_EQ(
+        ids(resolved("view v of shop {\n  include **\n  exclude tag \"partner\"\n}\n")), rest);
+}
+
+TEST(Neighbours, AViewsOwnElementAndWhatItIsInAreExcludedAlone)
+{
+    // The view is of what they hold, so only their outlines go.
+    EXPECT_EQ(ids(resolved("view v of shop {\n  include **\n  exclude shop\n}\n")),
+        (std::vector<std::string> { "bank", "bank.gateway", "customer", "shop.api", "shop.web" }));
+    const std::string api = "view v of shop.api {\n  include **\n";
+    EXPECT_EQ(ids(resolved(api + "}\n")),
+        (std::vector<std::string> {
+            "bank", "bank.gateway", "shop", "shop.api", "shop.api.orders", "shop.web" }));
+    EXPECT_EQ(ids(resolved(api + "  exclude shop\n}\n")),
+        (std::vector<std::string> {
+            "bank", "bank.gateway", "shop.api", "shop.api.orders", "shop.web" }));
+    // A kind picks the shop as well as the bank, whose gateway goes with it.
+    EXPECT_EQ(ids(resolved(api + "  exclude system\n}\n")),
+        (std::vector<std::string> { "shop.api", "shop.api.orders", "shop.web" }));
 }
 
 TEST(Neighbours, AnExcludedNeighbourTakesItsParentWithIt)
@@ -210,6 +229,172 @@ TEST(IdleSelectors, ExcludePicksAKindAmongTheNeighbours)
     EXPECT_TRUE(messages(r).empty());
 }
 
+TEST(IdleSelectors, AnExcludeThatTakesOnlyWhatIsInsideDoesSomething)
+{
+    // No system is drawn, but `shop.web` is in one, so `system` takes something.
+    auto r = parsed("view v {\n  include person shop.web\n  exclude system\n}\n");
+    EXPECT_EQ(messages(r),
+        (std::vector<std::string> {
+            "\"shop.web\" is inside \"shop\", which this view excludes, so it is not drawn" }));
+    EXPECT_EQ(ids(test::ok(resolve_view(r.model, "v"))), (std::vector<std::string> { "customer" }));
+    // The shop is the view's own element, which takes nothing with it, and is not drawn.
+    EXPECT_EQ(messages(parsed("view v of shop {\n  include *\n  exclude system\n}\n")),
+        (std::vector<std::string> {
+            "No element in view \"v\" is a system, so this removes nothing" }));
+}
+
+TEST(Neighbours, AnExcludeByKindDoesNotDependOnWhatElseIsDrawn)
+{
+    // The bank is drawn only as an outline round the gateway, so `system` must not need it to take
+    // a neighbour deeper in the bank.
+    auto view_of = [](const std::string& lines) {
+        auto r = dsl::parse("model {\n  shop = system {\n    api = container\n  }\n"
+                            "  bank = system {\n    gate = container\n    core = container {\n"
+                            "      ledger = component\n    }\n  }\n  shop.api -> bank.core.ledger\n"
+            + lines + "}\nview v of shop.api {\n  include **\n  exclude system\n}\n");
+        EXPECT_TRUE(messages(r).empty());
+        return ids(test::ok(resolve_view(r.model, "v")));
+    };
+    EXPECT_EQ(view_of(""), (std::vector<std::string> { "shop.api" }));
+    EXPECT_EQ(view_of("  shop.api -> bank.gate\n"), (std::vector<std::string> { "shop.api" }));
+}
+
+TEST(CoveredIncludes, ANameInsideAnExcludedContainerIsAWarning)
+{
+    using Messages = std::vector<std::string>;
+    auto r = parsed("view v {\n  include customer shop.web\n  include shop.api.orders mail\n"
+                    "  exclude shop\n}\n");
+    EXPECT_EQ(messages(r),
+        (Messages { "\"shop.web\" is inside \"shop\", which this view excludes, so it is not drawn",
+            "\"shop.api.orders\" is inside \"shop\", which this view excludes, so it is not "
+            "drawn" }));
+    EXPECT_EQ(r.diagnostics[1].line, 25); // where the name is
+    // Picked by a kind, which names the nearest one it takes.
+    EXPECT_EQ(messages(parsed("view v {\n  include * shop.api.orders\n  exclude container\n}\n")),
+        (Messages {
+            "\"shop.api.orders\" is inside \"shop.api\", which this view excludes, so it is "
+            "not drawn" }));
+    // Not the element `exclude` names itself, nor what is inside the view's own element.
+    EXPECT_TRUE(messages(parsed("view v {\n  include customer mail\n  exclude mail\n}\n")).empty());
+    EXPECT_TRUE(
+        messages(parsed("view v of shop {\n  include ** shop.web\n  exclude shop\n}\n")).empty());
+}
+
+TEST(CoveredIncludes, AKindOrATagWhoseEveryElementGoesIsAWarning)
+{
+    using Messages = std::vector<std::string>;
+    EXPECT_EQ(messages(parsed("view v {\n  include person container\n  exclude system\n}\n")),
+        (Messages { "Every container in view \"v\" is excluded, or inside an element that is, "
+                    "such as \"shop\", so this adds nothing" }));
+    EXPECT_EQ(messages(dsl::parse(
+                  "model {\n  u = person\n  a = system {\n    b = container tag \"x\"\n"
+                  "  }\n}\nview v {\n  include u\n  include tag \"x\"\n  exclude a\n}\n")),
+        (Messages { "Every element in view \"v\" with the tag \"x\" is excluded, or inside an "
+                    "element that is, such as \"a\", so this adds nothing" }));
+    // One of them stays, or each is excluded itself, as `include person` with `exclude person`.
+    EXPECT_TRUE(
+        messages(parsed("view v {\n  include person container\n  exclude shop\n}\n")).empty());
+    EXPECT_TRUE(messages(parsed("view v {\n  include person mail\n  exclude person\n}\n")).empty());
+}
+
+// The lowering looks at the selectors of every view on every keystroke.
+TEST(Cost, ExcludingByTagInManyViewsTakesLinearTime)
+{
+    auto document = [](int n) {
+        std::string model = "model {\n", views;
+        for (int i = 0; i < n; ++i) {
+            const std::string s = "s" + std::to_string(i);
+            model += "  " + s + " = system tag \"t" + std::to_string(i) + "\" {\n";
+            for (int c = 0; c < 10; ++c) {
+                model += "    c" + std::to_string(c) + " = container\n";
+            }
+            model += "  }\n";
+            views += "view v" + std::to_string(i) + " of " + s + " {\n  include * " + s
+                + ".c5\n  exclude tag \"a\" tag \"b\"\n}\n";
+        }
+        // One view with a selector for each system.
+        views += "view all {\n  include s0.c0\n  exclude";
+        for (int i = 1; i < n; ++i) {
+            views += " tag \"t" + std::to_string(i) + "\"";
+        }
+        return model + "}\n" + views + "\n}\n";
+    };
+    auto seconds = [](const std::string& source) {
+        return test::fastest_seconds([&] {
+            const auto r = dsl::parse(source);
+            EXPECT_EQ(test::ok(resolve_view(r.model, "all")).elements.size(), 1u);
+        });
+    };
+    const double small = seconds(document(40)), large = seconds(document(320));
+    // Eight times the document: linear is about 8 times, quadratic about 64.
+    EXPECT_LT(large, 24 * small + 0.01) << small << " s for 40, " << large << " s for 320";
+}
+
+TEST(Cost, ManyWaysToOneOwnerOfPortsTakeLinearTime)
+{
+    // One element with n ports, reached n times: by a scenario's steps, by the ports' tag, by its
+    // name, and as a neighbour. Nothing has the tag `exclude` names, so every way is walked to its
+    // end.
+    auto document = [](int n, int way) {
+        std::string ports, steps, lines, names;
+        for (int i = 0; i < n; ++i) {
+            const std::string port = "a.p" + std::to_string(i);
+            ports += "    p" + std::to_string(i) + " = port tag \"p\"\n";
+            steps += "    b -> " + port + "\n";
+            lines += "  " + port + " -> s.c\n";
+            names += " a";
+        }
+        const std::string views[] = {
+            "view v of calls {\n  layout layered\n",
+            "view v {\n  include tag \"p\"\n",
+            "view v {\n  include" + names + "\n",
+            "view v of s {\n  include **\n",
+        };
+        return "model {\n  a = container {\n" + ports + "  }\n  b = person\n  s = system {\n"
+            + "    c = container\n  }\n" + (way == 3 ? lines : "") + "  calls = scenario {\n"
+            + (way == 0 ? steps : "    b -> a\n") + "  }\n}\n" + views[way]
+            + "  exclude tag \"none\"\n}\n";
+    };
+    for (int way = 0; way < 4; ++way) {
+        auto seconds = [&](int n) {
+            const std::string source = document(n, way);
+            return test::fastest_seconds([&] {
+                const auto r = dsl::parse(source);
+                ASSERT_EQ(r.diagnostics.size(), 1u) << source.substr(0, 200);
+                EXPECT_NE(r.diagnostics[0].message.find("removes nothing"), std::string::npos);
+            });
+        };
+        const double small = seconds(150), large = seconds(1200);
+        // Eight times the ports: linear is about 8 times, quadratic about 64.
+        EXPECT_LT(large, 24 * small + 0.01)
+            << "way " << way << ": " << small << " s for 150, " << large << " s for 1200";
+    }
+}
+
+TEST(Cost, ManyWildcardsOrNamesInAViewTakeLinearTime)
+{
+    auto document = [](int n) {
+        std::string model = "model {\n", stars, names;
+        for (int i = 0; i < n; ++i) {
+            model += "  c" + std::to_string(i) + " = container tag \"x\"\n";
+            stars += " *";
+            names += " c" + std::to_string(i);
+        }
+        return model + "}\nview v {\n  include tag \"x\"\n  include" + stars + "\n  exclude" + stars
+            + "\n}\nview named {\n  include" + names + "\n  exclude person\n}\n";
+    };
+    auto seconds = [](const std::string& source) {
+        return test::fastest_seconds([&] {
+            const auto r = dsl::parse(source);
+            EXPECT_TRUE(test::ok(resolve_view(r.model, "v")).elements.empty());
+        });
+    };
+    const double small = seconds(document(200)), large = seconds(document(1600));
+    // Eight times the elements, the stars and the names: linear is about 8 times, quadratic
+    // about 64.
+    EXPECT_LT(large, 24 * small + 0.01) << small << " s for 200, " << large << " s for 1600";
+}
+
 TEST(IdleSelectors, AnUnknownKindIsReportedOnce)
 {
     auto r = parsed("view v of shop {\n  include * contaner tag \"x\"\n}\n");
@@ -220,7 +405,7 @@ TEST(IdleSelectors, AnUnknownKindIsReportedOnce)
 
 TEST(IdleSelectors, ALibraryKindTheLibraryLacksIsAWarning)
 {
-    auto r = dsl::parse("use \"uml\"\nmodel {\n  a = uml:class \"A\"\n}\nview v "
+    auto r = dsl::parse("import \"uml\"\nmodel {\n  a = uml:class \"A\"\n}\nview v "
                         "{\n  include uml:nosuch\n}\n");
     auto w = messages(r);
     ASSERT_EQ(w.size(), 1u);
@@ -340,7 +525,8 @@ TEST(IdleSelectors, TheQuickCheckAgreesWithTheWholeView)
             "include **\n  exclude tag \"external\" container", "include **\n  exclude system",
             "include **\n  exclude component database person",
             // Only the bank, the gateway's outline, has the tag.
-            "include **\n  exclude tag \"partner\"" }) {
+            "include **\n  exclude tag \"partner\"", "include container\n  exclude tag \"partner\"",
+            "include bank.ledger\n  exclude system", "include *\n  exclude system container" }) {
         auto r = parsed(std::string("view v of shop {\n  ") + body + "\n}\n");
         const View& view = *r.model.views.find("v");
         auto quick = ViewResolver(r.model, view).idle_selectors();
@@ -353,13 +539,84 @@ TEST(IdleSelectors, TheQuickCheckAgreesWithTheWholeView)
     }
 }
 
+TEST(IdleSelectors, TheQuickCheckAgreesOnThePortsOfAScenariosView)
+{
+    // In a sequence a port the view names stands for its owner's lifeline, unless a step names it;
+    // on the boxes each participant is drawn with its ports.
+    const std::string model = R"(model {
+  g = system {
+    a = container {
+      p = port
+      q = port
+    }
+  }
+  b = person
+  s = scenario {
+    g.a -> b "x"
+    b -> g.a.q "y"
+  }
+}
+)";
+    using Selectors = std::vector<std::string>;
+    const Selectors none, port { "kind:port" };
+    const std::vector<std::pair<std::string, Selectors>> cases {
+        { "include g.a.p b\n  exclude port", port },
+        { "include g.a.p b\n  exclude system", none },
+        { "include g.a.q b\n  exclude port", none },
+        { "include g.a g.a.p b\n  exclude port", none },
+        { "include g.a b\n  exclude port container", port },
+        { "exclude port", none },
+        { "exclude port\n  layout layered", none },
+        { "include g.a b\n  exclude port\n  layout layered", none },
+        { "include g.a.p b\n  exclude container\n  layout layered", none },
+    };
+    // Only a port takes part, which on the boxes brings its owner, with the owner's other ports.
+    const std::string port_only = R"(model {
+  g = system {
+    a = container {
+      p = port tag "x"
+      q = port
+    }
+  }
+  b = person
+  s = scenario {
+    b -> g.a.q "y"
+  }
+}
+)";
+    std::vector<std::pair<std::string, Selectors>> documents;
+    for (const auto& [body, idle] : cases) {
+        documents.emplace_back(model + "view v of s {\n  " + body + "\n}\n", idle);
+    }
+    documents.emplace_back(
+        port_only + "view v of s {\n  exclude tag \"x\"\n  layout layered\n}\n", none);
+    documents.emplace_back(
+        port_only + "view v of s {\n  exclude tag \"x\"\n}\n", Selectors { "tag:x" });
+    for (const auto& [body, idle] : documents) {
+        const auto r = dsl::parse(body);
+        const View* view = r.model.views.find("v");
+        ASSERT_NE(view, nullptr) << body;
+        auto selectors = [](const std::vector<ViewMembers::Idle>& found) {
+            Selectors out;
+            for (const auto& i : found) {
+                out.push_back(i.selector);
+            }
+            return out;
+        };
+        EXPECT_EQ(selectors(ViewResolver(r.model, *view).members().idle), idle) << body;
+        EXPECT_EQ(selectors(ViewResolver(r.model, *view).idle_selectors()), idle) << body;
+    }
+}
+
 TEST(IdleSelectors, TheQuickCheckAgreesOnAScenariosView)
 {
     std::string model = kShop;
     model = model.substr(0, model.rfind('}'))
         + "  buy = scenario {\n    customer -> shop.web \"buys\"\n  }\n}\n";
     for (const char* body :
-        { "exclude person", "exclude system", "include shop.api\n  exclude person container" }) {
+        { "exclude person", "exclude system", "include shop.api\n  exclude person container",
+            "exclude component\n  layout layered", "exclude system person\n  layout layered",
+            "include shop.web\n  exclude system tag \"partner\"\n  layout layered" }) {
         auto r = dsl::parse(model + "view v of buy {\n  " + body + "\n}\n");
         const View& view = *r.model.views.find("v");
         auto quick = ViewResolver(r.model, view).idle_selectors();

@@ -4,12 +4,13 @@
 import { html, nothing } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { actionId, STATUS_ID, tabId } from './automation-ids';
-import logo from '../../icons/diadraw.svg';
+import logo from './diadraw.svg';
 import { GRID_SIZES } from './grid-settings';
 import type { HelpPageId } from './help-pages';
 import { HELP_PAGES, helpPage } from './help-pages';
 import { icon } from './menus';
-import { MAX_ZOOM, MIN_ZOOM } from './zoom';
+import { MAX_ZOOM, MIN_ZOOM, zoomLabel } from './zoom';
+import { recentLabel } from './recent';
 
 /** An icon's `<svg>`, from menus.ts. */
 export const i = (name: string) => unsafeHTML(icon(name));
@@ -95,17 +96,6 @@ export const submenuItem = (name: string, label: string, current = '') =>
     <span class="key submenu-value">${current}</span>${i('chevron-right')}
   </button>`;
 
-/** A Help menu item that opens one of Help's pages on the website in a new tab. */
-export const helpItem = (id: HelpPageId) => {
-  const page = helpPage(id);
-  return item('help-page', page.label, {
-    id: `help-${id}`,
-    value: id,
-    title: `${page.about} (opens the DiaDraw website)`,
-    icon: id,
-  });
-};
-
 export const modes = ['Source', 'Split', 'Canvas'] as const;
 export const themes = ['Dark', 'Light', 'System'] as const;
 
@@ -124,6 +114,8 @@ export interface MenuBarState {
   autoFit?: boolean;
   panes: { properties: boolean };
   views: readonly string[];
+  /** In the desktop app, the recent files' paths for File › Open recent; the web app has none. */
+  recent?: readonly string[];
   current: string;
   mode: Workspace;
   theme: Theme;
@@ -131,8 +123,9 @@ export interface MenuBarState {
   history: { undo: boolean; redo: boolean };
   source: boolean;
   fix: boolean;
-  inside: boolean;
   interfaceLine?: boolean;
+  /** The one selected element can't contain others and has no view of it, so there is nothing to open. */
+  holdsNothing?: boolean;
   paste: boolean;
   keys: Record<string, string>;
 }
@@ -150,29 +143,304 @@ export const tool = (action: string, label: string, name: string, on?: boolean, 
     ${i(name)}
   </button>`;
 
-export const viewActions = (views: readonly string[], current: string) =>
-  html` ${item('view-action', 'New view…', { value: 'new', icon: 'plus' })}
-  ${item('view-action', 'New sequence diagram…', { value: 'scenario' })}
-  <hr />
-  ${item('view-action', `Rename “${current}”…`, { value: 'rename', disabled: !current })}
-  ${item('view-action', `Remove “${current}”`, { value: 'remove', disabled: views.length < 2, danger: true })}`;
+/** One entry of a menu, as data: the page draws it as a button, the desktop app as a native item. */
+export type MenuEntry =
+  | {
+      readonly kind: 'item';
+      readonly action: string;
+      readonly label: string;
+      readonly options?: ItemOptions;
+    }
+  | {
+      readonly kind: 'check';
+      readonly action: string;
+      readonly label: string;
+      readonly on: boolean;
+      readonly key: string;
+      readonly disabled?: boolean;
+    }
+  | {
+      readonly kind: 'radio';
+      readonly action: string;
+      readonly value: string;
+      readonly label: string;
+      readonly on: boolean;
+    }
+  | {
+      readonly kind: 'submenu';
+      readonly name: string;
+      readonly label: string;
+      readonly current: string;
+    }
+  | { readonly kind: 'separator' };
 
-const tabs = ['File', 'Edit', 'View', 'Diagram', 'Help'];
+/** A menu: its name (`file`, or a submenu's, `grid-size`), its title and its entries. */
+export interface MenuModel {
+  readonly name: string;
+  readonly title: string;
+  readonly entries: readonly MenuEntry[];
+}
+
+const SEPARATOR: MenuEntry = { kind: 'separator' };
+
+const itemEntry = (action: string, label: string, options: ItemOptions = {}): MenuEntry => ({
+  kind: 'item',
+  action,
+  label,
+  options,
+});
+
+const radioEntry = (action: string, value: string, label: string, on: boolean): MenuEntry => ({
+  kind: 'radio',
+  action,
+  value,
+  label,
+  on,
+});
+
+const submenuEntry = (name: string, label: string, current = ''): MenuEntry => ({
+  kind: 'submenu',
+  name,
+  label,
+  current,
+});
+
+const helpEntry = (id: HelpPageId): MenuEntry => {
+  const page = helpPage(id);
+  return itemEntry('help-page', page.label, {
+    id: `help-${id}`,
+    value: id,
+    title: `${page.about} (opens the DiaDraw website)`,
+    icon: id,
+  });
+};
+
+const viewActionEntries = (views: readonly string[], current: string): MenuEntry[] => [
+  itemEntry('view-action', 'New view…', { value: 'new', icon: 'plus' }),
+  itemEntry('view-action', 'New sequence diagram…', { value: 'scenario' }),
+  SEPARATOR,
+  itemEntry('view-action', `Rename “${current}”…`, { value: 'rename', disabled: !current }),
+  itemEntry('view-action', `Remove “${current}”`, {
+    value: 'remove',
+    disabled: views.length < 2,
+    danger: true,
+  }),
+];
+
+/** Draws a menu's entries as the page's buttons. */
+export const menuEntries = (entries: readonly MenuEntry[]) =>
+  entries.map((e) => {
+    switch (e.kind) {
+      case 'item':
+        return item(e.action, e.label, e.options);
+      case 'check':
+        return check(e.action, e.label, e.on, e.key, e.disabled);
+      case 'radio':
+        return radio(e.action, e.value, e.label, e.on);
+      case 'submenu':
+        return submenuItem(e.name, e.label, e.current);
+      default:
+        return html`<hr />`;
+    }
+  });
+
+export const viewActions = (views: readonly string[], current: string) =>
+  menuEntries(viewActionEntries(views, current));
+
+/** The menu bar's menus. */
+export const MENU_TITLES = ['File', 'Edit', 'View', 'Diagram', 'Help'] as const;
+const tabs = MENU_TITLES;
 const toolbarIds = ['present', 'share', 'zoom-in', 'zoom-out', 'zoom-fit', 'zoom-actual'];
-const menu = (name: string, body: unknown) =>
-  html`<div role="menu" class="menu" data-menu-for=${name} aria-label=${name} hidden>${body}</div>`;
-export const menuBar = (s: MenuBarState) => {
+
+/**
+ * The menu bar's menus and their submenus, as data, for the state `s`: the page draws them
+ * (`menuBar`), and the desktop app builds its native menu bar from the same list.
+ */
+export function menuModel(s: MenuBarState): MenuModel[] {
   const shape = s.selection.elements === 1 && !s.selection.relationships;
   const line = s.selection.relationships === 1 && !s.selection.elements;
   const nodes = !!s.selection.elements;
   const canvas = s.mode !== 'Source';
-  const cmd = (action: string, label: string, disabled = false, icon?: string) =>
-    item(action, label, {
+  const cmd = (action: string, label: string, disabled = false, icon?: string): MenuEntry =>
+    itemEntry(action, label, {
       key: s.keys[action],
       disabled,
       icon,
       id: toolbarIds.includes(action) ? undefined : action,
     });
+  const checkEntry = (
+    action: string,
+    label: string,
+    on: boolean,
+    key: string,
+    disabled = false,
+  ): MenuEntry => ({ kind: 'check', action, label, on, key, disabled });
+  return [
+    {
+      name: 'file',
+      title: 'File',
+      entries: [
+        cmd('new', 'New', false, 'plus'),
+        cmd('open', 'Open…', false, 'open'),
+        ...(s.recent ? [submenuEntry('open-recent', 'Open recent')] : []),
+        cmd('examples', 'Examples…', false, 'examples'),
+        SEPARATOR,
+        cmd('save', 'Save', false, 'save'),
+        cmd('save-as', 'Save as…'),
+        SEPARATOR,
+        cmd('import', 'Import…', false, 'import'),
+        itemEntry('export', 'Export…', { icon: 'export' }),
+        SEPARATOR,
+        cmd('share', 'Share link', false, 'share'),
+      ],
+    },
+    {
+      name: 'edit',
+      title: 'Edit',
+      entries: [
+        cmd('undo', 'Undo', !s.history.undo, 'undo'),
+        cmd('redo', 'Redo', !s.history.redo, 'redo'),
+        SEPARATOR,
+        cmd('cut', 'Cut', !s.source && !nodes),
+        cmd('copy', 'Copy', !s.source && !nodes),
+        cmd('paste', 'Paste', !s.source && !s.paste),
+        cmd('duplicate', 'Duplicate', !s.source && !nodes),
+        cmd('delete', 'Delete', !s.source && !nodes && !line),
+        cmd('remove-from-view', 'Remove from this view', !nodes),
+        SEPARATOR,
+        cmd('select-all', 'Select all'),
+        SEPARATOR,
+        cmd('rename', 'Rename', !shape && !s.source),
+        cmd('edit-label', 'Edit label', !shape && !line),
+        SEPARATOR,
+        cmd('format', 'Format source', s.mode === 'Canvas'),
+        cmd('complete', 'Show completions', !s.source),
+        cmd('check', 'Check notation'),
+        cmd('quick-fix', 'Quick fix…', !s.fix),
+      ],
+    },
+    {
+      name: 'view',
+      title: 'View',
+      entries: [
+        submenuEntry('workspace', 'Workspace', s.mode),
+        checkEntry(
+          'properties-panel',
+          'Properties',
+          s.panes.properties,
+          s.keys['properties-panel'] ?? '',
+        ),
+        checkEntry(
+          'pin',
+          'Pin Properties',
+          s.panes.properties && s.pinned,
+          '',
+          !s.panes.properties,
+        ),
+        SEPARATOR,
+        cmd('zoom-in', 'Zoom in', !canvas || s.zoom >= MAX_ZOOM, 'plus'),
+        cmd('zoom-out', 'Zoom out', !canvas || s.zoom <= MIN_ZOOM, 'minus'),
+        cmd('zoom-actual', 'Actual size', !canvas),
+        canvas
+          ? checkEntry('zoom-fit', 'Fit view', !!s.autoFit, s.keys['zoom-fit'] ?? '')
+          : cmd('zoom-fit', 'Fit view', true),
+        SEPARATOR,
+        submenuEntry('theme', 'Theme', s.theme),
+        cmd('appearance', 'Appearance…'),
+        SEPARATOR,
+        checkEntry('grid', 'Show grid', s.grid.show, s.keys.grid ?? ''),
+        submenuEntry('grid-size', 'Grid spacing', `${s.grid.size} px`),
+        SEPARATOR,
+        cmd('present', 'Present', false, 'present'),
+      ],
+    },
+    {
+      name: 'diagram',
+      title: 'Diagram',
+      entries: [
+        cmd('add-shape', 'Add shape…', false, 'plus'),
+        cmd('add-port', 'Add port', !shape),
+        cmd('add-provided-interface', 'Add provided interface', !shape),
+        cmd('add-required-interface', 'Add required interface', !shape),
+        SEPARATOR,
+        cmd('connect', 'Connect', !shape),
+        cmd('draw-connectors', 'Draw connectors…', !line),
+        cmd('reverse', 'Reverse connection', !line),
+        cmd('style', 'Connection style', !line),
+        cmd('switch-interface', 'Switch interface', !s.interfaceLine),
+        SEPARATOR,
+        cmd('fit', 'Size to fit', !nodes),
+        cmd('open-inside', 'Open inside', !shape || !!s.holdsNothing),
+        SEPARATOR,
+        submenuEntry('diagram-views', 'Views', s.current),
+        SEPARATOR,
+        cmd('rename-diagram', 'Rename diagram…'),
+        cmd('diagram-properties', 'Properties'),
+        itemEntry('clear-canvas', 'Clear canvas…', { id: 'clear-canvas', danger: true }),
+      ],
+    },
+    {
+      name: 'help',
+      title: 'Help',
+      entries: [
+        ...HELP_PAGES.map((page) => helpEntry(page.id)),
+        cmd('help', 'Mouse and keyboard', false, 'keyboard'),
+        SEPARATOR,
+        cmd('report-bug', 'Report a bug…'),
+        cmd('send-feedback', 'Give feedback…'),
+        SEPARATOR,
+        cmd('about', 'About DiaDraw'),
+      ],
+    },
+    ...(s.recent
+      ? [
+          {
+            name: 'open-recent',
+            title: 'Open recent',
+            entries: s.recent.length
+              ? [
+                  ...s.recent.map((path) =>
+                    itemEntry('open-recent', recentLabel(path), { value: path, title: path }),
+                  ),
+                  SEPARATOR,
+                  itemEntry('clear-recent', 'Clear menu'),
+                ]
+              : [itemEntry('open-recent', 'No recent files', { disabled: true })],
+          },
+        ]
+      : []),
+    {
+      name: 'workspace',
+      title: 'Workspace',
+      entries: modes.map((m) => radioEntry('workspace', m, m, s.mode === m)),
+    },
+    {
+      name: 'grid-size',
+      title: 'Grid spacing',
+      entries: [...new Set([...GRID_SIZES, s.grid.size])].map((size) =>
+        radioEntry('grid-size', String(size), `${size} px`, size === s.grid.size),
+      ),
+    },
+    {
+      name: 'theme',
+      title: 'Theme',
+      entries: themes.map((m) => radioEntry('theme', m, m, s.theme === m)),
+    },
+    {
+      name: 'diagram-views',
+      title: 'Views',
+      entries: [
+        ...s.views.map((v) => radioEntry('view', v, v, s.current === v)),
+        SEPARATOR,
+        ...viewActionEntries(s.views, s.current),
+      ],
+    },
+  ];
+}
+
+const menu = (name: string, body: unknown) =>
+  html`<div role="menu" class="menu" data-menu-for=${name} aria-label=${name} hidden>${body}</div>`;
+export const menuBar = (s: MenuBarState) => {
   return html`<header class="menubar">
     <button
       class="tool compact-menu"
@@ -215,87 +483,20 @@ export const menuBar = (s: MenuBarState) => {
       'main',
       tabs.map((label) => submenuItem(label.toLowerCase(), label)),
     )}
-    ${menu(
-      'file',
-      html`${cmd('new', 'New', false, 'plus')}${cmd('open', 'Open…', false, 'open')}${cmd('examples', 'Examples…', false, 'examples')}
-        <hr />
-        ${cmd('save', 'Save', false, 'save')}${cmd('save-as', 'Save as…')}
-        <hr />
-        ${cmd('import', 'Import…', false, 'import')}${item('export', 'Export…', { icon: 'export' })}
-        <hr />
-        ${cmd('share', 'Share link', false, 'share')}`,
-    )}
-    ${menu(
-      'edit',
-      html`${cmd('undo', 'Undo', !s.history.undo, 'undo')}${cmd('redo', 'Redo', !s.history.redo, 'redo')}
-        <hr />
-        ${cmd('cut', 'Cut', !s.source && !nodes)}${cmd('copy', 'Copy', !s.source && !nodes)}${cmd('paste', 'Paste', !s.source && !s.paste)}${cmd('duplicate', 'Duplicate', !s.source && !nodes)}${cmd('delete', 'Delete', !s.source && !nodes && !line)}
-        <hr />
-        ${cmd('select-all', 'Select all')}
-        <hr />
-        ${cmd('rename', 'Rename', !shape && !s.source)}${cmd('edit-label', 'Edit label', !shape && !line)}
-        <hr />
-        ${cmd('format', 'Format source', s.mode === 'Canvas')}${cmd('complete', 'Show completions', !s.source)}${cmd('check', 'Check notation')}${cmd('quick-fix', 'Quick fix…', !s.fix)}`,
-    )}
-    ${menu(
-      'view',
-      html`${submenuItem('workspace', 'Workspace', s.mode)}${check('properties-panel', 'Properties', s.panes.properties, s.keys['properties-panel'] ?? '')}
-        ${check('pin', 'Pin Properties', s.panes.properties && s.pinned, '', !s.panes.properties)}
-        <hr />
-        ${cmd('zoom-in', 'Zoom in', !canvas || s.zoom >= MAX_ZOOM, 'plus')}${cmd('zoom-out', 'Zoom out', !canvas || s.zoom <= MIN_ZOOM, 'minus')}${cmd('zoom-actual', 'Actual size', !canvas)}${canvas ? check('zoom-fit', 'Fit view', !!s.autoFit, s.keys['zoom-fit'] ?? '') : cmd('zoom-fit', 'Fit view', true)}
-        <hr />
-        ${submenuItem('theme', 'Theme', s.theme)}${cmd('appearance', 'Appearance…')}
-        <hr />
-        ${check('grid', 'Show grid', s.grid.show, s.keys.grid ?? '')}
-        ${submenuItem('grid-size', 'Grid spacing', `${s.grid.size} px`)}
-        <hr />
-        ${cmd('present', 'Present', false, 'present')}`,
-    )}
-    ${menu(
-      'diagram',
-      html`${cmd('add-shape', 'Add shape…', false, 'plus')}${cmd('add-port', 'Add port', !shape)}${cmd('add-provided-interface', 'Add provided interface', !shape)}${cmd('add-required-interface', 'Add required interface', !shape)}
-        <hr />
-        ${cmd('connect', 'Connect', !shape)}${cmd('draw-connectors', 'Draw connectors…', !line)}${cmd('reverse', 'Reverse connection', !line)}${cmd('style', 'Connection style', !line)}${cmd('switch-interface', 'Switch interface', !s.interfaceLine)}
-        <hr />
-        ${cmd('fit', 'Size to fit', !nodes)}${cmd('open-inside', 'Open inside', !s.inside)}${cmd('new-inside', 'New interior view', !shape || s.inside)}
-        <hr />
-        ${submenuItem('diagram-views', 'Views', s.current)}
-        <hr />
-        ${cmd('rename-diagram', 'Rename diagram…')}${cmd('diagram-properties', 'Properties')}${item('clear-canvas', 'Clear canvas…', { id: 'clear-canvas', danger: true })}`,
-    )}
-    ${menu(
-      'help',
-      html`${HELP_PAGES.map((page) => helpItem(page.id))}${cmd('help', 'Mouse and keyboard', false, 'keyboard')}
-        <hr />
-        ${cmd('report-bug', 'Report a bug…')}${cmd('send-feedback', 'Give feedback…')}
-        <hr />
-        ${cmd('about', 'About DiaDraw')}`,
-    )}
-    ${menu(
-      'workspace',
-      modes.map((m) => radio('workspace', m, m, s.mode === m)),
-    )}
-    ${menu(
-      'grid-size',
-      [...new Set([...GRID_SIZES, s.grid.size])].map((size) =>
-        radio('grid-size', String(size), `${size} px`, size === s.grid.size),
-      ),
-    )}
-    ${menu(
-      'theme',
-      themes.map((m) => radio('theme', m, m, s.theme === m)),
-    )}
-    ${menu(
-      'diagram-views',
-      html`${s.views.map((v) => radio('view', v, v, s.current === v))}
-        <hr />
-        ${viewActions(s.views, s.current)}`,
-    )}
+    ${menuModel(s).map((m) => menu(m.name, menuEntries(m.entries)))}
   </header>`;
 };
 
-/** Presentation mode's bar: the view, steps through the views, and the way out. */
-export const presentationBar = (views: readonly string[], view: string | undefined) => {
+/**
+ * Presentation mode's bar: the view, steps through the views, the zoom (its level fits the view
+ * again; pressed while fitted), and the way out.
+ */
+export const presentationBar = (
+  views: readonly string[],
+  view: string | undefined,
+  zoom = 1,
+  fitted = true,
+) => {
   const at = views.indexOf(view ?? '');
   return html`<div class="presentation-bar" role="toolbar" aria-label="Presentation">
     <button
@@ -321,6 +522,39 @@ export const presentationBar = (views: readonly string[], view: string | undefin
     >
       ${i('chevron-right')}
     </button>
+    <span class="presentation-zoom" role="group" aria-label="Zoom">
+      <button
+        type="button"
+        data-action="present-zoom"
+        data-value="out"
+        title="Zoom out (-)"
+        aria-label="Zoom out"
+        ?disabled=${zoom <= MIN_ZOOM}
+      >
+        ${i('minus')}
+      </button>
+      <button
+        type="button"
+        class="zoom-level"
+        data-action="present-zoom"
+        data-value="fit"
+        title="Fit to screen (0)"
+        aria-label=${`Zoom ${zoomLabel(zoom)}, fit to screen`}
+        aria-pressed=${String(fitted)}
+      >
+        ${zoomLabel(zoom)}
+      </button>
+      <button
+        type="button"
+        data-action="present-zoom"
+        data-value="in"
+        title="Zoom in (+)"
+        aria-label="Zoom in"
+        ?disabled=${zoom >= MAX_ZOOM}
+      >
+        ${i('plus')}
+      </button>
+    </span>
     <button type="button" data-action="present" title="End the presentation (Esc)">
       ${i('close')}<span>Exit</span>
     </button>

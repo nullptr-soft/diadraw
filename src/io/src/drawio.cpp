@@ -21,6 +21,7 @@
 #include <utility>
 
 #include "aws_import.hpp"
+#include "diadraw/base/color.hpp"
 #include "diadraw/base/js_regex.hpp"
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
@@ -674,6 +675,110 @@ namespace {
         }
     }
 
+    /// Moves a page's drawing so that it starts at the origin, keeping it on the page's grid. A
+    /// draw.io page keeps its shapes where they were drawn on the sheet, often far from its top
+    /// left corner, and a fixed view framed from the origin then opens with most of it empty. Only
+    /// cells in the page's coordinates move: the rest are placed in their parents.
+    void move_to_origin(std::vector<Cell>& cells, const XmlNode& model)
+    {
+        std::unordered_map<std::string_view, const Cell*> by_id;
+        by_id.reserve(cells.size());
+        for (const auto& c : cells) {
+            by_id[c.id] = &c; // a later cell with the same id wins, as in the import
+        }
+        auto find = [&](const std::optional<std::string>& id) -> const Cell* {
+            const auto it = id ? by_id.find(*id) : by_id.end();
+            return it == by_id.end() ? nullptr : it->second;
+        };
+        auto is_layer = [](const Cell* p) { return !p || (!p->vertex && !p->edge); };
+        constexpr double inf = std::numeric_limits<double>::infinity();
+        double min_x = inf, min_y = inf, max_x = -inf, max_y = -inf;
+        auto take = [&](double x, double y) {
+            min_x = std::min(min_x, x);
+            min_y = std::min(min_y, y);
+            max_x = std::max(max_x, x);
+            max_y = std::max(max_y, y);
+        };
+        std::vector<std::pair<Geo*, bool>> moved; // and whether it is a shape
+        moved.reserve(cells.size());
+        for (auto& c : cells) {
+            if (!c.geometry || (!c.vertex && !c.edge) || (c.vertex && c.geometry->relative)) {
+                continue; // a relative shape is placed by fractions of its parent
+            }
+            // In the page's coordinates: a cell on a layer, and a shape on a line on one that is
+            // not placed along it (a label cell draw.io keeps where it was dropped).
+            const Cell* parent = find(c.parent);
+            const Cell* layer = parent;
+            if (!is_layer(parent)) {
+                if (!c.vertex || !parent->edge) {
+                    continue;
+                }
+                layer = find(parent->parent);
+                if (!is_layer(layer)) {
+                    continue;
+                }
+            }
+            Geo& g = *c.geometry;
+            moved.emplace_back(&g, c.vertex);
+            // Hidden, on a hidden layer, or a label cell, which the import reads only for its
+            // text: moved with the rest, but it does not hold the drawing where it is.
+            if (!c.visible || (layer && !layer->visible) || parent != layer) {
+                continue;
+            }
+            if (c.vertex) {
+                // A label outside the shape is in a box of the shape's size beside it, as draw.io
+                // draws it.
+                const bool labelled = !c.value.empty();
+                const std::string* side = labelled ? value_of(c.style, "labelPosition") : nullptr;
+                const std::string* above
+                    = labelled ? value_of(c.style, "verticalLabelPosition") : nullptr;
+                take(side && *side == "left" ? g.x - g.width : g.x,
+                    above && *above == "top" ? g.y - g.height : g.y);
+                take(g.x + g.width, g.y + g.height);
+            } else {
+                // A line's ends are on its shapes, or at its points when they are loose or name
+                // no cell on the page (an end on a cell that makes no element is not counted).
+                for (const Point& p : g.points) {
+                    take(p.x, p.y);
+                }
+                if (g.source_point && !find(c.source)) {
+                    take(g.source_point->x, g.source_point->y);
+                }
+                if (g.target_point && !find(c.target)) {
+                    take(g.target_point->x, g.target_point->y);
+                }
+            }
+        }
+        if (!std::isfinite(min_x) || !std::isfinite(min_y)) {
+            return;
+        }
+        // draw.io's grid is at most 999; past that, or unset, its default.
+        const double n = number_attr(model, "gridSize");
+        const double grid = std::isfinite(n) && n >= 1 && n <= 999 ? n : 10;
+        const double dx = std::floor(min_x / grid) * grid, dy = std::floor(min_y / grid) * grid;
+        // So far out that the drawing would not fit in a double once moved, it stays.
+        if ((dx == 0 && dy == 0) || !std::isfinite(max_x - dx) || !std::isfinite(max_y - dy)) {
+            return;
+        }
+        auto shift = [&](Point& p) {
+            p.x -= dx;
+            p.y -= dy;
+        };
+        for (auto [g, shape] : moved) {
+            if (shape) {
+                g->x -= dx; // a line's x and y place its label along it
+                g->y -= dy;
+            }
+            std::ranges::for_each(g->points, shift);
+            if (g->source_point) {
+                shift(*g->source_point);
+            }
+            if (g->target_point) {
+                shift(*g->target_point);
+            }
+        }
+    }
+
     std::vector<Cell> cells_of(const XmlNode& model)
     {
         std::vector<Cell> cells;
@@ -787,6 +892,7 @@ namespace {
             cells.push_back(std::move(c));
         });
         fill_container_placeholders(cells);
+        move_to_origin(cells, model);
         return cells;
     }
 
@@ -834,6 +940,41 @@ namespace {
             if (at + 1 < value.size() && ascii_lower(value[at + 1]) >= 'a'
                 && ascii_lower(value[at + 1]) <= 'z') {
                 return value.find('>', at + 2) != std::string_view::npos;
+            }
+        }
+        return false;
+    }
+
+    /// Whether an HTML label has markup a plain text loses: any tag but a line break, a plain
+    /// block (`div`, `p` without attributes) or bold and italic, which the label's runs and line
+    /// styles carry.
+    bool has_markup_beyond_text(std::string_view value)
+    {
+        const std::size_t last_close = value.rfind('>'); // a tag closes only before it
+        for (std::size_t at = value.find('<'); at != std::string_view::npos;
+            at = value.find('<', at + 1)) {
+            std::size_t i = at + 1;
+            if (i < value.size() && value[i] == '/') {
+                continue; // a closing tag: its opening one decides
+            }
+            const std::size_t start = i;
+            while (
+                i < value.size() && ascii_lower(value[i]) >= 'a' && ascii_lower(value[i]) <= 'z') {
+                ++i;
+            }
+            if (i == start || last_close == std::string_view::npos || last_close < i) {
+                continue;
+            }
+            const std::string_view name = value.substr(start, i - start);
+            const bool attributes = i < value.size() && value[i] != '>' && value[i] != '/';
+            const bool plain_block
+                = (ascii_iequals(name, "div") || ascii_iequals(name, "p")) && !attributes;
+            const bool carried = ascii_iequals(name, "br")
+                || (!attributes
+                    && (ascii_iequals(name, "b") || ascii_iequals(name, "i")
+                        || ascii_iequals(name, "strong") || ascii_iequals(name, "em")));
+            if (!plain_block && !carried) {
+                return true;
             }
         }
         return false;
@@ -1217,6 +1358,37 @@ namespace {
         out.set("lineFontStyles", list);
     }
 
+    /// The largest offset an import writes, in pixels: under the layout's own bound
+    /// (kMaxPlaceOffset) and far beyond any page.
+    constexpr double kMaxImportedOffset = 1e6;
+
+    /// Leaves out a word `align` or `verticalAlign` does not take (draw.io's `justify`), which
+    /// draw.io draws centred.
+    void keep_align_words(Style& look)
+    {
+        for (const char* k : { "align", "verticalAlign" }) {
+            if (const std::string* word = look.find(k); word && !is_align_word(k, *word)) {
+                look.erase(k);
+            }
+        }
+    }
+
+    /// A number of a place nearer 0 than this is what is left of draw.io's sums (`1.1e-16`).
+    constexpr double kLeastPlace = 1e-6;
+
+    /// A number of a place within `limit`: 0 for a malformed one or one nearer 0 than kLeastPlace.
+    std::string place_number(double v, double limit)
+    {
+        return js_number_string(
+            std::isfinite(v) && std::fabs(v) >= kLeastPlace ? std::clamp(v, -limit, limit) : 0);
+    }
+
+    /// "X,Y" within the bounds the layout reads.
+    std::string place_pair(Point p, double limit)
+    {
+        return place_number(p.x, limit) + "," + place_number(p.y, limit);
+    }
+
     /// The DiaDraw style for a draw.io style: the visual keys the renderer understands.
     Style style_for(const Values& v, bool edge)
     {
@@ -1232,6 +1404,12 @@ namespace {
         for (const char* k :
             { "strokeWidth", "dashed", "opacity", "fontColor", "fontSize", "fontStyle" }) {
             copy(k, k);
+        }
+        // A colour name as the document writes it (`White` → `white`, `#Orange` → `orange`).
+        for (const char* k : { "fill", "stroke", "fontColor" }) {
+            if (const std::string* c = out.find(k)) {
+                out.set(k, written_color(*c));
+            }
         }
         copy("fontFamily", "fontFamily");
         if (edge) {
@@ -1257,6 +1435,7 @@ namespace {
                      "labelPosition", "verticalLabelPosition", "whiteSpace" }) {
                 copy(k, k);
             }
+            keep_align_words(out);
         }
         return out;
     }
@@ -1879,25 +2058,15 @@ namespace {
 namespace {
 
     /// A colour's everyday name, from its hue: "blue" for draw.io's #dae8fc and #6c8ebf alike,
-    /// "grey" for an unsaturated one. Nothing for what is not `#rgb` or `#rrggbb`.
+    /// "grey" for an unsaturated one. Nothing for what is not hex or a web colour name.
     std::optional<std::string> colour_word(std::string_view colour)
     {
-        if (colour.empty() || colour.front() != '#') {
+        const auto rgb = color_rgb(colour);
+        if (!rgb) {
             return std::nullopt;
         }
-        const std::string_view hex = colour.substr(1);
-        if ((hex.size() != 3 && hex.size() != 6)
-            || !std::all_of(hex.begin(), hex.end(),
-                [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; })) {
-            return std::nullopt;
-        }
-        // Channel `i` of three: one digit (doubled) in `#rgb`, two in `#rrggbb`.
-        auto channel = [&](std::size_t i) {
-            const std::size_t width = hex.size() / 3;
-            unsigned value = 0;
-            std::from_chars(hex.data() + i * width, hex.data() + (i + 1) * width, value, 16);
-            return static_cast<double>(width == 1 ? value * 17 : value) / 255;
-        };
+        auto channel
+            = [&](int i) { return static_cast<double>((*rgb >> (8 * (2 - i))) & 0xFFU) / 255; };
         const double r = channel(0), g = channel(1), b = channel(2);
         const double hi = std::max({ r, g, b }), lo = std::min({ r, g, b }), light = (hi + lo) / 2,
                      range = hi - lo;
@@ -1923,20 +2092,11 @@ namespace {
         return std::nullopt;
     }
 
-    /// Keys of an imported item's style that say where its own label or its own box goes: they stay
-    /// on the item, as no other item shares them.
-    bool own_style_key(std::string_view key)
-    {
-        static constexpr std::array<std::string_view, 6> kOwn { "labelAt", "labelOffset", "anchor",
-            "anchorOffset", "fontRuns", "lineFontStyles" };
-        return std::ranges::find(kOwn, key) != kOwn.end();
-    }
-
-    /// Writes each look the import's items have as one `style tag "…"` block (`style relationship
-    /// tag "…"` for a line), named by its colour and shape ("blue ellipse", "green dashed line"),
-    /// and tags the items that have it. The items keep their whole style in the model: the printer
-    /// writes only what their blocks do not say, and a view reads the blocks back under it
-    /// (ImportedLooks).
+    /// Moves each item's shape and style into style blocks, where the text writes a look: what
+    /// items share into one `style tag "…"` block a look (`style relationship tag "…"` for a line),
+    /// named by its colour and shape ("blue ellipse", "green dashed line"), with the tag on the
+    /// items that have it, and what is one item's alone (is_item_style_key) into a block that names
+    /// it. A view reads the blocks back as the item's own look (ImportedLooks).
     void share_looks(Model& model)
     {
         std::set<std::string, std::less<>> taken;
@@ -1951,14 +2111,24 @@ namespace {
         // shape).
         using Keys = std::map<std::string, std::string, std::less<>>;
         std::array<std::map<std::pair<std::string, Keys>, std::string>, 2> looks; // elements, lines
-        auto shared_part = [](const Style& style) {
-            Style out;
-            for (const auto& [k, v] : style) {
-                if (!own_style_key(k)) {
-                    out.set(k, v);
+        // An item's look in two: what others may share, and what is its own.
+        struct Parts {
+            Style shared, own;
+        };
+        auto parts_of = [](const std::optional<Style>& style) {
+            Parts out;
+            if (style) {
+                for (const auto& [k, v] : *style) {
+                    (is_item_style_key(k) ? out.own : out.shared).set(k, v);
                 }
             }
             return out;
+        };
+        std::vector<StyleRule> naming; // the blocks that name an item, after the shared ones
+        auto name_own = [&](const std::string& id, Style own) {
+            if (!own.empty()) {
+                naming.push_back({ StyleTarget::Elements, id, std::nullopt, std::move(own) });
+            }
         };
         std::map<std::string, int, std::less<>> next_number; // the next number to try for each name
         auto tag_for
@@ -2002,11 +2172,17 @@ namespace {
         std::vector<Element> elements;
         elements.reserve(model.elements.size());
         for (const auto& e : model.elements) {
-            if (!e.style || !keeps_inline_look(e.properties)) {
+            if (!e.style && !e.shape) {
                 continue;
             }
-            const Style shared = shared_part(*e.style);
-            if (shared.empty()) {
+            Parts look = parts_of(e.style);
+            name_own(e.id, std::move(look.own));
+            Style& shared = look.shared;
+            Element tagged = e;
+            tagged.style.reset();
+            tagged.shape.reset();
+            if (shared.empty() && !e.shape) {
+                elements.push_back(std::move(tagged));
                 continue;
             }
             // The shape it is drawn as, else its kind, without a library's alias (`er:entity` →
@@ -2015,10 +2191,16 @@ namespace {
             const std::string& drawn = e.shape ? *e.shape : e.kind;
             std::string shape = drawn.substr(drawn.rfind(':') + 1);
             std::replace(shape.begin(), shape.end(), '_', ' ');
-            Element tagged = e;
-            tagged.tags.push_back(tag_for(shared, false,
-                word(shared, { "fill", "stroke" }, "plain") + " " + flag(shared, "dashed")
-                    + shape));
+            const std::string name = word(shared, { "fill", "stroke" }, "plain") + " "
+                + flag(shared, "dashed") + shape;
+            if (e.shape) {
+                Style with_shape { { "shape", *e.shape } }; // first, as the text reads best
+                for (const auto& [k, v] : shared) {
+                    with_shape.set(k, v);
+                }
+                shared = std::move(with_shape);
+            }
+            tagged.tags.push_back(tag_for(shared, false, name));
             elements.push_back(std::move(tagged));
         }
         for (auto& e : elements) {
@@ -2028,14 +2210,18 @@ namespace {
         std::vector<Relationship> lines;
         lines.reserve(model.relationships.size());
         for (const auto& r : model.relationships) {
-            if (!r.style || !keeps_inline_look(r.properties)) {
+            if (!r.style) {
                 continue;
             }
-            const Style shared = shared_part(*r.style);
-            if (shared.empty()) {
-                continue;
-            }
+            Parts look = parts_of(r.style);
+            name_own(r.id, std::move(look.own));
+            const Style& shared = look.shared;
             Relationship tagged = r;
+            tagged.style.reset();
+            if (shared.empty()) {
+                lines.push_back(std::move(tagged));
+                continue;
+            }
             tagged.tags.push_back(tag_for(shared, true,
                 word(shared, { "stroke" }, "black") + " " + flag(shared, "dashed")
                     + flag(shared, "double") + "line"));
@@ -2045,16 +2231,17 @@ namespace {
             std::string id = r.id;
             model.relationships.set(std::move(id), std::move(r));
         }
+        model.styles.insert(model.styles.end(), std::make_move_iterator(naming.begin()),
+            std::make_move_iterator(naming.end()));
     }
 
 } // namespace
 
 void drop_drawio_properties(Model& model)
 {
-    // drawio.id stays: it is what keeps an item's look draw.io's (keeps_inline_look).
-    auto bookkeeping = [](const auto& property) {
-        return property.first.starts_with("drawio.") && property.first != kDrawioIdProperty;
-    };
+    // drawio.id goes too: it is only the cell's id, which a trip back to draw.io keeps; the look is
+    // the drawio theme's (is_drawio_theme).
+    auto bookkeeping = [](const auto& property) { return property.first.starts_with("drawio."); };
     auto strip = [&](auto& items) {
         std::vector<std::string> ids;
         for (const auto& item : items) {
@@ -2079,6 +2266,72 @@ void drop_drawio_properties(Model& model)
 }
 
 namespace {
+
+    /// A UML page's ports, by cell id, each with the shape it is on.
+    using EdgeOwners = std::map<std::string_view, const Cell*, std::less<>>;
+
+    /// The shape each of a UML page's pins and entry and exit points is drawn on the edge of: the
+    /// smallest one whose edge its box reaches and that is larger than it. None for a port that
+    /// holds cells of its own, which a port cannot.
+    template <typename IndexOf, typename BoundsOf>
+    EdgeOwners uml_edge_owners(
+        const PageReading& reading, const IndexOf& index_of, const BoundsOf& bounds_of)
+    {
+        struct Placed {
+            const Cell* cell;
+            Box box;
+        };
+        EdgeOwners owners;
+        if (!reading.uml.uml) {
+            return owners;
+        }
+        std::vector<Placed> ports, shapes;
+        std::vector<const Cell*> others;
+        for (const Cell* v : reading.kept) {
+            const std::size_t f = reading.fact_of[index_of(*v)];
+            if (f == PageReading::kNoFact) {
+                continue; // a class box's row
+            }
+            const auto kind = drawio_uml::vertex_kind(reading.facts[f], reading.uml);
+            if (!kind || !drawio_uml::is_port(kind->kind)) {
+                if (!kind || kind->kind != "comment") {
+                    others.push_back(v);
+                }
+            } else if (!reading.containers.contains(v->id)) {
+                if (const auto box = bounds_of(*v)) {
+                    ports.push_back({ v, *box });
+                }
+            }
+        }
+        if (ports.empty()) {
+            return owners; // most UML pages: no other box is worked out
+        }
+        for (const Cell* v : others) {
+            const bool drawn = std::ranges::none_of(v->names,
+                [](const std::string& name) { return name == "text" || name == "group"; });
+            if (const auto box = drawn ? bounds_of(*v) : std::nullopt) {
+                shapes.push_back({ v, *box });
+            }
+        }
+        // The smallest first, so the first a port reaches is its owner.
+        std::ranges::stable_sort(shapes, { }, [](const Placed& s) { return s.box.area(); });
+        constexpr double kReach = 1; // a port drawn beside the edge, a rounding away from it
+        for (const auto& [port, p] : ports) {
+            const auto owner = std::ranges::find_if(shapes, [&](const Placed& shape) {
+                const Box& b = shape.box;
+                const bool larger = b.width > p.width && b.height > p.height;
+                const bool meets = p.x <= b.x + b.width + kReach && p.x + p.width >= b.x - kReach
+                    && p.y <= b.y + b.height + kReach && p.y + p.height >= b.y - kReach;
+                const bool inside = p.x > b.x + kReach && p.x + p.width < b.x + b.width - kReach
+                    && p.y > b.y + kReach && p.y + p.height < b.y + b.height - kReach;
+                return larger && meets && !inside;
+            });
+            if (owner != shapes.end()) {
+                owners.emplace(port->id, owner->cell);
+            }
+        }
+        return owners;
+    }
 
     /// What a page's vertices mean in Google Cloud (drawio_gcp::read_page) and in AWS
     /// (drawio_aws::read_page).
@@ -2272,6 +2525,8 @@ namespace {
         std::vector<std::string> bpmn_approximate; // shapes BPMN does not define, by their cell id
         std::vector<std::string>
             unattached_boundaries; // boundary events on no activity, by cell id
+        std::vector<std::string>
+            loose_ports; // UML pins and points read as plain shapes, by cell id
         const DrawioIndex* stencil_index = options.stencils;
         bool collapsed_seen = false;
 
@@ -2299,7 +2554,7 @@ namespace {
     const std::string& DrawioImport::c4_alias()
     {
         if (c4_library.empty()) {
-            c4_library = b.use_library("c4", "^1", "c4");
+            c4_library = b.use_library("c4", "*", "c4");
         }
         return c4_library;
     }
@@ -2308,7 +2563,7 @@ namespace {
     {
         if (aws_library.empty()) {
             const std::string name(kAwsLibrary);
-            aws_library = b.use_library(name, "^1", name);
+            aws_library = b.use_library(name, "*", name);
         }
         return aws_library;
     }
@@ -2317,7 +2572,7 @@ namespace {
     {
         if (gcp_library.empty()) {
             const std::string name(kGcpLibrary);
-            gcp_library = b.use_library(name, "^1", name);
+            gcp_library = b.use_library(name, "*", name);
         }
         return gcp_library;
     }
@@ -3106,7 +3361,7 @@ namespace {
             ++er_overruled;
         }
         const std::string er_alias
-            = er_page.read() ? b.use_library("er", "^1", "er") : std::string();
+            = er_page.read() ? b.use_library("er", "*", "er") : std::string();
         std::set<std::string_view, std::less<>> er_owned; // attributes nested in their tied owner
 
         // BPMN: whether the page draws BPMN, and draw.io's choreography activities, whose bands and
@@ -3176,6 +3431,21 @@ namespace {
 
         std::vector<std::string> include;
         std::vector<LayoutHint> hints;
+        // The page's notes and free texts: the view's, not the model's (ViewInit::decorations).
+        std::vector<Decoration> notes;
+        // The cells a line starts or ends at. A note or a text with a line stays an element, so
+        // that the line is kept: a view's note is no line's end.
+        std::unordered_set<std::string_view> line_ends;
+        for (const auto& c : cells) {
+            if (c.edge) {
+                if (c.source) {
+                    line_ends.insert(*c.source);
+                }
+                if (c.target) {
+                    line_ends.insert(*c.target);
+                }
+            }
+        }
         std::vector<const Cell*>& ordered
             = reading.ordered; // sorted again below on a page with loops
         // draw.io's C4 entries: what each says in its data, and the boundary (a scope boundary or a
@@ -3278,6 +3548,24 @@ namespace {
             for (std::size_t i = 0; i < ranked.size(); ++i) {
                 ordered[i] = ranked[i].second;
             }
+        }
+
+        // Absolute bounds of a vertex, for the UML and BPMN rules that go by where a shape is
+        // drawn.
+        auto bounds_of = [&](const Cell& c) -> std::optional<Box> {
+            if (!c.geometry) {
+                return std::nullopt;
+            }
+            const Point o = origin(is_layer(c.parent) ? std::nullopt : c.parent);
+            const Point at = local(c);
+            return Box { o.x + at.x, o.y + at.y, c.geometry->width, c.geometry->height };
+        };
+        // UML's pins and entry and exit points are ports: each is a child of the shape whose edge
+        // it is drawn on, which goes before it. One on no shape's edge is no port (see below).
+        const EdgeOwners edge_owners = uml_edge_owners(reading, index_of, bounds_of);
+        if (!edge_owners.empty()) {
+            std::ranges::stable_partition(
+                ordered, [&](const Cell* v) { return !edge_owners.contains(v->id); });
         }
 
         // Flowchart: whether the page draws one, and how many flow lines meet each cell (a
@@ -3702,7 +3990,7 @@ namespace {
         std::optional<std::string> fc_alias;
         auto flowchart_alias = [&]() -> const std::string& {
             if (!fc_alias) {
-                fc_alias = b.use_library("flowchart", "^1", "fc");
+                fc_alias = b.use_library("flowchart", "*", "fc");
             }
             return *fc_alias;
         };
@@ -3951,11 +4239,12 @@ namespace {
                 // A BPMN activity that holds only its boundary events holds nothing (bpmn_content).
                 // Nor does Barker's supertype, whose subtypes are beside it in the model.
                 const auto barker = er.shapes.find(v.id);
+                const std::string* vertical = value_of(v.style, "verticalAlign");
+                const bool placed = vertical && is_align_word("verticalAlign", *vertical);
                 const bool holds = containers.count(v.id)
                     && (!drawio_bpmn::is_bpmn_shape(v.style) || bpmn_content.count(v.id))
                     && (barker == er.shapes.end() || !barker->second.named_by_anchor);
-                if (holds && !header && !value_of(v.style, "verticalAlign")
-                    && shape.base != "swimlane" && shape.base != "frame"
+                if (holds && !header && !placed && shape.base != "swimlane" && shape.base != "frame"
                     && shape.base != "invisible") {
                     init.style->set("verticalAlign", "middle");
                 }
@@ -3967,18 +4256,18 @@ namespace {
             // A vertex placed relative to its container (an icon on a component's corner) stays on
             // that spot of it: an adornment, kept there when the container moves or is resized.
             const Cell* container_cell = container ? find(container) : nullptr;
+            // Not on one that can't contain it, which it goes beside (add_element): it is pinned.
             const bool adornment = init.parent && v.geometry && v.geometry->relative
-                && container_cell && container_cell->vertex && container_cell->geometry;
+                && container_cell && container_cell->vertex && container_cell->geometry
+                && b.can_hold(*init.parent);
             if (adornment) {
                 if (!init.style) {
                     init.style = Style { };
                 }
-                init.style->set("anchor",
-                    js_number_string(v.geometry->x) + "," + js_number_string(v.geometry->y));
-                if (v.geometry->offset.x != 0 || v.geometry->offset.y != 0) {
-                    init.style->set("anchorOffset",
-                        js_number_string(v.geometry->offset.x) + ","
-                            + js_number_string(v.geometry->offset.y));
+                init.style->set("anchor", place_pair({ v.geometry->x, v.geometry->y }, kMaxAnchor));
+                const std::string offset = place_pair(v.geometry->offset, kMaxImportedOffset);
+                if (offset != "0,0") {
+                    init.style->set("anchorOffset", offset);
                 }
             }
             if (flow_kind) {
@@ -4062,8 +4351,30 @@ namespace {
                     uml = drawio_uml::vertex_kind(facts[f], uml_page);
                 }
             }
+            // A port is a child of the shape it is drawn on the edge of, placed by its `pin`. On no
+            // shape's edge it keeps draw.io's drawing and has no kind of UML's.
+            bool on_edge = false;
+            if (uml && drawio_uml::is_port(uml->kind)) {
+                const auto owner = edge_owners.find(v.id);
+                on_edge = owner != edge_owners.end() && b.has(key(owner->second->id));
+                if (on_edge) {
+                    init.parent = key(owner->second->id);
+                    if (init.style) {
+                        init.style->erase("anchor");
+                        init.style->erase("anchorOffset");
+                        // A port's name goes beside it, wherever draw.io had it.
+                        for (const std::string_view placed : kLabelPositionKeys) {
+                            init.style->erase(placed);
+                        }
+                    }
+                    init.shape.reset(); // its kind draws the same symbol
+                } else {
+                    uml.reset();
+                    loose_ports.push_back(v.id);
+                }
+            }
             if (uml) {
-                init.kind = b.use_library("uml", "^1", "uml") + ':' + uml->kind;
+                init.kind = b.use_library("uml", "*", "uml") + ':' + uml->kind;
                 if (uml->name) {
                     // The «keyword» line left the name for a classifier: its line's font style goes
                     // too.
@@ -4172,7 +4483,7 @@ namespace {
             }
             std::optional<ElementId> host; // the activity a boundary event drawn inside it is `on`
             if (bpmn) {
-                const std::string alias = b.use_library("bpmn", "^1", "bpmn");
+                const std::string alias = b.use_library("bpmn", "*", "bpmn");
                 init.kind = alias + ':' + bpmn->kind;
                 init.shape.reset();
                 if (choreography && init.name.empty()) {
@@ -4347,6 +4658,74 @@ namespace {
                     init.parent = key(group->second);
                 }
             }
+            // A note, a callout, a bracket or a free text with words, drawn on the page itself (in
+            // no other shape, holding none) and joined to nothing by a line, is the view's note or
+            // text, where draw.io drew it when the page keeps its geometry. Its look is the keys a
+            // decoration draws; draw.io's bold and italic fontStyle bits become `bold` and
+            // `italic`. Any other is an element with the note's or the text's shape, and so is a
+            // hidden one, a BPMN shape, and one a decoration would lose part of: data of its own
+            // (draw.io's object attributes), its layer, or styled words, links or colours in its
+            // label.
+            const std::string* raw_shape
+                = init.kind == "note" ? value_of(v.style, "shape") : nullptr;
+            const std::string* html = init.kind == "note" ? value_of(v.style, "html") : nullptr;
+            if (init.kind == "note" && !adornment && !container && !init.parent && !hidden(v)
+                && !init.name.empty() && !line_ends.contains(v.id) && !containers.count(v.id)
+                && !c4_parent.contains(v.id) && !b.has(key(v.id)) && v.data.empty()
+                && !(init.properties && init.properties->find("drawio.layer"))
+                && !(html && *html == "1" && has_markup_beyond_text(v.value))
+                && !(init.style
+                    && (init.style->find("fontRuns") || init.style->find("lineFontStyles")))
+                && !(raw_shape && raw_shape->starts_with("mxgraph.bpmn."))) {
+                Decoration note { shape.base == "text" ? DecorationKind::Text
+                                                       : DecorationKind::Note };
+                note.text = std::move(init.name);
+                if (keep && v.geometry) {
+                    const Point at = local(v); // on the page: the note is in no other shape
+                    note.at = Point { round2(at.x), round2(at.y) };
+                    note.width = round2(v.geometry->width);
+                    note.height = round2(v.geometry->height);
+                }
+                if (init.style) {
+                    Style look;
+                    for (const std::string& k : decoration_style_keys()) {
+                        if (k == "fontStyle" || k == "bold" || k == "italic") {
+                            continue; // fontStyle's bits are bold, italic and the rest, below
+                        }
+                        const std::string* value = init.style->find(k);
+                        // draw.io's text is a box without fill or line, its words in the middle,
+                        // as a view's text is.
+                        const bool text_default = note.kind == DecorationKind::Text && value
+                            && ((k == "fill" || k == "stroke") ? *value == "none"
+                                    : k == "rounded"           ? *value == "0"
+                                    : k == "align"             ? *value == "center"
+                                                   : k == "verticalAlign" && *value == "middle");
+                        if (value && !text_default) {
+                            look.set(k, *value);
+                        }
+                    }
+                    if (const std::string* bits = init.style->find("fontStyle")) {
+                        const int font = drawio::font_bits(*bits);
+                        if (font & 1) {
+                            look.set("bold", "1");
+                        }
+                        if (font & 2) {
+                            look.set("italic", "1");
+                        }
+                        if (const int rest = font & ~3) { // underlined, struck through
+                            look.set("fontStyle", std::to_string(rest));
+                        }
+                    }
+                    if (!look.empty()) {
+                        note.style = std::move(look);
+                    }
+                }
+                notes.push_back(std::move(note));
+                continue;
+            }
+            if (init.kind == "note") {
+                init.kind = "process";
+            }
             // What is inside a C4 boundary's outline (a C4 cell, a note, a plain box) is in it: a
             // child of a system, a container or a node, and `in` an enterprise's group, which
             // groups systems without owning them (as PlantUML's Enterprise_Boundary does), so their
@@ -4436,7 +4815,7 @@ namespace {
                     }
                 }
             }
-            if (keep && v.geometry && adornment && !host) {
+            if (keep && v.geometry && adornment && !host && !on_edge) {
                 hints.emplace_back(
                     SizeHint { id, round2(v.geometry->width), round2(v.geometry->height) });
             } else if (keep && v.geometry && loop && !loop_group) {
@@ -4501,7 +4880,7 @@ namespace {
             };
             if (bpmn && bpmn->start && !holds_start()) {
                 ElementInit start;
-                start.kind = b.use_library("bpmn", "^1", "bpmn") + ":start";
+                start.kind = b.use_library("bpmn", "*", "bpmn") + ":start";
                 start.local = bpmn->start->trigger.empty() ? std::string("start")
                                                            : bpmn->start->trigger + "_start";
                 start.parent = key(v.id);
@@ -4533,15 +4912,6 @@ namespace {
             }
         }
 
-        // Absolute bounds of a vertex, for the BPMN rules that go by where a shape is drawn.
-        auto bounds_of = [&](const Cell& c) -> std::optional<Box> {
-            if (!c.geometry) {
-                return std::nullopt;
-            }
-            const Point o = origin(is_layer(c.parent) ? std::nullopt : c.parent);
-            const Point at = local(c);
-            return Box { o.x + at.x, o.y + at.y, c.geometry->width, c.geometry->height };
-        };
         // A boundary event drawn over its activity's edge rather than inside it: `on` the smallest
         // activity its centre lies in or on. Each activity's box is worked out once.
         struct ActivityBox {
@@ -4600,7 +4970,7 @@ namespace {
                 auto it = pools.find(name);
                 if (it == pools.end()) {
                     ElementInit pool;
-                    pool.kind = b.use_library("bpmn", "^1", "bpmn") + ":pool";
+                    pool.kind = b.use_library("bpmn", "*", "bpmn") + ":pool";
                     pool.name = name;
                     pool.local = name;
                     const std::string pool_key = fresh_key("party:" + name);
@@ -4806,7 +5176,7 @@ namespace {
                 std::string anchor_key = key(e.id + "#" + which);
                 Point p = at(*point);
                 ElementInit init;
-                init.kind = "note";
+                init.kind = "process";
                 init.name = "";
                 init.local = "anchor";
                 init.shape = "invisible";
@@ -5107,7 +5477,7 @@ namespace {
                 rel.kind = flowchart_alias() + ':' + std::string(*flow_line);
             } else if (bpmn_line) {
                 if (!bpmn_line->kind.empty()) {
-                    rel.kind = b.use_library("bpmn", "^1", "bpmn") + ':' + bpmn_line->kind;
+                    rel.kind = b.use_library("bpmn", "*", "bpmn") + ':' + bpmn_line->kind;
                 }
                 // A sequence flow's `condition` is text: draw.io has no condition expression, so
                 // its label is the condition, and stays the line's label, which layout places and
@@ -5121,7 +5491,7 @@ namespace {
                     ++bpmn_lines;
                 }
             } else if (ends.association) {
-                rel.kind = b.use_library("uml", "^1", "uml") + ":associates";
+                rel.kind = b.use_library("uml", "*", "uml") + ":associates";
                 // The note speaks of UML pages only; there, a «keyword» is a classifier.
                 if (uml_page.uml) {
                     ++uml_lines;
@@ -5185,7 +5555,7 @@ namespace {
                     }
                 }
                 if (joined_kind) {
-                    rel.kind = b.use_library("uml", "^1", "uml") + ':' + std::string(*joined_kind);
+                    rel.kind = b.use_library("uml", "*", "uml") + ':' + std::string(*joined_kind);
                     ++uml_lines;
                     if (ball_at_source) {
                         reversed = true;
@@ -5199,7 +5569,7 @@ namespace {
                     // line's.
                     interface_mark
                         = shape_at_target && (line->kind == "provides" || line->kind == "requires");
-                    rel.kind = b.use_library("uml", "^1", "uml") + ':' + line->kind;
+                    rel.kind = b.use_library("uml", "*", "uml") + ':' + line->kind;
                     ++uml_lines;
                     rel.classifiers = line->classifiers;
                     if (line->label) {
@@ -5293,6 +5663,7 @@ namespace {
                         rel.style->set(k, *v);
                     }
                 }
+                keep_align_words(*rel.style);
             }
             // The label's spot: draw.io's relative x along the line (-1..1), its y off it, its
             // offset. A category set's line is drawn from its subtype to the circle the layout
@@ -5319,16 +5690,13 @@ namespace {
                 if (std::isfinite(g.x) && std::isfinite(g.y) && (g.x != 0 || g.y != 0)) {
                     // A turned line runs the other way: along and away both change sign.
                     const double along = reversed ? -g.x : g.x, away = reversed ? -g.y : g.y;
+                    const std::string off = place_number(away, kMaxImportedOffset);
                     rel.style->set("labelAt",
-                        js_number_string(std::clamp(along, -1.0, 1.0))
-                            + (away != 0 ? "," + js_number_string(std::clamp(away, -1e6, 1e6))
-                                         : std::string()));
+                        place_number(along, 1) + (off != "0" ? "," + off : std::string()));
                 }
                 if (std::isfinite(g.offset.x) && std::isfinite(g.offset.y)
                     && (g.offset.x != 0 || g.offset.y != 0)) {
-                    rel.style->set("labelOffset",
-                        js_number_string(std::clamp(g.offset.x, -1e6, 1e6)) + ","
-                            + js_number_string(std::clamp(g.offset.y, -1e6, 1e6)));
+                    rel.style->set("labelOffset", place_pair(g.offset, kMaxImportedOffset));
                 }
             }
             if (reversed) {
@@ -5473,11 +5841,12 @@ namespace {
             }
         }
 
-        if (include.empty()) {
+        if (include.empty() && notes.empty()) {
             b.note("Page \"" + page.name + "\" is empty and has no view");
             return;
         }
         ViewInit view;
+        view.decorations = std::move(notes);
         if (er.notation) {
             view.notation = er_alias + ':' + *er.notation;
         }
@@ -5554,7 +5923,7 @@ namespace {
                 if (auto kind = drawio_flowchart::line_kind(
                         doubled ? without_heads : leave.edge->style, leave.kind, reach.kind);
                     kind && *kind != "annotates") {
-                    rel.kind = b.use_library("flowchart", "^1", "fc") + ':' + std::string(*kind);
+                    rel.kind = b.use_library("flowchart", "*", "fc") + ':' + std::string(*kind);
                     if (!rel.style) {
                         rel.style = Style { };
                     }
@@ -5734,6 +6103,12 @@ namespace {
                 + " boundary events sit on no activity and are attached to none: "
                 + first_ten(unattached_boundaries, itself));
         }
+        if (!loose_ports.empty()) {
+            b.note(js_count(static_cast<double>(loose_ports.size()))
+                + " UML pins and entry and exit points sit on no shape's edge, or hold shapes, "
+                  "and were read as plain shapes: "
+                + first_ten(loose_ports, itself));
+        }
         if (!bpmn_approximate.empty()) {
             b.note("Gateways with markers BPMN does not define were read as exclusive gateways "
                    "without a marker: "
@@ -5791,6 +6166,8 @@ namespace {
         if (!read_pages()) {
             return finish();
         }
+        // Drawn with draw.io's defaults, whatever its style blocks leave unsaid.
+        b.set_theme(std::string(kDrawioTheme));
         prescan_connectors();
         for (std::size_t page_index = 0; page_index < pages.size(); ++page_index) {
             import_page(page_index);

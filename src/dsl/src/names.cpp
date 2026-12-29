@@ -50,8 +50,9 @@ namespace {
     /// Words a line's name would read as where it stands: a statement's or a clause's, or a value.
     bool is_statement_word(std::string_view name)
     {
-        static constexpr std::string_view kWords[] = { "use", "kind", "theme", "notation", "rotate",
-            "connector", "note", "text", "box", "relationship", "around", "as", "true", "false" };
+        static constexpr std::string_view kWords[]
+            = { "use", "import", "kind", "theme", "notation", "rotate", "connector", "note", "text",
+                  "box", "relationship", "around", "as", "true", "false" };
         return kReservedWords.contains(name) || is_clause_keyword(name)
             || std::find(std::begin(kWords), std::end(kWords), name) != std::end(kWords);
     }

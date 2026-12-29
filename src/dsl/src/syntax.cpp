@@ -14,8 +14,7 @@ namespace dd::dsl {
 
 std::string_view node_name(NodeType type)
 {
-    static constexpr std::array<std::string_view,
-        static_cast<std::size_t>(NodeType::ViewLegend) + 1>
+    static constexpr std::array<std::string_view, static_cast<std::size_t>(NodeType::ViewArrow) + 1>
         kNames {
             "Identifier",
             "String",
@@ -118,6 +117,8 @@ std::string_view node_name(NodeType type)
             "Fact",
             "NotationDecl",
             "ViewLegend",
+            "ImportDecl",
+            "ViewArrow",
         };
     return kNames[static_cast<std::size_t>(type)];
 }
@@ -317,8 +318,13 @@ namespace {
             if (matched) {
                 continue;
             }
-            i += utf8_length(static_cast<unsigned char>(c));
-            push(Tok::Invalid, start, std::min(i, n));
+            // One character, whose bytes after the first are continuation bytes: a truncated one
+            // ends early, so it never takes the line break after it.
+            const std::size_t end = std::min(i + utf8_length(static_cast<unsigned char>(c)), n);
+            for (++i; i < end && (static_cast<unsigned char>(s[i]) & 0xC0) == 0x80;) {
+                ++i;
+            }
+            push(Tok::Invalid, start, i);
         }
         push(Tok::End, n, n);
     }
@@ -332,6 +338,8 @@ namespace {
             : s_(source)
         {
             lex(source, toks_, tree_.comments, tree_.unclosed_block_string);
+            mark_lines();
+            set_limit(toks_.size() - 1);
         }
 
         Tree run()
@@ -340,8 +348,12 @@ namespace {
             doc.type = NodeType::Document;
             doc.from = 0;
             while (!at_end()) {
+                const StatementScope scope(*this);
+                const std::size_t start = pos_;
                 if (at_kw("use")) {
                     statement(doc, { &Parser::use_decl });
+                } else if (at_kw("import")) {
+                    statement(doc, { &Parser::import_decl });
                 } else if (at_kw("model")) {
                     statement(doc, { &Parser::model_block });
                 } else if (at_kw("view")) {
@@ -360,9 +372,15 @@ namespace {
                     if (pos_ == before) {
                         skip_one(doc);
                     }
+                    continue;
                 }
+                rest_of_statement(doc, start);
             }
             doc.to = static_cast<std::uint32_t>(s_.size());
+            // A statement read twice (once speculatively, once for real) records its lines twice.
+            auto& lines = tree_.continued_lines;
+            std::sort(lines.begin(), lines.end());
+            lines.erase(std::unique(lines.begin(), lines.end()), lines.end());
             return std::move(tree_);
         }
 
@@ -370,12 +388,160 @@ namespace {
         using Production = bool (Parser::*)(Node&);
         using StartTest = bool (Parser::*)();
 
+        // ── Lines ──
+        //
+        // A statement ends with its line. A line indented deeper than the line the statement starts
+        // on continues it, and so does a line that starts with the `{` of its block; a block in
+        // braces holds statements of its own, whatever their lines. The parser reads one statement
+        // at a time behind a fence: the first token past the statement, from which on every token
+        // reads as the end of the input.
+
+        /// For each token: whether it starts its line, the indentation of that line, for a `{` the
+        /// index of its `}` (the end's, when it has none), and where a statement that does not
+        /// start its line stops (see statement_end).
+        void mark_lines()
+        {
+            const std::size_t count = toks_.size();
+            line_start_.assign(count, 0);
+            indent_.assign(count, 0);
+            close_of_.assign(count, static_cast<std::uint32_t>(count - 1));
+            std::vector<std::uint32_t> open;
+            for (std::size_t i = 0; i < count; ++i) {
+                const LexToken& t = toks_[i];
+                if (i == 0 || break_between(toks_[i - 1], t)) {
+                    line_start_[i] = 1;
+                    indent_[i] = static_cast<std::uint32_t>(line_indentation(s_, t.from));
+                }
+                if (at_brace(i, '{')) {
+                    open.push_back(static_cast<std::uint32_t>(i));
+                } else if (at_brace(i, '}') && !open.empty()) {
+                    close_of_[open.back()] = static_cast<std::uint32_t>(i);
+                    open.pop_back();
+                }
+            }
+            // stop_[i]: the first token after i, a block at i passed over whole, that ends a
+            // statement whatever its indentation: one that starts a line (other than a block's
+            // `{`), or a `}`. One pass from the end, so that finding a statement's end costs a step
+            // per line, not per token.
+            stop_.assign(count, static_cast<std::uint32_t>(count - 1));
+            for (std::size_t i = count - 1; i-- > 0;) {
+                const std::size_t j = at_brace(i, '{') ? close_of_[i] : i;
+                if (j + 1 >= count) {
+                    continue; // the end
+                }
+                const std::size_t next = j + 1;
+                stop_[i]
+                    = ends_any_statement(next) ? static_cast<std::uint32_t>(next) : stop_[next];
+            }
+        }
+
+        /// Whether the token `i` ends a statement before it, whatever the statement's indentation:
+        /// it starts a line that is not a block's `{`, or it closes a block.
+        [[nodiscard]] bool ends_any_statement(std::size_t i) const
+        {
+            return (line_start_[i] && !at_brace(i, '{')) || at_brace(i, '}');
+        }
+
+        /// The first token past the statement that starts at `start`: the next line that is not
+        /// indented deeper than the statement's first line (any next line, when the statement does
+        /// not start its line, as after a block's `{`), or a `}` that closes the block around it. A
+        /// block inside the statement is passed over whole, and a line that starts with a block's
+        /// `{` goes on with the statement. The lines it passes as indented under the statement are
+        /// recorded in the tree, for `format`.
+        [[nodiscard]] std::size_t statement_end(std::size_t start)
+        {
+            std::size_t i = std::min<std::size_t>(stop_[start], limit_);
+            if (!line_start_[start]) {
+                return i;
+            }
+            const std::uint32_t base = indent_[start];
+            while (i < limit_ && line_start_[i] && !at_brace(i, '}') && indent_[i] > base) {
+                tree_.continued_lines.push_back(toks_[i].from);
+                i = std::min<std::size_t>(stop_[i], limit_);
+            }
+            return i;
+        }
+
+        [[nodiscard]] bool at_brace(std::size_t i, char brace) const
+        {
+            const LexToken& t = toks_[i];
+            return t.kind == Tok::Punct && t.to - t.from == 1 && s_[t.from] == brace;
+        }
+
+        void set_limit(std::size_t limit)
+        {
+            limit_ = limit;
+            const std::uint32_t at = toks_[limit].from;
+            fence_ = { Tok::End, at, at };
+        }
+
+        /// Reads one statement behind its fence, and puts the outer fence back after it.
+        class StatementScope {
+        public:
+            explicit StatementScope(Parser& p)
+                : p_(p)
+                , outer_(p.limit_)
+            {
+                p.set_limit(p.statement_end(p.pos_));
+            }
+            StatementScope(const StatementScope&) = delete;
+            StatementScope& operator=(const StatementScope&) = delete;
+            ~StatementScope() { p_.set_limit(outer_); }
+
+        private:
+            Parser& p_;
+            std::size_t outer_;
+        };
+
+        /// Whether the token `i` belongs to the statement that starts at `start` by its line: it is
+        /// on the statement's line or on one indented deeper. (Its fence says the same, except
+        /// after a block left open, which runs to the end: the lines after it start statements of
+        /// their own.)
+        [[nodiscard]] bool on_statement_lines(std::size_t i, std::size_t start) const
+        {
+            return !ends_any_statement(i)
+                || (line_start_[start] && line_start_[i] && indent_[i] > indent_[start]);
+        }
+
+        /// Whether the statement that starts at `start` has parsed and input of its lines is left.
+        [[nodiscard]] bool statement_left_over(std::size_t start) const
+        {
+            return pos_ < limit_ && on_statement_lines(pos_, start);
+        }
+
+        /// Adds the next token to the error `e`, or the whole block it opens, so that the block's
+        /// `}` does not close the block around the statement.
+        void skip_token_or_block(Node& e)
+        {
+            const std::size_t last
+                = at_brace(pos_, '{') ? std::min<std::size_t>(close_of_[pos_], limit_ - 1) : pos_;
+            e.to = toks_[last].to;
+            pos_ = last + 1;
+        }
+
+        /// What is left of a statement's lines once it has parsed, an error of its own: a second
+        /// statement on its line, or a line indented under it that does not go on with it.
+        void rest_of_statement(Node& parent, std::size_t start)
+        {
+            if (!statement_left_over(start)) {
+                return;
+            }
+            Node e = open(NodeType::Error);
+            while (statement_left_over(start)) {
+                skip_token_or_block(e);
+            }
+            parent.children.push_back(std::move(e));
+        }
+
         // ── Tokens ──
 
+        /// The token `ahead` of the current one; past the current statement's fence, the end. That
+        /// end is the parser's own and moves with the fence: hold it only until the next
+        /// StatementScope.
         [[nodiscard]] const LexToken& tok(std::size_t ahead = 0) const
         {
             std::size_t i = pos_ + ahead;
-            return i < toks_.size() ? toks_[i] : toks_.back();
+            return i < limit_ ? toks_[i] : fence_;
         }
         [[nodiscard]] std::string_view text(const LexToken& t) const
         {
@@ -568,12 +734,16 @@ namespace {
         {
             std::size_t saved_pos = pos_;
             std::size_t saved_size = parent.children.size();
+            std::size_t saved_lines = tree_.continued_lines.size();
+            const bool saved_too_deep = tree_.nested_too_deep;
             ++speculative_;
             bool ok = (this->*p)(parent);
             --speculative_;
             if (!ok) {
                 pos_ = saved_pos;
                 parent.children.resize(saved_size);
+                tree_.continued_lines.resize(saved_lines);
+                tree_.nested_too_deep = saved_too_deep;
             }
             return ok;
         }
@@ -583,10 +753,14 @@ namespace {
         {
             Node scratch;
             std::size_t saved_pos = pos_;
+            std::size_t saved_lines = tree_.continued_lines.size();
+            const bool saved_too_deep = tree_.nested_too_deep;
             ++speculative_;
             bool ok = (this->*p)(scratch);
             --speculative_;
             pos_ = saved_pos;
+            tree_.continued_lines.resize(saved_lines);
+            tree_.nested_too_deep = saved_too_deep;
             return ok;
         }
 
@@ -659,7 +833,9 @@ namespace {
         }
         [[nodiscard]] bool at_top_level_keyword() const
         {
-            return at_ident() && is_one_of(kTopLevelKeywords, text(tok()));
+            return at_ident()
+                && (is_one_of(kTopLevelKeywords, text(tok()))
+                    || is_one_of(kOldTopLevelKeywords, text(tok())));
         }
 
         /// In the body of a `block`: whether the current line starts a top-level statement, which
@@ -685,14 +861,15 @@ namespace {
 
         /// Memoised per token: a speculative parse of one unclosed block runs into the next block
         /// and asks again there, so without the memo a run of unclosed blocks takes quadratic time.
+        /// The answer depends on the fence too, so a memo from behind another fence is not used.
         bool starts_top_level()
         {
             auto it = top_level_memo_.find(pos_);
-            if (it != top_level_memo_.end()) {
-                return it->second;
+            if (it != top_level_memo_.end() && it->second.first == limit_) {
+                return it->second.second;
             }
             bool ok = starts_top_level_uncached();
-            top_level_memo_.emplace(pos_, ok);
+            top_level_memo_.insert_or_assign(pos_, std::pair { limit_, ok });
             return ok;
         }
 
@@ -700,6 +877,9 @@ namespace {
         {
             if (at_kw("use")) {
                 return would_parse(&Parser::use_decl);
+            }
+            if (at_kw("import")) {
+                return would_parse(&Parser::import_decl);
             }
             if (at_kw("model")) {
                 return would_parse(&Parser::model_block);
@@ -723,6 +903,18 @@ namespace {
         {
             Node n = open(NodeType::UseDecl);
             bool ok = keyword(n, "use") && string_leaf(n);
+            if (ok && at_kw("as")) {
+                leaf(n, NodeType::Keyword);
+                ok = name(n);
+            }
+            close(parent, std::move(n));
+            return ok;
+        }
+
+        bool import_decl(Node& parent)
+        {
+            Node n = open(NodeType::ImportDecl);
+            bool ok = keyword(n, "import") && string_leaf(n);
             if (ok && at_kw("as")) {
                 leaf(n, NodeType::Keyword);
                 ok = name(n);
@@ -896,10 +1088,8 @@ namespace {
                     wrapped(n, NodeType::Wildcard, NodeType::Punct);
                 } else if (at_kw("relationship")) {
                     leaf(n, NodeType::Keyword);
-                    // A kind, unless the tag comes next or the next line starts a statement (`style
-                    // relationship` being typed).
-                    if (at_ident() && !at_kw("tag")
-                        && !(at_line_start() && at_top_level_keyword())) {
+                    // A kind, unless the tag comes next.
+                    if (at_ident() && !at_kw("tag")) {
                         ok = qualified_name(n, NodeType::ElementKind);
                     }
                 } else if (at_ident()) {
@@ -924,19 +1114,27 @@ namespace {
         }
 
         /// `key value`, the value a string, a number, a word or a library's name (`shape
-        /// acme:queue`).
+        /// acme:queue`), or for a key that takes several numbers (is_number_list_key), those joined
+        /// by commas (`labelOffset 0, 10`).
         bool style_decl(Node& parent)
         {
             if (!at_ident()) {
                 return false;
             }
             Node n = open(NodeType::StyleDecl);
+            const bool list = is_number_list_key(text(tok()));
             wrapped(n, NodeType::Name, NodeType::Identifier);
             bool ok = true;
             if (at_string()) {
                 leaf(n, NodeType::String);
             } else if (at_number()) {
                 leaf(n, NodeType::Number);
+                while (list && ok && (at_punct(",") || at_number())) {
+                    ok = punct(n, ",") && (at_number() || missing(n));
+                    if (ok) {
+                        leaf(n, NodeType::Number);
+                    }
+                }
             } else if (at_ident() && past_name(0) > 1) {
                 ok = library_name(n); // `shape c4:database`
             } else if (at_ident()) {
@@ -1037,28 +1235,67 @@ namespace {
         bool body(Node& parent, NodeType type, bool (Parser::*item)(Node&), StartTest starts)
         {
             Node n = open(type);
+            if (nesting_ >= kMaxNesting && at_punct("{")) {
+                // Read, for the parser, so that the statements around it are not read again;
+                // syntax_errors (lower_syntax.cpp) reports it.
+                tree_.nested_too_deep = true;
+                Node e = open(NodeType::Error);
+                skip_token_or_block(e);
+                n.children.push_back(std::move(e));
+                close(parent, std::move(n));
+                return true;
+            }
             if (!punct(n, "{")) {
                 close(parent, std::move(n));
                 return false;
             }
+            ++nesting_;
             bool ok = true;
+            // A look's entries are `key value` pairs, so several may share a line; a theme's style
+            // rules are statements, one to a line, as at the top level.
+            const bool look = type == NodeType::StyleBody || type == NodeType::KindBody
+                || type == NodeType::ThemeBody;
             while (!at_end() && !at_punct("}")) {
                 // A line that starts a top-level statement ends the block (see
                 // top_level_interrupts).
                 if (top_level_interrupts(type)) {
                     break;
                 }
+                const StatementScope scope(*this);
                 std::size_t before = pos_;
-                if (!(this->*item)(n)) {
+                if (type == NodeType::ThemeBody && at_kw("style") && !line_start_[pos_]
+                    && !at_brace(pos_ - 1, '{')) {
+                    // A style rule after an entry on its line: the rule is a statement, which a
+                    // line holds alone.
                     if (speculative_ > 0) {
                         ok = false;
                         break;
                     }
-                    if (pos_ == before) {
-                        skip_error(n, starts, type);
+                    Node e = open(NodeType::Error);
+                    while (pos_ < limit_) {
+                        skip_token_or_block(e);
                     }
+                    n.children.push_back(std::move(e));
+                    continue;
+                }
+                const std::size_t had = n.children.size();
+                const bool parsed = (this->*item)(n);
+                // A style rule is a statement; only a node this item added can be one.
+                const bool entry = look
+                    && !(n.children.size() > had && n.children.back().type == NodeType::StyleBlock);
+                if (speculative_ > 0 && (!parsed || (!entry && statement_left_over(before)))) {
+                    ok = false;
+                    break;
+                }
+                if (!parsed && pos_ == before) {
+                    skip_error(n, starts, type);
+                }
+                // Whatever is left of the statement's lines, after it or after its mistake.
+                if (!entry) {
+                    rest_of_statement(n, before);
                 }
             }
+            --nesting_;
             ok = ok && punct(n, "}");
             close(parent, std::move(n));
             return ok;
@@ -1076,10 +1313,12 @@ namespace {
         {
             Node scratch;
             std::size_t saved = pos_;
+            const bool saved_too_deep = tree_.nested_too_deep;
             ++speculative_;
             bool ok = model_item(scratch);
             --speculative_;
             pos_ = saved;
+            tree_.nested_too_deep = saved_too_deep;
             return ok;
         }
 
@@ -1261,31 +1500,12 @@ namespace {
         /// can show the `source …` or `target …` to write.
         [[nodiscard]] bool at_stray_fact() const
         {
-            if (!at_any_kw({ "navigable", "not", "composite", "shared", "owned", "qualifier" })) {
-                return false;
-            }
-            // On a line of its own it may be a name that starts the next statement (`shared = …`,
-            // `owned <- a`): a fact there is followed by the line's end, more facts or a text.
-            if (!at_line_start()) {
-                return true;
-            }
-            return !same_line(1) || tok(1).kind == Tok::End || at_punct("}", 1) || at_ident(1)
-                || at_string(1);
+            return at_any_kw({ "navigable", "not", "composite", "shared", "owned", "qualifier" });
         }
 
-        /// `source` or `target` as a clause. Each is a name elsewhere, so on a line of its own
-        /// followed by `=`, `.` or an arrow it starts the next statement instead (`source = queue`,
-        /// `target -> db`).
-        [[nodiscard]] bool at_end_clause() const
-        {
-            if (!at_any_kw({ "source", "target" })) {
-                return false;
-            }
-            if (!at_line_start()) {
-                return true;
-            }
-            return !at_punct("=", 1) && !at_punct(".", 1) && !at_arrow(1);
-        }
+        /// `source` or `target` as a clause: in a statement it always is one (a line that starts
+        /// with either word and is not indented under the statement starts a statement of its own).
+        [[nodiscard]] bool at_end_clause() const { return at_any_kw({ "source", "target" }); }
 
         /// `("source" | "target") String? EndFact*`: an end's role and its facts, all on the line
         /// of the keyword, so the next line always starts a clause or a statement of its own.
@@ -1331,47 +1551,17 @@ namespace {
 
         /// A fact clause: a name, then its one value on the same line (`trigger timer`, `condition
         /// "approved"`, `initiator shop.buyer`). Which names a kind has is the library's to say, so
-        /// any name is one here. At the start of a line it is one when the line goes on with
-        /// clauses or ends (`party a party b`, `loop standard tag "x"`), and not when it reads as a
-        /// statement: one of the model body's own (`port p`, `group "…"`) or a top-level one, or a
-        /// name and a kind followed by a label, `=`, an arrow or a body (`b person "B"` is a
-        /// declaration missing its
-        /// `=`, reported as one).
+        /// any name is one here, its value on its line.
         [[nodiscard]] bool at_fact_clause() const
         {
-            if (!at_ident() || !(at_reference(1) || at_string(1))) {
-                return false;
-            }
-            if (break_between(tok(), tok(1))) {
-                return false; // a value on the next line: a statement starts there
-            }
-            if (!at_line_start()) {
-                return true;
-            }
-            if (at_top_level_keyword() || at_any_kw({ "port", "group" })) {
-                return false;
-            }
-            std::size_t end = 2; // past the value, a qualified name whole
-            if (at_root_anchor(1)) {
-                end = past_name(1);
-            } else if (at_ident(1) && at_library_name(2)) {
-                end = 4;
-            } else if (at_ident(1)) {
-                while (at_punct(".", end) && at_ident(end + 1) && same_line(end + 1)) {
-                    end += 2;
-                }
-            }
-            return line_ends_before(end)
-                || at_ident(end); // the end of the line, or the next clause
+            return at_ident() && (at_reference(1) || at_string(1)) && !break_between(tok(), tok(1));
         }
 
-        /// A fact's name with its value missing: a name after the declaration's head, on its line,
-        /// that ends the line (`task = flow.task "T" loop`). Lowering says what it takes. On a line
-        /// of its own a word is a declaration being typed, so it is not one there.
-        [[nodiscard]] bool at_bare_fact() const
-        {
-            return at_ident() && !at_line_start() && line_ends_before(1);
-        }
+        /// A fact's name with its value missing: a name after the declaration's head, on its line
+        /// or on a line that continues it, that ends the line (`task = flow.task "T" loop`).
+        /// Lowering says what it takes. (A word on a line of its own is a statement being typed:
+        /// the fence ends the declaration before it.)
+        [[nodiscard]] bool at_bare_fact() const { return at_ident() && line_ends_before(1); }
 
         /// Whether the line ends before the token `ahead`: a line break, a `}` or the end comes
         /// there.
@@ -1405,24 +1595,15 @@ namespace {
                 "in", "source", "target" });
         }
 
-        /// `multiplicity`, `on` or `in` as a clause. Each is a name elsewhere, so on a line of its
-        /// own followed by `=`, `.` or an arrow it starts the next statement instead (`on =
-        /// process`, `on -> db`).
+        /// `multiplicity`, `on` or `in` as a clause, which in a statement each always is.
         [[nodiscard]] bool at_clause_keyword() const
         {
-            if (!at_any_kw({ "multiplicity", "on", "in" })) {
-                return false;
-            }
-            if (!at_line_start()) {
-                return true;
-            }
-            // `on .db` names an element from the top level: the clause, not a path from `on`.
-            return !at_punct("=", 1) && !(at_punct(".", 1) && !at_root_anchor(1)) && !at_arrow(1);
+            return at_any_kw({ "multiplicity", "on", "in" });
         }
 
         /// A line of a compartment: its word and a string (`attribute "id: UUID"`, `literal
         /// "RED"`). `group "…" {` starts a statement instead, and the clauses above have words of
-        /// their own. No compartment is named after a statement's word (`use "…"` after a block
+        /// their own. No compartment is named after a statement's word (`import "…"` after a block
         /// left open ends it) or a style key (a look written on the declaration, reported with the
         /// rest of the line).
         [[nodiscard]] bool at_member() const
@@ -1500,9 +1681,8 @@ namespace {
         {
             Node n = open(NodeType::Port);
             bool ok = keyword(n, "port") && name(n);
-            // `port p north`, unless `north` starts the next statement (`north = …`, `north -> …`).
-            if (ok && at_any_kw({ "north", "south", "east", "west" }) && !at_punct("=", 1)
-                && !at_punct(".", 1) && !at_arrow(1)) {
+            // `port p north`, the old spelling, read so that lowering can say what to write.
+            if (ok && at_any_kw({ "north", "south", "east", "west" })) {
                 wrapped(n, NodeType::PortSide, NodeType::Keyword);
             }
             close(parent, std::move(n));
@@ -1516,15 +1696,44 @@ namespace {
             return body(parent, NodeType::ViewBody, &Parser::view_item, &Parser::starts_view_item);
         }
 
-        static bool is_view_keyword(std::string_view w) { return is_one_of(kViewKeywords, w); }
-
         bool starts_view_item()
         {
-            return at_ident() && is_view_keyword(text(tok())) && view_item_here();
+            // Not memoised: lists no longer ask it at each of their words (a list ends with its
+            // line), so `order order order …` no longer makes it exponential. A list must not ask
+            // it again.
+            return (at_view_arrow() || (at_ident() && is_one_of(kViewKeywords, text(tok()))))
+                && would_parse(&Parser::view_item);
+        }
+
+        /// A view's arrow from a decoration: `memo -> api` or `a1 = memo -> api`, a name and an
+        /// arrow that start their line (the arrow reading wins over a keyword's: `note -> api`).
+        /// The rest of a broken statement's line (`connector a -> b`) is no arrow. The arrow may
+        /// go on a line indented under the name's, as any statement goes on.
+        [[nodiscard]] bool at_view_arrow() const
+        {
+            if (!at_line_start() && text(toks_[pos_ - 1]) != "{") {
+                return false;
+            }
+            if (at_named_relationship()) {
+                return true;
+            }
+            if (!at_reference()) {
+                return false;
+            }
+            const std::size_t i = past_name(0);
+            if (!at_arrow(i) || pos_ + i >= toks_.size()) {
+                return false;
+            }
+            const std::size_t arrow = pos_ + i;
+            return !break_between(toks_[arrow - 1], toks_[arrow])
+                || (line_start_[pos_] && line_start_[arrow] && indent_[arrow] > indent_[pos_]);
         }
 
         bool view_item(Node& parent)
         {
+            if (at_view_arrow()) { // may start with `.`, an end read from the top level
+                return statement(parent, { &Parser::view_arrow });
+            }
             if (!at_ident()) {
                 return false;
             }
@@ -1549,21 +1758,16 @@ namespace {
             return statement(parent, { p });
         }
 
-        /// A list of names ends with its line, so a mistyped statement on the next line (`pinn a
-        /// below b`) is not read as more names, even after a bare `include`. On its line, a name
-        /// ends the list where a view statement starts (the keyword reading wins), except the
-        /// list's `first` name, which is always a name (`include layout web` lists two elements).
-        bool list_continues(
-            std::initializer_list<std::string_view> stop_words = { }, bool first = false)
+        /// Whether a list of names goes on: with a word on its line that is not one of the
+        /// `stop_words` (`horizontally`, `style`). A list ends with its line, so the next line,
+        /// even one indented under the statement, never adds a name to it; and since a line holds
+        /// one statement, every word on it is a name (`include api layout web` lists three).
+        bool list_continues(std::initializer_list<std::string_view> stop_words = { })
         {
             if (at_root_anchor()) {
                 return !at_line_start();
             }
-            if (!at_ident()) {
-                return false;
-            }
-            // A list ends with its line, from its first name on.
-            if (at_line_start()) {
+            if (!at_ident() || at_line_start()) {
                 return false;
             }
             auto w = text(tok());
@@ -1572,58 +1776,7 @@ namespace {
                     return false;
                 }
             }
-            if (first) {
-                return true;
-            }
-            // In a list, `route x` is the element `route` unless a route follows: `include api
-            // route db` lists three names, as it did before routes took names.
-            if (w == "route" && at_ident(1) && !route_ahead()) {
-                return true;
-            }
-            // `connector x` likewise, unless its label in quotes follows: `include a connector b`.
-            if (w == "connector" && !at_string(1)) {
-                return true;
-            }
-            // `legend` in a list is always a name (`include api legend db`): a legend starts its
-            // own line.
-            if (w == "legend") {
-                return true;
-            }
-            if (is_view_keyword(w) && view_item_here()) {
-                return false;
-            }
             return true;
-        }
-
-        /// After `route`: a qualified name, then an arrow (`route a.b -> c`) or the bend points,
-        /// exit or entry (`route pay via 1, 2`), which a list of names never has.
-        [[nodiscard]] bool route_ahead() const
-        {
-            std::size_t i = 1;
-            while (at_ident(i) && at_punct(".", i + 1)) {
-                i += 2;
-            }
-            if (!at_ident(i)) {
-                return false;
-            }
-            if (at_arrow(i + 1)) {
-                return true;
-            }
-            return (at_kw("via", i + 1) || at_kw("from", i + 1) || at_kw("to", i + 1))
-                && at_number(i + 2);
-        }
-
-        /// Whether a view statement parses at the current token. Memoised: lists check it at every
-        /// keyword, and without the memo `order order order …` would take exponential time.
-        bool view_item_here()
-        {
-            auto it = view_item_memo_.find(pos_);
-            if (it != view_item_memo_.end()) {
-                return it->second;
-            }
-            bool ok = would_parse(&Parser::view_item);
-            view_item_memo_.emplace(pos_, ok);
-            return ok;
         }
 
         /// `include` or `exclude`, then selectors: `*`, `**` (with the scope's neighbours), an
@@ -1651,7 +1804,7 @@ namespace {
                         ok = false;
                         break;
                     }
-                } else if (list_continues({ }, count == 0)) {
+                } else if (list_continues()) {
                     // A `tag` on the next line starts a statement: the list ends with its line.
                     if (!(at_kw("tag", 1) && same_line(1)) && past_name(0) == 1) {
                         if (!qualified_name(n)) {
@@ -1710,11 +1863,18 @@ namespace {
             leaf(n, NodeType::Keyword);
             bool ok = true;
             const bool scoped = at_kw("of");
+            // `layout direction right`, `layout spacing 60`: the view's default algorithm. A
+            // value is read where the option loop below reads it after an algorithm; a word on the
+            // next line that is no direction starts a statement, and `direction` waits for it.
+            const bool unnamed = !scoped
+                && ((at_kw("direction") && at_ident(1)
+                        && (same_line(1) || direction_named(text(tok(1)))))
+                    || (at_kw("spacing") && at_number(1)));
             if (scoped) {
                 // `layout of api direction right`: the layout of one container's children.
                 leaf(n, NodeType::Keyword);
                 ok = qualified_name(n);
-            } else {
+            } else if (!unnamed) {
                 ok = at_ident() || missing(n);
                 if (ok) {
                     wrapped(n, NodeType::Algorithm, NodeType::Identifier);
@@ -1730,10 +1890,10 @@ namespace {
                     break;
                 }
                 if (at_kw("direction") && at_ident(1)) {
-                    // A container's direction is all its statement says, so a wrong word on its
-                    // line is read for lowering to name; after an algorithm it ends the statement,
-                    // as it always has.
-                    if (!direction_named(text(tok(1))) && !scoped) {
+                    // A container's direction, or a view's without an algorithm, is what its
+                    // statement starts with, so a wrong word on its line is read for lowering to
+                    // name; after an algorithm it ends the statement, as it always has.
+                    if (!direction_named(text(tok(1))) && !(scoped || (unnamed && same_line(1)))) {
                         break;
                     }
                     Node opt = open(NodeType::DirectionOption);
@@ -2001,8 +2161,18 @@ namespace {
             if (ok && is_box && !anchored) {
                 ok = missing(n);
             }
-            // `style "…"` is read only so that the lowering can show the block to write instead.
-            if (ok && at_kw("style") && at_string(1)) {
+            if (ok) {
+                decoration_look(n);
+            }
+            close(parent, std::move(n));
+            return ok;
+        }
+
+        /// A decoration's look after its anchor: `{ key value … }`, or `style "…"`, which is read
+        /// only so that the lowering can show the block to write instead.
+        void decoration_look(Node& n)
+        {
+            if (at_kw("style") && at_string(1)) {
                 Node st = open(NodeType::StyleProp);
                 leaf(st, NodeType::Keyword);
                 string_leaf(st);
@@ -2011,10 +2181,34 @@ namespace {
             // Once the decoration itself has parsed, a broken look does not make it another
             // statement: the block is read for real, so its errors land inside it and the
             // decoration stands.
-            if (ok && at_punct("{")) {
+            if (at_punct("{")) {
                 const int saved = std::exchange(speculative_, 0);
                 body(n, NodeType::StyleBody, &Parser::style_decl, &Parser::starts_style_decl);
                 speculative_ = saved;
+            }
+        }
+
+        /// `[name =] a -> b [{ look }]` in a view: a line between two decorations, or a decoration
+        /// and an element, written as a relationship is in the model. Any relationship arrow is
+        /// read (`->>`, `-[kind]->`), so that the lowering can say that a view's arrow takes `->`.
+        bool view_arrow(Node& parent)
+        {
+            Node n = open(NodeType::ViewArrow);
+            bool ok = true;
+            if (at_ident() && at_punct("=", 1)) {
+                ok = name(n) && punct(n, "=");
+            }
+            ok = ok && qualified_name(n);
+            if (ok) {
+                ok = at_arrow() ? arrow(n) : missing(n);
+            }
+            if (ok) {
+                // On a line indented under the arrow's, the target goes on with it: the
+                // statement's fence ends at any other line.
+                ok = at_reference() ? qualified_name(n) : missing(n);
+            }
+            if (ok) {
+                decoration_look(n);
             }
             close(parent, std::move(n));
             return ok;
@@ -2045,10 +2239,12 @@ namespace {
         {
             Node scratch;
             std::size_t saved = pos_;
+            const bool saved_too_deep = tree_.nested_too_deep;
             ++speculative_;
             bool ok = seq_item(scratch);
             --speculative_;
             pos_ = saved;
+            tree_.nested_too_deep = saved_too_deep;
             return ok;
         }
 
@@ -2302,13 +2498,107 @@ namespace {
         Tree tree_;
         std::size_t pos_ = 0;
         int speculative_ = 0;
-        std::unordered_map<std::size_t, bool> view_item_memo_;
-        std::unordered_map<std::size_t, bool> top_level_memo_;
+        std::size_t nesting_ = 0; ///< how many bodies are open around the current token
+        std::vector<std::uint8_t> line_start_;
+        std::vector<std::uint32_t> indent_;
+        std::vector<std::uint32_t> close_of_;
+        std::vector<std::uint32_t> stop_;
+        std::size_t limit_ = 0; ///< the current statement's fence (see statement_end)
+        LexToken fence_;
+        std::unordered_map<std::size_t, std::pair<std::size_t, bool>>
+            top_level_memo_; ///< pos: fence, answer
     };
 
 } // namespace
 
 Tree parse_syntax(std::string_view source) { return Parser(source).run(); }
+
+namespace {
+
+    /// The blanks `at`'s line starts with, up to `at`: their width, as line_indentation counts it,
+    /// and where they end.
+    std::pair<std::size_t, std::size_t> leading_blanks(std::string_view s, std::size_t at)
+    {
+        at = std::min(at, s.size());
+        std::size_t start = at == 0 ? std::string_view::npos : s.rfind('\n', at - 1);
+        start = start == std::string_view::npos ? 0 : start + 1;
+        std::size_t width = 0;
+        std::size_t i = start;
+        while (i < at) {
+            const char c = s[i];
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v') {
+                // The common case, with no compare: no ASCII blank starts a no-break space or a
+                // BOM.
+                ++i;
+                ++width;
+            } else if (c == '\xC2' && s.compare(i, 2, "\xC2\xA0") == 0) {
+                i += 2;
+                ++width;
+            } else if (c == '\xEF' && s.compare(i, 3, "\xEF\xBB\xBF") == 0) {
+                i += 3; // the byte order mark takes no column
+            } else {
+                break;
+            }
+        }
+        return { width, i };
+    }
+
+} // namespace
+
+std::size_t line_indentation(std::string_view s, std::size_t at)
+{
+    return leading_blanks(s, at).first;
+}
+
+std::string_view line_blanks(std::string_view s, std::size_t at)
+{
+    at = std::min(at, s.size());
+    const std::size_t start = at == 0 ? std::string_view::npos : s.rfind('\n', at - 1);
+    const std::size_t from = start == std::string_view::npos ? 0 : start + 1;
+    return s.substr(from, leading_blanks(s, at).second - from);
+}
+
+bool starts_its_line(std::string_view s, const std::vector<Comment>& comments, std::size_t at)
+{
+    std::size_t i = std::min(at, s.size());
+    while (true) {
+        // Back over the blanks the lexer skips (a line break ends them).
+        while (i > 0) {
+            const char c = s[i - 1];
+            if (c == ' ' || c == '\t' || c == '\r' || c == '\f' || c == '\v') {
+                --i;
+            } else if (i >= 2 && s.compare(i - 2, 2, "\xC2\xA0") == 0) {
+                i -= 2;
+            } else if (i >= 3 && s.compare(i - 3, 3, "\xEF\xBB\xBF") == 0) {
+                i -= 3;
+            } else {
+                break;
+            }
+        }
+        if (i == 0 || s[i - 1] == '\n') {
+            return true;
+        }
+        // And over a comment that ends there, which is no token: the line starts before it.
+        auto c
+            = std::ranges::lower_bound(comments, static_cast<std::uint32_t>(i), { }, &Comment::to);
+        if (c == comments.end() || c->to != i) {
+            return false;
+        }
+        // A line break inside a block comment lies between the tokens around it, as break_between
+        // sees it: the token after the comment starts its line.
+        if (c->block && s.substr(c->from, c->to - c->from).find('\n') != std::string_view::npos) {
+            return true;
+        }
+        i = c->from;
+    }
+}
+
+bool continues_statement(
+    std::string_view s, const std::vector<Comment>& comments, std::size_t statement, std::size_t at)
+{
+    return starts_its_line(s, comments, statement)
+        && line_indentation(s, at) > line_indentation(s, statement);
+}
 
 Lexed lex_source(std::string_view source)
 {

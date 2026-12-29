@@ -5,34 +5,43 @@ what the element is, and style rules say how it looks. With rules able to say ev
 (above), `shape` and inline `style "…"` became errors rather than warnings, since there are no old
 files to keep reading.
 
-- **A `shape` or `style "…"` on a hand-written declaration is an error** that names the block to
+- **A `shape` or `style "…"` on a declaration is an error** that names the block to
   write (`style ID { shape X k v … }`), reported once per declaration. A line has no id of its
   own unless it is named, so on an unnamed line the error says to name it first. The look is
   not applied while the error stands, as nothing else in an erroneous statement is: the error is
   there to be fixed in the text.
-- **A draw.io import keeps its look as its own, written as tag blocks.** Its items carry
-  `prop "drawio.id"`; the property is the marker because every draw.io item has it and nothing
-  else writes it. The importer writes each look once, as `style tag "…"` (or as
+- **A draw.io import writes its looks as tag blocks**, and picks the `drawio` theme, under which
+  an item's blocks are its own draw.io style (see "A draw.io import is drawn with the drawio
+  theme"). The importer writes each look once, its shape with it, as `style tag "…"` (or as
   `style relationship tag "…"` for a line) named by its colour word (from the hue: draw.io's
   `#dae8fc` and `#6c8ebf` are both "blue") and its shape, numbered when two looks would share a name, and tags the items
   that have it. A gitflow page of 45 shapes and 50 lines writes 33 blocks instead of 95 inline
   `style "…"` strings; each item still keeps draw.io's own string in `drawio.style` for the
   export. The owner picked shared tag blocks over a declared kind per look and over one block per
   item. Such a tag names a look, not what the item is; the owner ruled that tags need not be
-  semantic, so a look-named tag does not go against principle 1. The `drawio.id` marker is a
-  principle 8 exception. For an imported item,
+  semantic, so a look-named tag does not go against principle 1. The `drawio` theme is a
+  principle 8 exception. For an item of such a document,
   `resolve_view` folds its tag blocks, its kind-and-tag blocks and the blocks that name it, in
-  cascade order, into its own style (`ImportedLooks`), under what stays inline: the keys only it
-  has (`labelAt`, `labelOffset`, `anchor`, `anchorOffset`, `fontRuns`, `lineFontStyles`) and what changed on it
-  since. So every view draws it as the inline string drew it (the corpus renders byte for byte
-  the same), and the draw.io export writes the same style. The printer writes only what the
-  blocks do not already say. A tag block that no item has is a warning, since a typo would
-  otherwise drop an imported item's look silently (principle 4). A tag block on an item that is
-  not imported is an ordinary block. Files imported before this keep their inline strings;
-  importing again writes the blocks. Label placement (`labelAt`, `labelOffset`, `align`,
-  `verticalAlign`), `anchor` and the other geometry keys are read only from that own style, so
-  they stay draw.io's; `edgeStyle` is read from rules too, so a hand-written line can be routed
+  cascade order, into its own style (`ImportedLooks`). So every view draws it as draw.io's string says, and the draw.io export writes the same style. A tag block that no item has is a warning, since a typo would
+  otherwise drop an imported item's look silently (principle 4). A tag block in a document with
+  another theme is an ordinary block. `edgeStyle` is read from rules too, so a hand-written line can be routed
   at right angles.
+- **What only one item has goes in a block that names it:** where its label is (`labelAt`,
+  `labelOffset`), where its box sits on its parent (`anchor`, `anchorOffset`), and its label's
+  runs (`fontRuns`, `lineFontStyles`). An import first kept these six, and every `shape`, on the
+  declarations, as the one place a look was allowed there. The owner ruled that neither `shape`
+  nor `style` belongs in the model, for an import as for anything else (principle 1), and that
+  `shape` goes in the look's shared tag block. In a tag's block the first four would move every
+  item with the tag, so they are read only from a block that names the item (`NamedLooks`), and then
+  under any theme; anywhere else they are a warning. The two that style a label's runs may go in any
+  block, and an import writes them in the item's. An imported line that has one gets a name, `source_target`.
+- **Numbers are written as in views:** `labelAt -0.5`, `labelOffset 0, 10`, `anchor 1, 0`,
+  `lineFontStyles 0, 1`. They were first strings that held a list (`"0,10"`), a second spelling
+  of what `pin a at 0, 10` already writes (principle 2). In quotes they are an error that shows
+  the bare spelling. Only these keys take a comma, so `strokeWidth 1, 2` stays an
+  error. `fontRuns "5:0,4:8"` stays a string: its
+  runs are pairs, which no other statement writes. `dashPattern "4 2"` is an
+  older string of numbers, which libraries and themes set too; writing it `4, 2` is a next step. In the model a value is still one string.
 - **A rule can name a line** by its name, as it names an element by its id, and it is the most
   specific rule for that line. A line's name may not be an element's id or a kind's name (see
   "A kind's name is not an id").

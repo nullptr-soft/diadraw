@@ -127,7 +127,7 @@ std::optional<ElementId> Lowering::resolve_element(
     }
     auto found = resolve(*path, scope);
     if (!found) {
-        report(Severity::Error, span(node), unknown_element(written(node), false, lines));
+        report(Severity::Error, span(node), unknown_element(written(node), scope, false, lines));
         return std::nullopt;
     }
     referenced(node, *found);
@@ -278,6 +278,12 @@ std::vector<ElementId> Lowering::groups_in(const Node& clause,
                 "Port \"" + *group + "\" holds nothing, so nothing can be in it");
             continue;
         }
+        // A line can still be in one: it is a set of lines then, and contains no element.
+        if (const Element* g = model().elements.find(*group);
+            !id.empty() && g && !can_contain(g->kind)) {
+            report(Severity::Error, span(*name), cannot_contain(*g, id) + ": remove it from `in`");
+            continue;
+        }
         if (std::find(out.begin(), out.end(), *group) != out.end()) {
             report(Severity::Warning, span(*name), "\"" + *group + "\" is named twice; remove one");
             continue;
@@ -369,7 +375,38 @@ std::optional<RelationshipId> Lowering::on_line_target(const Node& value)
     return name;
 }
 
-std::string Lowering::unknown_element(const std::string& name, bool in_model, bool lines)
+std::optional<std::string> Lowering::left_out(
+    std::string_view name, const std::vector<std::string>& scope) const
+{
+    if (left_out_.empty()) {
+        return std::nullopt;
+    }
+    // From the innermost scope outwards, as resolve goes; a name after a dot is the whole id.
+    const bool whole = name.starts_with('.');
+    const std::string_view path = whole ? name.substr(1) : name;
+    const std::size_t depth = whole ? 0 : scope.size();
+    for (std::size_t i = depth + 1; i-- > 0;) {
+        std::string id;
+        for (std::size_t k = 0; k < i; ++k) {
+            id += scope[k] + ".";
+        }
+        // Or an element it is in: `phone.app`, with `phone` left out.
+        const std::size_t outer = id.size();
+        id += path;
+        for (std::size_t end = id.size(); end != std::string::npos && end > outer;
+            end = id.rfind('.', end - 1)) {
+            const auto it = left_out_.find(std::string_view(id).substr(0, end));
+            if (it != left_out_.end()) {
+                return "\"" + std::string(path) + "\" is left out, as line "
+                    + std::to_string(it->second + 1) + " has an error";
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+std::string Lowering::unknown_element(
+    const std::string& name, const std::vector<std::string>& scope, bool in_model, bool lines)
 {
     for (const auto& id : scenario_ids_) {
         if (id == name
@@ -378,6 +415,9 @@ std::string Lowering::unknown_element(const std::string& name, bool in_model, bo
             return "\"" + name + "\" is a scenario, not an element; a view draws it: view … of "
                 + id;
         }
+    }
+    if (auto why = left_out(name, scope)) {
+        return std::move(*why);
     }
     // Renaming an element makes every reference to it unknown at once, so the suggestion is
     // worked out once per name; the names are gathered again only when elements were added.

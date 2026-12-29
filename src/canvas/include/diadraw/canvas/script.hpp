@@ -1,7 +1,7 @@
 // The gesture scripts' interpreter (src/apps/shell-tests). It is in the core so that every app,
 // the web app through the WebAssembly module included, can share it; it knows the app only
-// through ScriptShell. The macOS, GTK and WinUI apps run on it, and the web app's test build
-// through the WebAssembly module.
+// through ScriptShell. The web app's test build (the desktop app's too) runs on it through the
+// WebAssembly module.
 //
 // A script is one command per line (`select shop`, `drag db 300 0 option`, `set tags pii`); the
 // interpreter turns each into what a person does (a press, drags and a release on the canvas, a
@@ -20,13 +20,8 @@
 #include <vector>
 
 #include "diadraw/base/geometry.hpp"
-#include "diadraw/canvas/canvas.hpp"
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/editor/steps.hpp"
-
-namespace dd::complete {
-class Completer;
-}
 
 namespace dd::canvas {
 
@@ -43,24 +38,35 @@ struct CompletionList {
     std::size_t selected = 0;
 };
 
-/// The list a completer shows, as `completions` logs it.
-[[nodiscard]] CompletionList completion_list(const complete::Completer& completer);
+/// The keys held with a press, a move or a release.
+struct Modifiers {
+    bool shift = false; ///< add to / remove from the selection; on a resize, keep the proportions
+    /// Place a drop by its neighbours, not at the exact spot (Option on macOS, Alt elsewhere).
+    bool snap = false;
+    /// On a press, add to / remove from the selection only (Command on macOS, Ctrl elsewhere); held
+    /// during a move, the drop lines up with neither the guides nor the grid.
+    bool toggle = false;
+};
 
-/// What the interpreter asks of an app. Points are in the canvas view's coordinates. A native
-/// app, whose canvas is a `Canvas`, derives from CanvasScriptShell, which answers the canvas
-/// questions from it; an app whose canvas is not a `Canvas`
-/// derives from ScriptShell and answers them itself.
+/// What either holds: `a` with the keys of `b` held as well.
+[[nodiscard]] constexpr Modifiers operator|(Modifiers a, Modifiers b)
+{
+    return {
+        .shift = a.shift || b.shift, .snap = a.snap || b.snap, .toggle = a.toggle || b.toggle
+    };
+}
+
+/// What the interpreter asks of an app. Points are in the canvas view's coordinates.
 class ScriptShell {
 public:
     virtual ~ScriptShell() = default;
 
-    // ── Where things are on the canvas (as Canvas's helpers of the same names say) ──
+    // ── Where things are on the canvas ──
     /// An element's middle; nothing when the canvas does not draw it.
     [[nodiscard]] virtual std::optional<Point> center_of(const std::string& element) = 0;
     /// The middle of a relationship's label, or of its line.
     [[nodiscard]] virtual std::optional<Point> label_point(const std::string& relationship) = 0;
-    /// Where to press a note, text, box or legend, by its index in the view
-    /// (Canvas::decoration_point).
+    /// Where to press a note, text, box or legend, by its index in the view.
     [[nodiscard]] virtual std::optional<Point> decoration_point(std::size_t index) = 0;
     /// The selected element's connect handle, and the selected line's ends.
     [[nodiscard]] virtual std::optional<Point> handle_point() = 0;
@@ -73,8 +79,7 @@ public:
     [[nodiscard]] virtual double units_per_pixel() = 0;
     [[nodiscard]] virtual editor::Selection selection() = 0;
     /// Sequence views: where line `line` of the scenario is drawn, a point that picks it; and the
-    /// point on `element`'s lifeline at the height of gap `gap` (Canvas::step_point,
-    /// lifeline_point).
+    /// point on `element`'s lifeline at the height of gap `gap`.
     [[nodiscard]] virtual std::optional<Point> step_point(std::size_t line) = 0;
     [[nodiscard]] virtual std::optional<Point> lifeline_point(
         const std::string& element, std::size_t gap) = 0;
@@ -114,6 +119,8 @@ public:
     [[nodiscard]] virtual bool add_element(const std::string& kind) = 0;
     /// Edit › Add Port on `element`; false when it cannot have one.
     [[nodiscard]] virtual bool add_port(const std::string& element) = 0;
+    /// Edit › Remove from This View on `element`; false when the text stays as it is.
+    [[nodiscard]] virtual bool remove_from_view(const std::string& element) = 0;
     /// Edit › Add Provided Interface, or Add Required Interface, on `element`; false when none was
     /// added.
     [[nodiscard]] virtual bool add_interface(const std::string& element, bool provided) = 0;
@@ -209,55 +216,6 @@ public:
     // ── What the log ends with ──
     [[nodiscard]] virtual std::string text() = 0;
     [[nodiscard]] virtual std::string status() = 0;
-};
-
-/// A ScriptShell whose canvas is a `Canvas`: it answers where things are from it, and clears
-/// the selection there (then draws and inspects it again).
-class CanvasScriptShell : public ScriptShell {
-public:
-    [[nodiscard]] std::optional<Point> center_of(const std::string& element) override
-    {
-        return canvas().center_of(element);
-    }
-    [[nodiscard]] std::optional<Point> label_point(const std::string& relationship) override
-    {
-        return canvas().label_point(relationship);
-    }
-    [[nodiscard]] std::optional<Point> decoration_point(std::size_t index) override
-    {
-        return canvas().decoration_point(index);
-    }
-    [[nodiscard]] std::optional<Point> handle_point() override { return canvas().handle_point(); }
-    [[nodiscard]] std::optional<Point> end_point(editor::End end) override
-    {
-        return canvas().end_point(end);
-    }
-    [[nodiscard]] std::vector<Point> resize_points() override { return canvas().resize_points(); }
-    [[nodiscard]] Point to_view(double x, double y) override { return canvas().to_view(x, y); }
-    [[nodiscard]] double units_per_pixel() override { return canvas().units_per_pixel(); }
-    [[nodiscard]] editor::Selection selection() override { return canvas().selection(); }
-    [[nodiscard]] std::optional<Point> step_point(std::size_t line) override
-    {
-        return canvas().step_point(line);
-    }
-    [[nodiscard]] std::optional<Point> lifeline_point(
-        const std::string& element, std::size_t gap) override
-    {
-        return canvas().lifeline_point(element, gap);
-    }
-    void clear_selection() override
-    {
-        canvas().set_selection({ });
-        redraw();
-        inspect();
-    }
-
-protected:
-    [[nodiscard]] virtual Canvas& canvas() = 0;
-    /// Draws the canvas again after the interpreter changed its selection.
-    virtual void redraw() = 0;
-    /// Shows the canvas's selection in the properties panel (or the theme and styles panel).
-    virtual void inspect() = 0;
 };
 
 /// The script's words: the line split on white space.

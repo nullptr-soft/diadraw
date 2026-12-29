@@ -40,8 +40,9 @@ const model: Model = {
 describe('Canvas edits', () => {
   it('copies a subtree and its internal lines once, without reusing ids', () => {
     const copy = copyShapes(model, ['service', 'service.a']);
-    const { selection, operations } = pasteShapes(model, view, copy);
+    const { selection, operations, show } = pasteShapes(model, view, copy);
     expect(selection).toEqual(['service_2']);
+    expect(show).toEqual({ view: 'main', elements: ['service_2'] });
     expect(operations.filter((op) => op.type === 'addElement')).toHaveLength(3);
     expect(operations).toContainEqual({
       type: 'addStyleRule',
@@ -50,9 +51,27 @@ describe('Canvas edits', () => {
     expect(operations.find((op) => op.type === 'addRelationship')).toMatchObject({
       relationship: { source: { element: 'service_2.a' }, target: { element: 'service_2.b' } },
     });
-    expect(operations.at(-1)).toMatchObject({
-      type: 'replaceView',
-      view: { include: ['service', 'service_2'] },
+  });
+
+  it('shows the copies of what the view lists inside a copied shape', () => {
+    const listed = { ...view, include: ['service', 'service.b'] };
+    const { selection, show } = pasteShapes(model, listed, copyShapes(model, ['service']));
+    expect(selection).toEqual(['service_2']);
+    expect(show.elements).toEqual(['service_2', 'service_2.b']);
+  });
+
+  it('names a copied line whose look is a block of its own', () => {
+    const styled: Model = {
+      ...model,
+      styles: [{ target: 'elements', kind: 'call', style: { labelAt: '-0.5' } }],
+    };
+    const { operations } = pasteShapes(styled, view, copyShapes(styled, ['service']));
+    const added = operations.find((op) => op.type === 'addRelationship');
+    expect(added).toMatchObject({ relationship: { id: 'a_b' } });
+    expect(added).not.toHaveProperty('relationship.style');
+    expect(operations).toContainEqual({
+      type: 'addStyleRule',
+      rule: { target: 'elements', kind: 'a_b', style: { labelAt: '-0.5' } },
     });
   });
 

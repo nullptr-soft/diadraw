@@ -19,7 +19,9 @@
 - **Containment is nesting**: a case's plan model is a `cmmn:caseplan`, and plan items are
   children of their stage, plan fragment or case plan. A stage or plan fragment that several plan
   items use is laid out in the first, and the others are reported (a stage that uses itself
-  would otherwise never end). Discretionary items from planning tables (nested ones too) sit in
+  would otherwise never end). The items of a stage that sits in 128 others are left out and
+  reported: stages refer to each other by id, and a long enough chain would overflow the stack.
+  Discretionary items from planning tables (nested ones too) sit in
   the stage that owns the table, and a human task's planning table is drawn as `cmmn:planning`
   lines from the task. Entry and exit criteria are siblings `on` their plan item, as BPMN's
   boundary events are, so a task with a criterion does not become a container. An on part that

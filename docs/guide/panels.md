@@ -1,34 +1,43 @@
 # Hiding the text and the properties
 
-Every app shows three things side by side: the text on the left, the canvas in the middle and
+The web app and the desktop app show three things side by side: the text on the left, the canvas in the middle and
 the properties panel on the right. Hide either side to give the canvas the whole window, for
 example to present a diagram or to draw on a small screen, and show it again when you need it.
 
-| App     | Text pane                                                                 | Properties panel                                                                    |
-| ------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| Web app | **View ▸ Source**, the left panel button at the top right, or ⌘B (Ctrl+B) | **View ▸ Properties**, the right panel button at the top right, or ⌥⌘B (Ctrl+Alt+B) |
-| macOS   | **View ▸ Show Text Pane** (⌘B)                                            | **View ▸ Show Properties Panel** (⌥⌘B)                                              |
-| Linux   | **Show Text Pane** in the menu (Ctrl+B)                                   | **Show Properties Panel** in the menu (Ctrl+Alt+B)                                  |
-| Windows | **View ▸ Show Text Pane** (Ctrl+B)                                        | **View ▸ Show Properties Panel** (Ctrl+Shift+B)                                     |
+- **Text pane:** **View ▸ Source**, the left panel button at the top right, or ⌘B (Ctrl+B).
+- **Properties panel:** **View ▸ Properties**, the right panel button at the top right, or ⌥⌘B
+  (Ctrl+Alt+B).
 
 The same command shows the side again, with the width you last gave it. A hidden side keeps
 working: the text is still the source of truth, so a change on the canvas still lands in it,
 and Undo still covers both. If the keyboard was in the side you hide, it moves to the canvas.
 
-Which sides show is part of the window, not of the drawing: it writes nothing into your text,
-and a new window, or a reload of the web app, shows both again.
+Each window keeps its own panel choices. Changing them leaves the diagram text untouched.
+
+## Pinning Properties
+
+On macOS and the web, a new window opens with Properties pinned if it is at least 1,400
+points wide on Mac or 1,400 pixels wide in the browser. In a narrower window, use the
+Properties button above the canvas to open the panel.
+
+Use **View ▸ Pin Properties** or the pin in the panel header to keep Properties open when
+you clear the selection. With the pin off, click empty canvas or press Escape on the canvas
+to dismiss the panel. You can close a pinned panel and reopen it with the pin still on.
 
 ## Presenting
 
-- In the web app, choose **View ▸ Present** or press Ctrl+Enter (⌘Enter on Mac).
-- On macOS, choose **View ▸ Presentation Mode** or press ⌥⌘P.
-- On Windows, choose **View ▸ Presentation Mode** or press Ctrl+Shift+P.
-- In GTK, choose **Presentation Mode** in the main menu or press Ctrl+Alt+P.
+Choose **View ▸ Present** or press Ctrl+Enter (⌘Enter on Mac), in the web app and the desktop
+app.
 
 The drawing fills the screen with a small bar below it. Use **Previous** and **Next**, the
 left and right arrows, or Page Up and Page Down to move through the views. Space advances
 one view. After the last view you return to the first. Press Escape or choose **Exit** to
 return to editing the view on screen. Presenting leaves the diagram text unchanged.
+
+In the web and desktop apps, zoom in to look closer at part of a view with **+** in the bar or the + key, and out with **−**
+or the - key; the editor's zoom shortcuts work too. Ctrl+scroll (⌘+scroll on Mac) or a trackpad
+pinch zooms at the pointer. A zoomed view pans when you drag it or scroll. Choose the zoom level
+in the bar or press 0 to fit the whole view on screen again. The next view always starts fitted.
 
 ## Where the diagram sits
 
@@ -39,9 +48,11 @@ bottom right of the canvas (⇧⌘H, or Ctrl+Shift+H) fits it again.
 
 ## The source's status line
 
-Under the text, the web app shows the cursor's line and column and how many errors and warnings
-the text has; click the count to go to the first one. Right-click a declaration for **Reveal on
-canvas**, which selects the element or line declared there on the canvas and scrolls to it (on a
+On macOS and the web, the status line shows the cursor's line and column and counts errors
+and warnings. Click the count to select the first error, or the first warning if there are no
+errors.
+
+In the web app, right-click a declaration for **Reveal on canvas**, which selects the element or line declared there on the canvas and scrolls to it (on a
 view's declaration, it shows that view).
 
 ## The text and the canvas point at each other

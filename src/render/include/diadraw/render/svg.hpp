@@ -195,7 +195,7 @@ struct KindArt {
     /// interface's name, `strokeWidth 4` on a final node's ring).
     Style style;
     /// The kind as its library names it, whatever alias the document gives the library: `uml:class`
-    /// after `use "uml@^1" as u`. The renderer and the exporters draw a notation by this name.
+    /// after `import "uml" as u`. The renderer and the exporters draw a notation by this name.
     std::string notation;
     /// The base shape layout clips edges to and exporters draw, when `shape` is a library shape
     /// only the renderer draws: a BPMN task's `rounded`, an event's `ellipse`.
@@ -211,6 +211,9 @@ struct KindArt {
     /// Its children are its definition (`closed: true`), drawn only in a view of the element: a
     /// flowchart's predefined process. Elsewhere it is drawn closed, as its own shape.
     bool closed = false;
+    /// Whether its elements can contain others, when the kind itself says (`canContain`); nothing
+    /// when it leaves it to the kind it is built on (dd::can_contain).
+    std::optional<bool> can_contain;
     /// The compartments its elements draw under their name, in order (a UML class's attributes,
     /// then its operations).
     std::vector<KindCompartment> compartments;
@@ -410,6 +413,8 @@ bool takes_body_fill(const Element& element, bool holds, const KindResolver& lib
 std::string outline_of(
     const Element& element, const std::optional<KindArt>& kind, const KindResolver& library);
 /// The built-in element kinds (`person`, `system`, `container`, …), in the reference's order.
+/// `note` is not one: a note belongs to a view. It stays a base a kind can be built on (UML's
+/// comment), which kind_shape knows, and the theme's `style note` colours notes and those kinds.
 const std::vector<std::string>& builtin_kinds();
 /// The base shape a built-in kind draws when it sets no `shape`; nullopt for any other kind.
 std::optional<std::string> kind_shape(std::string_view kind);
@@ -423,6 +428,9 @@ const std::vector<std::string>& relationship_style_keys();
 /// The keys a note's, a text's or a box's look takes: what decoration_paint and decoration_text
 /// read.
 const std::vector<std::string>& decoration_style_keys();
+/// The keys an arrow between decorations takes: its line's colour, width, dashes and opacity,
+/// and its heads.
+const std::vector<std::string>& arrow_style_keys();
 /// The keys a legend's look takes: its frame's (a box's) and its text's colour, size and slant,
 /// what legend.cpp draws (`fontStyle` is read for its italic bit, as `italic`).
 const std::vector<std::string>& legend_style_keys();
@@ -430,6 +438,9 @@ const std::vector<std::string>& legend_style_keys();
 bool numeric_style_key(std::string_view key);
 /// Whether a style key is on or off (`dashed`, `rounded`, `endFill`, …).
 bool boolean_style_key(std::string_view key);
+/// Whether a style key (`fill`, `fontColor`, …) or a theme's key (`background`, `surface`, …) takes
+/// a colour.
+bool color_style_key(std::string_view key);
 /// The values of a line's `edgeStyle` that DiaDraw draws itself: `none` (straight), `perpendicular`
 /// (straight between square stubs) and `orthogonalEdgeStyle` (right angles), in the order
 /// completion and the editors offer them.
@@ -480,6 +491,13 @@ struct ShapeParams {
 /// The shape parameters an inline style (or style block) sets.
 ShapeParams shape_params(const Style& style);
 
+/// The room a cube's depth takes off its face, on its top or bottom and on one side, as shape_svg
+/// draws a cube with the shape parameters `style` sets: `size` deep (20 without one) where its
+/// `direction` puts the depth (the top and the right by default), or nothing for a cube with
+/// neither, which shows no face of its own. A UML node draws its title and holds its children on
+/// its face.
+ContainerPadding cube_face_inset(const Style& style);
+
 /// SVG for a base shape's outline in a box; `paint` holds fill and stroke attributes.
 std::string shape_svg(const std::string& shape, const Box& b, const std::string& paint,
     bool rounded = false, const ShapeParams& params = { });
@@ -507,6 +525,13 @@ Measure create_measure(
 Element with_kind(const Element& element, const std::optional<KindArt>& kind);
 Element with_kind(const Element& element, const KindResolver& kinds);
 
+/// The lines a view draws to an interface drawn as a ball or a socket: any that provides it (a
+/// ball) and any that requires it (a socket).
+struct InterfaceSides {
+    bool provided = false;
+    bool required = false;
+};
+
 /// The pieces of a rendered diagram, for hosts that wrap it in their own `<svg>`.
 struct SvgScene {
     double width = 0;
@@ -515,9 +540,10 @@ struct SvgScene {
     /// Markers, background and the diagram itself.
     std::string content;
     /// The UML interfaces drawn as a ball, a socket or both: those a `uml:provides` or
-    /// `uml:requires` line ends at, drawn as the uml library's interface with no members. A canvas
-    /// joins one dropped on another (editor::Session::join_interfaces).
-    std::set<std::string, std::less<>> interface_symbols;
+    /// `uml:requires` line ends at, drawn as the uml library's interface with no members, with the
+    /// lines the view draws to each. A canvas joins one dropped on another when that connects
+    /// something (editor::joining_connects, editor::Session::join_interfaces).
+    std::map<std::string, InterfaceSides, std::less<>> interface_symbols;
 };
 
 SvgScene render_scene(

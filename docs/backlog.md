@@ -4,26 +4,12 @@ Everything the plan in `docs/` promises that `main` does not do yet, plus a few 
 marked _beyond plan_. This is the single list of open work: other documents link here instead of
 keeping their own open-point lists. A copy is kept in a Claude Doc; this file is the source.
 
-Checked against `main` at `355c5e6` (2026-12-22, after PR #355). When an item lands on `main`, take it
+Checked against `main` at `79863b0` (2026-12-28, after PR #532). When an item lands on `main`, take it
 off this list; the history of done work is in the git log and the pull requests. Items marked
 _In progress_ have an open pull request or a design under way.
 
 ## DSL
 
-- [ ] **Multi-file models** (`import`). Today `use` only loads libraries. _In progress:_ #271,
-      open since 2026-12-18 and waiting on Andriy's review.
-- [ ] **A line-oriented DSL**: a statement ends with its line, and a deeper-indented line
-      continues it. _In progress:_ #235, open since 2026-12-13.
-- [ ] **Lines and arrows between decorations** (notes, text, boxes). Decorations belong to one
-      view, not to the model, so a relationship cannot start or end on one. Today the only link is
-      a note's fixed dashed leader line to the element it is attached to (`below db`). The item:
-      lines whose ends can be decorations, such as a note pointing at an element or at another
-      note, a caption pointing at a box, or one note linked to several elements. To decide: the
-      syntax (a decoration needs a name to be an end, and its names share the view's namespace
-      with element ids), that the line belongs to the view as the decoration does and model
-      exports leave it out, routing it after the layout without moving elements, and drawing,
-      reconnecting and deleting it on the canvas. BPMN's `note -[bpmn:association]-> pay` already
-      covers a note element (kind `note`), not a decoration.
 - [ ] **Compartments for `uml:component`**: its provided and required interfaces as `provided` and
       `required` lines, drawn for a component with children too (a component that holds others is
       drawn as a container today, which shows no compartments). Left out of #126 for that reason.
@@ -34,9 +20,6 @@ _In progress_ have an open pull request or a design under way.
       children, or any styled container with them. The table rule (#128) follows the kind's
       `shape` only. Either draw the lines, or check against the shape after style rules and report
       them (principle 4).
-- [ ] **Steps that end in a list of participants** (`note over a b`, `ref over a b`): the
-      same-line rule the parser checks for single-name steps is not checked for them yet (left for
-      a follow-up in #130 and #133).
 - [ ] **Decide on principle 8 for the cloud imports**: the PlantUML and Structurizr imports read
       AWS and Google Cloud names into the `aws` and `gcp` kinds from hard-coded tables, because a
       manifest mapping cannot carry a kind, shape, category and classifier yet. Either name this
@@ -54,6 +37,12 @@ _In progress_ have an open pull request or a design under way.
       and B and C (#315, #316) are closed. Variant D (#320) adds snapping to even gaps with the
       neighbours, and is still open against #314's branch: retarget it to `main` and merge it, or
       close it.
+- [ ] **Turn a box into a group, and a group into a box** (_beyond plan_). A view's `box` frames
+      elements in one picture, and a group puts them together in the model. An inspector command
+      on each would swap one for the other when the first pick was wrong: Make It a Group writes
+      the framed elements into a group and removes the box, and Make It a Box does the reverse in
+      the current view. Noted while redesigning how the palette offers decorations (2026-12-26);
+      not planned yet.
 
 ## Layout
 
@@ -61,11 +50,18 @@ _In progress_ have an open pull request or a design under way.
       which took the overlapping pairs in 99 showcase and corpus views from 116 to 9. Most of the
       9 end on round BPMN shapes, whose ends the pass does not move. Crossings that the overlaps
       used to hide now show (`diadraw-bench --large`: 1,368 to 1,506).
+- [ ] **Put elements in one layer, or the first or the last, from the view.** _In progress:_
+      #360, open since 2026-12-23. It changes what `align a b` with no axis means (from
+      `horizontally` to "in one layer"), which Andriy has to confirm.
 - [ ] **A bounded grid for the lines between containers**: in a layered view whose containers
       flow different ways (`layout of`), the lines routed afterwards cost four to eight times as
       much, as `shortest_orthogonal_by`'s grid takes every box's sides (see
       [the decision](decisions/a-container-can-flow-its-own-way.md)). Keep its obstacles to the
       boxes between a line's ends, and time a nested mixed-direction view.
+- [ ] **Arrows between decorations round what they cross**: `memo -> db` is drawn straight
+      between the two outlines, over any box in between. Route it round the boxes (after the
+      layout, without moving them), and end it on an ellipse's or a cylinder's outline rather than
+      its box ([the decision](decisions/an-arrow-joins-a-decoration-in-its-view.md)).
 
 ## Rendering and export
 
@@ -98,8 +94,7 @@ _In progress_ have an open pull request or a design under way.
 - [ ] **DMN and CMMN beyond import**: export back to DMN and CMMN; DMN decision logic
       (decision tables, literal expressions) is reported, not drawn; a decision service's
       divider line is not drawn; a stage's and the case plan's decorators (`autocomplete`,
-      `required`, …) are not drawn on containers; the native Add panels list neither library (nor
-      `bpmn`). Lowering does not warn about `encapsulated` on a decision in no decision service:
+      `required`, …) are not drawn on containers; Add lists neither library (nor `bpmn`). Lowering does not warn about `encapsulated` on a decision in no decision service:
       it needs a manifest key for a fact that holds only `in` a group of a given kind.
 - [ ] **A command that strips import fields from a diagram** that is already open, for a file
       that will be edited as DiaDraw text and not sent back: draw.io's `drawio.*` properties
@@ -108,9 +103,8 @@ _In progress_ have an open pull request or a design under way.
       them out, and only at import time (File › Import Without draw.io Properties…,
       `--drawio-properties drop`; see [the draw.io decision](decisions/drawio-import-and-export.md)).
       PlantUML writes no prefixed field, so decide whether its plain C4 ones (`sprite`, `type`,
-      `order`, `tags`) count. Also decide on `drawio.id`, which the import keeps because it holds
-      the draw.io look. Per the platform parity rule: the CLI, MCP, and every app (macOS, GTK,
-      WinUI, web).
+      `order`, `tags`) count. Per the platform parity rule: the CLI, MCP, the web app and the desktop
+      app.
 
 ## Language server
 
@@ -119,35 +113,20 @@ The planned set (diagnostics, outline, go to definition, hover, completion) is d
 - [ ] _Beyond plan:_ find references and code actions. (Formatting, rename and folding are
       done.)
 - [ ] _Beyond plan:_ **completion, after its first version** ([the guide](guide/completion.md)):
-      kinds of libraries the document does not use yet (accepting one adds its `use` line too),
+      kinds of libraries the document does not use yet (accepting one adds its `import` line too),
       statement templates and ranking by what the person picks. (The Confluence macro's editor has
       completion since #247.)
 
 ## Apps and distribution
 
-- [ ] **Build the macOS app on the shared script interpreter** (#219, merged without being
-      compiled on the Mac): run `ctest -L gui` there. On Windows, check WinUI's Ctrl+A. The macOS AppKit,
-      WinUI and GTK apps also still need a local look at the colon kind names (#208), the port
-      drop (#206) and the shared automation ids (#214: Accessibility Inspector on the Mac,
-      Accessibility Insights on Windows), and `diadraw_tests` in the Xcode build (#209).
-- [ ] **Check the canvas and inspector changes of #261 to #321 on the Mac and on Windows.** They
-      merged without CI and without being run in the macOS AppKit or WinUI app (#279 and #311
-      fixed the Windows build after some of them). Check: the Check Notation setting (#261),
-      selecting groups (#298) and notes, text, boxes and legends (#302), the style swatches
-      (#304), Custom… in the colour pop-up in the macOS desktop app (#310), the 16 px and 20 px
-      spacing around packages and containers (#318), and the Corners and Routing pop-ups (#321,
-      GTK too).
-- [ ] **Check #314 to #330 on the Mac and on Windows.** Also merged without being run in the macOS
-      AppKit or WinUI app: the alignment guides and View › Snap to Guides, and Command/Ctrl to drop
-      without them (#314); lines side by side, with bend handles on the routed points (#323);
-      balls and sockets (#324), Edit › Add Provided Interface, Add Required Interface and
-      Provided ⇄ Required (#329); and dropping a socket on a ball (#330). Run the `interfaces` and
-      `interface-join` gesture tests there, and try #329 and #330 in the web app, whose typecheck
-      and e2e runs need the WASM build.
-- [ ] **Draw every app's menus from the command table**
-      ([the decision](decisions/menus-and-commands-are-described-once.md)). The table (#345), the
-      GTK app (#346), the web app (#347), WinUI (#348) and macOS (#350) are done. Still to do:
-      close the parity gaps the table's `apps` column records.
+- [ ] **Try the interface controls in the web app** with the WASM build: Edit › Add Provided
+      Interface, Add Required Interface and Provided ⇄ Required (#329), dropping a socket on a ball
+      (#330), and the `interfaces` and `interface-join` gesture tests.
+- [ ] **Drop the retired apps' columns from the data files**: the `apps` column of
+      `src/host/data/commands.txt` ([the decision](decisions/menus-and-commands-are-described-once.md))
+      and the Windows column of `canvas-help.txt` still name the macOS, GTK and Windows apps. The
+      web app parses both, so change the files and their readers (`commands.ts`, `canvas-help.ts`)
+      together.
 - [ ] **Sign the release packages before 0.1.0.** 0.1.0 must ship with every app signed. The
       first release (v0.0.16, built by the Release workflow of #224, #280 and #283) is unsigned: macOS asks to allow the app in Privacy & Security, and
       Windows gets the portable ZIP only, with no MSIX. In one pass, add the secrets of the
@@ -156,9 +135,6 @@ The planned set (diagnostics, outline, go to definition, hover, completion) is d
       notarization, and a Windows code-signing certificate with the `DIADRAW_MSIX_PUBLISHER`
       variable. Then run the workflow by hand and check that the DMG is notarized and stapled and
       that the MSIX installs.
-- [ ] **Look over the new macOS panels by hand.** The inspector controls (#7, #8), the theme and
-      styles panel (#10) and the End pop-up previews (#21, light and dark mode) were tested by
-      script only, because the snapshot hook does not draw these controls.
 - [ ] **Publish the VS Code extension** (`vsce`, a publisher id).
 - [ ] **Publish `@diadraw/wasm`** as an npm library (every package is private today).
 - [ ] **Markdown outside the bundled plugins**: the GitHub Action that draws each `diadraw` block
@@ -175,21 +151,14 @@ The planned set (diagnostics, outline, go to definition, hover, completion) is d
 
 The plan is [the end-to-end decision](decisions/end-to-end-tests-drive-every-app-as-a-person-does.md).
 Steps 1 (shared automation ids, #214) and 2 (the shared interpreter and the web runs, #215 to
-#219) are done.
+#219) are done, and so is step 3: the Tauri app builds on the Mac and on Windows (#478).
 
-- [ ] **Step 3**: build the Tauri app on the Mac (after a Rust update; the steps are in the
-      [desktop README](../src/apps/desktop/README.md#macos)). It builds and runs on Linux since
-      #265, where WebKitGTK shows the HTML ids to AT-SPI.
-- [ ] **Step 4**: GTK and Linux Tauri real input (the GTK canvas's accessible children, the
-      AT-SPI helper and its adapter, under Xvfb). Begun: the canvas items, the helper and the GTK
-      adapter for the canvas commands, Add, undo and typing (11 scenarios pass). Still to do: the
-      properties and style panels, views, Steps, folding and the menus' dialogs on GTK, and the
-      Linux Tauri app once step 3 builds it.
-- [ ] **Step 5**: macOS real input (the AppKit canvas's accessible children and the Mac2
-      adapter). Needs the Mac.
-- [ ] **Step 6**: Windows real input (the WinUI canvas's accessible children and the
-      NovaWindows adapter). Needs a Windows machine. The decision doc still lists "the five
-      steps the WinUI interpreter lacks", which #219 added; update it then.
+- [ ] **Step 4**: Linux real input in the desktop app (the AT-SPI helper and its adapter, under
+      Xvfb, which WebKitGTK serves the HTML ids to). The GTK adapter it began with went with the GTK
+      app.
+- [ ] **Step 5**: macOS real input in the desktop app (the Mac2 adapter). Needs the Mac.
+- [ ] **Step 6**: Windows real input in the desktop app (the NovaWindows adapter, WebView2 under
+      UI Automation). Needs a Windows machine.
 - [ ] **Step 7**: the release gate and the CI matrix, with an in-process job that expects the
       known web differences (from #218). Waits on Actions billing.
 
@@ -200,6 +169,10 @@ Steps 1 (shared automation ids, #214) and 2 (the shared interpreter and the web 
       `text`, `box`, `legend`, `around`) and the words that are keywords only in a selector or
       after another word. Today they are spread over the DSL reference's chapters and the guides. English page only;
       the translations follow in their own pull request.
+- [ ] **Bring the guides and the website up to date** with the current editor and DSL.
+      _In progress:_ #392, open since 2026-12-24.
+- [ ] **Explain containers, parents and group membership** in a DSL reference chapter
+      (`docs/dsl/containers.md`). _In progress:_ #514, open since 2026-12-27.
 - [ ] **Say that the docs and the website copy were written with AI**, in a short note that readers
       see on the site, in `docs/` and in the in-app guide.
 - [ ] **Rate the text on each page.** A small widget on every docs and site page (for example
@@ -212,9 +185,9 @@ Steps 1 (shared automation ids, #214) and 2 (the shared interpreter and the web 
 
 - [ ] **Fix GitHub Actions billing.** Since 2026-11-20 every CI job fails without starting
       ("recent account payments have failed or your spending limit needs to be increased"), still
-      on `355c5e6` (2026-12-22), so neither CI nor the GitHub Pages site (#32) is built.
+      on `79863b0` (2026-12-28), so neither CI nor the GitHub Pages site (#32) is built.
 - [ ] **Let the cloud build the C++ core and the WASM module without workarounds.** The
-      e2e work (#214 to #219) built the core, the GTK app and the WASM module in the cloud with
+      e2e work (#214 to #219) built the core and the WASM module in the cloud with
       emsdk 6.0.10, but the pinned dependency tarballs still could not be downloaded through the
       proxy, so builds used git checkouts of the same tags (`FETCHCONTENT_SOURCE_DIR_*`). Make
       `cmake --workflow --preset core` (#74) fetch on its own, and install emsdk in the

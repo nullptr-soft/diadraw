@@ -1,11 +1,10 @@
 /**
  * Report a bug and Give feedback: the address of a new issue on the project's tracker, with the
- * issue form (.github/ISSUE_TEMPLATE) chosen and the app, version and system filled in. The same
- * address the native apps open (src/host/src/feedback.cpp). Nothing is sent from the app, and the
- * diagram is never included.
+ * issue form (.github/ISSUE_TEMPLATE) chosen and the app, version and system filled in. Nothing is
+ * sent from the app, and the diagram is never included.
  */
 
-/** Keep in step with DIADRAW_FEEDBACK_URL in src/host/CMakeLists.txt by hand. */
+/** The project's new-issue page. */
 export const FEEDBACK_URL = 'https://github.com/nullptr-soft/diadraw/issues/new';
 
 export type FeedbackKind = 'bug' | 'feedback';

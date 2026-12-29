@@ -10,7 +10,6 @@ import {
   shortcutText,
 } from './commands';
 
-// The same samples as the C++ reader's tests (src/host/tests/commands_test.cpp).
 const SAMPLE =
   '// a comment\n' +
   'skipped\tdo\tBefore Any Menu\t-\talways\tall\t-\n' +
@@ -165,9 +164,8 @@ describe('commandEnabled', () => {
 });
 
 describe('the built-in table', () => {
-  it('reads whole, as the C++ reader does', () => {
+  it('reads whole', () => {
     expect(commandMenus.map((m) => m.title)).toEqual(['File', 'Edit', 'View', 'Help']);
-    // The same ids, in the same order, as host/tests/commands_test.cpp pins.
     expect(commandMenus.flatMap((m) => m.groups.flat().map((c) => c.id))).toEqual([
       'new',
       'open',
@@ -188,6 +186,7 @@ describe('the built-in table', () => {
       'add-required-interface',
       'switch-interface',
       'fit',
+      'remove-from-view',
       'draw-connectors',
       'draw-line',
       'clear-canvas',
@@ -198,6 +197,7 @@ describe('the built-in table', () => {
       'group-statements',
       'text-pane',
       'properties-panel',
+      'pin',
       'grid',
       'grid-size',
       'guides',

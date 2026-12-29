@@ -1,6 +1,6 @@
 # Drawing flowcharts on the canvas
 
-The flowchart library (`use "flowchart@^1" as fc`) gives a flowchart its symbols: documents,
+The flowchart library (`import "flowchart" as fc`) gives a flowchart its symbols: documents,
 tapes, manual operations, loops, predefined processes, comments and the rest (see
 [libraries](../libraries.md) for the full list). Every app lets you add them, open what a loop
 or a predefined process holds, and attach comments without typing.
@@ -19,21 +19,22 @@ shapes** (the built-in kinds) and each built-in library (**Flowchart**, **UML**,
 ⇧A opens it from the canvas with the keyboard in its search field, which looks through every
 library at once (by name, kind, library, group or keyword); Enter adds the first match.
 
+![Add shape in the web app with the Flowchart library chosen: its kinds by group, each with a small picture](images/add-shape.png)
+
 Clicking one adds an element of that kind to the view on the canvas. If the document does not
-use the flowchart library yet, its `use` line is written at the same time:
+use the flowchart library yet, its `import` is written at the same time:
 
 ```
-use "flowchart@^1" as fc
+import "flowchart" as fc
 
 model {
   loop1 = fc:loop "New loop"
 }
 ```
 
-On macOS, Windows and Linux one Undo takes both lines away; in the web app it takes two. The
-`use` gets the alias `fc`, or `fc2`, `fc3`… when an element, a named line, a scenario, a declared
+Undo takes the two lines away in two steps. The `import` gets the alias `fc`, or `fc2`, `fc3`… when an element, a named line, a scenario, a declared
 kind or another library already has that name. A document that already uses the library keeps its own alias, so with
-`use "flowchart@^1" as f` a new loop is `f:loop`.
+`import "flowchart" as f` a new loop is `f:loop`.
 
 To change a step's kind afterwards, pick another one in the inspector's **Kind** field; a line's
 kind (`fc:transport`, `fc:link`, `fc:deferred`, `fc:jump`) is the **Kind** field of the line's
@@ -43,8 +44,7 @@ inspector.
 
 A loop (`fc:loop`) owns the steps it repeats, and a predefined process (`fc:predefined`) owns
 the steps of its subroutine. To work on them, select the loop or the process and choose **Open
-Inside**: in the views menu beside the view picker in the desktop apps, in the **View** menu on
-macOS and Windows, and in the **Edit** menu of the web app. It shows the view of that element (`view … of`), and writes one when there is
+Inside** in the **Diagram** menu of the web app or the desktop app. It shows the view of that element (`view … of`), and writes one when there is
 none, named after the element:
 
 ```
@@ -56,7 +56,7 @@ view loop1 of loop1 {
 Until something is added, `diadraw check` and the editor warn that the view shows nothing: it is
 the element's children it draws. In that view **Add** makes children of the element, so what you
 add is inside the loop or the subroutine. Pick the main view again in the view picker to see the
-whole chart. Open Inside works on any element, not only flowchart ones: on a system it opens a
+whole chart. Open Inside works on any element that can contain others, not only flowchart ones: on a system it opens a
 view of its containers.
 
 ## Attaching a comment

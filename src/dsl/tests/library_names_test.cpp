@@ -30,9 +30,9 @@ namespace {
 
     TEST(LibraryNames, TheColonSpellingReadsCleanEverywhere)
     {
-        auto r = parse(R"(use "uml@^1"
-use "c4@^1"
-use "er@^1"
+        auto r = parse(R"(import "uml"
+import "c4"
+import "er"
 theme c4:c4
 model {
   a = uml:class "A"
@@ -54,7 +54,7 @@ view v {
 
     TEST(LibraryNames, TheDottedSpellingIsAnErrorThatNamesTheColon)
     {
-        auto kind = parse("use \"uml@^1\"\nmodel {\n  a = uml.class \"A\"\n}\n");
+        auto kind = parse("import \"uml\"\nmodel {\n  a = uml.class \"A\"\n}\n");
         EXPECT_EQ(errors(kind), (std::vector<std::string> { old("uml.class", "uml:class") }));
         // Read as the colon, so one mistake makes one error.
         EXPECT_EQ(kind.model.elements.find("a")->kind, "uml:class");
@@ -64,7 +64,7 @@ view v {
         EXPECT_EQ(errors(arrow), (std::vector<std::string> { old("nolib.calls", "nolib:calls") }));
 
         auto shape = parse(
-            "use \"c4@^1\"\nmodel {\n  a = container \"A\"\n}\nstyle a { shape c4.database }\n");
+            "import \"c4\"\nmodel {\n  a = container \"A\"\n}\nstyle a { shape c4.database }\n");
         EXPECT_EQ(errors(shape), (std::vector<std::string> { old("c4.database", "c4:database") }));
 
         auto theme = parse("theme acme.corporate\nmodel {\n}\n");
@@ -72,10 +72,10 @@ view v {
             errors(theme), (std::vector<std::string> { old("acme.corporate", "acme:corporate") }));
 
         auto notation
-            = parse("use \"er@^1\"\nmodel {\n}\nview v {\n  include *\n  notation er.chen\n}\n");
+            = parse("import \"er\"\nmodel {\n}\nview v {\n  include *\n  notation er.chen\n}\n");
         EXPECT_EQ(errors(notation), (std::vector<std::string> { old("er.chen", "er:chen") }));
 
-        auto selector = parse("use \"uml@^1\"\nmodel {\n  a = uml:class \"A\"\n}\nstyle uml.class "
+        auto selector = parse("import \"uml\"\nmodel {\n  a = uml:class \"A\"\n}\nstyle uml.class "
                               "{ fill \"#fff\" }\n");
         EXPECT_EQ(errors(selector), (std::vector<std::string> { old("uml.class", "uml:class") }));
     }
@@ -113,7 +113,7 @@ view v { include shop:web }
 
         // The old spelling there is one error.
         auto dotted
-            = parse("use \"uml@^1\"\nmodel {\n  x = container \"X\"\n  x -> uml.class\n}\n");
+            = parse("import \"uml\"\nmodel {\n  x = container \"X\"\n  x -> uml.class\n}\n");
         EXPECT_EQ(errors(dotted), (std::vector<std::string> { old("uml.class", "uml:class") }));
 
         // Nor a scenario's.
@@ -135,16 +135,17 @@ view v of shop:login {
         auto include = parse("model {\n  x = container \"X\"\n}\nview v { include nolib:thing }\n");
         EXPECT_TRUE(errors(include).empty()) << ::testing::PrintToString(errors(include));
         EXPECT_EQ(warnings(include),
-            (std::vector<std::string> { "No library is used as \"nolib\"; add `use` for it" }));
+            (std::vector<std::string> {
+                "No library is imported as \"nolib\"; write import \"…\" as nolib" }));
 
-        auto kind = parse("use \"uml@^1\"\nmodel {\n  x = container \"X\"\n  x -> uml:class\n}\n");
+        auto kind = parse("import \"uml\"\nmodel {\n  x = container \"X\"\n  x -> uml:class\n}\n");
         EXPECT_EQ(errors(kind),
             (std::vector<std::string> { "\"uml:class\" is a library's name, not an element" }));
     }
 
     TEST(LibraryNames, AColonWrittenApartIsShownTogether)
     {
-        auto r = parse("use \"uml@^1\"\nmodel {\n  a = uml : class \"A\"\n}\n");
+        auto r = parse("import \"uml\"\nmodel {\n  a = uml : class \"A\"\n}\n");
         bool hinted = false;
         for (const auto& e : errors(r)) {
             hinted |= test::contains(

@@ -10,6 +10,7 @@
 
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
+#include "include_budget.hpp"
 #include "structurizr_ir.hpp"
 
 namespace dd::io::structurizr {
@@ -397,6 +398,36 @@ namespace {
         return out;
     }
 
+    /// How much text constants may add: one made of another twice doubles at every line.
+    constexpr std::size_t kMaxConstantText = std::size_t { 16 } * 1024 * 1024;
+    /// How much `!elements` blocks may repeat, all together, in bytes of the statements they run
+    /// again: a block inside another runs once per pair of elements, and so on.
+    constexpr std::size_t kMaxRepeated = std::size_t { 16 } * 1024 * 1024;
+    /// What running a statement counts as, besides its text.
+    constexpr std::size_t kStatementCost = 80;
+    /// How often selectors may look, all together: at an element for one of their conditions, or at
+    /// one of its tags.
+    constexpr std::size_t kMaxLooks = 10'000'000;
+
+    /// Work an import may do. What is past the limit is left out, and reported once at the end.
+    struct Budget {
+        std::size_t left;
+        /// The line that asked for more than was left.
+        std::optional<int> spent_at { };
+
+        [[nodiscard]] bool spend(std::size_t cost, int line)
+        {
+            if (!spent_at && cost <= left) {
+                left -= cost;
+                return true;
+            }
+            if (!spent_at) {
+                spent_at = line;
+            }
+            return false;
+        }
+    };
+
 } // namespace
 
 Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrOptions& options)
@@ -410,6 +441,13 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
     int anonymous = 0;
     int parallel_groups = 0;
     std::map<std::string, int, std::less<>> view_counts;
+    IncludeBudget includes;
+    std::size_t constant_text = 0;
+    Budget repeats { kMaxRepeated };
+    Budget looks { kMaxLooks };
+    int line = 0; // of the statement being run
+    bool constant_left = false;
+    bool include_left = false;
 
     auto drop = [&](const Statement& st, const std::string& message, const std::string& construct) {
         b.drop(message, st.line, construct);
@@ -430,6 +468,11 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                 if (j > i + 2 && j < text.size() && text[j] == '}') {
                     const std::string* v
                         = constants.get(std::string_view(text).substr(i + 2, j - i - 2));
+                    if (v && v->size() > kMaxConstantText - constant_text) {
+                        constant_left = true;
+                        v = nullptr;
+                    }
+                    constant_text += v ? v->size() : 0;
                     out += v ? *v : text.substr(i, j + 1 - i);
                     i = j + 1;
                     continue;
@@ -482,9 +525,9 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
         } else if (const std::string* a = alias.get(r)) {
             known = *a;
         } else {
-            std::string lr = ascii_lower(r);
+            std::string lr = ascii_lowered(r);
             for (const auto& id : alias.order) {
-                if (ascii_lower(id) == lr) {
+                if (ascii_lowered(id) == lr) {
                     known = *alias.get(id);
                     break;
                 }
@@ -518,13 +561,13 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                 single_line = single_line && !line_terminator_at(r, i);
             }
             if (word && single_line) {
-                std::string type = ascii_lower(r.substr(0, colon));
+                std::string type = ascii_lowered(r.substr(0, colon));
                 std::string path = r.substr(colon + 3);
                 std::size_t cut = path.find_last_of("/.");
                 std::string name = cut == std::string::npos ? path : path.substr(cut + 1);
                 for (const auto& k : elements.order) {
                     const IrElement& el = **elements.get(k);
-                    if (ascii_lower(type_name(el.type)) == type && el.name == name) {
+                    if (ascii_lowered(type_name(el.type)) == type && el.name == name) {
                         return el.key;
                     }
                 }
@@ -534,119 +577,148 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
     };
 
     // `!elements "element.parent==x && element.tag==y"`: the elements an expression selects.
-    std::function<std::vector<IrElement*>(const std::string&)> select =
-        [&](const std::string& expression) {
-            std::vector<std::function<bool(const IrElement&)>> tests;
-            std::size_t start = 0;
-            while (true) {
-                std::size_t amp = expression.find("&&", start);
-                std::string part = expression.substr(
-                    start, amp == std::string::npos ? std::string::npos : amp - start);
-                start = amp == std::string::npos ? std::string::npos : amp + 2;
-                // /^\s*element\.(\w+)\s*==\s*(.*?)\s*$/
-                std::optional<std::pair<std::string, std::string>> m;
-                {
-                    std::string_view s = trim_start(part);
-                    if (starts_with(s, "element.")) {
-                        s.remove_prefix(8);
-                        std::size_t f = 0;
-                        while (f < s.size() && is_word(s[f])) {
-                            ++f;
-                        }
-                        std::string field(s.substr(0, f));
-                        std::string_view rest = trim_start(s.substr(f));
-                        if (!field.empty() && starts_with(rest, "==")) {
-                            std::string_view value = js_trim_end(trim_start(rest.substr(2)));
-                            bool single_line = true;
-                            for (std::size_t i = 0; i < value.size(); ++i) {
-                                single_line = single_line && !line_terminator_at(value, i);
-                            }
-                            if (single_line) {
-                                m = std::make_pair(field, std::string(value));
-                            }
-                        }
-                    }
-                }
-                std::string trimmed(js_trim(part));
-                const std::string* group_alias = alias.get(trimmed);
-                if (!m && group_alias && starts_with(*group_alias, "group:")) {
-                    auto members = select("element.group==" + trimmed);
-                    std::set<const IrElement*> set(members.begin(), members.end());
-                    tests.emplace_back([set](const IrElement& el) { return set.count(&el) > 0; });
-                } else if (!m) {
-                    bool star = trimmed == "*";
-                    tests.emplace_back([star](const IrElement&) { return star; });
-                } else {
-                    const auto& [field, value] = *m;
-                    if (field == "group") {
-                        const std::string* a = alias.get(value);
-                        std::string path
-                            = a ? (starts_with(*a, "group:") ? a->substr(6) : *a) : value;
-                        tests.emplace_back([path](const IrElement& el) {
-                            return el.group
-                                && (*el.group == path || starts_with(*el.group, path + "/"));
-                        });
-                    } else if (field == "parent") {
-                        auto parent = resolve(value);
-                        tests.emplace_back(
-                            [parent](const IrElement& el) { return el.parent == parent; });
-                    } else if (field == "type") {
-                        std::string lv = ascii_lower(value);
-                        tests.emplace_back([lv](const IrElement& el) {
-                            return ascii_lower(type_name(el.type)) == lv;
-                        });
-                    } else if (field == "tag") {
-                        std::vector<std::string> wanted;
-                        std::size_t s0 = 0;
-                        for (std::size_t i = 0; i <= value.size(); ++i) {
-                            if (i == value.size() || value[i] == ',') {
-                                wanted.emplace_back(
-                                    js_trim(std::string_view(value).substr(s0, i - s0)));
-                                s0 = i + 1;
-                            }
-                        }
-                        tests.emplace_back([wanted](const IrElement& el) {
-                            for (const auto& w : wanted) {
-                                if (std::find(el.tags.begin(), el.tags.end(), w) == el.tags.end()) {
-                                    return false;
-                                }
-                            }
-                            return true;
-                        });
-                    } else if (field == "technology") {
-                        tests.emplace_back(
-                            [value](const IrElement& el) { return el.technology == value; });
-                    } else {
-                        tests.emplace_back([](const IrElement&) { return false; });
-                    }
-                }
-                if (start == std::string::npos) {
-                    break;
-                }
-            }
-            std::vector<IrElement*> out;
-            for (const auto& k : elements.order) {
-                IrElement* el = elements.get(k)->get();
-                bool all = true;
-                for (const auto& test : tests) {
-                    all = all && test(*el);
-                }
-                if (all) {
-                    out.push_back(el);
-                }
-            }
-            return out;
-        };
+    std::function<std::vector<IrElement*>(const std::string&)> select
+        = [&](const std::string& expression) {
+              std::vector<std::function<bool(const IrElement&)>> tests;
+              std::size_t start = 0;
+              while (true) {
+                  std::size_t amp = expression.find("&&", start);
+                  std::string part = expression.substr(
+                      start, amp == std::string::npos ? std::string::npos : amp - start);
+                  start = amp == std::string::npos ? std::string::npos : amp + 2;
+                  // /^\s*element\.(\w+)\s*==\s*(.*?)\s*$/
+                  std::optional<std::pair<std::string, std::string>> m;
+                  {
+                      std::string_view s = trim_start(part);
+                      if (starts_with(s, "element.")) {
+                          s.remove_prefix(8);
+                          std::size_t f = 0;
+                          while (f < s.size() && is_word(s[f])) {
+                              ++f;
+                          }
+                          std::string field(s.substr(0, f));
+                          std::string_view rest = trim_start(s.substr(f));
+                          if (!field.empty() && starts_with(rest, "==")) {
+                              std::string_view value = js_trim_end(trim_start(rest.substr(2)));
+                              bool single_line = true;
+                              for (std::size_t i = 0; i < value.size(); ++i) {
+                                  single_line = single_line && !line_terminator_at(value, i);
+                              }
+                              if (single_line) {
+                                  m = std::make_pair(field, std::string(value));
+                              }
+                          }
+                      }
+                  }
+                  std::string trimmed(js_trim(part));
+                  const std::string* group_alias = alias.get(trimmed);
+                  if (!m && group_alias && starts_with(*group_alias, "group:")) {
+                      auto members = select("element.group==" + trimmed);
+                      std::set<const IrElement*> set(members.begin(), members.end());
+                      tests.emplace_back([set](const IrElement& el) { return set.count(&el) > 0; });
+                  } else if (!m) {
+                      bool star = trimmed == "*";
+                      tests.emplace_back([star](const IrElement&) { return star; });
+                  } else {
+                      const auto& [field, value] = *m;
+                      if (field == "group") {
+                          const std::string* a = alias.get(value);
+                          std::string path
+                              = a ? (starts_with(*a, "group:") ? a->substr(6) : *a) : value;
+                          tests.emplace_back([path, inside = path + "/"](const IrElement& el) {
+                              return el.group
+                                  && (*el.group == path || starts_with(*el.group, inside));
+                          });
+                      } else if (field == "parent") {
+                          auto parent = resolve(value);
+                          tests.emplace_back(
+                              [parent](const IrElement& el) { return el.parent == parent; });
+                      } else if (field == "type") {
+                          std::string lv = ascii_lowered(value);
+                          tests.emplace_back([lv](const IrElement& el) {
+                              return ascii_iequals(type_name(el.type), lv);
+                          });
+                      } else if (field == "tag") {
+                          std::vector<std::string> wanted;
+                          std::size_t s0 = 0;
+                          for (std::size_t i = 0; i <= value.size(); ++i) {
+                              if (i == value.size() || value[i] == ',') {
+                                  wanted.emplace_back(
+                                      js_trim(std::string_view(value).substr(s0, i - s0)));
+                                  s0 = i + 1;
+                              }
+                          }
+                          tests.emplace_back([wanted, &looks, &line](const IrElement& el) {
+                              for (const auto& w : wanted) {
+                                  if (!looks.spend(el.tags.size(), line)
+                                      || std::find(el.tags.begin(), el.tags.end(), w)
+                                          == el.tags.end()) {
+                                      return false;
+                                  }
+                              }
+                              return true;
+                          });
+                      } else if (field == "technology") {
+                          tests.emplace_back(
+                              [value](const IrElement& el) { return el.technology == value; });
+                      } else {
+                          tests.emplace_back([](const IrElement&) { return false; });
+                      }
+                  }
+                  if (start == std::string::npos) {
+                      break;
+                  }
+              }
+              std::vector<IrElement*> out;
+              for (const auto& k : elements.order) {
+                  IrElement* el = elements.get(k)->get();
+                  if (std::ranges::all_of(tests,
+                          [&](const auto& test) { return looks.spend(1, line) && test(*el); })) {
+                      out.push_back(el);
+                  }
+                  if (looks.spent_at) {
+                      break; // nothing is looked at past the limit
+                  }
+              }
+              return out;
+          };
 
     auto element_frame = [](const IrElement& el) {
         return ElementFrame { el.key, el.type,
             el.environment && !el.environment->empty() ? el.environment : std::nullopt };
     };
 
-    std::function<void(const std::vector<Statement>&)> run = [&](const std::vector<Statement>&
-                                                                     list) {
+    /// Files an include reads, or nothing, reported once, when the import has read enough.
+    auto read_files
+        = [&](const Statement& st, const std::string& target,
+              const std::optional<std::string>& from) -> std::optional<std::vector<IncludedFile>> {
+        std::optional<std::vector<IncludedFile>> found;
+        if (options.resolve && !includes.spent()) {
+            found = options.resolve(target, from);
+        }
+        if (includes.spent() || (found && !includes.take(*found))) {
+            if (!include_left) {
+                drop(st, IncludeBudget::spent_message(), "!include limit");
+            }
+            include_left = true;
+            return std::nullopt;
+        }
+        return found;
+    };
+    std::function<void(const std::vector<Statement>&)> run;
+    auto run_file = [&](const Statement& st, const IncludedFile& f) {
+        if (auto refused = includes.enter(f.path)) {
+            drop(st, "Include left out, " + *refused + ": " + f.path, "!include cycle");
+            return;
+        }
+        run(statements(f.text, f.path.empty() ? std::nullopt : std::optional(f.path)));
+        includes.leave();
+    };
+
+    run = [&](const std::vector<Statement>& list) {
         for (std::size_t index = 0; index < list.size(); ++index) {
             const Statement& st = list[index];
+            line = st.line;
             if (st.close) {
                 if (stack.empty()) {
                     drop(st, "Unmatched \"}\"", "unmatched }");
@@ -668,7 +740,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                 return i < t.size() ? std::optional<std::string>(t[i].text) : std::nullopt;
             };
             std::optional<std::string> lower
-                = word(0) ? std::optional<std::string>(ascii_lower(*word(0))) : std::nullopt;
+                = word(0) ? std::optional<std::string>(ascii_lowered(*word(0))) : std::nullopt;
             const bool directive = lower && starts_with(*lower, "!");
             auto lower_or
                 = [&](const char* fallback) { return lower ? *lower : std::string(fallback); };
@@ -740,7 +812,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                         : base_name;
                     const auto* found = archetypes.get(parent_name);
                     if (!found) {
-                        found = archetypes.get("default:" + ascii_lower(base_name));
+                        found = archetypes.get("default:" + ascii_lowered(base_name));
                     }
                     const Archetype* parent = found ? found->get() : nullptr;
                     auto a = std::make_shared<Archetype>();
@@ -764,7 +836,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                     // `softwareSystem { … }` or `-> { … }`: defaults for every element of a type.
                     auto a = std::make_shared<Archetype>();
                     a->base = t[0].text == "->" ? "relationship" : t[0].text;
-                    archetypes.set("default:" + ascii_lower(t[0].text), a);
+                    archetypes.set("default:" + ascii_lowered(t[0].text), a);
                     stack.emplace_back(ArchetypeFrame { a });
                 } else {
                     skip_if_open();
@@ -819,27 +891,28 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
             }
             if (lower == "!identifiers" || lower == "!impliedrelationships") {
                 if (lower == "!impliedrelationships") {
-                    ws.implied_relationships = ascii_lower(text_at(1).value_or("true")) != "false";
+                    ws.implied_relationships
+                        = ascii_lowered(text_at(1).value_or("true")) != "false";
                 }
                 continue;
             }
             if (lower == "!include") {
                 std::string target = text_at(1).value_or("");
-                std::string lt = ascii_lower(target);
+                std::string lt = ascii_lowered(target);
                 if (starts_with(lt, "http://") || starts_with(lt, "https://")) {
                     drop(st, "Remote include not fetched: " + target, "!include url");
                     continue;
                 }
-                std::optional<std::vector<IncludedFile>> found;
-                if (options.resolve) {
-                    found = options.resolve(target, st.file ? st.file : options.file_name);
-                }
+                const auto found = read_files(st, target, st.file ? st.file : options.file_name);
                 if (!found) {
+                    if (includes.spent()) {
+                        continue;
+                    }
                     drop(st, "Include not found: " + target, "!include missing");
                     continue;
                 }
                 for (const auto& f : *found) {
-                    run(statements(f.text, f.path.empty() ? std::nullopt : std::optional(f.path)));
+                    run_file(st, f);
                 }
                 continue;
             }
@@ -896,14 +969,33 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                 }
                 auto selected = select(text_at(1).value_or(""));
                 if (selected.empty()) {
+                    if (looks.spent_at) {
+                        continue;
+                    }
                     drop(st, "No elements match " + text_at(1).value_or(""), "!elements");
+                    continue;
+                }
+                if (auto refused = includes.enter({ })) {
+                    drop(st, "Not applied, " + *refused, "!elements");
+                    continue;
+                }
+                std::size_t body_cost = kStatementCost;
+                for (const Statement& inner : body) {
+                    body_cost += kStatementCost;
+                    for (const Token& token : inner.tokens) {
+                        body_cost += token.text.size();
+                    }
                 }
                 for (IrElement* el : selected) {
+                    if (!repeats.spend(body_cost, st.line)) {
+                        break;
+                    }
                     std::size_t depth = stack.size();
                     stack.emplace_back(element_frame(*el));
                     run(body);
                     stack.resize(depth, SkipFrame { });
                 }
+                includes.leave();
                 continue;
             }
             if (lower == "!elements" || lower == "!relationships" || lower == "!relationship") {
@@ -924,9 +1016,9 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                         std::optional<IncludedFile> found;
                         if (!starts_with(target, "http:") && !starts_with(target, "https:")
                             && options.resolve) {
-                            if (auto files = options.resolve(target, options.file_name);
+                            if (auto files = read_files(st, target, options.file_name);
                                 files && !files->empty()) {
-                                found = (*files)[0];
+                                found = std::move((*files)[0]);
                             }
                         }
                         if (found && starts_with(trim_start(found->text), "{")) {
@@ -958,8 +1050,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                             }
                         } else if (found) {
                             std::size_t before = stack.size();
-                            run(statements(found->text,
-                                found->path.empty() ? std::nullopt : std::optional(found->path)));
+                            run_file(st, *found);
                             stack.resize(before, SkipFrame { });
                         } else {
                             drop(st, "workspace extends " + target + ": not resolved",
@@ -1079,7 +1170,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                 // `instanceOf x` inside a deployment node: an instance of a container or system.
                 const std::size_t instance_at = t.size() > 1 && t[1].text == "=" ? 2 : 0;
                 if (auto w = word(instance_at);
-                    w && ascii_lower(*w) == "instanceof" && instance_at + 1 < t.size()) {
+                    w && ascii_lowered(*w) == "instanceof" && instance_at + 1 < t.size()) {
                     auto key = resolve(t[instance_at + 1].text);
                     if (IrElement* target = element_at(key.value_or(""))) {
                         t[instance_at]
@@ -1095,10 +1186,10 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                                            .value_or("");
                 const auto* found_archetype = archetypes.get(raw_type);
                 if (!found_archetype) {
-                    found_archetype = archetypes.get("default:" + ascii_lower(raw_type));
+                    found_archetype = archetypes.get("default:" + ascii_lowered(raw_type));
                 }
                 const Archetype* archetype = found_archetype ? found_archetype->get() : nullptr;
-                std::string type_word = ascii_lower(archetype ? archetype->base : raw_type);
+                std::string type_word = ascii_lowered(archetype ? archetype->base : raw_type);
                 if (auto type = element_type(type_word); !type_word.empty() && type) {
                     std::vector<std::string> args;
                     for (std::size_t i = has_id ? 3 : 1; i < t.size(); ++i) {
@@ -1224,7 +1315,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                 }
                 auto word2 = word(2);
                 const bool group_id
-                    = t.size() > 1 && t[1].text == "=" && word2 && ascii_lower(*word2) == "group";
+                    = t.size() > 1 && t[1].text == "=" && word2 && ascii_lowered(*word2) == "group";
                 if ((lower == "group" || lower == "enterprise" || group_id) && st.open) {
                     std::string name = text_at(group_id ? 3 : 1).value_or("Group");
                     auto parent_path = current_group();
@@ -1243,7 +1334,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                     continue;
                 }
                 if (t.size() > 1 && t[1].text == "=" && word2
-                    && ascii_lower(*word2) == "deploymentenvironment") {
+                    && ascii_lowered(*word2) == "deploymentenvironment") {
                     std::string name = text_at(3).value_or(t[0].text);
                     alias.set(t[0].text, "env:" + name);
                     ws.environment_identifiers.emplace(name, t[0].text);
@@ -1254,7 +1345,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                 }
                 if (lower == "deploymentgroup"
                     || (t.size() > 1 && t[1].text == "=" && word2
-                        && ascii_lower(*word2) == "deploymentgroup")) {
+                        && ascii_lowered(*word2) == "deploymentgroup")) {
                     continue;
                 }
                 if (lower == "group" && !st.open) {
@@ -1330,8 +1421,8 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                     } else if (type == ViewType::Filtered) {
                         view->key = at(3) ? *at(3) : automatic("Filtered");
                         view->base_key = at(0).value_or("");
-                        view->filter_exclude
-                            = ascii_lower(at(1).value_or("")).find("exclude") != std::string::npos;
+                        view->filter_exclude = ascii_lowered(at(1).value_or("")).find("exclude")
+                            != std::string::npos;
                         std::string tags = at(2).value_or("");
                         std::size_t s0 = 0;
                         for (std::size_t i = 0; i <= tags.size(); ++i) {
@@ -1419,7 +1510,7 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
                         }
                     }
                 } else if (lower == "autolayout") {
-                    std::string d = ascii_lower(word(1).value_or("tb"));
+                    std::string d = ascii_lowered(word(1).value_or("tb"));
                     AutoLayout a;
                     a.direction = d == "bt" ? Direction::Up
                         : d == "lr"         ? Direction::Right
@@ -1514,7 +1605,22 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
             skip_if_open();
         }
     };
+    // The file itself counts: one it includes that includes it back is a cycle. Its name may be
+    // spelled otherwise than the resolver spells it, and then it is read once more.
+    (void)includes.enter(options.file_name.value_or(""));
     run(statements(source, options.file_name));
+    if (repeats.spent_at) {
+        b.drop("!elements blocks repeat too much; the rest is left out", repeats.spent_at,
+            "!elements limit");
+    }
+    if (looks.spent_at) {
+        b.drop("Selectors look at too many elements; the rest is left out", looks.spent_at,
+            "!elements limit");
+    }
+    if (constant_left) {
+        b.drop("Constants left as written: together they make too much text", std::nullopt,
+            "!const limit");
+    }
     return ws;
 }
 

@@ -57,6 +57,10 @@ inline double& count(Counts& counts, const std::string& key)
     return counts.emplace_back(key, 0).second;
 }
 
+/// Where PlantUML's `note left|right|top|bottom|over of x` puts the note beside x; on its right
+/// when it does not say.
+[[nodiscard]] Placement note_placement(std::string_view side);
+
 /// The parser of one PlantUML diagram: the lines it reads, what it has read so far, and a
 /// parse_* member for each diagram type.
 struct Parser {
@@ -82,6 +86,8 @@ struct Parser {
     std::set<std::string, std::less<>> hidden { };
     /// A C4_Dynamic diagram: its relationships are written as the steps of `sequence`.
     bool c4_dynamic = false;
+    /// The view's notes and texts (ViewInit::decorations: references by builder key).
+    std::vector<Decoration> decorations { };
 
     /// Builder key for a diagram-local name (diagrams in one file do not share elements).
     [[nodiscard]] std::string key(std::string_view name) const
@@ -119,7 +125,7 @@ struct Parser {
 std::string unquote(std::string_view s);
 /// PlantUML text escapes and creole markup to plain text.
 std::string plain_label(std::string_view text);
-/// Makes an element the uml library's kind `id` (`uml:class`), with the library's `use`; the
+/// Makes an element the uml library's kind `id` (`uml:class`), with the library's `import`; the
 /// kind draws it, so its shape goes.
 void make_uml_element(ModelBuilder& b, ElementInit& init, std::string_view id);
 /// Strips `'` line comments and `/' … '/` block comments.

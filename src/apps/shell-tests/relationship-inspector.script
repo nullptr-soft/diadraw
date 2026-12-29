@@ -1,5 +1,6 @@
 # Relationship properties from the inspector: each field becomes a part of the line, and a new
-# name keeps the line selected under its new id. An end's facts are pop-ups; one they do not offer fails.
+# name keeps the line selected under its new id. An end's facts and the arrow are pop-ups; one they do
+# not offer fails.
 select user->shop
 set label buys
 set source-multiplicity 1
@@ -15,6 +16,8 @@ set target-aggregation diamond
 set in db
 set classifiers HTTPS
 set kind async
+set arrow <->
+set arrow <-
 set tags public, web
 set props retries=3
 set name checkout

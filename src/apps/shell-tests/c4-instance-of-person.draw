@@ -1,4 +1,4 @@
-use "c4@^1"
+import "c4"
 
 model {
   user = person "Customer"

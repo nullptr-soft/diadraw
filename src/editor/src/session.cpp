@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -56,7 +57,8 @@ bool Session::placed_row(std::string_view view_id, const ElementId& id)
 void Session::set_parse_options(ParseOptionsProvider provider)
 {
     options_provider_ = std::move(provider);
-    options_.reset();
+    options_.clear();
+    forget_imports(); // lowered with the libraries as they were
     // The text is already parsed: asked with its model, and parsed again when it gets options or
     // was parsed with others. Without a provider it is read plainly.
     const bool had = parsed_.options.libraries != nullptr;
@@ -73,41 +75,99 @@ void Session::set_parse_options(ParseOptionsProvider provider)
 
 bool Session::ask_parse_options(const Model& model)
 {
-    const bool had = options_ && options_->second;
-    options_.emplace(library_uses_key(model.libraries), options_provider_(model));
-    return had || options_->second;
+    const bool had
+        = std::ranges::any_of(options_, [](const auto& entry) { return entry.second.has_value(); });
+    options_.clear();
+    auto asked
+        = options_.emplace(library_uses_key(model.libraries), options_provider_(model)).first;
+    return had || asked->second;
+}
+
+void Session::forget_imports()
+{
+    if (base_.keep_imports) {
+        base_.keep_imports->parsed.clear();
+    }
+}
+
+void Session::keep_imports_of(const dsl::ParseResult& parsed)
+{
+    // Only the files the text imports now: one it stops importing is read again if it comes back.
+    if (!base_.keep_imports) {
+        return;
+    }
+    const auto& files = parsed.imported_files;
+    std::erase_if(base_.keep_imports->parsed,
+        [&](const auto& entry) { return std::ranges::find(files, entry.first) == files.end(); });
 }
 
 dsl::ParseResult Session::parse_with_options()
 {
     ++parses_;
     if (!options_provider_) {
-        return dsl::parse(source_);
+        dsl::ParseResult parsed = dsl::parse(source_, base_);
+        keep_imports_of(parsed);
+        return parsed;
     }
-    // Asked while the text is parsed, once its `use` lines are read: the options of the lines last
-    // seen, which an edit seldom changes, else the provider's for these. One parse either way.
+    // Asked while the text is parsed, once its library imports are read: the options of the lines
+    // last seen, which an edit seldom changes, else the provider's for these. An imported file asks
+    // for its own lines, so the options are kept by lines: one parse, and no provider call, either
+    // way.
     bool asked = false;
-    dsl::ParseResult parsed = dsl::parse(source_, [&](const std::vector<LibraryUse>& uses) {
-        asked = true;
-        Model with;
-        with.libraries = uses;
-        if (std::string key = library_uses_key(with.libraries);
-            !options_ || options_->first != key) {
-            options_.emplace(std::move(key), options_provider_(with));
-        }
-        return options_->second;
-    });
-    // No `use` lines: no options, and an edit that adds some asks (adopt).
+    std::set<std::string, std::less<>> used;
+    dsl::ParseResult parsed = dsl::parse(
+        source_,
+        [&](const std::vector<LibraryUse>& uses) {
+            asked = true;
+            Model with;
+            with.libraries = uses;
+            std::string key = library_uses_key(with.libraries);
+            auto it = options_.find(key);
+            if (it == options_.end()) {
+                it = options_.emplace(key, options_provider_(with)).first;
+            }
+            used.insert(std::move(key));
+            return it->second;
+        },
+        base_);
+    // No library imports: no options, and an edit that adds some asks (adopt).
     if (!asked) {
+        options_.clear();
         options_.emplace(library_uses_key(parsed.model.libraries), std::nullopt);
+    } else {
+        std::erase_if(options_, [&](const auto& entry) { return !used.contains(entry.first); });
     }
+    keep_imports_of(parsed);
     return parsed;
+}
+
+void Session::set_imports(std::string file, dsl::ImportReader reader)
+{
+    base_.file = std::move(file);
+    base_.imports = std::move(reader);
+    // The cache the session's parses keep imported files in, and every parse reads.
+    base_.keep_imports = base_.imports ? std::make_shared<dsl::ImportCache>() : nullptr;
+    base_.import_cache = base_.keep_imports;
+    // A text without `import` lines reads the same: no second parse (parse_count).
+    if (!parsed_.model.imports.empty()) {
+        reload_imports();
+    }
+}
+
+void Session::reload_imports()
+{
+    forget_imports(); // a file may have changed
+    reparse();
+    if (listener_) {
+        listener_(SessionEvent { SessionEvent::Kind::Libraries, { }, nullptr });
+    }
 }
 
 void Session::refresh_libraries()
 {
     // The host has more libraries: ask again, and read the text with them when there are any.
     if (options_provider_ && ask_parse_options(parsed_.model)) {
+        forget_imports(); // lowered with the libraries as they were
         parsed_ = parse_with_options();
         check_notation_now();
         model_ = with_default_view(parsed_.model);
@@ -250,6 +310,27 @@ Result<dsl::SourceUpdate> Session::apply(const Operation& requested)
     return adopt(op, std::move(update));
 }
 
+Result<dsl::SourceUpdate> Session::apply_shown(
+    Operation op, std::string_view view_id, const std::vector<ElementId>& elements)
+{
+    auto after = apply_operation(model_, op);
+    if (!after) {
+        return after.error();
+    }
+    auto show = show_in_view_operation(after->model, view_id, elements, kind_bases(art_.kinds));
+    if (!show) {
+        return apply(op);
+    }
+    op::Batch both;
+    if (auto* steps = std::get_if<op::Batch>(&op)) {
+        both = std::move(*steps);
+    } else {
+        both.operations.push_back(std::move(op));
+    }
+    both.operations.push_back(std::move(*show));
+    return apply(std::move(both));
+}
+
 RelationshipId follow_line_renames(
     RelationshipId id, const std::vector<op::RenameRelationships::Rename>& renames)
 {
@@ -334,9 +415,9 @@ dsl::SourceUpdate Session::adopt(const Operation& op, dsl::SourceUpdate update)
 {
     std::string before = std::exchange(source_, update.source);
     parsed_ = update.result;
-    // An edit of the `use` lines may change the libraries the text is read with.
-    if (options_provider_
-        && (!options_ || options_->first != library_uses_key(parsed_.model.libraries))
+    keep_imports_of(parsed_);
+    // An edit of the library imports may change the libraries the text is read with.
+    if (options_provider_ && !options_.contains(library_uses_key(parsed_.model.libraries))
         && ask_parse_options(parsed_.model)) {
         parsed_ = parse_with_options();
         update.result = parsed_;
@@ -393,8 +474,8 @@ Result<const Geometry*> Session::last_geometry(std::string_view view_id)
     return &last->second;
 }
 
-std::optional<DropLayer> Session::layer_of(
-    const ResolvedView& view, const Geometry& last, const ElementId& id) const
+std::optional<DropLayer> Session::layer_of(const LayoutGraph& graph, const ResolvedView& view,
+    const Geometry& last, const ElementId& id) const
 {
     // The nodes the layout lays out beside it may share its layer: those of the layout graph with
     // the same parent (an element or a group) and the same lanes, and neither a lane nor a box
@@ -402,7 +483,6 @@ std::optional<DropLayer> Session::layer_of(
     // are the engines'. It is built with the default measure, which does not know a library's lanes
     // or tables: the lanes are read from the drawn geometry instead, rows have no layer
     // (drop_hint), and a group of either sort is no mate.
-    const LayoutGraph graph = to_layout_graph(view, default_measure());
     // Only lanes split a layer; a box drawn round its members does not (layered.cpp).
     const auto& lanes = last.lanes;
     auto lanes_of = [&lanes](const LayoutNode& n) {
@@ -482,7 +562,8 @@ Result<std::optional<LayoutHint>> Session::drop_hint(
     // A fixed layout ignores relative hints, so a node goes exactly where it is dropped; an
     // adornment gets no hint at all, it keeps riding on its parent.
     if (view->view.layout.algorithm == "fixed") {
-        if (adornment_move(model_, **last, id, { dropped.x, dropped.y }).adornment) {
+        if (adornment_move(model_, NamedLooks(model_.styles), **last, id, { dropped.x, dropped.y })
+                .adornment) {
             return std::optional<LayoutHint> { };
         }
         freeform = true;
@@ -491,30 +572,29 @@ Result<std::optional<LayoutHint>> Session::drop_hint(
     if (view->is_port(id)) {
         freeform = true;
     }
-    std::vector<ElementId> visible;
-    for (const auto& e : view->elements) {
-        if (!(*last)->row_tables.count(e.id)) {
-            visible.push_back(e.id);
-        }
+    if (freeform) {
+        return hint_for_drop(**last, id, dropped, { }, true);
     }
-    // The nodes the layout lays out beside it may share its layer: those of the layout graph with
-    // the same parent (an element or a group) and the same lanes, and neither a lane nor a box
-    // drawn round its members, which no layer holds. The graph is the layout's own, so its siblings
-    // are the engines'. It is built with the default measure, which does not know a library's lanes
-    // or tables: the lanes are read from the drawn geometry instead, rows have no layer (above),
-    // and a group of either sort is no mate. Radial and force layouts have no layers.
-    std::optional<DropLayer> layer;
-    const std::string& algorithm = view->view.layout.algorithm;
     // The same for every pointer move of one drag: worked out once, until the text or a layout
-    // changes.
-    if (!freeform && algorithm != "radial" && algorithm != "force") {
-        if (!drop_layer_ || drop_layer_->view != view_id || drop_layer_->id != id) {
-            drop_layer_ = DropLayerCache { std::string(view_id), id, layer_of(*view, **last, id) };
+    // changes. The graph is the layout's own, so the boxes and layers are the engines'.
+    if (!drop_layer_ || drop_layer_->view != view_id || drop_layer_->id != id) {
+        const LayoutGraph graph = to_layout_graph(*view, default_measure());
+        std::vector<ElementId> visible;
+        for (const auto& e : view->elements) {
+            if (!(*last)->row_tables.count(e.id)) {
+                visible.push_back(e.id);
+            }
         }
-        layer = drop_layer_->layer;
+        // Radial and force layouts have no layers (layer_of).
+        const std::string& algorithm = view->view.layout.algorithm;
+        std::optional<DropLayer> layer;
+        if (algorithm != "radial" && algorithm != "force") {
+            layer = layer_of(graph, *view, **last, id);
+        }
+        drop_layer_ = DropLayerCache { std::string(view_id), id, std::move(layer),
+            drop_candidates(graph, visible, id, view->ports) };
     }
-    return hint_for_drop(
-        **last, id, dropped, drop_candidates(model_, visible, view->ports), freeform, layer);
+    return hint_for_drop(**last, id, dropped, drop_layer_->candidates, false, drop_layer_->layer);
 }
 
 Result<std::string> Session::export_svg(std::string_view view_id)
@@ -550,7 +630,8 @@ Result<std::optional<dsl::SourceUpdate>> Session::drop(
         if (!last) {
             return last.error();
         }
-        if (AdornmentMove adorned = adornment_move(model_, **last, id, { dropped.x, dropped.y });
+        if (AdornmentMove adorned = adornment_move(
+                model_, NamedLooks(model_.styles), **last, id, { dropped.x, dropped.y });
             adorned.adornment) {
             if (!adorned.change) {
                 return std::optional<dsl::SourceUpdate> { };
@@ -613,18 +694,27 @@ Result<dsl::SourceUpdate> Session::connect(
 }
 
 std::optional<ElementId> Session::row_parent(std::string_view view_id, const std::string& kind,
-    const std::optional<ElementId>& selected, std::optional<bool> row) const
+    const std::optional<ElementId>& selected) const
 {
-    if (!selected || !measure_.outline) {
+    if (!selected) {
         return std::nullopt;
     }
-    if (!row) {
-        Element added;
-        added.kind = kind;
-        apply_declared_kind(model_.kinds, added);
-        row = measure_.outline(added) == "row";
+    // A port goes on the selected element, or beside a selected port.
+    const KindBaseResolver bases = kind_bases(art_.kinds);
+    if (is_port_kind(model_.kinds, kind, bases)) {
+        const Element* at = model_.elements.find(*selected);
+        if (!at) {
+            return std::nullopt;
+        }
+        return is_port_kind(model_.kinds, at->kind, bases) ? at->parent : selected;
     }
-    if (!*row) {
+    if (!measure_.outline) {
+        return std::nullopt;
+    }
+    Element added;
+    added.kind = kind;
+    apply_declared_kind(model_.kinds, added);
+    if (measure_.outline(added) != "row") {
         return std::nullopt;
     }
     // The selected element as the view draws it: with its declared kind's and its style rules'
@@ -655,6 +745,46 @@ bool Session::is_port(const ElementId& id) const
     return e && is_port_kind(model_.kinds, e->kind, kind_bases(art_.kinds));
 }
 
+bool Session::can_contain(const ElementId& id) const
+{
+    const Element* e = model_.elements.find(id);
+    return e && dd::can_contain(model_.kinds, e->kind, kind_bases(art_.kinds));
+}
+
+std::vector<ElementId> Session::closed_to_drops(const ViewRender& render) const
+{
+    const KindBaseResolver bases = kind_bases(art_.kinds);
+    std::unordered_map<std::string_view, bool> kinds; // each kind's answer once
+    std::vector<ElementId> out;
+    for (const Element& e : render.view.elements) {
+        auto [it, first] = kinds.try_emplace(e.kind, true);
+        if (first) {
+            it->second = dd::can_contain(model_.kinds, e.kind, bases);
+        }
+        if (!it->second) {
+            out.push_back(e.id);
+        }
+    }
+    return out;
+}
+
+std::optional<Error> Session::containment_problem(
+    const ElementId& parent, const std::string& kind) const
+{
+    const Element* owner = model_.elements.find(parent);
+    const KindBaseResolver bases = kind_bases(art_.kinds);
+    if (!owner || dd::can_contain(model_.kinds, owner->kind, bases)) {
+        return std::nullopt;
+    }
+    if (is_port_kind(model_.kinds, owner->kind, bases)) {
+        return Error { "A port holds nothing, and \"" + parent + "\" is a port" };
+    }
+    if (is_port_kind(model_.kinds, kind, bases)) {
+        return std::nullopt;
+    }
+    return Error { "\"" + parent + "\" (" + owner->kind + ") can't contain other elements" };
+}
+
 bool Session::takes_body_fill(const ElementId& id) const
 {
     const Element* e = model_.elements.find(id);
@@ -678,11 +808,16 @@ bool Session::takes_body_fill(const ElementId& id) const
 
 Result<std::pair<ElementId, dsl::SourceUpdate>> Session::create(const std::string& kind,
     const std::optional<ElementId>& parent, const std::optional<std::string>& name,
-    const std::optional<std::string>& shape)
+    const std::optional<std::string>& shape, std::string_view view_id)
 {
-    // A port holds nothing (the language reports anything in one), so nothing is added to one.
-    if (parent && is_port(*parent)) {
-        return Error { "A port holds nothing, and \"" + *parent + "\" is a port" };
+    // The language reports anything in an element that can't contain it.
+    if (parent) {
+        if (auto problem = containment_problem(*parent, kind)) {
+            return std::move(*problem);
+        }
+    }
+    if (!parent && is_port_kind(model_.kinds, kind, kind_bases(art_.kinds))) {
+        return Error { "A port sits on an element's edge: select the element to add it to" };
     }
     // A library kind's element is named after the kind's label, or not at all when it hides it.
     std::optional<std::string> named = name;
@@ -693,7 +828,9 @@ Result<std::pair<ElementId, dsl::SourceUpdate>> Session::create(const std::strin
         }
     }
     Created c = create_operation(model_, kind, parent, named, shape);
-    auto update = apply(c.operation);
+    const std::vector<ElementId> created { c.id };
+    auto update = view_id.empty() ? apply(c.operation)
+                                  : apply_shown(std::move(c.operation), view_id, created);
     if (!update) {
         return update.error();
     }
@@ -701,7 +838,7 @@ Result<std::pair<ElementId, dsl::SourceUpdate>> Session::create(const std::strin
 }
 
 Result<std::pair<ElementId, dsl::SourceUpdate>> Session::add_interface(
-    const ElementId& owner, bool provided)
+    const ElementId& owner, bool provided, std::string_view view_id)
 {
     const Element* at = model_.elements.find(owner);
     if (!at) {
@@ -731,7 +868,8 @@ Result<std::pair<ElementId, dsl::SourceUpdate>> Session::add_interface(
     Relationship line = make_relationship(dsl::relationship_id(from, to), from, to);
     line.kind = *alias + (provided ? ":provides" : ":requires");
     operations.emplace_back(op::AddRelationship { std::move(line) });
-    auto update = apply(op::Batch { std::move(operations) });
+    Operation added = op::Batch { std::move(operations) };
+    auto update = view_id.empty() ? apply(added) : apply_shown(std::move(added), view_id, { c.id });
     if (!update) {
         return update.error();
     }
@@ -894,11 +1032,24 @@ Result<dsl::SourceUpdate> Session::join_interfaces(
     if (!drawn) {
         return drawn.error();
     }
-    for (const ElementId* id : { &dropped, &onto }) {
-        if (!drawn->scene.interface_symbols.contains(*id)) {
+    const auto& symbols = drawn->scene.interface_symbols;
+    const auto from = symbols.find(dropped), to = symbols.find(onto);
+    for (const auto& [id, found] : { std::pair { &dropped, from }, std::pair { &onto, to } }) {
+        if (found == symbols.end()) {
             return Error { "\"" + *id
                 + "\" is not drawn as a ball or a socket here, so nothing joins it" };
         }
+    }
+    // Joining connects what provides an interface to what requires it, as the view draws them.
+    // Two that are only provided (two balls), or only required (two sockets), would become one
+    // with nothing on its other side: UML allows several providers of one interface, and a line can
+    // still be reconnected by itself, but this drop connects nothing, so it is refused.
+    if (!joining_connects(from->second, to->second)) {
+        const bool provided = from->second.provided;
+        return Error { std::string("Both interfaces are only ")
+            + (provided ? "provided" : "required")
+            + ", so joining them connects nothing: join it to a "
+            + (provided ? "socket or a ball in a socket" : "ball or a ball in a socket") };
     }
     // As the drawing reads a line: by the library kind it comes down to, whatever the alias
     // (`kind uses = uml:requires`).
@@ -1015,6 +1166,33 @@ Result<std::optional<dsl::SourceUpdate>> Session::move_decoration(
     return std::optional<dsl::SourceUpdate> { std::move(*update) };
 }
 
+Result<dsl::SourceUpdate> Session::draw_arrow(
+    std::string_view view_id, const ArrowTarget& from, const ArrowTarget& to)
+{
+    auto op = ViewEdit(model_, view_id).draw_arrow(from, to);
+    if (!op) {
+        return op.error();
+    }
+    return apply(*op);
+}
+
+Result<std::optional<dsl::SourceUpdate>> Session::reconnect_arrow(
+    std::string_view view_id, std::size_t index, End end, const ArrowTarget& onto)
+{
+    auto op = ViewEdit(model_, view_id).reconnect_arrow(index, end, onto);
+    if (!op) {
+        return op.error();
+    }
+    if (!*op) {
+        return std::optional<dsl::SourceUpdate> { };
+    }
+    auto update = apply(**op);
+    if (!update) {
+        return update.error();
+    }
+    return std::optional<dsl::SourceUpdate> { std::move(*update) };
+}
+
 Result<std::optional<dsl::SourceUpdate>> Session::move(
     std::string_view view_id, const std::vector<ElementId>& ids, Point offset)
 {
@@ -1054,6 +1232,23 @@ Result<std::optional<dsl::SourceUpdate>> Session::remove(
         return std::optional<dsl::SourceUpdate> { };
     }
     auto update = apply(*op);
+    if (!update) {
+        return update.error();
+    }
+    return std::optional<dsl::SourceUpdate> { std::move(*update) };
+}
+
+Result<std::optional<dsl::SourceUpdate>> Session::remove_from_view(
+    std::string_view view_id, const Selection& selection)
+{
+    auto op = remove_from_view_operation(model_, view_id, selection, kind_bases(art_.kinds));
+    if (!op) {
+        return op.error();
+    }
+    if (!*op) {
+        return std::optional<dsl::SourceUpdate> { };
+    }
+    auto update = apply(**op);
     if (!update) {
         return update.error();
     }
@@ -1112,14 +1307,15 @@ Result<std::optional<dsl::SourceUpdate>> Session::resize(
     if (!view) {
         return view.error();
     }
-    if (const Element* e = model_.elements.find(id); e && anchor_of(*e)) {
+    const NamedLooks looks(model_.styles);
+    if (const Element* e = model_.elements.find(id); e && anchor_of(*e, looks)) {
         // An adornment keeps its spot on its parent: the new corner goes into its anchor offset and
         // the new size into `size`.
         auto last = last_geometry(view_id);
         if (!last) {
             return last.error();
         }
-        if (AdornmentMove adorned = adornment_move(model_, **last, id, { box.x, box.y });
+        if (AdornmentMove adorned = adornment_move(model_, looks, **last, id, { box.x, box.y });
             adorned.adornment) {
             auto sized = ViewEdit(model_, view_id).size(id, Size { box.width, box.height });
             if (!sized) {
@@ -1318,6 +1514,22 @@ Result<std::optional<dsl::SourceUpdate>> Session::update_element(const Element& 
         if (auto clash = kind_name_problem(model_, element.kind)) {
             return Error { std::move(*clash) };
         }
+        // The new kind may not go in its parent, nor contain what is in the element: the text would
+        // leave that out.
+        if (element.parent) {
+            if (auto problem = containment_problem(*element.parent, element.kind)) {
+                return std::move(*problem);
+            }
+        }
+        const KindBaseResolver bases = kind_bases(art_.kinds);
+        if (!dd::can_contain(model_.kinds, element.kind, bases)) {
+            if (const Element* inside = contained_in(model_, element.id, bases)) {
+                return Error { cannot_contain(element, inside->id) + ": move it out first" };
+            }
+        }
+    }
+    if (auto problem = group_problem(model_, element, kind_bases(art_.kinds))) {
+        return Error { std::move(*problem) };
     }
     auto update = apply(op::UpdateElement { element });
     if (!update) {
@@ -1358,6 +1570,34 @@ void Session::follow_in_layouts(const ElementId& id, const ElementId& to,
     }
 }
 
+namespace {
+
+    /// How a view draws an element: whether it does, and the nearest box it draws round it.
+    struct DrawnPlace {
+        bool shown = false;
+        std::optional<ElementId> container;
+        bool operator==(const DrawnPlace&) const = default;
+    };
+
+    /// Where `view` of `model` draws the element `id`.
+    DrawnPlace drawn_place(
+        const Model& model, const View& view, const ElementId& id, const KindBaseResolver& bases)
+    {
+        const ViewMembers members = ViewResolver(model, view, bases).members();
+        const bool shown = members.shown.contains(id);
+        const Element* e = model.elements.find(id);
+        // No more steps than elements: parents read from JSON may form a cycle.
+        for (std::size_t steps = 0; e && e->parent && steps < model.elements.size(); ++steps) {
+            if (members.shown.contains(*e->parent)) {
+                return { shown, e->parent };
+            }
+            e = model.elements.find(*e->parent);
+        }
+        return { shown, std::nullopt };
+    }
+
+} // namespace
+
 Result<std::optional<Session::Reparented>> Session::reparent(std::string_view view_id,
     const ElementId& id, const std::optional<ElementId>& parent, const std::optional<Box>& dropped,
     bool freeform)
@@ -1380,7 +1620,7 @@ Result<std::optional<Session::Reparented>> Session::reparent(std::string_view vi
     if (!element && !drawn_only(id)) {
         return Error { "Element \"" + id + "\" not found" };
     }
-    if (drawn_only(id) || (element->parent && anchor_of(*element))) {
+    if (drawn_only(id) || (element->parent && anchor_of(*element, NamedLooks(model_.styles)))) {
         return as_drop();
     }
     if (is_port(id)) {
@@ -1388,6 +1628,11 @@ Result<std::optional<Session::Reparented>> Session::reparent(std::string_view vi
     }
     if (parent && is_port(*parent)) {
         return Error { "A port holds nothing: drop it on an element" };
+    }
+    if (parent && element->parent != parent) {
+        if (auto problem = containment_problem(*parent, element->kind)) {
+            return std::move(*problem);
+        }
     }
     ElementId to;
     auto op = IdRename(parsed_).move_element(id, parent, &to);
@@ -1400,40 +1645,68 @@ Result<std::optional<Session::Reparented>> Session::reparent(std::string_view vi
     }
     const auto& move = std::get<op::MoveElement>(**op);
     std::vector<Operation> steps { **op };
-    // It lands where it was let go, as a plain drop does (`pin … at`); placed by its neighbours
-    // (Option/Alt), the layout places it, except in a fixed view, which pins it.
-    const View* view = model_.views.find(view_id);
-    if (dropped && view && (freeform || view->layout.algorithm == "fixed")) {
-        auto moved = apply_operation(model_, **op);
-        if (!moved) {
-            return moved.error();
+    std::vector<Operation> removals;
+    // Where it was says nothing about its new container, so the layout places it there. A fixed
+    // view has no such place: it is pinned where it was let go.
+    auto moved = apply_operation(model_, **op);
+    if (!moved) {
+        return moved.error();
+    }
+    const KindBaseResolver bases = kind_bases(art_.kinds);
+    for (const View& view : moved->model.views) {
+        std::optional<Operation> place;
+        if (view.layout.algorithm != "fixed") {
+            auto cleared = ViewEdit(moved->model, view.id).unplace(to);
+            if (!cleared) {
+                return cleared.error();
+            }
+            // Another view may draw it in the same container as before, or in neither. Asked only
+            // where there is something to remove: it resolves the view twice.
+            const View* before = model_.views.find(view.id);
+            if (*cleared && view.id != view_id && before
+                && drawn_place(model_, *before, id, bases)
+                    == drawn_place(moved->model, view, to, bases)) {
+                continue;
+            }
+            place = std::move(*cleared);
+        } else if (dropped && view.id == view_id) {
+            auto pin = ViewEdit(moved->model, view_id)
+                           .place(to,
+                               PinAtHint { to, js_round(dropped->x), js_round(dropped->y),
+                                   std::nullopt, std::nullopt });
+            if (!pin) {
+                return pin.error();
+            }
+            place = std::move(*pin);
         }
-        auto place = ViewEdit(moved->model, view_id)
-                         .place(to,
-                             PinAtHint { to, js_round(dropped->x), js_round(dropped->y),
-                                 std::nullopt, std::nullopt });
         if (!place) {
-            return place.error();
+            continue;
         }
         // One flat batch: the text patches each step in place (a nested batch would be printed).
+        // Every view's removals after every rewrite, so that each sort is one run, and one parse.
+        auto add = [&](Operation&& step) {
+            auto& to_steps = std::holds_alternative<op::RemoveHint>(step) ? removals : steps;
+            to_steps.push_back(std::move(step));
+        };
         if (auto* inner = std::get_if<op::Batch>(&*place)) {
-            steps.insert(steps.end(), std::make_move_iterator(inner->operations.begin()),
-                std::make_move_iterator(inner->operations.end()));
+            for (Operation& step : inner->operations) {
+                add(std::move(step));
+            }
         } else {
-            steps.push_back(std::move(*place));
+            add(std::move(*place));
         }
     }
-    const bool pinned = steps.size() > 1;
+    steps.insert(steps.end(), std::make_move_iterator(removals.begin()),
+        std::make_move_iterator(removals.end()));
+    const bool placed = steps.size() > 1;
     Operation change
-        = pinned ? Operation { op::Batch { std::move(steps) } } : std::move(steps.front());
+        = placed ? Operation { op::Batch { std::move(steps) } } : std::move(steps.front());
     auto prepared = prepare(change);
-    if (!prepared) {
-        return prepared.error();
-    }
     // As a rename does, a move the text cannot write in place is refused rather than printing the
-    // whole file again: a reference the moved name would hide, for one. When only the pin is what
-    // the text cannot patch, the move alone is written and the layout places it.
-    if (!prepared->second.minimal && pinned) {
+    // whole file again: a reference the moved name would hide, for one. When only the views' hints
+    // are what the text cannot patch, or cannot say at all (a pin that would not read back), the
+    // move alone is written; it meets any refusal that is about the move.
+    if (placed && (!prepared || !prepared->second.minimal)) {
         prepared = prepare(**op);
     }
     if (!prepared) {

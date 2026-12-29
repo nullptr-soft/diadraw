@@ -1,7 +1,7 @@
 # draw.io's Entity Relation palette is read as the er library
 
 The draw.io importer reads what draw.io's Entity Relation palette draws as the `er` library's
-kinds and facts, and keeps each cell's draw.io look (`drawio.id`, `drawio.style`, pins).
+kinds and facts, and keeps each cell's draw.io look (`drawio.style`, pins, under the `drawio` theme) and its id (`drawio.id`).
 
 - **Only on an entity relation page** (principle 3): a box, an ellipse, a diamond, a stacked list
   and a table are drawn in flowcharts, class diagrams and kanban boards too, so they are read as

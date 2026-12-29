@@ -226,13 +226,39 @@ view d of s {
     EXPECT_TRUE(test::warnings(parsed).empty()) << testing::PrintToString(test::warnings(parsed));
 }
 
+TEST(ScenarioOnBoxes, AnExcludedContainerTakesTheParticipantsInsideIt)
+{
+    auto parsed = test::parse_clean(R"(model {
+  a = system
+  b = system {
+    c = container {
+      x = component
+    }
+  }
+  s = scenario {
+    a -> b.c.x "one"
+  }
+}
+view boxes of s {
+  include *
+  exclude b.c
+  layout layered
+}
+)");
+    // The message goes to the nearest element around the participant that the view draws.
+    auto v = test::ok(resolve_view(parsed.model, "boxes"));
+    EXPECT_EQ(test::element_ids(v), (std::vector<std::string> { "a", "b" }));
+    ASSERT_EQ(v.relationships.size(), 1U);
+    EXPECT_EQ(v.relationships[0].target.element, "b");
+}
+
 TEST(ScenarioOnBoxes, ThePrinterKeepsLayoutLayered)
 {
-    // A scenario's view without `layout` is a sequence, so the default box layout is written too.
+    // A scenario's view without `layout` is a sequence, so the layered algorithm is written, though
+    // its default direction is not.
     auto r = test::parse_clean(std::string(kModel) + "view d of login {\n  layout layered\n}\n");
     const std::string text = dsl::print(r.model);
-    EXPECT_NE(text.find("view d of login {\n  layout layered direction down\n}"), std::string::npos)
-        << text;
+    EXPECT_NE(text.find("view d of login {\n  layout layered\n}"), std::string::npos) << text;
     auto again = test::parse_clean(text);
     EXPECT_EQ(again.model.views.find("d")->layout.algorithm, "layered");
 }

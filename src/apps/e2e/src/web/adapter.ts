@@ -48,6 +48,9 @@ const byId = (id: string) => `[id="${id.replaceAll('\\', '\\\\').replaceAll('"',
 /** The web app's `data-field` names are camelCase; the scripts and automation ids use kebab-case. */
 const kebab = (key: string) => key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 
+/** The first move of a drag, in pixels: past the canvas's drag threshold (4), well inside the box. */
+const START_STEP = 6;
+
 /** The modifier that adds to a selection and starts shortcuts: ⌘ on a Mac, Ctrl elsewhere. */
 const MOD = 'ControlOrMeta';
 
@@ -76,6 +79,7 @@ const COMMANDS = [
   'grid',
   'add',
   'add-port',
+  'remove-from-view',
   'connectors',
   'draw-line',
   'open-inside',
@@ -547,6 +551,11 @@ class WebSession implements Session {
         }
         return this.#changesText(() => this.#click(byId('action.add-port')));
       }
+      case 'remove-from-view':
+        if (w.length < 2 || !(await this.#clickItem(w[1]!))) {
+          return false;
+        }
+        return this.#changesText(() => this.#click(byId('action.remove-from-view')));
       case 'connectors':
       case 'draw-line': {
         if (w.length < 2) {
@@ -567,14 +576,7 @@ class WebSession implements Session {
         if (w.length < 2 || !(await this.#clickItem(w[1]!))) {
           return false;
         }
-        // Opening an element for the first time is now a separate operation.
-        return this.#click(
-          byId(
-            (await page.locator(byId('action.open-inside')).isEnabled())
-              ? 'action.open-inside'
-              : 'action.new-inside',
-          ),
-        );
+        return this.#click(byId('action.open-inside'));
       case 'new-view':
       case 'rename-view':
         if (w.length < 2) {
@@ -1040,7 +1042,13 @@ class WebSession implements Session {
 
   // ── Doing things ──
 
-  /** Presses at `from`, moves to `to` in five steps and lets go, holding `keys` throughout. */
+  /**
+   * Presses at `from`, moves to `to` in five steps and lets go, holding `keys` throughout. The
+   * first move goes only a few pixels, past the canvas's drag threshold, as a hand does: the drag
+   * starts (and takes the pointer) while it is still over what was pressed. A first step of a
+   * fifth of the way can land on the toolbar shown under a selected box, so the canvas would never
+   * hear the drag.
+   */
   async #drag(from: Point, to: Point, keys: string[] = []): Promise<void> {
     const { mouse, keyboard } = this.#page;
     for (const key of keys) {
@@ -1048,6 +1056,13 @@ class WebSession implements Session {
     }
     await mouse.move(from.x, from.y);
     await mouse.down();
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    if (length > START_STEP) {
+      await mouse.move(
+        from.x + ((to.x - from.x) * START_STEP) / length,
+        from.y + ((to.y - from.y) * START_STEP) / length,
+      );
+    }
     for (let i = 1; i <= 5; i++) {
       await mouse.move(from.x + ((to.x - from.x) * i) / 5, from.y + ((to.y - from.y) * i) / 5);
     }
@@ -1212,6 +1227,12 @@ class WebSession implements Session {
       return false;
     }
     const tag = await field.evaluate((e) => e.tagName.toLowerCase());
+    if (tag === 'input' && (await field.getAttribute('type')) === 'checkbox') {
+      if (commit) {
+        await field.setChecked(value === 'true');
+      }
+      return commit;
+    }
     if (tag === 'input' || tag === 'textarea') {
       await field.click();
       await page.keyboard.press(`${MOD}+A`);
@@ -1228,6 +1249,7 @@ class WebSession implements Session {
       case 'select':
         return this.#chooseIn(field, value);
       case 'dd-tags':
+      case 'dd-selectors':
         return this.#setTags(field, value);
       case 'dd-props':
         return this.#setProps(field, value);

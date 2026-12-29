@@ -2,13 +2,13 @@
 
 ## Notes and decorations
 
-Notes, free text, boxes and legends belong to one view, not to the model: they annotate a diagram
-without adding elements to it, so other views of the same model stay clean.
+Notes, free text, boxes, legends and the arrows between them belong to one view, not to the model:
+they annotate a diagram without adding elements to it, so other views of the same model stay clean.
 
 ```
 view checkout of shop {
   include *
-  layout layered direction right
+  layout direction right
   text "Checkout, container level" { fontSize 18 bold true }
   note consistency "Orders are eventually consistent" below db
   note "Owned by team Web" left of web
@@ -20,6 +20,7 @@ view checkout of shop {
     stroke "#dc2626"
   }
   legend below db
+  consistency -> api
 }
 ```
 
@@ -30,6 +31,7 @@ view checkout of shop {
 | `box [name] ["label"] around a b … [{ look }]`      | a dashed, rounded frame around the boxes of the elements, label at the top left |
 | `box [name] ["label"] at X, Y size W, H [{ look }]` | a frame at fixed coordinates                                                    |
 | `legend [name] [anchor] [{ look }]`                 | a key to what the view draws (below)                                            |
+| `[name =] end -> end [{ look }]`                    | a line from a decoration to an element or another decoration ([below](#arrows)) |
 
 An anchor is `below`, `above`, `left of` or `right of` an element of the view, or `at X, Y` with an
 optional `size W, H`. Without one, text stacks above the diagram and notes and legends stack in a
@@ -38,7 +40,7 @@ a box, a relationship's label or another note steps further out from its element
 
 - The name is optional and must be unique in the view; it lets edits and hosts address the item
   (the SVG carries it as `data-name`, and every decoration has `data-decoration="<index>"` and
-  the class `dd-decoration dd-note|dd-text|dd-box|dd-legend`).
+  the class `dd-decoration dd-note|dd-text|dd-box|dd-legend|dd-arrow`).
 - The look is a block of `key value` entries, as a style block takes them, on the decoration's
   line or one to a line: `fill`, `stroke`, `strokeWidth`, `dashed` (boxes are dashed unless
   `dashed false`), `dashPattern`, `rounded`, `opacity`, `fontColor`, `fontSize`, `bold`, `italic`,
@@ -48,22 +50,24 @@ a box, a relationship's label or another note steps further out from its element
   `fontStyle`. The printer keeps a look on the decoration's line while that line stays within
   100 columns, and writes a longer one a key to a line. A decoration with no look of its own stays
   one line. The look of every note at once comes from the theme: its `style note` rule. The
-  document's `style note` block styles elements of the kind `note`, not these notes.
+  document's `style note` block styles the elements of kinds the document builds on note
+  (`kind remark = note { }`), not these notes, and warns when there are none.
 - `style "…"` on a decoration is an error that shows the block to write instead
   (`text "Title" style "fontSize=18;fontStyle=1"` gives `{ fontSize 18 bold true }`), or, when the
   block is there too, says to delete the string. The block it shows holds only the keys a
   decoration draws, so a `shape=…` in the string does not carry over; a string with none of them
   (`style "shape=hexagon"`) says to delete it.
-- Removing an element removes the decorations attached to it or framing it.
+- Removing an element removes the decorations attached to it or framing it, and the arrows that
+  end at it or at one of them.
 - On the canvas a decoration is selected by a click, as an element is (a box by a click inside it
   on nothing smaller), and Delete removes its line. Dragging a note, text or legend, or a box placed
   `at X, Y`, pins it where it is dropped: its anchor becomes `at X, Y`, its top-left corner in whole
   numbers, and its size and look stay. A note pinned so is no longer attached: it has no dashed
   line, and removing the element leaves it. A box `around` elements goes with them and is not
-  dragged.
+  dragged, and neither is an arrow.
 - `note`, `text`, `box`, `legend` and `around` are contextual keywords: elements can still have
-  those names. In a list of names, `legend` is always a name (`include api legend db`), since a
-  legend starts its own line.
+  those names. In a list of names each is a name (`include api legend db`), since a list ends with
+  its line and a decoration starts its own.
   A decoration's name that is also an element's id is a warning: `note customer "VIP"` is a free
   note named `customer`, and the warning shows `note "VIP" below customer`, which attaches it.
   Inside a scenario, `note "…" over …` and `note "…" left of …` are steps, not decorations.
@@ -107,6 +111,59 @@ view containers of shop {
   legend key below db { fontSize 12 }
 }
 ```
+
+### Arrows
+
+An arrow is a line from a note, text, box or legend to an element, or to another of them: a note
+pointing at the element it explains, a caption pointing at a box, two notes linked. Like the
+decorations it joins, it belongs to the view, and the model and its exports know nothing of it.
+
+```
+view checkout of shop {
+  include *
+  note memo "Eventually consistent" below db
+  text title "Checkout"
+  memo -> api                                        // a note to an element
+  memo -> web                                        // and to another: one arrow each
+  title -> memo { dashed false startArrow classic }  // two decorations, a head at each end
+  plain = title -> db { endArrow none }              // a plain line, with a name
+}
+```
+
+- It is written in the view as a relationship is in the model, with no keyword: `memo -> api`, or
+  `plain = title -> db` with a name. A view's statement that starts with a name and `->` is an
+  arrow (it may go on over lines indented under its first, as any statement does). An element
+  end may be read from the top level, as `.db`, as a relationship's may, and that is how an arrow reaches an element that shares a decoration's name: `t -> .memo`.
+- Each end is a decoration's name in the view or an element the view draws, and at least one end
+  is a decoration: between two elements, write the relationship in the model. A decoration needs a
+  name to be an end. The name may be written below the arrow, as the view's statements may come in
+  any order. A decoration's name comes before an element's id of the same name, which is warned
+  about where the decoration is written.
+- It is written with `->` alone, which draws a head at its end; `startArrow` and `endArrow` in its
+  look set the heads. `<->` is an error that shows `{ startArrow classic }`, and `->>` or
+  `-[kind]->` one that shows the look setting the heads, as an arrow has no kind.
+- An end that names a relationship is an error, as is one that names another arrow: an arrow's
+  name never hides an element of the same id. The same arrow written twice is a warning, and so is
+  an arrow from a note to the element it is placed beside, which draws its dashed line there
+  already. So is the arrow the other way round (give the first `{ startArrow classic }`), and one
+  between a box and an element it is drawn around, which has no room to be drawn.
+- It is drawn after the layout and after the other decorations, so it never moves an element: a
+  straight line between the outlines of its ends, along the line between their middles. It is
+  drawn in the theme's frame colour, dashed as a note's line is, over the elements.
+- Its look takes `stroke`, `strokeWidth`, `dashed` (`dashed false` for a solid line),
+  `dashPattern`, `opacity`, `startArrow` and `endArrow` (the heads a line takes, `none` for none).
+  Any other key is a warning and is left out.
+- The arrow has an optional name (`plain = title -> db`), as every decoration does, but it is never
+  an end itself.
+- An end at an element the view does not draw is a warning, and the arrow is not drawn. Removing a
+  decoration on the canvas removes the arrows that end at it.
+- On the canvas, a click near its line selects it and Delete removes it. A selected arrow has a
+  handle on each end: drag one onto an element or another decoration to move that end there. A
+  selected note, text, box or legend has a handle on its right: drag it onto an element or another
+  decoration to draw an arrow there, and drag an element's handle onto a decoration to draw one from
+  the element. A decoration without a name is given one (`note1`, `text1`) when it becomes an end.
+- The SVG gives an arrow the class `dd-decoration dd-arrow` and its `data-decoration` index. The
+  draw.io export leaves arrows out for now.
 
 ## Connectors
 
@@ -167,4 +224,4 @@ view main {
   on that short line too.
 - This is not UML's connector between parts or ports, which is a line of kind `uml:connects`.
 - `connector` is a contextual keyword: in a list, as in `include api connector db`, it is the name
-  of an element unless a label in quotes follows.
+  of an element, since a list ends with its line.

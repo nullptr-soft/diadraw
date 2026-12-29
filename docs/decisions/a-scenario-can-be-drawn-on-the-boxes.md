@@ -32,8 +32,9 @@ nothing of it, with a warning. Structurizr's dynamic views came in as sequence d
   selects them but cannot reconnect or delete them, as with lines lifted from hidden children.
   A call and a reply are plain lines and an async message an async one, so their look comes from
   the theme and the style rules for `async`, as any line's does.
-- **The printer writes `layout` for every view of a scenario,** `layout layered` included, since
-  a scenario's view without one is a sequence.
+- **The printer writes the algorithm of a scenario's view when it is not `sequence`,**
+  `layout layered` included, since a scenario's view without one is a sequence (see
+  [A default is not written](a-default-is-not-written.md)).
 - **`autonumber` on the boxes is a warning.** The messages are always numbered there, so the
   statement does nothing (principle 4); it is kept, and numbers the sequence again if the layout
   goes back to `sequence`.

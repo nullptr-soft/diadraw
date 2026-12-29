@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <tuple>
 
 #include "diadraw/base/text.hpp"
@@ -53,24 +54,139 @@ TEST(Drawio, ImportsAPlainFileWithGeometry)
       <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="150" y="40"/></Array></mxGeometry></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
+    const Model drawn = test::as_drawn(r.model);
     EXPECT_TRUE(r.report.dropped.empty());
     ASSERT_EQ(r.model.elements.size(), 2u);
-    const Element& b = *r.model.elements.find("Check");
+    const Element& b = *drawn.elements.find("Check");
     EXPECT_EQ(b.kind, "decision");
     EXPECT_EQ(b.shape, std::optional<std::string>("rhombus"));
     ASSERT_EQ(r.model.relationships.size(), 1u);
-    const Relationship& e = *r.model.relationships.begin();
+    const Relationship& e = *drawn.relationships.begin();
     EXPECT_EQ(e.label, std::optional<std::string>("go"));
     ASSERT_TRUE(e.style && e.style->find("dashed"));
     EXPECT_EQ(*e.style->find("dashed"), "1");
     const View& v = *r.model.views.find("Main");
     EXPECT_EQ(v.layout.algorithm, "fixed");
     ASSERT_EQ(v.hints.size(), 3u);
-    EXPECT_EQ(std::get<PinAtHint>(v.hints[0]).x, 10);
-    EXPECT_EQ(std::get<RouteHint>(v.hints[2]).points, (std::vector<Point> { { 150, 40 } }));
+    EXPECT_EQ(std::get<PinAtHint>(v.hints[0]).x, 0);
+    EXPECT_EQ(std::get<RouteHint>(v.hints[2]).points, (std::vector<Point> { { 140, 30 } }));
 }
 
-TEST(Drawio, LeavesOutItsPropertiesButTheIdWhenAsked)
+TEST(Drawio, WritesAColourNameAsTheDocumentDoes)
+{
+    // draw.io takes names in any case; the document writes them in lower case, and its own
+    // looks then check clean.
+    const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="a" value="A" style="rounded=0;fillColor=White;strokeColor=DarkGreen;fontColor=#Navy;" vertex="1" parent="1">
+      <mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+    ImportResult r = import_drawio(xml);
+    const Model drawn = test::as_drawn(r.model);
+    const Element& a = *drawn.elements.begin();
+    ASSERT_TRUE(a.style);
+    EXPECT_EQ(*a.style->find("fill"), "white");
+    EXPECT_EQ(*a.style->find("stroke"), "darkgreen");
+    EXPECT_EQ(*a.style->find("fontColor"), "navy");
+    const auto printed = dsl::print(r.model);
+    const auto again = dsl::parse(printed);
+    EXPECT_TRUE(again.diagnostics.empty()) << printed;
+}
+
+TEST(Drawio, LeavesOutAnAlignItDoesNotTakeAndKeepsAnAnchorInBounds)
+{
+    const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="a" value="A" style="rounded=0;align=justify;verticalAlign=center;" vertex="1" parent="1">
+      <mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
+    <mxCell id="i" value="I" style="ellipse;align=left;" vertex="1" parent="a">
+      <mxGeometry x="1200" y="0" width="8" height="8" relative="1" as="geometry"><mxPoint x="1e8" y="2" as="offset"/></mxGeometry></mxCell>
+    <mxCell id="j" value="J" style="ellipse;" vertex="1" parent="a">
+      <mxGeometry x="abc" y="1" width="8" height="8" relative="1" as="geometry"/></mxCell>
+    <mxCell id="e" value="go" style="endArrow=open;align=justify;" edge="1" parent="1" source="a" target="a">
+      <mxGeometry x="0.5" y="5e-8" relative="1" as="geometry"><mxPoint x="-4e-9" y="3" as="offset"/></mxGeometry></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+    const std::string printed = dsl::print(import_drawio(xml).model);
+    const auto again = dsl::parse(printed);
+    EXPECT_TRUE(again.diagnostics.empty()) << again.diagnostics.front().message << printed;
+    EXPECT_FALSE(test::contains(printed, "  align justify")) << printed;
+    // A number that would need an exponent is 0.
+    EXPECT_TRUE(test::contains(printed, "  labelAt 0.5\n  labelOffset 0, 3\n")) << printed;
+    // draw.io centres a container's label, and so one with a word it does not know.
+    EXPECT_FALSE(test::contains(printed, "verticalAlign center\n")) << printed;
+    EXPECT_TRUE(test::contains(printed, "  verticalAlign middle\n")) << printed;
+    EXPECT_TRUE(test::contains(printed, "anchor 0, 1")) << printed;
+    EXPECT_TRUE(test::contains(printed, "anchor 1000, 0")) << printed;
+    EXPECT_TRUE(test::contains(printed, "anchorOffset 1000000, 2")) << printed;
+}
+
+TEST(Drawio, MovesAPageDrawnFarFromItsCornerToTheOrigin)
+{
+    // Drawn at (815, 440) on a big sheet with a 20 grid: moved by whole grid steps, so the shapes
+    // stay on the grid, with the line's waypoint, its loose end and a label cell kept beside them.
+    // A child stays where it is in its container, and a label along the line stays at its spot.
+    const char* xml
+        = R"(<mxfile><diagram name="Main"><mxGraphModel gridSize="20" pageWidth="2336"><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="a" value="A" style="rounded=0;" vertex="1" parent="1">
+      <mxGeometry x="815" y="460" width="80" height="40" as="geometry"/></mxCell>
+    <mxCell id="g" value="Group" style="swimlane;" vertex="1" parent="1">
+      <mxGeometry x="1000" y="440" width="200" height="200" as="geometry"/></mxCell>
+    <mxCell id="b" value="B" style="rounded=0;" vertex="1" parent="g">
+      <mxGeometry x="20" y="40" width="80" height="40" as="geometry"/></mxCell>
+    <mxCell id="e" value="go" style="endArrow=open;" edge="1" parent="1" source="a" target="b">
+      <mxGeometry x="0.25" relative="1" as="geometry"><Array as="points"><mxPoint x="950" y="480"/></Array></mxGeometry></mxCell>
+    <mxCell id="f" style="endArrow=open;" edge="1" parent="1" source="a">
+      <mxGeometry relative="1" as="geometry"><mxPoint x="900" y="700" as="targetPoint"/></mxGeometry></mxCell>
+    <mxCell id="l" value="loose" style="edgeLabel;" vertex="1" parent="f">
+      <mxGeometry x="880" y="650" width="40" height="20" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)";
+    const std::string text = dsl::print(import_drawio(xml).model);
+    EXPECT_TRUE(test::contains(text, "pin A at 15, 20 size 80, 40\n")) << text;
+    EXPECT_TRUE(test::contains(text, "pin Group at 200, 0 size 200, 200\n")) << text;
+    EXPECT_TRUE(test::contains(text, "route A_B via 150, 40\n")) << text;
+    EXPECT_TRUE(test::contains(text, "pin anchor at 100, 260 size 0, 0\n")) << text;
+    EXPECT_TRUE(test::contains(text, "style A_B {\n  labelAt 0.25\n}")) << text;
+    // A drawing less than a grid step from the corner does not move.
+    auto page = [](const std::string& cells, const std::string& model = "") {
+        return R"(<mxfile><diagram name="Main"><mxGraphModel)" + model
+            + R"(><root><mxCell id="0"/><mxCell id="1" parent="0"/>)" + cells
+            + "</root></mxGraphModel></diagram></mxfile>";
+    };
+    auto shape = [](const std::string& id, const std::string& style, double x, double y,
+                     const std::string& parent = "1") {
+        return R"(<mxCell id=")" + id + R"(" value=")" + id + R"(" style=")" + style
+            + R"(" vertex="1" parent=")" + parent + R"("><mxGeometry x=")" + js_number_string(x)
+            + R"(" y=")" + js_number_string(y)
+            + R"(" width="80" height="40" as="geometry"/></mxCell>)";
+    };
+    auto printed = [](const std::string& xml) { return dsl::print(import_drawio(xml).model); };
+    const std::string near_corner = printed(page(shape("A", "", 15, 5), R"( gridSize="20")"));
+    EXPECT_TRUE(test::contains(near_corner, "pin A at 15, 5 size 80, 40\n")) << near_corner;
+    // Without a grid, by draw.io's 10; from negative coordinates, to the right.
+    const std::string negative = printed(page(shape("A", "", -45, -23)));
+    EXPECT_TRUE(test::contains(negative, "pin A at 5, 7 size 80, 40\n")) << negative;
+    // A label left of the shape and one above it stay on the drawing: they are in a box of the
+    // shape's size beside it.
+    const std::string outside = printed(page(shape("A", "labelPosition=left;align=right;", 810, 500)
+        + shape("B", "verticalLabelPosition=top;verticalAlign=bottom;", 1000, 440)));
+    EXPECT_TRUE(test::contains(outside, "pin A at 80, 100 size 80, 40\n")) << outside;
+    EXPECT_TRUE(test::contains(outside, "pin B at 270, 40 size 80, 40\n")) << outside;
+    // A hidden shape, a shape on a hidden layer and a line end naming no cell on the page move
+    // with the drawing, but do not hold it where it is.
+    const std::string hidden = printed(page(R"(<mxCell id="2" parent="0" visible="0"/>)"
+        + shape("H", "", 0, 0, "2")
+        + R"(<mxCell id="v" value="V" style="" vertex="1" parent="1" visible="0"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>)"
+        + shape("A", "", 800, 400)
+        + R"(<mxCell id="e" edge="1" parent="1" source="ghost" target="A"><mxGeometry relative="1" as="geometry"><mxPoint x="820" y="380" as="sourcePoint"/></mxGeometry></mxCell>)"));
+    EXPECT_TRUE(test::contains(hidden, "pin A at 0, 20 size 80, 40\n")) << hidden;
+    EXPECT_TRUE(test::contains(hidden, "pin anchor at 20, 0 size 0, 0\n")) << hidden;
+    // A grid past draw.io's largest is its default.
+    const std::string huge_grid = printed(page(shape("A", "", 805, 3), R"( gridSize="100000")"));
+    EXPECT_TRUE(test::contains(huge_grid, "pin A at 5, 3 size 80, 40\n")) << huge_grid;
+}
+
+TEST(Drawio, LeavesOutItsPropertiesWhenAsked)
 {
     const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
@@ -87,13 +203,10 @@ TEST(Drawio, LeavesOutItsPropertiesButTheIdWhenAsked)
     const ImportResult dropped = import_drawio(xml, options);
     const Element& check = *dropped.model.elements.find("Check");
     EXPECT_TRUE(kept.model.elements.find("Check")->properties.find("drawio.label"));
-    EXPECT_EQ(check.properties,
-        (Properties { { "drawio.id", "b" }, { "owner", "ops" } })); // its own data stays
-    EXPECT_EQ(
-        dropped.model.elements.find("Start")->properties, (Properties { { "drawio.id", "a" } }));
-    EXPECT_EQ(
-        dropped.model.relationships.begin()->properties, (Properties { { "drawio.id", "e" } }));
-    // Nothing else changes: the look is draw.io's still, and the views draw the same.
+    EXPECT_EQ(check.properties, (Properties { { "owner", "ops" } })); // its own data stays
+    EXPECT_TRUE(dropped.model.elements.find("Start")->properties.empty());
+    EXPECT_TRUE(dropped.model.relationships.begin()->properties.empty());
+    // Nothing else changes: the look is the drawio theme's still, and the views draw the same.
     Model stripped = kept.model;
     drop_drawio_properties(stripped);
     EXPECT_EQ(stripped, dropped.model);
@@ -106,6 +219,25 @@ TEST(Drawio, LeavesOutItsPropertiesButTheIdWhenAsked)
     auto after = host::render_view(back.model, "Main", art);
     ASSERT_TRUE(before && after);
     EXPECT_EQ(before->svg, after->svg);
+    // The kept import's text without its ids draws the same too: no property decides the look.
+    Model unmarked_model = kept.model;
+    for (const Element& e : kept.model.elements) {
+        Element bare = e;
+        bare.properties.erase(std::string(kDrawioIdProperty));
+        unmarked_model.elements.set(e.id, std::move(bare));
+    }
+    for (const Relationship& r : kept.model.relationships) {
+        Relationship bare = r;
+        bare.properties.erase(std::string(kDrawioIdProperty));
+        unmarked_model.relationships.set(r.id, std::move(bare));
+    }
+    const std::string without_ids = dsl::print(unmarked_model);
+    ASSERT_EQ(without_ids.find("drawio.id"), std::string::npos) << without_ids;
+    auto unmarked = dsl::parse(without_ids);
+    EXPECT_TRUE(unmarked.diagnostics.empty()) << without_ids;
+    auto drawn = host::render_view(unmarked.model, "Main", art);
+    ASSERT_TRUE(drawn);
+    EXPECT_EQ(before->svg, drawn->svg);
 }
 
 TEST(Drawio, ImportsWriteTheirStyleBlocksLast)
@@ -119,7 +251,7 @@ TEST(Drawio, ImportsWriteTheirStyleBlocksLast)
     const Model& m = imported.model;
     ASSERT_FALSE(m.styles.empty());
     const std::string last = host::print_imported(m);
-    EXPECT_TRUE(last.starts_with("model {")) << last;
+    EXPECT_TRUE(last.starts_with("theme drawio\n\nmodel {")) << last;
     EXPECT_LT(last.find("view Main"), last.find("style tag")) << last;
     EXPECT_TRUE(last.ends_with("}\n")) << last;
     EXPECT_FALSE(last.ends_with("\n\n")) << last;
@@ -307,6 +439,43 @@ TEST(Drawio, RefusesACompressedSvgOrPngDiagramPastTheLimit)
     EXPECT_EQ(from_fine.inflated, 5u);
 }
 
+// Where std::size_t has 32 bits, some of these lengths take a sum with the position around to where
+// the reader was, or before it: src/wasm/src/index.test.ts imports the same files there.
+TEST(Drawio, APngChunkLongerThanTheFileIsItsLast)
+{
+    const std::string signature("\x89PNG\r\n\x1a\n", 8);
+    auto chunk = [](std::uint32_t length, std::string_view type, std::string_view data) {
+        std::string out;
+        for (int i = 3; i >= 0; --i) {
+            out.push_back(static_cast<char>((length >> (8 * i)) & 0xFF));
+        }
+        return out.append(type).append(data);
+    };
+    const std::string_view text("mxfile\0<mxfile/>", 16);
+    const std::string empty = chunk(0, "IHDR", "CRC!");
+    const std::string diagram = chunk(16, "tEXt", text) + "CRC!";
+    const std::optional<std::string> no_diagram = "PNG has no embedded draw.io diagram";
+    for (std::uint32_t length : { 0xFFFF'FFF4U, 0xFFFF'FFE8U, 0xFFFF'FFFFU, 0x7FFF'FFFFU, 21U }) {
+        const std::string longer = chunk(length, "IDAT", "") + std::string(20, '\0');
+        EXPECT_EQ(read_drawio_file(signature + longer).problem, no_diagram) << length;
+        EXPECT_EQ(read_drawio_file(signature + empty + longer).problem, no_diagram) << length;
+        // A diagram before it is found.
+        EXPECT_EQ(read_drawio_file(signature + diagram + longer).xml,
+            std::optional<std::string>("<mxfile/>"))
+            << length;
+    }
+    // A diagram whose chunk is cut short, or has no checksum, is read as far as it goes.
+    EXPECT_EQ(read_drawio_file(signature + chunk(0xFFFF'FFF4U, "tEXt", text)).xml,
+        std::optional<std::string>("<mxfile/>"));
+    EXPECT_EQ(read_drawio_file(signature + empty + chunk(16, "tEXt", text)).xml,
+        std::optional<std::string>("<mxfile/>"));
+    // Files that end inside the signature or a chunk's head.
+    const std::string whole = signature + diagram;
+    for (std::size_t size = 4; size < 16; ++size) {
+        EXPECT_EQ(read_drawio_file(whole.substr(0, size)).problem, no_diagram) << size;
+    }
+}
+
 TEST(Drawio, CountsWhatTheFileDecompressedAgainstItsPages)
 {
     // An SVG whose content decompresses to 600 KB, holding a page that decompresses to 500 KB: each
@@ -375,9 +544,10 @@ TEST(Drawio, ReadsAMalformedFontStyleAsDrawioDoes)
             + R"(;"><mxGeometry x="0" y="0" width="80" height="40" as="geometry"/></mxCell>
     </root></mxGraphModel></diagram></mxfile>)";
         ImportResult r = import_drawio(xml);
+        const Model drawn = test::as_drawn(r.model);
         const Element* a = r.model.elements.begin() == r.model.elements.end()
             ? nullptr
-            : &*r.model.elements.begin();
+            : &*drawn.elements.begin();
         ASSERT_NE(a, nullptr) << font_style;
         ASSERT_TRUE(a->style && a->style->find("lineFontStyles")) << font_style;
         EXPECT_EQ(*a->style->find("lineFontStyles"), "0,1") << font_style;
@@ -428,8 +598,9 @@ TEST(Drawio, DrawsAGitflowPageAsDrawioDoes)
       <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="90" y="190"/></Array></mxGeometry></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
+    const Model drawn = test::as_drawn(r.model);
     const Element* box = nullptr;
-    for (const auto& e : r.model.elements) {
+    for (const auto& e : drawn.elements) {
         if (e.name == "Feature team 1") {
             box = &e;
         }
@@ -441,7 +612,7 @@ TEST(Drawio, DrawsAGitflowPageAsDrawioDoes)
         shape_for({ "text" }, { { "fillColor", "none" }, { "strokeColor", "none" } }).base, "text");
     EXPECT_EQ(shape_for({ "text" }, { { "strokeColor", "#654E70" } }).base, "rect");
     ASSERT_EQ(r.model.relationships.size(), 1u);
-    const Relationship& line = *r.model.relationships.begin();
+    const Relationship& line = *drawn.relationships.begin();
     ASSERT_TRUE(line.style && line.style->find("rounded"));
     EXPECT_EQ(*line.style->find("rounded"), "1");
 
@@ -452,9 +623,9 @@ TEST(Drawio, DrawsAGitflowPageAsDrawioDoes)
     const EdgeRoute* route = geometry.edges.find(line.id);
     ASSERT_NE(route, nullptr);
     ASSERT_EQ(route->points.size(), 3u);
-    EXPECT_EQ(route->points[0], (Point { 90, 190 }));
-    EXPECT_EQ(route->points[1], (Point { 90, 210 }));
-    EXPECT_EQ(route->points[2], (Point { 120, 210 }));
+    EXPECT_EQ(route->points[0], (Point { 10, 20 }));
+    EXPECT_EQ(route->points[1], (Point { 10, 40 }));
+    EXPECT_EQ(route->points[2], (Point { 40, 40 }));
     const std::string svg = render_svg(view, geometry);
     const std::string node = dd::test::item_svg(svg, "dd-node", box->id);
     EXPECT_NE(node.find("<rect"), std::string::npos) << node;
@@ -556,8 +727,9 @@ TEST(Drawio, ImportsTextStylesWithinALine)
     <mxCell id="t" parent="1" vertex="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="Text &lt;strike&gt;Text&lt;/strike&gt; Text Text &lt;b&gt;Text&lt;/b&gt; Text Text &lt;i&gt;Text&lt;/i&gt; Text Text Text &lt;u&gt;Text&lt;/u&gt; Text&amp;nbsp;"><mxGeometry height="75" width="120" x="140" y="223" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
+    const Model drawn = test::as_drawn(r.model);
     const Element* t = nullptr;
-    for (const auto& e : r.model.elements) {
+    for (const auto& e : drawn.elements) {
         if (e.name.rfind("Text", 0) == 0) {
             t = &e;
         }
@@ -579,7 +751,7 @@ TEST(Drawio, ImportsTextStylesWithinALine)
     EXPECT_NE(node.find("<tspan text-decoration=\"underline\">Text</tspan>"), std::string::npos)
         << node;
     // The blank labels stay blank: no box behind them, no text.
-    for (const auto& e : r.model.elements) {
+    for (const auto& e : drawn.elements) {
         if (&e == t) {
             continue;
         }
@@ -612,11 +784,12 @@ TEST(Drawio, ImportsTextStylesWithinALine)
 
 TEST(Drawio, DrawsFontRunsOnlyWhenTheyFitTheName)
 {
-    auto r = dsl::parse(R"(model {
-  a = process "ab cd\nef" style "fontRuns=1:1,2:0,2:12,1:0,2:2" prop "drawio.id" "d1"
-  b = process "edited" style "fontRuns=1:1,2:0" prop "drawio.id" "d2"
-  c = process "bad" style "fontRuns=x:1,2:0" prop "drawio.id" "d3"
-  d = process "big" style "fontRuns=1e300:1" prop "drawio.id" "d4"
+    auto r = dsl::parse(R"(theme drawio
+model {
+  a = process "ab cd\nef" prop "drawio.id" "d1"
+  b = process "edited" prop "drawio.id" "d2"
+  c = process "bad" prop "drawio.id" "d3"
+  d = process "big" prop "drawio.id" "d4"
 }
 view v {
   include *
@@ -626,8 +799,15 @@ view v {
   pin c at 0, 200 size 200, 60
   pin d at 0, 300 size 200, 60
 }
+style a { fontRuns "1:1,2:0,2:12,1:0,2:2" }
+style b { fontRuns "1:1,2:0" }
+style c { fontRuns "x:1,2:0" }
+style d { fontRuns "1e300:1" }
 )");
-    ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
+    // Runs that are not numbers are reported, and drawn as if they were not there.
+    ASSERT_EQ(r.diagnostics.size(), 2u);
+    EXPECT_TRUE(r.diagnostics[0].message.ends_with("not \"x:1,2:0\"")) << r.diagnostics[0].message;
+    EXPECT_TRUE(r.diagnostics[1].message.ends_with("not \"1e300:1\"")) << r.diagnostics[1].message;
     auto view = dd::test::ok(resolve_view(r.model, "v"));
     auto geometry = dd::test::ok(layout(view, create_measure()));
     const std::string svg = render_svg(view, geometry);
@@ -749,9 +929,11 @@ TEST(Drawio, KeepsAngleBracketsInLabelsThatAreNotHtml)
       <mxGeometry x="0" y="40" width="160" height="20" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
+    // Free text is the view's text.
     std::vector<std::string> names;
-    for (const auto& e : r.model.elements) {
-        names.push_back(e.name);
+    for (const auto& d : r.model.views.begin()->decorations) {
+        EXPECT_EQ(d.kind, DecorationKind::Text);
+        names.push_back(d.text.value_or(""));
     }
     std::sort(names.begin(), names.end());
     EXPECT_EQ(names, (std::vector<std::string> { "+ f: Function<U, T>", "+ pair: Pair<S, T>" }));
@@ -759,14 +941,16 @@ TEST(Drawio, KeepsAngleBracketsInLabelsThatAreNotHtml)
 
 TEST(Drawio, DrawsAStruckThroughLabel)
 {
-    auto r = dsl::parse(R"(model {
-  a = process "gone" style "fontStyle=12" prop "drawio.id" "d1"
+    auto r = dsl::parse(R"(theme drawio
+model {
+  a = process "gone" prop "drawio.id" "d1"
 }
 view v {
   include *
   layout fixed
   pin a at 0, 0 size 120, 60
 }
+style a { fontStyle 12 }
 )");
     ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
     auto view = dd::test::ok(resolve_view(r.model, "v"));
@@ -842,8 +1026,9 @@ TEST(Drawio, KeepsTheHeaderLabelOfTablesAndLifelinesThatHoldOthers)
       <mxGeometry x="20" y="20" width="60" height="40" as="geometry"/></mxCell>
   </root></mxGraphModel></diagram></mxfile>)";
     ImportResult r = import_drawio(xml);
+    const Model drawn = test::as_drawn(r.model);
     auto valign = [&](const std::string& id) {
-        const Element* e = r.model.elements.find(id);
+        const Element* e = drawn.elements.find(id);
         const std::string* v = e && e->style ? e->style->find("verticalAlign") : nullptr;
         return v ? *v : std::string("<none>");
     };
@@ -915,19 +1100,20 @@ TEST(Drawio, ReadsASwimlaneColourAsTheColourOfItsSwimlane)
             "lane")
         + vertex("loose", "x", "fillColor=swimlane;fontColor=swimlane;", 300, 0, 80, 40));
     ImportResult r = import_drawio(xml);
-    const Element* card = cell(r.model, "card");
+    const Model drawn = test::as_drawn(r.model);
+    const Element* card = cell(drawn, "card");
     ASSERT_TRUE(card && card->style);
     EXPECT_EQ(*card->style->find("fill"), "#1BA1E2");
     // The swimlane's own `none` is its stroke.
     EXPECT_EQ(*card->style->find("stroke"), "none");
     // Outside any swimlane: white for a fill, black for a text colour.
-    const Element* loose = cell(r.model, "loose");
+    const Element* loose = cell(drawn, "loose");
     ASSERT_TRUE(loose && loose->style);
     EXPECT_EQ(*loose->style->find("fill"), "#ffffff");
     EXPECT_EQ(*loose->style->find("fontColor"), "#000000");
     // The swimlane fills its header alone, startSize deep, with a bold label (draw.io's
     // stylesheet).
-    const Element* lane = cell(r.model, "lane");
+    const Element* lane = cell(drawn, "lane");
     ASSERT_TRUE(lane && lane->style);
     EXPECT_EQ(*lane->style->find("size"), "1");
     EXPECT_EQ(*lane->style->find("bodyFill"), "none"); // draw.io's unfilled body, said outright
@@ -943,17 +1129,18 @@ TEST(Drawio, KeepsASwimlanesBodyFillAndAFontFamily)
         + vertex("b", "B", "shape=swimlane;swimlaneFillColor=default;", 200, 0, 180, 300)
         + vertex("c", "C", "swimlane;startSize=abc;", 400, 0, 180, 300));
     ImportResult r = import_drawio(xml);
-    const Element* a = cell(r.model, "a");
+    const Model drawn = test::as_drawn(r.model);
+    const Element* a = cell(drawn, "a");
     ASSERT_TRUE(a && a->style);
     EXPECT_EQ(*a->style->find("size"), "23"); // draw.io's stylesheet
     EXPECT_EQ(*a->style->find("bodyFill"), "#eeeeee");
     EXPECT_EQ(*a->style->find("fontStyle"), "2");
     EXPECT_EQ(*a->style->find("fontFamily"), "Permanent Marker");
-    const Element* b = cell(r.model, "b");
+    const Element* b = cell(drawn, "b");
     ASSERT_TRUE(b && b->style);
     EXPECT_EQ(*b->style->find("size"), "40"); // mxGraph's own default, without the named style
     EXPECT_EQ(*b->style->find("bodyFill"), "#ffffff");
-    const Element* c = cell(r.model, "c");
+    const Element* c = cell(drawn, "c");
     ASSERT_TRUE(c && c->style);
     EXPECT_EQ(*c->style->find("size"), "23");
 }
@@ -980,7 +1167,8 @@ TEST(Drawio, LetsInlineCssWinOverTheElementItSitsOn)
         vertex("a", "A&lt;br&gt;&lt;span style=&quot;font-weight: bold&quot;&gt;x&lt;/span&gt;",
             "html=1;", 0, 0, 80, 40));
     ImportResult r = import_drawio(xml);
-    const Element* a = cell(r.model, "a");
+    const Model drawn = test::as_drawn(r.model);
+    const Element* a = cell(drawn, "a");
     ASSERT_TRUE(a && a->style);
     ASSERT_TRUE(a->style->find("lineFontStyles"));
     EXPECT_EQ(*a->style->find("lineFontStyles"), "0,1");
@@ -1003,12 +1191,13 @@ TEST(Drawio, TakesTheNearestSwimlanesColourAndSurvivesACycleOfParents)
           R"(<object label="Q" id="q"><mxCell style="html=1;" vertex="1" parent="p">)"
           R"(<mxGeometry x="0" y="0" width="40" height="20" as="geometry"/></mxCell></object>)");
     ImportResult r = import_drawio(xml);
-    const Element* card = cell(r.model, "card");
+    const Model drawn = test::as_drawn(r.model);
+    const Element* card = cell(drawn, "card");
     ASSERT_TRUE(card && card->style);
     EXPECT_EQ(*card->style->find("fill"), "#006600");
     // The search up the cycle stops where it started: nothing fills %x%.
-    ASSERT_TRUE(cell(r.model, "p"));
-    EXPECT_EQ(cell(r.model, "p")->name, "%x%");
+    ASSERT_TRUE(cell(drawn, "p"));
+    EXPECT_EQ(cell(drawn, "p")->name, "%x%");
 }
 
 TEST(Drawio, ExportsASwimlanesHeaderBodyAndFontFamilyAndReadsThemBack)
@@ -1030,8 +1219,9 @@ style lane { shape swimlane fill "#ff0000" size 50 bodyFill "#00ff00" fontFamily
     EXPECT_NE(drawio.find("fontFamily=Courier New;"), std::string::npos) << drawio;
     EXPECT_EQ(drawio.find(";size=50"), std::string::npos) << drawio;
     ImportResult again = import_drawio(drawio);
+    const Model read = test::as_drawn(again.model);
     const Element* lane = nullptr;
-    for (const auto& e : again.model.elements) {
+    for (const auto& e : read.elements) {
         if (e.name == "Lane") {
             lane = &e;
         }
@@ -1058,9 +1248,9 @@ style ab { fontFamily "Courier New" }
     const std::string out = export_drawio(plain.model, { DrawioPage { "v", g3.nodes, g3.edges } });
     EXPECT_NE(out.find("swimlaneFillColor=#ff0000;"), std::string::npos) << out;
     EXPECT_NE(out.find("edgeStyle"), std::string::npos) << out;
-    ImportResult back = import_drawio(out);
+    const Model back = test::as_drawn(import_drawio(out).model);
     const Relationship* line = nullptr;
-    for (const auto& r : back.model.relationships) {
+    for (const auto& r : back.relationships) {
         line = &r;
     }
     ASSERT_TRUE(line && line->style) << out;

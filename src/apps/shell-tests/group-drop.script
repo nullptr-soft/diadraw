@@ -1,0 +1,3 @@
+# A box dropped on a group's frame, beside what is in the group, lands where it is let go: the
+# frame is no element for it to go into.
+drag loose 340 200

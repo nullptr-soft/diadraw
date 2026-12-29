@@ -4,16 +4,22 @@
 #include "diadraw/editor/editor.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <functional>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "diadraw/base/json.hpp"
+#include "diadraw/base/overloaded.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/model/views.hpp"
 
@@ -74,6 +80,246 @@ Result<Operation> add_view_operation(
     }
     return Operation { op::Batch {
         { op::AddView { make_view(std::string(kDefaultViewId)) }, std::move(add) } } };
+}
+
+Result<Operation> add_decoration_operation(const Model& declared, const ViewId& view,
+    DecorationKind kind, const std::vector<ElementId>& selected, const std::optional<Point>& at)
+{
+    if (!declared.views.contains(view) && !with_default_view(declared).views.contains(view)) {
+        return fail("View \"", view, "\" not found");
+    }
+    if (at && (!std::isfinite(at->x) || !std::isfinite(at->y))) {
+        return fail("A decoration cannot go at a point that is not finite");
+    }
+    std::vector<ElementId> chosen;
+    for (const auto& id : selected) {
+        if (declared.elements.contains(id) && std::ranges::find(chosen, id) == chosen.end()) {
+            chosen.push_back(id);
+        }
+    }
+    // A box with nothing to go around: at the point, in a size that holds a few elements.
+    constexpr double kBoxWidth = 240;
+    constexpr double kBoxHeight = 160;
+    Decoration d { kind };
+    switch (kind) {
+    case DecorationKind::Note:
+        d.text = "Note";
+        if (chosen.size() == 1) {
+            d.reference = chosen.front();
+            d.placement = Placement::RightOf;
+        } else if (at) {
+            d.at = Point { js_round(at->x), js_round(at->y) };
+        }
+        break;
+    case DecorationKind::Text:
+        d.text = "Text";
+        break;
+    case DecorationKind::Box:
+        d.text = "Box";
+        if (!chosen.empty()) {
+            d.around = std::move(chosen);
+        } else {
+            const Point corner = at.value_or(Point { 0, 0 });
+            d.at = Point { js_round(corner.x), js_round(corner.y) };
+            d.width = kBoxWidth;
+            d.height = kBoxHeight;
+        }
+        break;
+    case DecorationKind::Legend:
+        break;
+    case DecorationKind::Arrow:
+        return fail("An arrow joins two ends: draw it from a decoration's handle");
+    }
+    return Operation { op::AddDecoration { view, std::move(d), std::nullopt } };
+}
+
+namespace {
+
+    /// What `view`, one of `model`'s or a changed copy, draws.
+    NameSet drawn_by(const Model& model, const View& view, const KindBaseResolver& library)
+    {
+        return ViewResolver(model, view, library).members().shown;
+    }
+
+    /// Hint `hint` of a view that stops drawing the elements `gone`: as it is, without them (an
+    /// `align` or an `order` with others left to line up), or nothing when it says something about
+    /// them alone.
+    std::optional<LayoutHint> hint_without(
+        const Model& model, const LayoutHint& hint, const NameSet& gone)
+    {
+        auto keep_unless = [&](bool goes) -> std::optional<LayoutHint> {
+            return goes ? std::nullopt : std::optional<LayoutHint>(hint);
+        };
+        auto others = [&](const auto& listed) -> std::optional<LayoutHint> {
+            auto left = listed;
+            if (std::erase_if(left.elements, [&](const ElementId& id) { return gone.contains(id); })
+                == 0) {
+                return hint;
+            }
+            return left.elements.size() < 2 ? std::nullopt
+                                            : std::optional<LayoutHint>(std::move(left));
+        };
+        // How many ends of a line are at an element that goes.
+        auto ends_gone = [&](const RelationshipId& id) {
+            const Relationship* line = model.relationships.find(id);
+            return line ? int { gone.contains(line->source.element) }
+                    + int { gone.contains(line->target.element) }
+                        : 0;
+        };
+        return std::visit(
+            overloaded {
+                [&](const RouteHint& h) { return keep_unless(ends_gone(h.relationship) > 0); },
+                [&](const ConnectorHint& h) { return keep_unless(ends_gone(h.relationship) == 2); },
+                [&](const PinHint& h) {
+                    return keep_unless(gone.contains(h.element) || gone.contains(h.reference));
+                },
+                [&](const AlignHint& h) { return others(h); },
+                [&](const OrderHint& h) { return others(h); },
+                [&](const auto& h) { return keep_unless(gone.contains(h.element)); },
+            },
+            hint);
+    }
+
+} // namespace
+
+std::optional<Operation> show_in_view_operation(const Model& model, std::string_view view_id,
+    const std::vector<ElementId>& elements, const KindBaseResolver& library)
+{
+    const View* view = model.views.find(view_id);
+    if (!view || (view->scenario && view->include.empty())) {
+        return std::nullopt;
+    }
+    const NameSet drawn = drawn_by(model, *view, library);
+    View wider = *view;
+    std::vector<ElementId> missing;
+    NameSet seen;
+    for (const auto& id : elements) {
+        if (model.elements.contains(id) && !drawn.contains(id) && seen.insert(id).second) {
+            missing.push_back(id);
+            wider.include.push_back(id);
+        }
+    }
+    if (missing.empty()) {
+        return std::nullopt;
+    }
+    const NameSet now = drawn_by(model, wider, library);
+    std::erase_if(missing, [&](const ElementId& id) { return !now.contains(id); });
+    if (missing.empty()) {
+        return std::nullopt;
+    }
+    op::SetSelectors op { view->id, view->include, view->exclude };
+    op.include.insert(op.include.end(), missing.begin(), missing.end());
+    return Operation { std::move(op) };
+}
+
+Result<std::optional<Operation>> remove_from_view_operation(const Model& model,
+    std::string_view view_id, const Selection& selection, const KindBaseResolver& library)
+{
+    const View* view = model.views.find(view_id);
+    if (!view) {
+        return fail("View \"", view_id, "\" not found");
+    }
+    const std::vector<ElementId> chosen = detail::selected_elements(model, selection).elements;
+    if (!chosen.empty() && selection.decorations.empty()
+        && std::ranges::none_of(
+            chosen, [&](const ElementId& id) { return model.elements.contains(id); })) {
+        // A notation's box for a line has the line's name after a colon (`:pay`).
+        if (!chosen.front().starts_with(':')) {
+            return fail("Element \"", chosen.front(), "\" not found");
+        }
+        return fail("This box is a line drawn by the view's notation, and a view cannot leave out "
+                    "a line");
+    }
+    // The drawn elements that go: the chosen ones the view draws, and what is in and on them.
+    const NameSet drawn = drawn_by(model, *view, library);
+    NameSet going;
+    NameSet within; // with those inside them that the view does not draw, whose lines end at them
+    for (const auto& id : chosen) {
+        if (!drawn.contains(id) || going.contains(id)) {
+            continue;
+        }
+        for (auto& with : model.removed_with(id)) {
+            if (drawn.contains(with)) {
+                going.insert(with);
+            }
+            within.insert(std::move(with));
+        }
+    }
+    // What the view says about them alone, with the selected decorations.
+    op::Batch batch;
+    batch.operations = detail::remove_decorations(*view,
+        decorations_going(
+            *view,
+            [&](std::size_t i, const Decoration& d) {
+                return std::ranges::find(selection.decorations, i) != selection.decorations.end()
+                    || (d.reference && going.contains(*d.reference))
+                    || (!d.around.empty()
+                        && std::ranges::all_of(
+                            d.around, [&](const ElementId& id) { return going.contains(id); }));
+            },
+            [&](std::string_view id) { return going.contains(id); }));
+    std::vector<Operation> removed_hints; // the last one first, so that each index still names it
+    for (std::size_t i = view->hints.size(); i-- > 0;) {
+        auto rest = hint_without(model, view->hints[i], within);
+        if (!rest) {
+            removed_hints.emplace_back(op::RemoveHint { view->id, i });
+        } else if (*rest != view->hints[i]) {
+            batch.operations.emplace_back(op::ReplaceHint { view->id, i, std::move(*rest) });
+        }
+    }
+    std::ranges::move(removed_hints, std::back_inserter(batch.operations));
+    if (!going.empty()) {
+        View rest = *view;
+        std::erase_if(rest.include, [&](const Selector& s) { return going.contains(s); });
+        const bool nothing_listed = rest.include.empty() && !view->include.empty();
+        if (nothing_listed) {
+            rest.include = view->include;
+        }
+        // What the view would still draw is excluded by name, in the model's order, but for what
+        // goes with the container around it. A container comes before what is inside it, as the
+        // text nests them; in another order a name more is written, which changes nothing.
+        const NameSet left = drawn_by(model, rest, library);
+        const auto alone = ViewResolver(model, rest, library).own_elements();
+        std::vector<ElementId> named;
+        // Views of the model's ids: the names that take what is inside them, and that.
+        std::unordered_set<std::string_view> taking, taken;
+        for (const auto& e : model.elements) {
+            if (e.parent && (taking.contains(*e.parent) || taken.contains(*e.parent))) {
+                taken.insert(e.id);
+                continue;
+            }
+            if (!going.contains(e.id) || !left.contains(e.id)) {
+                continue;
+            }
+            // A port goes with its owner, also with one excluded alone.
+            if (e.parent && going.contains(*e.parent) && left.contains(*e.parent)
+                && is_port_kind(model.kinds, e.kind, library)) {
+                continue;
+            }
+            named.push_back(e.id);
+            if (!alone.contains(e.id)) {
+                taking.insert(e.id);
+            }
+        }
+        if (nothing_listed) {
+            // Its names stay only so that the view does not show everything. Those that go with a
+            // container would be reported as names that do nothing.
+            std::erase_if(rest.include, [&](const Selector& s) { return taken.contains(s); });
+            if (rest.include.empty()) {
+                rest.include.assign(named.begin(), named.end());
+            }
+        }
+        rest.exclude.insert(rest.exclude.end(), named.begin(), named.end());
+        batch.operations.emplace_back(
+            op::SetSelectors { view->id, std::move(rest.include), std::move(rest.exclude) });
+    }
+    if (batch.operations.empty()) {
+        return std::optional<Operation> { };
+    }
+    if (batch.operations.size() == 1) {
+        return std::optional<Operation> { std::move(batch.operations.front()) };
+    }
+    return std::optional<Operation> { std::move(batch) };
 }
 
 namespace {
@@ -205,16 +451,21 @@ Result<std::optional<Operation>> rename_view_operation(
 
 std::set<ElementId, std::less<>> joinable_interfaces(const ViewRender& render)
 {
-    return render.scene.interface_symbols;
+    std::set<ElementId, std::less<>> ids;
+    for (const auto& [id, _] : render.scene.interface_symbols) {
+        ids.emplace_hint(ids.end(), id);
+    }
+    return ids;
 }
 
 ReparentRoles reparent_roles(const ViewRender& render)
 {
     ReparentRoles roles;
+    const NamedLooks looks(render.view.styles);
     for (const auto& e : render.view.elements) {
         // An adornment rides on its parent: it neither leaves it nor makes it a container to drop
         // in.
-        const bool adornment = e.parent && anchor_of(e);
+        const bool adornment = e.parent && anchor_of(e, looks);
         if (e.on || e.on_relationship || adornment) {
             roles.attached.insert(e.id);
         }
@@ -231,6 +482,16 @@ std::vector<DrawnDecoration> drawn_decorations(const ViewRender& render)
     std::vector<DrawnDecoration> out;
     const auto& written = render.view.view.decorations;
     out.reserve(render.geometry.decorations.size());
+    // The written decorations' indices by name, for arrows' ends: the first of a name.
+    std::unordered_map<std::string_view, std::size_t> by_name;
+    if (std::any_of(written.begin(), written.end(),
+            [](const Decoration& d) { return d.kind == DecorationKind::Arrow; })) {
+        for (std::size_t i = 0; i < written.size(); ++i) {
+            if (written[i].name) {
+                by_name.try_emplace(*written[i].name, i);
+            }
+        }
+    }
     for (const auto& g : render.geometry.decorations) {
         if (g.index >= written.size()) {
             continue;
@@ -241,10 +502,27 @@ std::vector<DrawnDecoration> drawn_decorations(const ViewRender& render)
         drawn.kind = d.kind;
         drawn.box = g.box;
         drawn.front = d.kind != DecorationKind::Box;
-        drawn.movable = d.around.empty();
+        // An arrow goes where its ends are: it is not dragged.
+        drawn.movable = d.around.empty() && d.kind != DecorationKind::Arrow;
         drawn.follows = d.around;
         if (d.placement && d.reference && !d.at) {
             drawn.follows.push_back(*d.reference);
+        }
+        if (d.kind == DecorationKind::Arrow) {
+            drawn.points = g.connector;
+            for (const auto* end : { &d.from, &d.to }) {
+                if (!*end) {
+                    continue;
+                }
+                if (!(*end)->decoration) {
+                    drawn.follows.push_back((*end)->id);
+                    drawn.ends.push_back(ArrowTarget { .element = (*end)->id });
+                    continue;
+                }
+                if (auto it = by_name.find((*end)->id); it != by_name.end()) {
+                    drawn.ends.push_back(ArrowTarget { .decoration = it->second });
+                }
+            }
         }
         if (d.text && !d.text->empty() && d.kind != DecorationKind::Legend) {
             drawn.name = *d.text;
@@ -254,6 +532,7 @@ std::vector<DrawnDecoration> drawn_decorations(const ViewRender& render)
             drawn.name = d.kind == DecorationKind::Note ? "Note"
                 : d.kind == DecorationKind::Text        ? "Text"
                 : d.kind == DecorationKind::Box         ? "Box"
+                : d.kind == DecorationKind::Arrow       ? "Arrow"
                                                         : "Legend";
         }
     }
@@ -324,19 +603,25 @@ std::vector<DrawnGroup> drawn_groups(const ViewRender& render)
     return out;
 }
 
-std::vector<ElementId> drop_candidates(
-    const Model& model, const std::vector<ElementId>& visible, const NameSet& ports)
+std::vector<ElementId> drop_candidates(const LayoutGraph& graph,
+    const std::vector<ElementId>& visible, const ElementId& id, const NameSet& ports)
 {
-    std::set<std::string, std::less<>> parents;
-    for (const auto& id : visible) {
-        if (const Element* e = model.elements.find(id); e && e->parent && !ports.contains(id)) {
-            parents.insert(*e->parent);
-        }
+    // Each node's box in the layout graph: its container or group, or none at the top level.
+    std::unordered_map<std::string_view, const std::optional<std::string>*> box_of;
+    box_of.reserve(graph.nodes.size());
+    for (const auto& n : graph.nodes) {
+        box_of.emplace(n.id, &n.parent);
+    }
+    const auto own = box_of.find(id);
+    if (own == box_of.end()) {
+        return { };
     }
     std::vector<ElementId> out;
-    for (const auto& id : visible) {
-        if (!parents.count(id) && !ports.contains(id)) {
-            out.push_back(id);
+    for (const auto& other : visible) {
+        const auto it = box_of.find(other);
+        if (other != id && it != box_of.end() && *it->second == *own->second
+            && !ports.contains(other)) {
+            out.push_back(other);
         }
     }
     return out;

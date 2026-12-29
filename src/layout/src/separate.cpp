@@ -694,11 +694,10 @@ void separate_parallel_lines(Geometry& geometry, const LayoutGraph& graph,
     if (gap <= 0) {
         return;
     }
-    // An end may move along a side of an unturned box whose outline is the box: a round or
-    // turned shape's end lies on its outline, which a sideways move would leave.
-    auto square_box = [&](const std::string& id, Point end) -> const Box* {
+    // The box of `id`, when `end` lies on one of its sides.
+    auto box_at = [&](const std::string& id, Point end) -> const Box* {
         const Box* b = geometry.nodes.find(id);
-        if (!b || outlined.contains(id) || geometry.rotations.contains(id)) {
+        if (!b) {
             return nullptr;
         }
         const bool on_side = std::fabs(end.x - b->x) <= kSameTrack
@@ -706,6 +705,17 @@ void separate_parallel_lines(Geometry& geometry, const LayoutGraph& graph,
             || std::fabs(end.y - b->y) <= kSameTrack
             || std::fabs(end.y - b->y - b->height) <= kSameTrack;
         return on_side ? b : nullptr;
+    };
+    // A round or turned element's lines end on its outline, which a sideways move would leave. A
+    // port's lines end on its box whatever its shape (place_ports), so they move along that.
+    auto end_box = [&](const std::optional<std::string>& port, const std::string& element,
+                       Point end) -> const Box* {
+        if (port) {
+            return box_at(*port, end);
+        }
+        return outlined.contains(element) || geometry.rotations.contains(element)
+            ? nullptr
+            : box_at(element, end);
     };
     std::vector<Point> crossings; // where exclusive arcs cross their lines
     for (const auto& id : geometry.arcs.keys()) {
@@ -732,10 +742,10 @@ void separate_parallel_lines(Geometry& geometry, const LayoutGraph& graph,
         // an end at a box does along the box's. An end at a table's row stays level with the
         // row's middle.
         if (!e.source_row) {
-            line.from = square_box(e.source_port ? *e.source_port : e.source, line.points.front());
+            line.from = end_box(e.source_port, e.source, line.points.front());
         }
         if (!e.target_row) {
-            line.to = square_box(e.target_port ? *e.target_port : e.target, line.points.back());
+            line.to = end_box(e.target_port, e.target, line.points.back());
         }
         for (const Point& p : crossings) {
             for (std::size_t i = 0; i + 1 < line.points.size() && !line.held; ++i) {

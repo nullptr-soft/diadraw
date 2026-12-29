@@ -16,6 +16,7 @@ on:
     paths:
       - 'site/**'
       - 'docs/**'
+      - 'plugins/diadraw/skills/**'
       - 'tools/pages/**'
       - 'src/apps/web/**'
       - 'src/apps/vscode/syntaxes/**'

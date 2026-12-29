@@ -71,8 +71,11 @@ char* dd_parse_json(const char* source)
     if (!source) {
         return nullptr;
     }
-    return guarded<char*>(nullptr, nullptr,
-        [&] { return copy_bytes(dd::dsl::to_json(dd::dsl::parse(source), source).dump()); });
+    return guarded<char*>(nullptr, nullptr, [&] {
+        dd::dsl::ParseOptions options;
+        options.keep_operations = true;
+        return copy_bytes(dd::dsl::to_json(dd::dsl::parse(source, options), source).dump());
+    });
 }
 
 char* dd_check_json(const char* source, const char* file)

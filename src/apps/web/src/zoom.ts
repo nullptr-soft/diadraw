@@ -1,6 +1,6 @@
 /**
- * The canvas's zoom, as the native apps have it (`Canvas::set_zoom` in src/canvas): Zoom In and
- * Zoom Out multiply by 1.25, Ctrl+scroll by 1.1, and the zoom stays between 10% and 800%.
+ * The canvas's zoom: Zoom In and Zoom Out multiply by 1.25, Ctrl+scroll by 1.1, and the zoom
+ * stays between 10% and 800%.
  */
 export const ZOOM_STEP = 1.25;
 export const WHEEL_STEP = 1.1;
@@ -13,8 +13,7 @@ export function clampZoom(zoom: number): number {
 
 /**
  * View › Zoom to Fit: the zoom at which a drawing `drawing` (at 100%) fits in `room`, both in
- * pixels, kept between 10% and 800%; `current` when nothing is drawn or there is no room. As
- * `Canvas::fit_zoom` in the native apps.
+ * pixels, kept between 10% and 800%; `current` when nothing is drawn or there is no room.
  */
 export function fitZoom(
   drawing: { width: number; height: number },

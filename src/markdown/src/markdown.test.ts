@@ -55,6 +55,14 @@ describe('renderBlock', () => {
     expect(result.ok && result.svg).toMatch(/^<svg style="max-width:100%;height:auto"/);
   });
 
+  it('writes no address to fetch into the SVG', () => {
+    const paint = 'url(https://x.test/a.svg#p)';
+    const text = `theme t extends default { background "${paint}" }\ntheme t\n${shop}style shop { fill "${paint}" stroke "light-dark(#fff, ${paint})" }`;
+    const result = renderBlock(dd, text);
+    expect(result.ok && result.svg).toContain('Shop');
+    expect(result.ok && result.svg).not.toContain('x.test');
+  });
+
   it('draws a document without views through its default view', () => {
     const result = renderBlock(dd, 'model {\n  a = person "A"\n}\n');
     expect(result.ok && result.view).toBe('default');

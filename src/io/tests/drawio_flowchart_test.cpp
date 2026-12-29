@@ -21,11 +21,13 @@
 #include "diadraw/model/views.hpp"
 #include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
+#include "import_report_helpers.hpp"
 
 namespace drawio_flowchart_test {
 
 using namespace dd;
 using namespace dd::io;
+using dd::test::import_report::dropped;
 
 namespace {
 
@@ -225,7 +227,8 @@ TEST(DrawioFlowchart, ALibraryKindTakesNoneOfTheShapesKeys)
     ImportResult r = import_drawio(
         page(vertex("m", "Sign", "shape=trapezoid;flipV=1;size=0.2;fillColor=#eeeeee;")
             + vertex("q", "Ok?", "rhombus;") + vertex("d", "In", "shape=parallelogram;")));
-    const Element& e = by_drawio_id(r.model, "m");
+    const Model drawn = test::as_drawn(r.model);
+    const Element& e = by_drawio_id(drawn, "m");
     EXPECT_EQ(e.kind, "fc:manual");
     EXPECT_FALSE(e.shape);
     ASSERT_TRUE(e.style);
@@ -304,7 +307,8 @@ TEST(DrawioFlowchart, TurnsAnAnnotationDrawnToItsCommentEndForEnd)
         page(vertex("b", "Update", s + "process") + vertex("n", "Note", s + "annotation_1")
             + edge("y", "b", "n",
                 "dashed=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;sourcePortConstraint=east;")));
-    const Relationship& line = line_by_drawio_id(r.model, "y");
+    const Model drawn = test::as_drawn(r.model);
+    const Relationship& line = line_by_drawio_id(drawn, "y");
     EXPECT_EQ(line.source.element, by_drawio_id(r.model, "n").id);
     // draw.io's classic head stays at the comment, now the line's start.
     ASSERT_TRUE(line.style);
@@ -332,12 +336,13 @@ TEST(DrawioFlowchart, TurnsAnAnnotationsLabelAndRouteWithIt)
         + vertex("n", "Note", s + "annotation_1;spacingLeft=5;boundedLbl=1") + line
         + vertex("m", "More", s + "annotation_2")
         + edge("z", "n", "m", "dashed=1;endArrow=none;")));
-    const Relationship& turned = line_by_drawio_id(r.model, "y");
+    const Model drawn = test::as_drawn(r.model);
+    const Relationship& turned = line_by_drawio_id(drawn, "y");
     EXPECT_EQ(turned.source.element, by_drawio_id(r.model, "n").id);
     ASSERT_TRUE(turned.style && turned.style->find("labelAt"));
     EXPECT_EQ(*turned.style->find("labelAt"), "0.5,-10"); // along and away, both from the other end
     // Not routed as a message measured on the drawn ends.
-    for (const auto& v : r.model.views) {
+    for (const auto& v : drawn.views) {
         for (const auto& h : v.hints) {
             if (const auto* route = std::get_if<RouteHint>(&h)) {
                 EXPECT_NE(route->relationship, turned.id);
@@ -345,7 +350,7 @@ TEST(DrawioFlowchart, TurnsAnAnnotationsLabelAndRouteWithIt)
         }
     }
     // A comment keeps its label's room, and a line between two comments has no kind.
-    const Element& note = by_drawio_id(r.model, "n");
+    const Element& note = by_drawio_id(drawn, "n");
     ASSERT_TRUE(note.style && note.style->find("spacingLeft"));
     EXPECT_EQ(*note.style->find("spacingLeft"), "5");
     EXPECT_FALSE(note.style->find("boundedLbl")); // only draw.io's own shapes read it
@@ -380,10 +385,11 @@ TEST(DrawioFlowchart, AFlowchartLineHasNoUmlEnds)
     ImportResult r = import_drawio(page(vertex("p", "Step", s + "process")
         + vertex("n", "Why", s + "annotation_1") + vertex("d", "Disk", s + "database") + near_end
         + edge("m", "d", "p", "endArrow=doubleBlock;startArrow=diamond;")));
-    const Relationship& note = line_by_drawio_id(r.model, "l");
+    const Model drawn = test::as_drawn(r.model);
+    const Relationship& note = line_by_drawio_id(drawn, "l");
     EXPECT_EQ(note.kind, std::optional<std::string>("fc:annotates"));
     EXPECT_EQ(note.label, std::optional<std::string>("1"));
-    const Relationship& carry = line_by_drawio_id(r.model, "m");
+    const Relationship& carry = line_by_drawio_id(drawn, "m");
     EXPECT_EQ(carry.kind, std::optional<std::string>("fc:transport"));
     ASSERT_TRUE(carry.style && carry.style->find("startArrow"));
     EXPECT_EQ(*carry.style->find("startArrow"), "diamond");
@@ -413,18 +419,19 @@ TEST(DrawioFlowchart, KeepsDrawiosLookWhereTheKindsDiffers)
         + vertex("n", "Why", s + "annotation_1") + vertex("d", "Disk", s + "database")
         + edge("a", "n", "p", "") + edge("t", "d", "p", "dashed=1;")));
     // A solid comment line drawn with draw.io's classic arrowhead stays so.
-    const Relationship& note = line_by_drawio_id(r.model, "a");
+    const Model drawn = test::as_drawn(r.model);
+    const Relationship& note = line_by_drawio_id(drawn, "a");
     EXPECT_EQ(note.kind, std::optional<std::string>("fc:annotates"));
     ASSERT_TRUE(note.style && note.style->find("dashed") && note.style->find("endArrow"));
     EXPECT_EQ(*note.style->find("dashed"), "0");
     EXPECT_EQ(*note.style->find("endArrow"), "classic");
     // A dashed flow keeps draw.io's dashes, not the deferred kind's dots.
-    const Relationship& later = line_by_drawio_id(r.model, "t");
+    const Relationship& later = line_by_drawio_id(drawn, "t");
     EXPECT_EQ(later.kind, std::optional<std::string>("fc:deferred"));
     ASSERT_TRUE(later.style && later.style->find("dashPattern"));
     EXPECT_EQ(*later.style->find("dashPattern"), "3 3");
     // A comment's label stays where draw.io put it.
-    const Element& why = by_drawio_id(r.model, "n");
+    const Element& why = by_drawio_id(drawn, "n");
     ASSERT_TRUE(why.style && why.style->find("align"));
     EXPECT_EQ(*why.style->find("align"), "center");
 }
@@ -436,12 +443,13 @@ TEST(DrawioFlowchart, KeepsTheCellsOwnLookWhereItSetsTheKey)
         + vertex("n", "Why", s + "annotation_1") + vertex("d", "Disk", s + "database")
         + edge("a", "n", "p", "endArrow=;") + edge("t", "d", "p", "dashed=1;dashPattern=8 8;")));
     // An empty arrowhead is none, as draw.io drew it; a solid line writes no pattern.
-    const Relationship& note = line_by_drawio_id(r.model, "a");
+    const Model drawn = test::as_drawn(r.model);
+    const Relationship& note = line_by_drawio_id(drawn, "a");
     ASSERT_TRUE(note.style && note.style->find("endArrow"));
     EXPECT_EQ(*note.style->find("endArrow"), "none");
     EXPECT_FALSE(note.style->find("dashPattern"));
     // A dashed flow keeps its own pattern.
-    const Relationship& later = line_by_drawio_id(r.model, "t");
+    const Relationship& later = line_by_drawio_id(drawn, "t");
     ASSERT_TRUE(later.style && later.style->find("dashPattern"));
     EXPECT_EQ(*later.style->find("dashPattern"), "8 8");
 }
@@ -495,12 +503,13 @@ TEST(DrawioFlowchart, ReadsAnEmptyValueAsDrawiosDefault)
         + vertex("n", "Why", s + "annotation_1") + vertex("d", "Disk", s + "database")
         + edge("a", "n", "p", "dashed=;") + edge("h", "d", "p", "dashed=1;endArrow=;")));
     // An empty `dashed` is solid, and a solid line writes no pattern.
-    const Relationship& note = line_by_drawio_id(r.model, "a");
+    const Model drawn = test::as_drawn(r.model);
+    const Relationship& note = line_by_drawio_id(drawn, "a");
     ASSERT_TRUE(note.style && note.style->find("dashed"));
     EXPECT_EQ(*note.style->find("dashed"), "0");
     EXPECT_FALSE(note.style->find("dashPattern"));
     // A dashed flow with an empty arrowhead is headless: no deferred flow.
-    EXPECT_FALSE(line_by_drawio_id(r.model, "h").kind);
+    EXPECT_FALSE(line_by_drawio_id(drawn, "h").kind);
 }
 
 TEST(DrawioFlowchart, ALineFromAStepHasNoUmlEnds)
@@ -678,7 +687,7 @@ TEST(DrawioFlowchart, ReadsTheExportsLoopBack)
 {
     // The export draws the loop as a group holding both limits and the body, and the lines into
     // and out of the loop to its limits.
-    const std::string drawio = exported("use \"flowchart@^1\" as fc\n"
+    const std::string drawio = exported("import \"flowchart\" as fc\n"
                                         "model {\n  Start = start\n  Each = fc:loop \"Each line\" "
                                         "{\n    Read = process\n  }\n  End = end\n"
                                         "  Start -> Each\n  Each -> End\n  Each.Read -> End "
@@ -787,12 +796,6 @@ TEST(DrawioFlowchart, ReadsLanesAsGroupsTheirStepsAreIn)
 }
 
 namespace {
-
-    bool dropped(const ImportResult& r, std::string_view words)
-    {
-        return std::ranges::any_of(r.report.dropped,
-            [&](const ImportIssue& i) { return i.message.find(words) != std::string::npos; });
-    }
 
     /// A loop "Each" from (200, 100) to (200, 400), its limits `b` and `e`, and `cells` beside it.
     std::string with_loop(const std::string& cells)
@@ -1146,7 +1149,7 @@ TEST(Cost, LanesCostAPageOfStencilsLittle)
 TEST(DrawioFlowchart, ALaneDrawnByAStyleBlockHoldsItsSteps)
 {
     const std::string drawio
-        = exported("use \"flowchart@^1\" as fc\n"
+        = exported("import \"flowchart\" as fc\n"
                    "model {\n  Orders = system {\n    Customer = group\n    Sales = group\n"
                    "    A = fc:data \"Place order\" in Customer\n    B = decision \"In stock?\" in "
                    "Sales\n  }\n"
@@ -1167,7 +1170,7 @@ TEST(DrawioFlowchart, LanesInLanesAreNotNested)
     for (const char* members : { "    X = group\n    Y = group in X\n    S = fc:data \"S\" in Y\n",
              "    X = group in Y\n    Y = group in X\n    S = fc:data \"S\" in Y\n" }) {
         const std::string drawio = exported(
-            std::string("use \"flowchart@^1\" as fc\nmodel {\n  P = system {\n") + members
+            std::string("import \"flowchart\" as fc\nmodel {\n  P = system {\n") + members
             + "    T = decision \"T\" in X\n  }\n}\nstyle P { shape swimlane }\n"
               "style P.X { shape swimlane }\nstyle P.Y { shape swimlane }\n"
               "view Main { include ** }\n");
@@ -1206,7 +1209,7 @@ TEST(DrawioFlowchart, AnExportedLoopWithALineToItsBodyReadsBack)
     // Each line draws what the loop does: a warning, not an error. The export draws the first
     // from the begin limit and the second to the end limit.
     const std::string drawio
-        = exported_with_warnings("use \"flowchart@^1\" as fc\n"
+        = exported_with_warnings("import \"flowchart\" as fc\n"
                                  "model {\n  Each = fc:loop \"Each line\" {\n    Read = process\n  "
                                  "}\n  Each -> Each.Read \"first\"\n"
                                  "  Each.Read -> Each \"again\"\n}\nview Main { include ** }\n");
@@ -1302,7 +1305,7 @@ TEST(DrawioFlowchart, StepsInATopLevelPartitionStayAtTheTop)
     // Only a swimlane in a swimlane pool is read back as a lane, so the export puts no step in the
     // cell of a partition drawn at the top.
     const std::string drawio
-        = exported("use \"flowchart@^1\" as fc\n"
+        = exported("import \"flowchart\" as fc\n"
                    "model {\n  finance = group\n  bill = fc:data \"Bill\" in finance\n  ok = "
                    "decision \"Ok?\" in finance\n"
                    "  bill -> ok\n}\nstyle finance { shape swimlane }\nview Main { include ** }\n");
@@ -1313,7 +1316,7 @@ TEST(DrawioFlowchart, StepsInATopLevelPartitionStayAtTheTop)
 TEST(DrawioFlowchart, AnEmptyLaneInALaneIsNotNested)
 {
     const std::string drawio = exported(
-        "use \"flowchart@^1\" as fc\nmodel {\n  P = system {\n    X = group\n    Y = group in X\n"
+        "import \"flowchart\" as fc\nmodel {\n  P = system {\n    X = group\n    Y = group in X\n"
         "    T = decision \"T\" in X\n    S = fc:data \"S\" in X\n  }\n}\nstyle P { shape swimlane "
         "}\n"
         "style P.X { shape swimlane }\nstyle P.Y { shape swimlane }\nview Main { include ** }\n");
@@ -1445,7 +1448,7 @@ TEST(DrawioFlowchart, TheExportNestsStepsOnlyWhereTheImportReadsALane)
 {
     // A lane that holds a swimlane is read as a pool: its steps stay the outer pool's children.
     const std::string holds = exported(
-        "use \"flowchart@^1\" as fc\nmodel {\n  P = system {\n    X = group {\n      Z = system\n  "
+        "import \"flowchart\" as fc\nmodel {\n  P = system {\n    X = group {\n      Z = system\n  "
         "  }\n"
         "    T = decision \"T\" in X\n    S = fc:data \"S\" in X\n  }\n}\nstyle P { shape swimlane "
         "}\n"
@@ -1499,7 +1502,7 @@ TEST(DrawioFlowchart, AKindBuiltOnAUmlKindKeepsPartitionsHoldingSteps)
     // The import reads class boxes as UML, whose partitions hold their steps, so the export does
     // not nest a lane's steps on a page with a uml kind, even one a document kind builds on.
     const std::string drawio = exported(
-        "use \"uml@^1\" as uml\nkind entity = uml:class { }\nmodel {\n  Shop = system {\n    Sales "
+        "import \"uml\" as uml\nkind entity = uml:class { }\nmodel {\n  Shop = system {\n    Sales "
         "= group\n"
         "    Order = entity in Sales\n  }\n}\nstyle Shop {\n  shape swimlane\n  horizontal "
         "false\n}\n"

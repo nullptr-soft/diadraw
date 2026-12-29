@@ -26,6 +26,9 @@
 
 namespace dd::editor {
 
+/// Named messages in declaration order, including frames and coregions.
+[[nodiscard]] std::vector<std::string> scenario_message_names(const Scenario& scenario);
+
 /// One row of a scenario's steps panel.
 struct StepRow {
     enum class Kind {

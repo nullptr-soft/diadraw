@@ -31,6 +31,10 @@ The kind in `-[…]->` says what the line means and brings its notation: the uml
 In the model `-->` is an error: write `->>` for an asynchronous flow or `->` for a plain arrow.
 Inside a scenario `-->` is a reply (see [Scenarios](../dsl/views-and-scenarios.md#scenarios)).
 
+In Properties, a selected line's **Arrow** field makes it go **One way** or **Both ways**. It writes
+the arrow in the text, and the rest of the line stays (see
+[Relationship properties](element-properties.md#relationships)).
+
 After the target come an optional label and any of `classifier`, `tag`, `style` and `prop`, as
 on elements. The label and the classifiers are what the diagram shows on the line.
 
@@ -60,7 +64,7 @@ A UML interface goes on an element or a port the same way. Select it and choose 
 Provided Interface** for a ball, or **Edit > Add Required Interface** for a socket (in the web app,
 **Edit ▸ Add provided interface** and **Add required interface**). The new interface is written
 beside the element, or beside a port's owner, with its line (`interface1 = uml:interface "New
-interface"` and `api -[uml:provides]-> interface1`), and the document gets `use "uml@^1"` if it
+interface"` and `api -[uml:provides]-> interface1`), and the document gets `import "uml"` if it
 had no uml library yet. To turn a ball into a socket or back, select its line and choose **Edit >
 Provided ⇄ Required**. A line you draw on the canvas between an interface and a port, or a uml class, component, part,
 node, device, execution environment or artifact, is written as that element providing it; between

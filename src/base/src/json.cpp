@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <unordered_map>
@@ -149,6 +150,28 @@ std::string format_number(double d)
     return js_number_string(d);
 }
 
+std::string plain_number(double d)
+{
+    std::string text = format_number(d);
+    const std::size_t e = text.find('e');
+    if (e == std::string::npos) {
+        return text;
+    }
+    // "-d.ddde±x", with x from 21 up or from -7 down: zeros go after the digits or before them.
+    int exponent = 0;
+    const char* first = text.data() + e + 1;
+    std::from_chars(*first == '+' ? first + 1 : first, text.data() + text.size(), exponent);
+    const std::string sign = d < 0 ? "-" : "";
+    std::string digits = text.substr(sign.size(), e - sign.size());
+    std::erase(digits, '.');
+    if (exponent < 0) {
+        return sign + "0." + std::string(static_cast<std::size_t>(-exponent - 1), '0') + digits;
+    }
+    // A double has 17 digits at most, so there are always zeros to add.
+    digits.append(static_cast<std::size_t>(exponent) + 1 - digits.size(), '0');
+    return sign + digits;
+}
+
 std::string Json::string_at(std::string_view key) const
 {
     const std::string* s = string_of(get(key));
@@ -240,8 +263,14 @@ std::string js_number_string(double d)
     if (d == 0) {
         return "0"; // also -0
     }
-    std::string sign = d < 0 ? "-" : "";
     double a = std::fabs(d);
+    // A whole number a double holds exactly (below 2^53), as most coordinates are, is its digits.
+    if (a < 0x1p53 && a == std::floor(a)) {
+        char whole[24];
+        return std::string(
+            whole, std::to_chars(whole, whole + sizeof whole, static_cast<std::int64_t>(d)).ptr);
+    }
+    std::string sign = d < 0 ? "-" : "";
     // Shortest round-trip digits in scientific form: "d.ddde±x".
     char buf[64];
     auto [end, ec] = std::to_chars(buf, buf + sizeof buf, a, std::chars_format::scientific);

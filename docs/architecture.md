@@ -6,14 +6,14 @@ The picture above is [`architecture.draw`](architecture.draw) rendered by the CL
 (`npm run docs:diagrams`), so DiaDraw documents its own architecture.
 
 DiaDraw is one C++ core (`src/`, `libdiadraw`) built around a single document model, with thin
-hosts around it: native shells call it directly, and JavaScript hosts (the web app, the VS Code
-extension, the Tauri desktop app) load it as one WebAssembly module (`@diadraw/wasm`). The text
+hosts around it: the CLI and the Python and Node bindings call it directly, and JavaScript hosts
+(the web app, the VS Code extension, the Tauri desktop app) load it as one WebAssembly module (`@diadraw/wasm`). The text
 DSL and the canvas editor are two views of that model. Layout and rendering read from the model;
 nothing reads from an editor.
 
 ```
- src/apps/web, src/apps/vscode, src/apps/desktop         src/apps/macos, src/apps/gtk, src/apps/winui, diadraw CLI
-   (JavaScript, @diadraw/wasm)                  (native, C++ / C ABI)
+          src/apps/web, src/apps/vscode, src/apps/desktop
+                   (JavaScript, @diadraw/wasm)
             │                                   │
    ┌────────┴────────┐                 ┌────────┴────────┐
    │   text pane     │                 │   canvas pane   │
@@ -123,7 +123,7 @@ The engine replaced ELK, which the earlier TypeScript implementation used; the c
 `render_svg(view, geometry, options)` produces a standalone SVG string: group and container
 boundaries first, then edges with arrow markers and labels, then nodes (shape picked from `shape`
 or `kind`: person, cylinder, diamond, stadium, note, rounded box). Elements tagged `external` are
-greyed. `create_measure(theme)` sizes nodes and labels to match. Native shells paint the same
+greyed. `create_measure(theme)` sizes nodes and labels to match. The PDF writer reads the same
 scene as a display list (`render/display_list.hpp`); the CLI, the web app and VS Code use the SVG.
 
 ## Editing and round-trip (`dd::editor`)
@@ -148,7 +148,7 @@ tells a listener about every change: the text set by the host, or patched by an 
 gesture. Hosts drive their panes from those events, so the text and the canvas follow each other
 whichever one the person used.
 
-The web canvas (`src/apps/web/src/canvas.ts`, and `dd::canvas::Canvas` in the native apps) draws
+The web canvas (`src/apps/web/src/canvas.ts`) draws
 the rendered scene with an overlay for selection, drag ghosts, alignment guides and the connect
 handle. A dragged box snaps to the other boxes' edges and centres (`dd::canvas::GuideIndex`, which
 the web canvas reaches through the WebAssembly module). Selecting an element moves the text cursor
@@ -181,7 +181,7 @@ built-in libraries and the ones the app loads with `addLibrary`.
   what was not carried over (with line numbers where the source has them); nothing is dropped
   silently. `tools/import-coverage.mjs` summarises those reports over a corpus.
 - **Export** (`src/export/include/diadraw/export`): PNG through lunasvg and a vector PDF writer, from
-  the same SVG, used by the native CLI and apps. The web app exports PNG with a canvas.
+  the same SVG, used by the CLI and the bindings. The web app exports PNG with a canvas.
   `export_drawio` and `export_bpmn` write views as draw.io pages or BPMN diagrams, giving
   imported cells their original styles and data back.
 - **Language server** (`dd::lsp::Server`): diagnostics, outline, go to definition, hover and
@@ -197,7 +197,7 @@ lsp` frames it over stdio, and the VS Code extension runs it inside the WebAssem
   editable canvas: select, drag to place, connect, rename, delete, add, with undo/redo across
   both panes. Also a view picker, the corpus as examples, import, the shape palette, share links
   (the document in the URL hash) and SVG, PNG, draw.io and BPMN export.
-- `src/apps/macos`, `src/apps/gtk`, `src/apps/winui`: native apps on the C++ core (see `src/README.md`).
+- The native macOS, GTK and WinUI apps are retired for the desktop app (see `src/README.md`).
 - Every app's menu commands are described once, in `src/host/data/commands.txt` (label, shortcuts,
   when enabled, which apps have it), and the apps draw their menus from it (see
   [the decision](decisions/menus-and-commands-are-described-once.md)).

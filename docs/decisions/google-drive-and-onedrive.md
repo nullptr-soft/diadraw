@@ -1,5 +1,9 @@
 # Google Drive and OneDrive
 
+(Note, December 2026: the native apps and their C++ cloud client are retired for the desktop app
+([the desktop app decision](the-desktop-app-is-the-web-app-in-tauri.md)), which signs in with the
+web app's code through the system browser.)
+
 - **One dialog for every place a diagram can live.** The web app's browser library and the two
   clouds are tabs of one Storage dialog behind one `StorageLocation` interface; the native apps
   have the same dialog with the cloud tabs (they already keep diagrams in files).

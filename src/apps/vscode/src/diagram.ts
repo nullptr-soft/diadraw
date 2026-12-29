@@ -2,8 +2,12 @@
 import type { DiaDraw, Session } from '@diadraw/wasm';
 import type { PreviewState } from './preview';
 
-/** The views of the session's text, and `view` (or the first one) as SVG or the reason it can't be. */
-export function renderState(session: Session, view: string | undefined): PreviewState {
+/** The views of the session's text, and `view` (or the first one) as canvas geometry or SVG, or the reason it can't be. */
+export function renderState(
+  session: Session,
+  view: string | undefined,
+  canvas = false,
+): PreviewState {
   const state = session.state();
   const views = state.views.map((v) => v.id);
   const chosen = view !== undefined && views.includes(view) ? view : views[0];
@@ -16,6 +20,27 @@ export function renderState(session: Session, view: string | undefined): Preview
     return { views, view: chosen, error: 'No view to show' };
   }
   try {
+    if (canvas) {
+      const drawing = session.render(chosen);
+      const names = Object.fromEntries(
+        Object.keys(drawing.nodes).map((id) => [id, state.model.elements[id]?.name ?? id]),
+      );
+      const labels = Object.fromEntries(
+        Object.keys(drawing.ends).map((id) => [id, state.model.relationships[id]?.label ?? '']),
+      );
+      const id = state.model.views[chosen]?.scenario;
+      return {
+        views,
+        view: chosen,
+        drawing,
+        interfaceLines: Object.keys(drawing.ends).filter(
+          (id) => state.model.relationships[id]?.kind && session.isInterfaceLine(id),
+        ),
+        names,
+        labels,
+        ...(id && { steps: { id, rows: session.scenarioSteps(id).rows } }),
+      };
+    }
     return { views, view: chosen, svg: session.exportSvg(chosen) };
   } catch (e) {
     return { views, view: chosen, error: e instanceof Error ? e.message : String(e) };

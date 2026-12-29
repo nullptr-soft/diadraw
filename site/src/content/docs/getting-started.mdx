@@ -18,9 +18,11 @@ diagrams stay on your computer unless you share them.
 1. Open the app. The text editor is on one side and the canvas on the other, both showing the
    same document.
 
+   ![The app as it first opens: the Welcome document as text on the left and as a diagram on the canvas](../../assets/docs/guide/images/first-open.png)
+
 2. Replace the text with this:
 
-   ```diadraw
+   ```diadraw example
    model {
      customer = person "Customer"
      shop = system "Shop"
@@ -75,7 +77,7 @@ diagrams stay on your computer unless you share them.
 
 The same engine runs everywhere, so a `.draw` file looks the same in each of these:
 
-- **Desktop apps** for macOS, Windows and Linux, with native menus and files.
+- **The desktop app** for macOS, Windows and Linux, with native menus, windows and files.
 - **VS Code**: an extension with highlighting, the engine's language server and a live preview.
 - **Markdown and Confluence**: draw ` ```diadraw ` blocks on documentation sites, and diagrams
   in Confluence pages; see [Diagrams in Markdown](../reference/guide/markdown/).
@@ -83,5 +85,7 @@ The same engine runs everywhere, so a `.draw` file looks the same in each of the
 - **AI agents**: `diadraw mcp` lets Claude Code, Claude Desktop and other agents check and
   render diagrams and look at the result; see [Drawing with AI agents](../reference/guide/agents/).
 
-These are built from source for now; the
-[repository's README](https://github.com/mykulyak/diadraw#readme) explains how.
+The desktop app and the command line tool are on
+[GitHub Releases](https://github.com/nullptr-soft/diadraw/releases). The
+[repository's README](https://github.com/nullptr-soft/diadraw#readme) explains how to build the
+others from source.

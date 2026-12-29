@@ -1,8 +1,7 @@
 // Bumps DiaDraw's version: `npm run version:bump -- patch|minor|major|X.Y.Z`. It writes the new
-// version to VERSION, adds a release for it to the GTK app's AppStream metadata, and then runs
-// check-version.mjs --write to update every other copy (package manifests, lock files, Cargo.toml,
-// tauri.conf.json, the Claude Code plugin, the bug report template). CMake, the site and the apps
-// read VERSION itself, so nothing else needs to change.
+// version to VERSION and then runs check-version.mjs --write to update every other copy (package
+// manifests, lock files, Cargo.toml, tauri.conf.json, the Claude Code plugin, the bug report
+// template). CMake, the site and the apps read VERSION itself, so nothing else needs to change.
 //
 // It then commits exactly the files it changed ("Bump the version to X.Y.Z"), leaving any other
 // change in the working tree or the index out of the commit. It refuses to start when one of those
@@ -52,23 +51,11 @@ export function nextVersion(current, part) {
   return wanted.join('.');
 }
 
-/** Adds `<release version=… date=…/>` as the newest release, unless that version is listed. */
-export function addRelease(metainfo, version, date) {
-  if (metainfo.includes(`<release version="${version}"`)) {
-    return metainfo;
-  }
-  return metainfo.replace(
-    /^( *)<release /m,
-    (line, indent) => `${indent}<release version="${version}" date="${date}"/>\n${line}`,
-  );
-}
-
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const metainfoPath = 'src/apps/gtk/data/com.diadraw.DiaDraw.metainfo.xml';
   const args = process.argv.slice(2);
   const commit = !args.includes('--no-commit');
   const [part, ...extra] = args.filter((arg) => arg !== '--no-commit');
-  const files = [...new Set(['VERSION', metainfoPath, ...versionFiles])];
+  const files = [...new Set(['VERSION', ...versionFiles])];
   try {
     if (extra.length) {
       throw new Error(`unexpected arguments: ${extra.join(' ')}`);
@@ -84,13 +71,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
         );
       }
     }
-    const metainfo = read(metainfoPath);
-    const updated = addRelease(metainfo, next, new Date().toISOString().slice(0, 10));
-    if (updated === metainfo && !metainfo.includes(`<release version="${next}"`)) {
-      throw new Error(`${metainfoPath}: no <release> element to add the new release before`);
-    }
     write('VERSION', `${next}\n`);
-    write(metainfoPath, updated);
     console.log(`VERSION: ${current} → ${next}`);
     execFileSync(
       process.execPath,

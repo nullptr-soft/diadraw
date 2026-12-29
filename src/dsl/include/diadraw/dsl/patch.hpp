@@ -28,7 +28,9 @@ struct SourceUpdate {
     std::vector<TextEdit> edits;
     /// Parse of the new source.
     ParseResult result;
-    /// The model the operation produces; the new source parses to the same thing.
+    /// The model the operation produces; the new source parses to the same thing. After
+    /// op::SetViewOf, its view can have more than the operation gives it: a name in its text that
+    /// found nothing finds an element from there, or its `autonumber` starts to count.
     Model model;
     /// False when the operation could not be patched in place and the file was reprinted.
     bool minimal = true;
@@ -39,14 +41,17 @@ struct SourceUpdate {
     std::vector<op::RenameRelationships::Rename> renamed_lines;
 };
 
+/// `source` with `edits`, which do not overlap, in any order. Of two at one place, the one listed
+/// last is written first.
 std::string apply_edits(std::string_view source, std::vector<TextEdit> edits);
 
 /// One edit covering everything that differs between two texts (never splitting a character).
 std::vector<TextEdit> diff_edit(std::string_view before, std::string_view after);
 
 /// Applies an operation to source text. Fails when the operation is invalid for the source's
-/// model. `parsed` may pass in an existing parse of `source` to save reparsing it; `options` are
-/// what the source is parsed with (and `parsed` was).
+/// model, or when no text says the model it gives: an element can hide a name that is written with
+/// no other spelling. `parsed` may pass in an existing parse of `source` to save reparsing it;
+/// `options` are what the source is parsed with (and `parsed` was).
 Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
     const ParseResult* parsed = nullptr, const ParseOptions& options = { });
 

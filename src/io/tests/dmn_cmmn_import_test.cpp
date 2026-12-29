@@ -454,6 +454,57 @@ TEST(Cmmn, LaysOutEachStageDefinitionOnce)
     expect_clean(r);
 }
 
+namespace {
+
+    /// A plan whose item `p0` uses stage `s0`, which holds an item `p1` of stage `s1`, and so on
+    /// for `count` stages, the last one empty. They all sit side by side in the file. `more` goes
+    /// into the plan after `p0`.
+    std::string chained_stages(int count, const std::string& more = "")
+    {
+        std::string xml = "<definitions><case id=\"c\"><casePlanModel id=\"plan\">"
+                          "<planItem id=\"p0\" definitionRef=\"s0\"/>"
+            + more;
+        for (int i = 0; i < count; ++i) {
+            const std::string next = std::to_string(i + 1);
+            xml += "<stage id=\"s" + std::to_string(i) + "\">";
+            if (i + 1 < count) {
+                xml += "<planItem id=\"p" + next + "\" definitionRef=\"s" + next + "\"/>";
+            }
+            xml += "</stage>";
+        }
+        return xml + "</casePlanModel></case></definitions>";
+    }
+
+} // namespace
+
+TEST(Cmmn, StopsAtStagesChainedTooDeep)
+{
+    const ImportResult fits = import_cmmn(chained_stages(129));
+    EXPECT_TRUE(fits.report.dropped.empty());
+    EXPECT_EQ(fits.model.elements.size(), 130U); // the plan and its stages
+    expect_clean(fits);
+
+    // Long enough to overflow the stack, were each stage laid out in the one before.
+    const ImportResult chain = import_cmmn(chained_stages(3000));
+    EXPECT_EQ(constructs(chain), std::vector<std::string> { "stage nested too deep" });
+    EXPECT_EQ(chain.model.elements.size(), 130U);
+    expect_clean(chain);
+
+    // A stage already laid out is reported as such, however deep it is used again.
+    std::string reused = chained_stages(129);
+    const std::string last = "<stage id=\"s127\">";
+    reused.insert(reused.find(last) + last.size(), "<planItem id=\"again\" definitionRef=\"s5\"/>");
+    EXPECT_EQ(constructs(import_cmmn(reused)),
+        std::vector<std::string> { "plan item definition reused" });
+
+    // What was too deep there is still laid out where a later item uses it higher up.
+    const ImportResult later
+        = import_cmmn(chained_stages(140, "<planItem id=\"late\" definitionRef=\"s130\"/>"));
+    EXPECT_EQ(constructs(later), std::vector<std::string> { "stage nested too deep" });
+    EXPECT_TRUE(later.model.elements.find("plan.late.p131"));
+    EXPECT_EQ(later.model.elements.size(), 140U); // the plan, p0 to p128, late, p131 to p139
+}
+
 TEST(Cmmn, AnOnPartCanListenToAnExitCriterion)
 {
     const ImportResult r

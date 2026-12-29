@@ -28,6 +28,8 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ninja-build
       - run: npm ci
       - run: npm run check
-      - run: npm run typecheck
-      - run: npm test
-      - run: npm run build
+      # Everything except the Node.js addon, which node.yml checks once a week.
+      - run: npm run typecheck -- --filter='!@diadraw/node'
+      - run: npx turbo run test --filter='!@diadraw/node'
+      - run: npx vitest run --dir tools
+      - run: npm run build -- --filter='!@diadraw/node'

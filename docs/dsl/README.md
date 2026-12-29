@@ -30,7 +30,7 @@ model {
 
 view checkout of shop {
   include *
-  layout layered direction right
+  layout direction right
   pin shop.db below shop.web    // written by a canvas drag
 }
 ```
@@ -45,6 +45,9 @@ an error that names `->>` and `->`; inside a scenario, `-->` is a reply (see
 The words this reference uses:
 
 - An **element** is a thing in the model (`web = container …`); the canvas draws it as a **box**.
+- A **container** is any element with elements declared inside it, its **children**; where a
+  view draws them, it draws as a boundary round them. It is not the C4 kind `container`. See
+  Containers and nesting under [Chapters](#chapters).
 - A **relationship** connects two elements (`web -> db`); the canvas draws it as a **line**.
 - An element's **name** is the identifier before `=` (`web`); its **label** is the quoted text
   after the kind (`"Web app"`), which the canvas shows. Without a label, the name is shown, or
@@ -67,7 +70,8 @@ The words this reference uses:
   first, as C4 does: `[Container: React, TypeScript]`, `Shop [Software System: Kubernetes]`, and
   `[Software System]` without a classifier. A library kind can write its label first in the same
   way (`kindLabel`): `gcp:cloudsql "Orders" classifier "PostgreSQL 15"` shows
-  `[Cloud SQL: PostgreSQL 15]`. Every UML kind draws it in angle quotes, after the kind's own
+  `[Cloud SQL: PostgreSQL 15]`. A style block's `kindText false` leaves the kind's text out
+  ([freeform](freeform.md)). Every UML kind draws it in angle quotes, after the kind's own
   keyword when it has one: `uml:device "Phone" classifier "iOS"` shows `«device, iOS»` over its
   name, and `a -[uml:merges]-> b classifier "deep"` is a dashed arrow marked `«merge, deep»`. A
   keyword that UML gives a kind of its own is written as that kind, not as a classifier:
@@ -88,16 +92,21 @@ The words this reference uses:
   scenarios drawn as sequence diagrams.
 - [Notes, decorations and connectors](decorations-and-connectors.md): notes, legends and other
   decorations, and drawing a long line as a pair of connectors.
-- [Lexical rules and grammar](syntax.md): whitespace, comments, identifiers, strings, numbers and
-  keywords, and the informal grammar.
+- [Lines and statements](lines.md): where a statement ends, continuing one over lines, blocks,
+  lists, and the errors when a line is in the wrong place, with examples.
+- [Lexical rules and grammar](syntax.md): lines and statements, whitespace, comments,
+  identifiers, strings, numbers and keywords, and the informal grammar.
 - [Semantics](semantics.md): what each statement means, and what happens when a clause is written
   twice.
+- [Containers and nesting](containers.md): which elements can hold others, how a container is
+  drawn, laid out and shown in a view, what is not one (ports and groups), and nesting on the
+  canvas.
 - [Compartments, ends and `on`](compartments-and-ends.md): compartments, `on`, lines on lines and a
   line's ends.
 - [Ports and groups](ports-and-groups.md): ports, provided and required interfaces, and groups,
   category sets and exclusive arcs.
 - [Properties, library kinds and kind facts](libraries-and-facts.md): the properties DiaDraw reads,
-  kinds from libraries, notations and kind facts.
+  models split over files with `import`, kinds from libraries, notations and kind facts.
 - [References, diagnostics and round trip](references-and-diagnostics.md): how lines are referred
   to, the diagnostics, the round-trip rules, and gotchas for Structurizr users.
 

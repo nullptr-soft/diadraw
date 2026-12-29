@@ -1,5 +1,6 @@
 import type {
   Box,
+  ArrowTarget,
   DrawnDecoration,
   DrawnGroup,
   EdgeRoute,
@@ -12,6 +13,7 @@ import type {
   SequenceSteps,
   StepGesture,
 } from '@diadraw/wasm';
+import { joiningConnects } from '@diadraw/wasm';
 import { clampZoom, fitZoom, keepAnchor, WHEEL_STEP } from './zoom';
 import {
   CONNECT_HANDLE_ID,
@@ -57,10 +59,11 @@ import {
  * ⌘/Ctrl+Enter commits), Delete to remove, ⌘Z / ⇧⌘Z.
  * Drag a selected node's corner to resize it (Shift keeps its proportions; double-click it to fit
  * the node to its content) and the round handle off its top-right corner to turn it (snapping to
- * 15° steps within 5°). Outside `layout fixed` views only leaves resize (layouts size containers),
- * and only leaves turn, never in sequence views. In a fixed view, drag a selected relationship's
+ * 15° steps within 5°). Outside `layout fixed` views a container is never smaller than its
+ * children and the room a resize adds goes to its right and bottom. Only leaves turn, never in
+ * sequence views. In a fixed view, drag a selected relationship's
  * bend point to move it (a segment's middle adds one; dropping one on the straight line between
- * its neighbours removes it). The handles follow the shared C++ canvas (src/canvas).
+ * its neighbours removes it).
  * With a grid shown (`grid`, a step in diagram units), what a gesture writes lines up with it: a
  * plain move drops the box's top-left corner on the nearest grid point, a resize in a fixed view
  * puts the dragged corner on one (elsewhere, and on a turned node, the size becomes whole grid
@@ -81,15 +84,19 @@ import {
  *   dd-move { ids, offset } (several nodes dragged together)
  *   dd-move-decoration { index, at } (a decoration dragged: its index and its top-left corner)
  *   dd-reconnect { id, end, element }
+ *   dd-draw-arrow { from, to } (an arrow drawn from a decoration's handle, or from an element's
+ *   onto a decoration: each an ArrowTarget)
+ *   dd-reconnect-arrow { index, end, onto } (an end of the arrow at `index` dropped on `onto`)
  *   dd-reparent { id, parent, box, freeform } (a node dropped into another container, or out of its own:
- *   `parent` '' is the top level; instead of dd-drop). Not for several nodes dragged together.
+ *   `parent` '' is the top level; instead of dd-drop). Not for several nodes dragged together. The
+ *   layout places it there; only a fixed view uses `box`.
  *   dd-join { dropped, onto } (a ball or a socket dropped on another: join them; instead of dd-drop)
  *   dd-rename { id, name } · dd-relabel { id, label } · dd-delete { selection } · dd-undo · dd-redo ·
  *   dd-rename-element (F2: rename the selected element's id)
  *   dd-resize { id, box } (unturned; fixed views pin it there, others keep the size) · dd-fit { id }
  *   dd-rotate { id, degrees } · dd-reroute { id, points }  (fixed views; `points` are all the bends)
  *
- * In a sequence view the scenario's steps are edited on the diagram, as on the shared C++ canvas:
+ * In a sequence view the scenario's steps are edited on the diagram:
  * a click on a step (a message, a note, a frame's tag, an activation's end, …) selects it as its
  * steps panel row, and Delete removes it; dragging it up or down moves it (a frame with its
  * steps) to the gap the line marks; dragging a frame's bottom edge or a section's separator moves
@@ -140,7 +147,18 @@ type Gesture =
       /** ⌘/Ctrl is held: the drop lines up with neither the guides nor the grid. */
       loose?: boolean;
     }
-  | { kind: 'connect'; from: string; to: Point; target?: string }
+  /**
+   * `from`: the element a line or an arrow starts at, or with `fromDecoration` (and `from` empty)
+   * the decoration an arrow starts at; `target` or `targetDecoration`: what it would go to.
+   */
+  | {
+      kind: 'connect';
+      from: string;
+      to: Point;
+      target?: string;
+      fromDecoration?: number;
+      targetDecoration?: number;
+    }
   /** `handle`: the corner held, clockwise from the top left. */
   | {
       kind: 'resize';
@@ -170,6 +188,10 @@ type Gesture =
       to: Point;
       moved: boolean;
       target?: string;
+      /** An arrow between decorations (its index), in place of the line `id`. */
+      arrow?: number;
+      /** For an arrow: the decoration it would go to, in place of an element in `target`. */
+      targetDecoration?: number;
     }
   /** Sequence views: line `line` dragged up or down; `gap` where it would go. */
   | {
@@ -258,8 +280,8 @@ const STYLE = `
 
 export class DiagramCanvas extends HTMLElement {
   #view: RenderedView | undefined;
-  /** The view's interfaces drawn as a ball or a socket (RenderedView.joinable), as a set. */
-  #joinable: ReadonlySet<string> = new Set();
+  /** A decoration just added, by index, to select once a view draws it (selectWhenDrawn). */
+  #added: number | undefined;
   #selection: Selection = { elements: [], relationships: [] };
   /** Sequence views: the selected step, as its steps panel row. */
   #step: number | undefined;
@@ -301,10 +323,15 @@ export class DiagramCanvas extends HTMLElement {
    */
   guideIndex: (boxes: readonly Box[]) => GuideIndex | undefined = () => undefined;
 
-  constructor() {
+  constructor(styleNonce?: string) {
     super();
     const root = this.attachShadow({ mode: 'open' });
-    root.innerHTML = `<style>${STYLE}</style>`;
+    const style = document.createElement('style');
+    if (styleNonce) {
+      style.nonce = styleNonce;
+    }
+    style.textContent = STYLE;
+    root.append(style);
     this.tabIndex = 0;
     this.setAttribute('aria-label', 'Diagram canvas');
     // Its elements and lines are the tree's items (#describeItems), any number of them selected.
@@ -323,6 +350,10 @@ export class DiagramCanvas extends HTMLElement {
     this.#svg.addEventListener('pointerdown', (e) => this.#onPointerDown(e));
     this.#svg.addEventListener('pointermove', (e) => this.#onPointerMove(e));
     this.#svg.addEventListener('pointerup', (e) => this.#onPointerUp(e));
+    this.#svg.addEventListener('pointercancel', () => {
+      this.#cancelMove();
+      this.#drawOverlay();
+    });
     this.#svg.addEventListener('dblclick', (e) => this.#startEditing(e));
     this.addEventListener('keydown', (e) => this.#onKeyDown(e));
     // Ctrl+scroll (and a trackpad's pinch, which browsers report as one) zooms at the pointer.
@@ -342,6 +373,9 @@ export class DiagramCanvas extends HTMLElement {
   /** Shows a newly rendered view; the selection keeps what still exists. */
   set view(view: RenderedView | undefined) {
     const before = this.#view;
+    if (before !== view) {
+      this.#cancelMove();
+    }
     this.#view = view;
     // A blank drawing still has a minimum SVG page. Leave the workspace visible behind the prompt.
     this.toggleAttribute(
@@ -353,7 +387,6 @@ export class DiagramCanvas extends HTMLElement {
         !Object.keys(view.nodes).length &&
         !Object.keys(view.edges).length,
     );
-    this.#joinable = new Set(view?.joinable ?? []);
     this.#paths = undefined;
     if (!view) {
       this.#scene.innerHTML = '';
@@ -380,7 +413,7 @@ export class DiagramCanvas extends HTMLElement {
     // kind of decoration with the same label there (a drag moves it and keeps it), not once another
     // view is shown or the text puts another decoration at that index.
     const shown = decorationsOf(this.#selection);
-    const decorations =
+    const kept =
       before?.view === view.view
         ? shown.filter((i) => {
             const was = before.decorations.find((d) => d.index === i);
@@ -388,13 +421,23 @@ export class DiagramCanvas extends HTMLElement {
             return !!was && !!now && was.kind === now.kind && was.name === now.name;
           })
         : [];
+    // One just added (selectWhenDrawn) is selected once this view draws it.
+    const added = this.#added;
+    this.#added = undefined;
+    const decorations =
+      added !== undefined && view.decorations.some((d) => d.index === added) ? [added] : kept;
     if (
       elements.length !== this.#selection.elements.length ||
       relationships.length !== this.#selection.relationships.length ||
       groups.length !== chosen.length ||
-      decorations.length !== shown.length
+      decorations.length !== shown.length ||
+      decorations.some((i, n) => shown[n] !== i)
     ) {
-      this.#select({ elements, relationships, groups, decorations });
+      this.#select(
+        added !== undefined && decorations[0] === added
+          ? { elements: [], relationships: [], groups: [], decorations }
+          : { elements, relationships, groups, decorations },
+      );
     } else {
       this.#drawOverlay();
     }
@@ -556,7 +599,7 @@ export class DiagramCanvas extends HTMLElement {
     }
     const [, , width = 0, height = 0] = viewBox.split(' ').map(Number);
     // The whole box less its borders and padding (which does not scale), with any scroll bar shown
-    // now counted in, so fitting twice gives the same zoom; a pixel to spare, as in the native apps.
+    // now counted in, so fitting twice gives the same zoom; a pixel to spare.
     const pad = parseFloat(getComputedStyle(this).paddingLeft) || 0;
     const box = this.getBoundingClientRect();
     const room = {
@@ -761,6 +804,12 @@ export class DiagramCanvas extends HTMLElement {
     if (!view || !d) {
       return undefined;
     }
+    if (d.points.length >= 2) {
+      // An arrow: the middle of its line.
+      const a = d.points[0]!;
+      const z = d.points[d.points.length - 1]!;
+      return { x: (a.x + z.x) / 2, y: (a.y + z.y) / 2 };
+    }
     const b = d.box;
     const inset = Math.min(4, b.width / 4, b.height / 4);
     const points = [
@@ -835,6 +884,23 @@ export class DiagramCanvas extends HTMLElement {
     return end === 'source' ? points[0] : points[points.length - 1];
   }
 
+  /**
+   * Selects the view's decoration at `index` alone once the canvas draws it: one the text has just
+   * gained, which the view shown does not draw yet.
+   */
+  selectWhenDrawn(index: number): void {
+    this.#added = index;
+  }
+
+  /** The middle of what the canvas shows, in diagram units: where Annotate puts a free note. */
+  visibleCentre(): Point {
+    const host = this.getBoundingClientRect();
+    return this.#toSvg({
+      clientX: host.left + host.width / 2,
+      clientY: host.top + host.height / 2,
+    });
+  }
+
   // ── Geometry helpers ──
 
   #toSvg(e: { clientX: number; clientY: number }): Point {
@@ -870,17 +936,25 @@ export class DiagramCanvas extends HTMLElement {
 
   /**
    * The interface drawn as a ball or a socket that `id`, one too, dragged with the pointer at `p`
-   * would join: the smallest under the pointer other than itself (Canvas::joinable_at).
+   * would join: the smallest under the pointer other than itself. One the
+   * join would connect nothing to (joiningConnects: both only provided, or both only required) is
+   * passed over, so the drop moves it instead.
    */
   #joinableAt(id: string, p: Point): string | undefined {
     const view = this.#view;
-    if (!view || !this.#joinable.has(id)) {
+    const dragged = view?.interfaceSides[id];
+    if (!view || !dragged) {
       return undefined;
     }
     let best: { id: string; area: number } | undefined;
-    for (const other of this.#joinable) {
+    for (const [other, sides] of Object.entries(view.interfaceSides)) {
       const b = view.nodes[other];
-      if (other === id || !b || !insideTurned(b, this.#rotation(other), p)) {
+      if (
+        other === id ||
+        !b ||
+        !joiningConnects(dragged, sides) ||
+        !insideTurned(b, this.#rotation(other), p)
+      ) {
         continue;
       }
       const area = b.width * b.height;
@@ -1007,12 +1081,72 @@ export class DiagramCanvas extends HTMLElement {
   /** The smallest decoration drawn at `p` of those in front (`front`) or of the boxes behind. */
   #decorationAt(p: Point, front: boolean): DrawnDecoration | undefined {
     let best: DrawnDecoration | undefined;
-    for (const d of this.#view?.decorations ?? []) {
-      if (d.front === front && inside(d.box, p) && (!best || area(d.box) < area(best.box))) {
+    const decorations = this.#view?.decorations ?? [];
+    for (const d of decorations) {
+      if (
+        d.front === front &&
+        !d.points.length &&
+        inside(d.box, p) &&
+        (!best || area(d.box) < area(best.box))
+      ) {
         best = d;
       }
     }
+    if (best || !front) {
+      return best;
+    }
+    // An arrow is taken near its line, under a note, text or legend it runs into: the nearest
+    // one, where two meet at a note.
+    let nearest = 8 * this.#unitsPerPixel();
+    for (const d of decorations) {
+      for (let i = 1; i < d.points.length; i++) {
+        const at = distanceToSegment(p, d.points[i - 1]!, d.points[i]!);
+        if (at <= nearest) {
+          nearest = at;
+          best = d;
+        }
+      }
+    }
     return best;
+  }
+
+  /** What an arrow dragged to `p` would end at: a note, text, box or legend, else an element. */
+  #arrowTargetAt(p: Point): ArrowTarget | undefined {
+    const front = this.#decorationAt(p, true);
+    if (front && front.kind !== 'arrow') {
+      return { decoration: front.index };
+    }
+    // A box is under what is drawn in it: an element inside it wins.
+    const node = this.#nodeAt(p);
+    if (node !== undefined) {
+      return { element: node };
+    }
+    const box = this.#decorationAt(p, false);
+    return box ? { decoration: box.index } : undefined;
+  }
+
+  /** The selected decoration when it is selected alone: an arrow, or one an arrow starts from. */
+  #soleDecoration(): DrawnDecoration | undefined {
+    const sel = this.#selection;
+    const decorations = decorationsOf(sel);
+    if (
+      this.#sequence() ||
+      decorations.length !== 1 ||
+      sel.elements.length ||
+      sel.relationships.length ||
+      groupsOf(sel).length
+    ) {
+      return undefined;
+    }
+    return this.#decoration(decorations[0]!);
+  }
+
+  /** The box of what an arrow being drawn or reconnected would go to. */
+  #arrowTargetBox(g: { target?: string; targetDecoration?: number }): Box | undefined {
+    if (g.targetDecoration !== undefined) {
+      return this.#decoration(g.targetDecoration)?.box;
+    }
+    return g.target === undefined ? undefined : this.#view?.nodes[g.target];
   }
 
   /** The decoration by its index, when it is drawn. */
@@ -1155,7 +1289,7 @@ export class DiagramCanvas extends HTMLElement {
 
   /**
    * The box a move drags before any snap: the decoration's, the grabbed node's turned box, or the
-   * box around everything a grouped move carries (as Canvas::dragged_bounds).
+   * box around everything a grouped move carries.
    */
   #draggedBounds(g: Extract<Gesture, { kind: 'move' }>): Box | undefined {
     const view = this.#view;
@@ -1189,7 +1323,7 @@ export class DiagramCanvas extends HTMLElement {
   }
 
   /**
-   * What a move's boxes can line up with (as Canvas::guide_index): the other nodes drawn, not
+   * What a move's boxes can line up with: the other nodes drawn, not
    * those it carries or anything inside them, ports, adornments, elements on an edge or a line, or
    * a table's rows; and the other decorations.
    */
@@ -1228,9 +1362,10 @@ export class DiagramCanvas extends HTMLElement {
         out.push(rotatedBounds(b, this.#rotation(id)));
       }
     }
-    // Not the dragged decoration, nor one placed by what moves: it goes with them.
+    // Not the dragged decoration, nor one placed by what moves: it goes with them. Nor an arrow:
+    // its box is not drawn, and it follows what it joins.
     for (const d of view.decorations) {
-      if (d.index !== g.decoration && !d.follows.some(moves)) {
+      if (d.index !== g.decoration && d.kind !== 'arrow' && !d.follows.some(moves)) {
         out.push(d.box);
       }
     }
@@ -1248,7 +1383,7 @@ export class DiagramCanvas extends HTMLElement {
   }
 
   /**
-   * Where the move lines up now, and the guides it shows (as Canvas::drag): on an axis with no
+   * Where the move lines up now, and the guides it shows: on an axis with no
    * guide the drop goes on the grid, which moves the guides of the other axis along with it.
    */
   #align(g: Extract<Gesture, { kind: 'move' }>, index: GuideIndex): GuideSnap | undefined {
@@ -1278,6 +1413,21 @@ export class DiagramCanvas extends HTMLElement {
     return { ...shift, guides: index.guides(landed, vertical, horizontal) };
   }
 
+  /** A host that evaluates hints asynchronously can repaint just the current drag. */
+  refreshDropHint(): void {
+    if (this.#gesture.kind === 'move') {
+      this.#drawOverlay();
+    }
+  }
+
+  // A cancelled drag or replacement drawing invalidates the targets of a move.
+  #cancelMove(): void {
+    if (this.#gesture.kind === 'move' || this.#gesture.kind === 'press') {
+      this.#gesture = { kind: 'idle' };
+      this.#dropGuides();
+    }
+  }
+
   /** Lets go of the move's guide index, if it has one. */
   #dropGuides(): void {
     this.#guideIndex?.dispose();
@@ -1295,7 +1445,7 @@ export class DiagramCanvas extends HTMLElement {
     return a ? 1 / a : 1;
   }
 
-  /** The one selected node, when it can be resized: any in a fixed view, elsewhere leaves only. */
+  /** The one selected node, when it can be resized. */
   #resizable(): string | undefined {
     const view = this.#view;
     const sel = this.#selection;
@@ -1309,11 +1459,8 @@ export class DiagramCanvas extends HTMLElement {
       return undefined;
     }
     const id = sel.elements[0]!;
-    if (!view.nodes[id]) {
-      return undefined;
-    }
-    // A layout sizes containers around their children; only a fixed view takes theirs as written.
-    return view.algorithm === 'fixed' || !view.containers.includes(id) ? id : undefined;
+    // A container's `size` is the least it takes: a layout keeps it round its children.
+    return view.nodes[id] ? id : undefined;
   }
 
   /** The one selected leaf node, when it can be turned (not in sequence views). */
@@ -1456,19 +1603,25 @@ export class DiagramCanvas extends HTMLElement {
       return;
     }
     if (target.classList.contains('dd-handle')) {
-      this.#gesture = { kind: 'connect', from: target.getAttribute('data-for')!, to: p };
+      const decoration = target.getAttribute('data-decoration');
+      this.#gesture =
+        decoration === null
+          ? { kind: 'connect', from: target.getAttribute('data-for')!, to: p }
+          : { kind: 'connect', from: '', to: p, fromDecoration: Number(decoration) };
       this.#svg.setPointerCapture?.(e.pointerId);
       this.#drawOverlay();
       return;
     }
     if (target.classList.contains('dd-end')) {
+      const arrow = target.getAttribute('data-arrow');
       this.#gesture = {
         kind: 'reconnect',
-        id: target.getAttribute('data-for')!,
+        id: target.getAttribute('data-for') ?? '',
         end: target.getAttribute('data-end') as End,
         start: p,
         to: p,
         moved: false,
+        ...(arrow === null ? {} : { arrow: Number(arrow) }),
       };
       this.#svg.setPointerCapture?.(e.pointerId);
       this.#drawOverlay();
@@ -1659,7 +1812,7 @@ export class DiagramCanvas extends HTMLElement {
       // always lands where it is let go: its nodes keep their places relative to each other.
       next.freeform = !e.altKey || this.#grouped(next);
       // A ball or a socket over another one joins it, rather than going into a container. Else
-      // over another container it goes in; off the one it is drawn in, out (see reparentTarget).
+      // over another box that can hold one it goes in; off the one it is drawn in, out (see reparentTarget).
       const view = this.#view;
       const free = view !== undefined && !this.#grouped(next) && g.decoration === undefined;
       const onto = free ? this.#joinableAt(g.id, p) : undefined;
@@ -1679,7 +1832,13 @@ export class DiagramCanvas extends HTMLElement {
       }
       if (e.metaKey || e.ctrlKey) {
         next.loose = true;
-      } else if (this.#guides && onto === undefined && next.freeform && !this.#sequence()) {
+      } else if (
+        this.#guides &&
+        // Into or out of a container the layout places it, except in a fixed view.
+        (target === undefined || (!next.join && view?.algorithm === 'fixed')) &&
+        next.freeform &&
+        !this.#sequence()
+      ) {
         if (this.#guideIndex === undefined) {
           this.#guideIndex = this.guideIndex(this.#guideTargets(next)) ?? null;
         }
@@ -1709,13 +1868,30 @@ export class DiagramCanvas extends HTMLElement {
         g.kind === 'resize' ? { ...g, at: p, moved: true, keep } : { ...g, at: p, moved: true };
       this.#drawOverlay();
     } else if (g.kind === 'connect') {
-      const target = this.#nodeAt(p);
-      this.#gesture = {
-        kind: 'connect',
-        from: g.from,
-        to: p,
-        ...(target !== undefined && target !== g.from ? { target } : {}),
-      };
+      const { target: _target, targetDecoration: _decoration, ...rest } = g;
+      let to: { target?: string; targetDecoration?: number } = {};
+      if (g.fromDecoration !== undefined) {
+        // From a decoration: an arrow to an element or another decoration.
+        const t = this.#arrowTargetAt(p);
+        if (t && 'element' in t) {
+          to = { target: t.element };
+        } else if (t && t.decoration !== g.fromDecoration) {
+          to = { targetDecoration: t.decoration };
+        }
+      } else {
+        // From an element: a relationship to another element, or an arrow to a decoration.
+        const front = this.#decorationAt(p, true);
+        const target = this.#nodeAt(p);
+        const box = target === undefined ? this.#decorationAt(p, false) : undefined;
+        if (front && front.kind !== 'arrow') {
+          to = { targetDecoration: front.index };
+        } else if (target !== undefined && target !== g.from) {
+          to = { target };
+        } else if (box) {
+          to = { targetDecoration: box.index };
+        }
+      }
+      this.#gesture = { ...rest, to: p, ...to };
       this.#drawOverlay();
     } else if (g.kind === 'step-move' || g.kind === 'step-add' || g.kind === 'step-end') {
       if (!g.moved) {
@@ -1745,6 +1921,32 @@ export class DiagramCanvas extends HTMLElement {
     } else if (g.kind === 'reconnect') {
       // As for a bend: a click on an end handle is no drop on what lies under it (a port beside it).
       if (!g.moved && Math.hypot(p.x - g.start.x, p.y - g.start.y) < DRAG_THRESHOLD) {
+        return;
+      }
+      if (g.arrow !== undefined) {
+        const { target: _target, targetDecoration: _decoration, ...rest } = g;
+        // Not onto the other end, nor an element when the other end is one: neither could be
+        // drawn.
+        const ends = this.#view?.decorations.find((d) => d.index === g.arrow)?.ends;
+        const other = ends?.length === 2 ? ends[g.end === 'source' ? 1 : 0] : undefined;
+        const found = this.#arrowTargetAt(p);
+        const t =
+          found === undefined ||
+          other === undefined ||
+          (!sameTarget(found, other) && ('decoration' in found || 'decoration' in other))
+            ? found
+            : undefined;
+        this.#gesture = {
+          ...rest,
+          to: p,
+          moved: true,
+          ...(t === undefined
+            ? {}
+            : 'element' in t
+              ? { target: t.element }
+              : { targetDecoration: t.decoration }),
+        };
+        this.#drawOverlay();
         return;
       }
       // A port near the pointer first; see reconnects for where an end may not go.
@@ -1818,6 +2020,16 @@ export class DiagramCanvas extends HTMLElement {
       );
     } else if (g.kind === 'band' && g.moved) {
       this.#select(this.#banded(g));
+    } else if (
+      g.kind === 'connect' &&
+      (g.fromDecoration !== undefined || g.targetDecoration !== undefined)
+    ) {
+      const to = arrowTargetOf(g);
+      if (to) {
+        const from: ArrowTarget =
+          g.fromDecoration !== undefined ? { decoration: g.fromDecoration } : { element: g.from };
+        this.#emit('dd-draw-arrow', { from, to });
+      }
     } else if (g.kind === 'connect' && g.target !== undefined) {
       this.#emit('dd-connect', { source: g.from, target: g.target });
     } else if (g.kind === 'resize') {
@@ -1845,6 +2057,11 @@ export class DiagramCanvas extends HTMLElement {
       const route = this.#bent(g);
       if (route) {
         this.#emit('dd-reroute', { id: g.id, points: route.slice(1, -1) });
+      }
+    } else if (g.kind === 'reconnect' && g.arrow !== undefined && g.moved) {
+      const onto = arrowTargetOf(g);
+      if (onto) {
+        this.#emit('dd-reconnect-arrow', { index: g.arrow, end: g.end, onto });
       }
     } else if (g.kind === 'reconnect' && g.target !== undefined) {
       this.#emit('dd-reconnect', { id: g.id, end: g.end, element: g.target });
@@ -2199,7 +2416,14 @@ export class DiagramCanvas extends HTMLElement {
         }
       }
       for (const index of decorationsOf(shown)) {
-        const b = this.#decoration(index)?.box;
+        const d = this.#decoration(index);
+        if (d && d.points.length >= 2) {
+          parts.push(
+            `<polyline class="sel-edge" points="${d.points.map((q) => `${q.x},${q.y}`).join(' ')}"/>`,
+          );
+          continue;
+        }
+        const b = d?.box;
         if (b) {
           parts.push(
             `<rect class="sel-node" x="${b.x - 4}" y="${b.y - 4}" width="${b.width + 8}" height="${b.height + 8}" rx="8"/>`,
@@ -2284,6 +2508,17 @@ export class DiagramCanvas extends HTMLElement {
             );
           }
         }
+      } else if (g.kind === 'connect' && g.fromDecoration !== undefined) {
+        const from = this.#decoration(g.fromDecoration)?.box;
+        if (from) {
+          parts.push(
+            `<line class="connect-line" x1="${from.x + from.width}" y1="${from.y + from.height / 2}" x2="${g.to.x}" y2="${g.to.y}"/>`,
+          );
+        }
+        const target = this.#arrowTargetBox(g);
+        if (target) {
+          parts.push(ghost(target, 'connect-target'));
+        }
       } else if (g.kind === 'connect') {
         const from = view.nodes[g.from];
         if (from) {
@@ -2295,10 +2530,22 @@ export class DiagramCanvas extends HTMLElement {
           parts.push(
             `<line class="connect-line" x1="${start.x}" y1="${start.y}" x2="${g.to.x}" y2="${g.to.y}"/>`,
           );
-          const target = g.target === undefined ? undefined : view.nodes[g.target];
+          const target = this.#arrowTargetBox(g);
           if (target) {
             parts.push(ghost(target, 'connect-target'));
           }
+        }
+      } else if (g.kind === 'reconnect' && g.arrow !== undefined) {
+        const points = this.#decoration(g.arrow)?.points;
+        const fixed = points && (g.end === 'source' ? points[points.length - 1] : points[0]);
+        if (fixed) {
+          parts.push(
+            `<line class="connect-line" x1="${fixed.x}" y1="${fixed.y}" x2="${g.to.x}" y2="${g.to.y}"/>`,
+          );
+        }
+        const target = this.#arrowTargetBox(g);
+        if (target) {
+          parts.push(ghost(target, 'connect-target'));
         }
       } else if (g.kind === 'reconnect') {
         // The line as it would be: from the end that stays to the pointer.
@@ -2403,6 +2650,26 @@ export class DiagramCanvas extends HTMLElement {
         parts.push(
           `<circle class="dd-handle" id="${CONNECT_HANDLE_ID}" data-for="${escapeXml(handleFor!)}" cx="${c.x}" cy="${c.y}" r="7"><title>Drag to another element to connect</title></circle>`,
         );
+      }
+      const sole = busy ? undefined : this.#soleDecoration();
+      if (sole && sole.kind !== 'arrow') {
+        const b = sole.box;
+        parts.push(
+          `<circle class="dd-handle" id="${CONNECT_HANDLE_ID}" data-decoration="${sole.index}" cx="${b.x + b.width + 10}" cy="${b.y + b.height / 2}" r="7"><title>Drag to an element or a note to draw an arrow</title></circle>`,
+        );
+      }
+      if (sole && sole.points.length >= 2) {
+        const at: [End, Point][] = [
+          ['source', sole.points[0]!],
+          ['target', sole.points[sole.points.length - 1]!],
+        ];
+        for (const [end, q] of at) {
+          if (!(g.kind === 'reconnect' && g.end === end)) {
+            parts.push(
+              `<circle class="dd-end" id="${end === 'source' ? SOURCE_END_ID : TARGET_END_ID}" data-arrow="${sole.index}" data-end="${end}" cx="${q.x}" cy="${q.y}" r="6"><title>Drag to another element or note to reconnect</title></circle>`,
+            );
+          }
+        }
       }
       const line = busy ? undefined : this.#reconnectable();
       const ends = line === undefined ? undefined : view.edges[line]?.points;
@@ -2582,6 +2849,22 @@ function united(base: Selection, add: Selection): Selection {
 /** The selection's groups (none when it names none). */
 function groupsOf(selection: Selection): readonly string[] {
   return selection.groups ?? [];
+}
+
+/** Whether two arrow ends are the same decoration or the same element. */
+function sameTarget(a: ArrowTarget, b: ArrowTarget): boolean {
+  return 'decoration' in a
+    ? 'decoration' in b && a.decoration === b.decoration
+    : 'element' in b && a.element === b.element;
+}
+
+/** What an arrow being drawn or reconnected would go to. */
+
+function arrowTargetOf(g: { target?: string; targetDecoration?: number }): ArrowTarget | undefined {
+  if (g.targetDecoration !== undefined) {
+    return { decoration: g.targetDecoration };
+  }
+  return g.target === undefined ? undefined : { element: g.target };
 }
 
 /** The selection's decorations, by index (none when it names none). */

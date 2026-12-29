@@ -167,8 +167,10 @@ Napi::Value parse(const Napi::CallbackInfo& info)
 {
     return guarded(info, [&]() -> Napi::Value {
         std::string source = string_arg(info, 0, "source");
+        dd::dsl::ParseOptions options;
+        options.keep_operations = true;
         return Napi::String::New(
-            info.Env(), dd::dsl::to_json(dd::dsl::parse(source), source).dump());
+            info.Env(), dd::dsl::to_json(dd::dsl::parse(source, options), source).dump());
     });
 }
 

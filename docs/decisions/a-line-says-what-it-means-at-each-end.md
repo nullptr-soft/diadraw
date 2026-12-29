@@ -34,12 +34,11 @@ end more: a role, a multiplicity, navigability, aggregation, the ownership dot a
   line with no arrowhead but an open one, as a `uml.associates` with those ends, and its role from
   the other label there. A line with none of them keeps its end labels in its label, as before,
   so a flowchart's "yes", or its numbered steps, stay labels. An association's arrowheads are its
-  ends, so it is never made two-way. The arrowheads its ends read leave the line's own style; one
+  ends, so it is never made two-way. The arrowheads its ends read leave the line's style blocks; one
   no end reads stays there, draw.io's default classic end written out, so it is still drawn. The
   draw.io export writes the arrowheads of a line with a kind or ends from its kind, ends and rules
   over an imported line's draw.io style (principle 4): an end edited after an import draws, and
-  exports, as it reads, and where the line's own style still sets an arrowhead or fill over the
-  end, lowering warns. The PlantUML importer reads `*--`, `o--`, `x--`, and `-->` or `--` between
+  exports, as it reads, and where the line's blocks still set an arrowhead or fill over the end, lowering warns. The PlantUML importer reads `*--`, `o--`, `x--`, and `-->` or `--` between
   class boxes (classes, objects, data types, enumerations, signals and stereotypes), the same way,
   so both write one form.
 - **A line that contradicts its kind's preset** gets a warning when the kind is a built-in

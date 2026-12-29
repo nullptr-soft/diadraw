@@ -319,7 +319,8 @@ public:
     [[nodiscard]] std::optional<std::string> notation_problem(std::string_view ref) const;
     /// The set's manifests by alias, for the fact functions above.
     [[nodiscard]] LibraryLookup lookup() const;
-    /// What each library kind is built on (KindArt::base), for kind_lineage.
+    /// What each library kind is built on (KindArt::base), for kind_lineage, and whether it can
+    /// contain other elements.
     [[nodiscard]] KindBaseResolver kind_bases() const;
     /// Shapes, kinds, themes and relationship kinds together, what sessions and the renderer take.
     [[nodiscard]] LibraryArt renderer() const;
@@ -342,6 +343,8 @@ private:
     /// The kind `alias:kind` is built on, read from its manifest entry alone: what kind_bases()
     /// and the facts' lineage need, without building the kind and its drawing.
     std::optional<std::string> kind_base(std::string_view ref) const;
+    /// What the kind `alias:kind` says of `canContain`, from its manifest entry alone.
+    std::optional<bool> kind_can_contain(std::string_view ref) const;
     /// The manifest entry of the relationship kind `alias:kind`, or null.
     const Json* relationship_entry(std::string_view ref) const;
     /// relationship_entry() with the notation's drawing of it laid over, kept in `drawn`; the
@@ -524,13 +527,12 @@ public:
     /// When the facts of `updated` differ from `existing`'s, marks each of them that names
     /// elements (Element or Elements in its kind's element_fact_specs) and is written as words
     /// that are all elements' ids (picked, or typed) as an element reference, so the text writes
-    /// the shortest name that reaches each. A fact with no value stays as it is. Every app's
-    /// element inspector applies it to its update (Document::update_fields, the web's
-    /// Session.markElementFacts).
+    /// the shortest name that reaches each. A fact with no value stays as it is. The element
+    /// inspector applies it to its update (the WebAssembly Session.markElementFacts).
     void mark_element_facts(const Element& existing, Element& updated) const;
 
     /// Library references in the model that the set cannot resolve. References to libraries the
-    /// set does not have are left out: the `use` is what is reported for those.
+    /// set does not have are left out: the `import` is what is reported for those.
     [[nodiscard]] std::vector<UnknownReference> unknown_references() const;
 
 private:

@@ -3,11 +3,33 @@
 // to build the tree described here: node names match dd::dsl::NodeType, and
 // contextual keywords (kw<…>) and @dynamicPrecedence mirror its choices. Keep the
 // two in step when the syntax changes.
+//
+// Lines. The language is line-oriented (docs/dsl/syntax.md, "Lines and statements"), which this
+// notation cannot say: the rules below read the tokens of one statement at a time, and the parser
+// ends a statement where an external tokenizer in Lezer would insert a statement end:
+//   - before the first token of a line that is not indented deeper than the line the statement
+//     starts on and is not a `{`, which goes on with the statement at any indentation; for a
+//     statement that starts after a `{` on its line, before any next line but such a `{` line;
+//   - before a `}` that closes the block around the statement.
+// A block inside a statement is passed over whole. Every item of ModelBody, ViewBody, SeqBody and
+// the Document is one statement, and so is a ThemeBody's StyleBlock; the key-value entries of
+// StyleBody, KindBody and ThemeBody may share one.
+// Blocks are nested at most 500 deep (kMaxNesting), `model`'s own included: a deeper body is read as
+// one error node, from its `{` to its `}`.
+// The comments below that say "on its line" or "ends with its line" mean the physical line.
 
-@top Document { (UseDecl | ThemeDef | ThemeDecl | KindDef | StyleBlock | ModelBlock | ViewBlock)* }
+@top Document { (UseDecl | ImportDecl | ThemeDef | ThemeDecl | KindDef | StyleBlock | ModelBlock | ViewBlock)* }
 
-// ---------------------------------------------------------------- libraries
+// ---------------------------------------------------------------- imports
 
+// `import "uml"`, `import "flowchart" as fc`: a library, by its name and an optional range
+// (`"team-shapes@^0.1"`), and the alias its kinds and shapes are named by.
+// `import "people.draw"`: another file's model, by its path from this file. A string that ends
+// in `.draw` is a file, any other a library; a file takes no `as`.
+ImportDecl { kw<"import"> String (kw<"as"> Name)? }
+
+// `use "uml" as u`: the old spelling of a library's import, read only to report the line to
+// write instead.
 UseDecl { kw<"use"> String (kw<"as"> Name)? }
 
 // ---------------------------------------------------------------- styles and themes
@@ -39,7 +61,8 @@ StyleSelector { (Wildcard | kw<"relationship"> QualifiedName? | QualifiedName) T
 
 StyleBody { "{" StyleDecl* "}" }
 
-StyleDecl { Name (String | Number | Identifier | QualifiedName) }
+// `labelOffset 0, 10`: numbers joined by commas, for the keys that take several.
+StyleDecl { Name (String | Number ("," Number)* | Identifier | QualifiedName) }
 
 // ---------------------------------------------------------------- model
 
@@ -73,6 +96,8 @@ property { Classifier | Shape | Tag | Description | StyleProp | Prop | Member | 
 
 Classifier [@dynamicPrecedence=1] { kw<"classifier"> String }
 
+// `shape` and `style "…"` on a declaration are read only to report them with the block to write:
+// a look goes in a style block.
 Shape [@dynamicPrecedence=1] { kw<"shape"> QualifiedName }
 
 Tag [@dynamicPrecedence=1] { kw<"tag"> String }
@@ -85,7 +110,7 @@ Prop [@dynamicPrecedence=1] { kw<"prop"> String String }
 
 // A line of a compartment: its word, which the element's kind declares (`attribute`, `method`,
 // `slot`, `literal` …), and its text. Any name but the other clauses' words, an end's facts, the
-// words that start a statement (`group`, `use`, `model`, `view`, `theme`, `kind`), `compartment`
+// words that start a statement (`group`, `use`, `import`, `model`, `view`, `theme`, `kind`), `compartment`
 // and the element style keys.
 Member { Identifier String }
 
@@ -105,10 +130,10 @@ EndFact {
 On [@dynamicPrecedence=1] { kw<"on"> QualifiedName }
 
 // The groups an element or a line belongs to without being drawn inside them: an activity
-// partition, an interruptible region, a generalization set. The names end with the line, or at
-// another clause's word, an end's fact (`in g source "owner"`), or a compartment's line or a
-// text fact. A fact with a word or a name does not end them, so facts go before `in`
-// (`key true in g`); one after it is an error that says so.
+// partition, an interruptible region, or for a line a generalization set. The names end with
+// the line, or at another clause's word, an end's fact (`in g source "owner"`), or a
+// compartment's line or a text fact. A fact with a word or a name does not end them, so facts
+// go before `in` (`key true in g`); one after it is an error that says so.
 In [@dynamicPrecedence=1] { kw<"in"> QualifiedName+ }
 
 // A fact the item's library kind declares (`trigger message`, `alternate "AK1"`): any name that
@@ -119,10 +144,10 @@ In [@dynamicPrecedence=1] { kw<"in"> QualifiedName+ }
 // the kind declares facts (a kind of a library lowering was not given keeps the Member). On a
 // line, which has no compartments, it is the Fact unless the name is a compartment's and no fact
 // of the line.
-// At the start of a line it is read when the line ends after the value or another name follows
-// (a clause), and not when the name is a top-level keyword, `port` or `group`. So `b person "B"`
-// is a declaration missing its `=`, and the check says so of `b person` too. A name that ends its line after
-// the head (`loop`) is a fact cut short, without a value, which lowering reports.
+// On a line that continues a declaration it is always read; `b person` on a line of its own is a
+// statement, a declaration missing its `=`, and the check says so of an indented `b person` too
+// when the kind's facts are known. A name that ends its line after the head (`loop`), or alone on
+// a line that continues it, is a fact cut short, without a value, which lowering reports.
 Fact { Name (String | QualifiedName)? }
 
 Name { Identifier }
@@ -165,10 +190,15 @@ ViewSelector [@dynamicPrecedence=1] { QualifiedName? Tag }
 
 Wildcard { "*" | "**" }  // `**`: with the scope's neighbours, in `include`
 
-// `layout of api direction right`: one container's children. Lowering asks for its direction and
-// reports a `spacing`, which is the view's. After `of`, syntax.cpp reads any word on the line as
-// the Direction, so that lowering can name a wrong one; after an algorithm only the four words.
-LayoutStmt [@dynamicPrecedence=1] { kw<"layout"> (Algorithm | kw<"of"> QualifiedName) layoutOption* }
+// `layout tree`, `layout direction right`: the view's layout. Without an algorithm it is the
+// view's default, `sequence` in a scenario's view and `layered` in the rest; the direction's
+// default is `down`. `layout of api direction right`: one container's children. Lowering asks for
+// its direction and reports a `spacing`, which is the view's. After `of`, or with no algorithm,
+// syntax.cpp reads any word on the line as the Direction, so that lowering can name a wrong one;
+// after an algorithm only the four words.
+LayoutStmt [@dynamicPrecedence=1] {
+  kw<"layout"> (Algorithm layoutOption* | kw<"of"> QualifiedName layoutOption* | layoutOption+)
+}
 
 Algorithm { Identifier }
 
@@ -219,7 +249,7 @@ Order [@dynamicPrecedence=1] { kw<"order"> QualifiedName QualifiedName+ }
 
 // ---------------------------------------------------------------- decorations
 
-decoration { ViewNote | ViewText | ViewBox | ViewLegend }
+decoration { ViewNote | ViewText | ViewBox | ViewLegend | ViewArrow }
 
 // The StyleProp (`style "…"`) is read only to report the StyleBody to write instead.
 ViewNote [@dynamicPrecedence=1] { kw<"note"> Name? Label decorationAnchor? StyleProp? StyleBody? }
@@ -234,6 +264,14 @@ ViewBox [@dynamicPrecedence=1] {
 ViewLegend [@dynamicPrecedence=1] { kw<"legend"> Name? decorationAnchor? StyleProp? StyleBody? }
 
 decorationAnchor { Placement QualifiedName | kw<"at"> Coord Size? }
+
+// A line between two decorations, or a decoration and an element, written as a relationship is:
+// each end a decoration's name or an element. It is read where a statement starts its line (or
+// right after the view's `{`), so the rest of a broken statement's line is not one. Any
+// relationship arrow is read, so that the lowering can say it takes ->.
+ViewArrow [@dynamicPrecedence=1] {
+  (Name "=")? QualifiedName Arrow QualifiedName StyleProp? StyleBody?
+}
 
 Around [@dynamicPrecedence=1] { kw<"around"> QualifiedName+ }
 

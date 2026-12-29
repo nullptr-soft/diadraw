@@ -7,10 +7,13 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "diadraw/dsl/keywords.hpp"
 
 namespace dd::dsl::lowering {
 
@@ -134,6 +137,9 @@ std::string Lowering::habit_hint(const Node& parent, const Lexeme* found)
         return in_style ? "write key value without a colon, as fill \"#ffffff\""
                         : "a label needs no colon: a -> b \"label\"";
     }
+    if (t == "," && in_style) {
+        return "this key takes one value: a list goes in quotes, as dashPattern \"4 2\"";
+    }
     if (t == ".") {
         if (parent.type == NodeType::StyleBlock || parent.type == NodeType::StyleSelector) {
             return "a style block names an element by its whole id, with no . before it";
@@ -195,14 +201,13 @@ std::string Lowering::expected(const Node& parent, std::size_t index, const Lexe
                             : "= and an element kind";
     case NodeType::Relationship:
         if (!parent.child(NodeType::Arrow)) {
-            return "an arrow (->, ->>, <-> or -[kind]->) after \""
-                + std::string(prev ? text(*prev) : "") + "\"";
+            return "->, ->>, <-> or -[kind]-> after \"" + std::string(prev ? text(*prev) : "")
+                + "\"";
         }
-        return "an element after the arrow";
+        return "the element at its other end";
     case NodeType::Message:
-        return parent.child(NodeType::MessageArrow)
-            ? "a participant after the arrow"
-            : "an arrow (->, ->> or -->) after the participant";
+        return parent.child(NodeType::MessageArrow) ? "the participant it goes to"
+                                                    : "->, ->> or --> after the participant";
     case NodeType::QualifiedName:
         return "a name after \".\"";
     case NodeType::Coord:
@@ -224,10 +229,13 @@ std::string Lowering::expected(const Node& parent, std::size_t index, const Lexe
     case NodeType::LayoutStmt:
         return prev_is("of")
             ? "the container whose children it lays out, as `layout of api direction right`"
-            : "a layout: layered, tree, grid, radial, force, fixed or sequence, or `of` and a "
-              "container";
+            : "a layout: layered, tree, grid, radial, force, fixed or sequence, `direction` or "
+              "`spacing`, or `of` and a container";
     case NodeType::UseDecl:
-        return prev_is("as") ? "a name after as" : "a library in quotes, such as \"aws-icons@^1\"";
+        return prev_is("as") ? "a name after as" : "a library in quotes, such as \"aws\"";
+    case NodeType::ImportDecl:
+        return prev_is("as") ? "a name after as"
+                             : "a library or a file in quotes, such as \"aws\" or \"people.draw\"";
     case NodeType::ThemeDecl:
     case NodeType::ThemeBase:
         return "a theme name";
@@ -245,6 +253,13 @@ std::string Lowering::expected(const Node& parent, std::size_t index, const Lexe
     case NodeType::StyleSelector:
         return "what the block styles: *, a kind, relationship or tag \"…\"";
     case NodeType::StyleDecl:
+        if (prev && prev->type == NodeType::Number) {
+            return "\",\" between two numbers, as " + std::string(text(*parent.first_child())) + " "
+                + std::string(text(*prev)) + ", " + std::string(token_text(found));
+        }
+        if (prev_is(",")) {
+            return "a number";
+        }
         return "a value after the key, as fill \"#ffffff\"";
     case NodeType::Classifier:
     case NodeType::Tag:
@@ -312,6 +327,10 @@ std::string Lowering::expected(const Node& parent, std::size_t index, const Lexe
         return "around and the elements, or at x, y size w, h";
     case NodeType::ViewLegend:
         return "an element, as legend below a";
+    case NodeType::ViewArrow:
+        return parent.child(NodeType::Arrow)        ? "the name it points to, as memo -> db"
+            : parent.child(NodeType::QualifiedName) ? "-> and the other end, as memo -> db"
+                                                    : "its two ends, as memo -> db";
     case NodeType::Placement:
         return "of and an element, as left of a";
     case NodeType::Size:
@@ -322,7 +341,8 @@ std::string Lowering::expected(const Node& parent, std::size_t index, const Lexe
 }
 
 std::string Lowering::missing_message(const Node& parent, std::size_t index, const Node* outer,
-    const Node* top, const Lexeme* found, const std::optional<std::string>& look_owner)
+    const Node* top, const Lexeme* found, const std::optional<std::string>& look_owner,
+    const Node* preceding)
 {
     std::string_view word = token_text(found);
     if (is_body(parent.type)) {
@@ -361,6 +381,15 @@ std::string Lowering::missing_message(const Node& parent, std::size_t index, con
                        "\"Shop\" description \"…\"; found "
                     + describe(found);
             }
+            // `model "Shop"` above a `description "…" {` that is not indented: a statement of its
+            // own, which was meant as a clause of the head.
+            if (found && outer && outer->type == NodeType::ModelBlock && word == "description"
+                && line_of(found->from) > line_of(outer->from)
+                && starts_its_line(src_, result_.tree.comments, found->from)) {
+                return "Expected { to open the block, found " + describe(found)
+                    + "; a clause goes on a line indented under its statement"
+                    + tab_note(found->from, outer->from);
+            }
             return "Expected { to open the block, found " + describe(found);
         }
         std::string out = block_name(top) + " is not closed: add } "
@@ -379,6 +408,13 @@ std::string Lowering::missing_message(const Node& parent, std::size_t index, con
         if (is_builtin_kind(w) && found && found->kind == Lexeme::Kind::Identifier) {
             return "A declaration starts with its name: " + std::string(word) + " = " + w
                 + " \"…\"";
+        }
+        // `d person`, `d flowy:task`: a name and a kind, the `=` between them missing.
+        if (first && found && found->kind == Lexeme::Kind::Identifier
+            && line_of(found->from) == line_of(first->from)) {
+            if (auto kind = kind_at(found)) {
+                return "A declaration starts with its name: " + w + " = " + *kind + " \"…\"";
+            }
         }
         // `a = process { fill "#f00" }`, a decoration's block written on an element: a body holds
         // children, and the element's look goes in a style rule (principle 1). Only a key with its
@@ -423,7 +459,39 @@ std::string Lowering::missing_message(const Node& parent, std::size_t index, con
     std::string out = what.empty() ? "Syntax error: incomplete statement"
                                    : "Expected " + what + ", found " + describe(found);
     std::string hint = habit_hint(parent, found);
+    // `source multiplicity "1"` under a line, not indented: a statement of its own, which was
+    // meant as a clause of the statement above.
+    if (hint.empty() && parent.type == NodeType::Relationship && !parent.child(NodeType::Arrow)
+        && preceding && found && found->kind != Lexeme::Kind::Punct
+        && line_of(found->from) == line_of(parent.from)) {
+        hint = starts_its_line(src_, result_.tree.comments, preceding->from)
+            ? "a clause goes on a line indented under its statement"
+                + tab_note(parent.from, preceding->from)
+            : "a statement after a { on its line ends with that line: start it on a line of its "
+              "own to give "
+              "it clauses";
+    }
     return hint.empty() ? out : out + "; " + hint;
+}
+
+std::optional<std::string> Lowering::kind_at(const Lexeme* t)
+{
+    const Lexeme* end = tokens_->data() + tokens_->size();
+    const std::string_view word = token_text(t);
+    if (end - t > 2 && t[1].from == t->to && token_text(t + 1) == ":" && t[2].from == t[1].to
+        && t[2].kind == Lexeme::Kind::Identifier) {
+        const bool alias = result_.model.libraries
+            && std::ranges::any_of(
+                *result_.model.libraries, [&](const LibraryUse& use) { return use.alias == word; });
+        if (alias) {
+            return std::string(word) + ":" + std::string(token_text(t + 2));
+        }
+        return std::nullopt;
+    }
+    if (is_builtin_kind(word) || declared_names().kinds.contains(word)) {
+        return std::string(word);
+    }
+    return std::nullopt;
 }
 
 const Lowering::DeclaredNames& Lowering::declared_names()
@@ -455,7 +523,24 @@ const Lowering::DeclaredNames& Lowering::declared_names()
     return *declared_names_;
 }
 
-std::optional<std::string> Lowering::list_before(const Node& parent, const Lexeme* found)
+const Node* Lowering::stray_statement_in(const Node& list)
+{
+    bool later = false;
+    for (const auto& c : list.children) {
+        if (c.type == NodeType::Keyword) {
+            continue;
+        }
+        if (later && c.type == NodeType::QualifiedName && is_one_of(kViewKeywords, text(c))
+            && !declared_names().elements.contains(text(c))
+            && !declared_names().kinds.contains(text(c)) && !is_builtin_kind(text(c))) {
+            return &c;
+        }
+        later = true;
+    }
+    return nullptr;
+}
+
+std::optional<std::string> Lowering::list_before(const Node* before, const Lexeme* found)
 {
     if (!found) {
         return std::nullopt;
@@ -464,12 +549,6 @@ std::optional<std::string> Lowering::list_before(const Node& parent, const Lexem
     const bool star = word == "*" || word == "**";
     if (found->kind != Lexeme::Kind::Identifier && !star) {
         return std::nullopt;
-    }
-    const Node* before = nullptr;
-    for (const auto& c : parent.children) {
-        if (c.to <= found->from && c.type != NodeType::Error) {
-            before = &c;
-        }
     }
     if (!before || before->children.empty()) {
         return std::nullopt;
@@ -495,27 +574,60 @@ std::optional<std::string> Lowering::list_before(const Node& parent, const Lexem
     return std::string(text(before->children.front()));
 }
 
-std::string Lowering::unexpected_message(const Node& parent, const Lexeme* found)
+std::string Lowering::line_rule_hint(const Node* before, const Lexeme* found) const
+{
+    if (!found || !before) {
+        return "";
+    }
+    const bool starts_line = starts_its_line(src_, result_.tree.comments, found->from);
+    if (!starts_line && line_of(found->from) == line_of(before->to)) {
+        return "a line holds one statement: start the next one on a line of its own";
+    }
+    if (starts_line && line_of(before->to) < line_of(found->from)
+        && continues_statement(src_, result_.tree.comments, before->from, found->from)) {
+        return "a line indented under a statement goes on with it: write this line at the "
+               "statement's indentation "
+               "to start a statement of its own"
+            + tab_note(found->from, before->from);
+    }
+    return "";
+}
+
+std::string Lowering::unexpected_message(
+    const Node& parent, const Lexeme* found, const Node* before)
 {
     std::string out = "Unexpected " + describe(found);
     std::string_view word = token_text(found);
     std::string hint = habit_hint(parent, found);
+    std::string rule;
+    // `.db -> a` that starts a statement where the line rules say none goes (indented under one,
+    // or second on a line): the rule it breaks, as for a statement that starts with a name. A
+    // name split by a space (`g .db`) keeps its own hint.
+    const bool statements = parent.type == NodeType::ModelBody || parent.type == NodeType::SeqBody
+        || parent.type == NodeType::ViewBody || parent.type == NodeType::Document;
+    if (word == "." && statements && split_name_hint(found->from).empty()) {
+        if (std::string broken = line_rule_hint(before, found); !broken.empty()) {
+            hint = std::move(broken);
+        }
+    }
     if (hint.empty()) {
         switch (parent.type) {
         case NodeType::Document:
+            rule = line_rule_hint(before, found);
             hint = word == "notation" ? "notation goes in a view: view … { notation alias:name }"
+                : !rule.empty()       ? rule
                 : found && found->kind == Lexeme::Kind::Identifier
                 ? "elements and relationships go inside model { … }"
-                : "expected use, theme, kind, style, model or view";
+                : "expected import, theme, kind, style, model or view";
             break;
         case NodeType::ModelBody:
             if (word == "->" || word == "-->" || word == "->>" || word == "<->" || word == "-["
                 || word == "<-[") {
-                hint = "one relationship per statement: write each arrow on its own line";
+                hint = "one relationship per statement: write each -> on its own line";
             } else if (found && found->kind == Lexeme::Kind::String) {
                 hint = "an element has one label; add more text with description \"…\" or "
                        "classifier \"…\"";
-            } else {
+            } else if (hint = line_rule_hint(before, found); hint.empty()) {
                 hint = "expected an element (name = kind \"Label\") or a relationship (a -> b)";
             }
             break;
@@ -526,26 +638,58 @@ std::string Lowering::unexpected_message(const Node& parent, const Lexeme* found
                 hint = "steps live in a scenario in the model (name = scenario { … }), drawn by "
                        "view … of name";
             } else if (direction_named(word)) {
-                hint = "a direction follows the word direction: layout layered direction "
+                // The `layout` just before keeps what it says: its container or algorithm and
+                // its spacing.
+                std::string layout = "layout";
+                if (before && before->type == NodeType::LayoutStmt) {
+                    if (const Node* of = before->child(NodeType::QualifiedName)) {
+                        layout += " of " + std::string(text(*of));
+                    } else if (const Node* a = before->child(NodeType::Algorithm)) {
+                        // A sequence has no direction: the boxes are the layout that takes one.
+                        // `direction` or `spacing` cut short is no algorithm (lower_views.cpp).
+                        const std::string_view name = text(*a);
+                        if (name == "sequence") {
+                            layout += " layered";
+                        } else if (name != "direction" && name != "spacing") {
+                            layout += " " + std::string(name);
+                        }
+                    }
+                    const Node* s = before->child(NodeType::SpacingOption);
+                    if (s && !before->child(NodeType::QualifiedName)) {
+                        if (const Node* n = s->child(NodeType::Number)) {
+                            layout += " spacing " + std::string(text(*n));
+                        }
+                    }
+                }
+                hint = "a direction follows the word direction: " + layout + " direction "
                     + std::string(word);
-            } else if (auto list = list_before(parent, found)) {
+            } else if (auto list = list_before(before, found)) {
                 hint = "a list of names ends with its line: write them on the line of " + *list;
-            } else {
+            } else if (hint = line_rule_hint(before, found); hint.empty()) {
                 hint = "expected a view statement, such as include, layout, pin or route";
             }
             break;
         case NodeType::SeqBody:
             hint = word == "end" || word == "else"
                 ? "frames use braces: alt \"ok\" { … } else \"failed\" { … }"
-                : word == "autonumber"
-                ? "autonumber goes in the scenario's view"
-                : "expected a message (a -> b \"label\") or a step such as note, activate or alt";
+                : word == "autonumber" ? "autonumber goes in the scenario's view"
+                                       : line_rule_hint(before, found);
+            if (hint.empty()) {
+                hint = "expected a message (a -> b \"label\") or a step such as note, activate or "
+                       "alt";
+            }
             break;
         case NodeType::StyleBody:
             hint = "expected key value, such as fill \"#ffffff\"";
             break;
         case NodeType::ThemeBody:
-            hint = "expected key value, or a style rule such as style * { fill \"#ffffff\" }";
+            // Entries share a line; a style rule is a statement, which a line holds alone.
+            if (word == "style" && before
+                && !starts_its_line(src_, result_.tree.comments, found->from)) {
+                hint = "a style rule goes on a line of its own";
+            } else if (hint = line_rule_hint(before, found); hint.empty()) {
+                hint = "expected key value, or a style rule such as style * { fill \"#ffffff\" }";
+            }
             break;
         case NodeType::KindBody:
             hint = "expected shape and a shape name, or key value";
@@ -570,12 +714,77 @@ void Lowering::syntax_errors()
     // adds no level), and what owns each block around it: an element, a group or a scenario.
     std::vector<std::string> scope;
     std::vector<NodeType> owners;
-    auto visit
-        = [&](const auto& self, const Node& parent, const Node* outer, const Node* top) -> void {
+    // Reports the error node at child `i` of `parent`. `before` is the statement before it, and
+    // `preceding` the one before `parent` in its block, for the line rules' hints. A function of
+    // its own, called through a pointer: `visit` calls itself once per nested block, so it keeps
+    // only what it needs across that call.
+    const std::function<void(
+        const Node&, std::size_t, const Node*, const Node*, const Node*, const Node*)>
+        error = [&](const Node& parent, std::size_t i, const Node* outer, const Node* top,
+                    const Node* before, const Node* preceding) {
+            const Node& node = parent.children[i];
+            std::string_view t = trim(text(node));
+            std::uint32_t to = node.to > node.from
+                ? node.to
+                : std::min<std::uint32_t>(node.from + 1, static_cast<std::uint32_t>(src_.size()));
+            // An error that runs into the unclosed string stops where it opens; the string has its
+            // own. The rest of a statement's line that runs into it (a clause whose text it is)
+            // needs none.
+            if (open && node.from < *open && to > *open) {
+                if (!t.empty() && line_of(node.from) == line_of(*open)) {
+                    return;
+                }
+                to = *open;
+            }
+            // The error nodes at its opening (the value missing just before it, and the string
+            // itself) need no error of their own.
+            auto first = static_cast<std::uint32_t>(t.empty() ? node.from : t.data() - src_.data());
+            // Nor does what lies after it: the string runs to the end, so a `}` missing there is in
+            // it.
+            if (open && first >= *open) {
+                return;
+            }
+            const Lexeme* found = token_at(first);
+            if (open && found && found->from == *open) {
+                return;
+            }
+            // The rest of a list's line that holds a second statement: the list's error says so.
+            if (!t.empty() && before
+                && (before->type == NodeType::Include || before->type == NodeType::Exclude)
+                && line_of(before->to) == line_of(first) && stray_statement_in(*before)) {
+                return;
+            }
+            // One message for each mistake: the rest of its line follows from it.
+            std::size_t line = line_of(first);
+            if (last_line && *last_line == line) {
+                return;
+            }
+            last_line = line;
+            // The parser reads any other body's `{`, so an error in its place is a block nested too
+            // deep (kMaxNesting).
+            if (i == 0 && is_body(parent.type) && t.starts_with('{')) {
+                report(Severity::Error, { first, first + 1 },
+                    "Blocks can be nested at most " + std::to_string(kMaxNesting)
+                        + " levels deep; what is in these braces is left out: write it in a "
+                          "block nested less deeply");
+                return;
+            }
+            report(Severity::Error, { node.from, to },
+                t.empty() ? missing_message(parent, i, outer, top, found,
+                                look_owner(scope, owners, parent, outer), preceding)
+                          : unexpected_message(parent, found, before));
+        };
+    auto visit = [&](const auto& self, const Node& parent, const Node* outer, const Node* top,
+                     const Node* preceding) -> void {
+        const Node* before = nullptr; // the statement before, for the line rules' hints
         for (std::size_t i = 0; i < parent.children.size(); ++i) {
             const Node& node = parent.children[i];
             const Node* top_here = parent.type == NodeType::Document ? &node : top;
             if (node.type != NodeType::Error) {
+                const Node* preceding_node = before;
+                if (node.type != NodeType::Punct) {
+                    before = &node;
+                }
                 const Node* name
                     = node.type == NodeType::ElementDecl ? node.child(NodeType::Name) : nullptr;
                 const bool other = node.type == NodeType::Group || node.type == NodeType::Scenario;
@@ -585,7 +794,7 @@ void Lowering::syntax_errors()
                 if (name || other) {
                     owners.push_back(node.type);
                 }
-                self(self, node, &parent, top_here);
+                self(self, node, &parent, top_here, preceding_node);
                 if (name || other) {
                     owners.pop_back();
                 }
@@ -594,40 +803,10 @@ void Lowering::syntax_errors()
                 }
                 continue;
             }
-            std::string_view t = trim(text(node));
-            std::uint32_t to = node.to > node.from
-                ? node.to
-                : std::min<std::uint32_t>(node.from + 1, static_cast<std::uint32_t>(src_.size()));
-            // An error that runs into the unclosed string stops where it opens; the string has its
-            // own.
-            if (open && node.from < *open && to > *open) {
-                to = *open;
-            }
-            // The error nodes at its opening (the value missing just before it, and the string
-            // itself) need no error of their own.
-            auto first = static_cast<std::uint32_t>(t.empty() ? node.from : t.data() - src_.data());
-            // Nor does what lies after it: the string runs to the end, so a `}` missing there is in
-            // it.
-            if (open && first >= *open) {
-                continue;
-            }
-            const Lexeme* found = token_at(first);
-            if (open && found && found->from == *open) {
-                continue;
-            }
-            // One message for each mistake: the rest of its line follows from it.
-            std::size_t line = line_of(first);
-            if (last_line && *last_line == line) {
-                continue;
-            }
-            last_line = line;
-            report(Severity::Error, { node.from, to },
-                t.empty() ? missing_message(parent, i, outer, top, found,
-                                look_owner(scope, owners, parent, outer))
-                          : unexpected_message(parent, found));
+            error(parent, i, outer, top, before, preceding);
         }
     };
-    visit(visit, result_.tree.root, nullptr, nullptr);
+    visit(visit, result_.tree.root, nullptr, nullptr, nullptr);
 }
 
 } // namespace dd::dsl::lowering

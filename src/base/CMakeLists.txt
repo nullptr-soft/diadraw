@@ -1,4 +1,5 @@
 target_sources(diadraw PRIVATE
+  src/color.cpp
   src/geometry.cpp
   src/json.cpp
   src/text.cpp

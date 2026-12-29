@@ -1,8 +1,7 @@
 import text from '../../../host/data/color-swatches.txt?raw';
 import { normalizedColor } from './field-editors';
 
-// The preset colours every colour picker offers. The file is the one the native apps compile in
-// (host/swatches.hpp), read by the same rules.
+// The preset colours every colour picker offers (src/host/data/color-swatches.txt).
 
 /** One preset colour. */
 export interface Swatch {

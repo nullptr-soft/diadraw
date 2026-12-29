@@ -26,8 +26,8 @@ describe('share links', () => {
     await expect(shareUrl(source + 'x', 'tauri://localhost/', true)).rejects.toThrow('8 MiB');
   });
 
-  it('opens native Share Link snapshots, including an empty editor', async () => {
-    // Produced by host::share_link with the inputs from src/host/tests/share_test.cpp.
+  it('opens older Share Link snapshots, including an empty editor', async () => {
+    // Written by the retired native apps' Share Link, which links still in use carry.
     const draft = 'v1:ASsA1P8vLyBEcmFmdCDinJMKbW9kZWwgewogIGEgPSBwcm9jZXNzICJDYWbDqSIK';
     expect(await decodeSource(draft)).toBe('// Draft ✓\nmodel {\n  a = process "Café"\n');
     expect(await decodeSource('v1:AwA')).toBe('');

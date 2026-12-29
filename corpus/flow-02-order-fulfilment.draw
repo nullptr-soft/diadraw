@@ -24,6 +24,6 @@ model {
 
 view fulfilment {
   include *
-  layout layered direction right spacing 40
+  layout direction right spacing 40
   align pick invoice vertically
 }

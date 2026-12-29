@@ -1,7 +1,7 @@
 import text from '../../../host/data/canvas-help.txt?raw';
 
-// The Help dialog's list (help.ts): what the canvas does with the mouse and the keyboard. The file
-// is the one the native apps compile in (host/canvas_help.hpp), read by the same rules.
+// The Help dialog's list (help.ts): what the canvas does with the mouse and the keyboard
+// (src/host/data/canvas-help.txt).
 
 /** Whose keys the list names: the file has one key column for each. */
 export type HelpKeys = 'mac' | 'pc' | 'windows';
@@ -22,7 +22,7 @@ export interface HelpSection {
 
 const COLUMNS: readonly HelpKeys[] = ['mac', 'pc', 'windows'];
 
-/** `s` without ASCII blanks at either end, as the C++ reader trims. */
+/** `s` without ASCII blanks at either end. */
 const trimAscii = (s: string): string => s.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
 
 /**

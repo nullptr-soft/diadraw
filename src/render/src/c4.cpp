@@ -78,15 +78,14 @@ std::optional<std::string> c4_type(std::string_view kind, const KindArt* art)
 void add_c4_type(Element& element, const KindArt* kind)
 {
     std::optional<std::string> type = c4_type(element.kind, kind);
-    // An imported item is drawn as it was drawn where it came from, unless the draw.io import read
-    // it from the C4 palette into a clean name and classifiers: then its type is drawn as for any
-    // C4 item. A cell read from C4 data without the palette's style is a built-in kind drawn as it
-    // was, so the type its template showed is not drawn for it.
+    // An item with a look of its own (a draw.io import's) is drawn as draw.io drew it, unless the
+    // import read it from the C4 palette into a clean name and classifiers: then its type is drawn
+    // as for any C4 item. A cell read from C4 data without the palette's style is a built-in kind
+    // drawn as it was, so the type its template showed is not drawn for it.
     if (!type) {
         return;
     }
-    if (keeps_inline_look(element.properties)
-        && !io::from_c4_palette(element.properties, is_c4_library(kind))) {
+    if (element.style && !io::from_c4_palette(element.properties, is_c4_library(kind))) {
         return;
     }
     if (!element.classifiers.empty()) {

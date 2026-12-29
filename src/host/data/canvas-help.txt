@@ -1,6 +1,5 @@
-// What the canvas does with the mouse and the keyboard: the Help dialog every app opens from its
-// Help button (dd::host::canvas_help() in the native shells, src/apps/web/src/help.ts in the web
-// app). Keep it to what every shell does; a gesture one shell lacks gets `-` in its column.
+// What the canvas does with the mouse and the keyboard: the Help dialog the app opens from its
+// Help button (src/apps/web/src/help.ts). A gesture a platform lacks gets `-` in its column.
 //
 // `# Heading` starts a section. Every other line is four fields separated by tabs:
 //

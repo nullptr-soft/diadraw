@@ -1,0 +1,21 @@
+model {
+  user = person "User"
+  shop = system "Shop" {
+    web = container "Web"
+  }
+  mail = system "Mail"
+  user -> shop.web "browses"
+  shop.web -> mail "sends"
+}
+
+// What the page about the shop shows.
+view some {
+  include user shop mail   // the main parts
+  layout direction right
+}
+
+view all {
+  // everything
+  include *
+  note "Slow" right of mail
+}

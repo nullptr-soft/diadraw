@@ -3,9 +3,8 @@
 // The completion list as every app's text editor drives it: when it opens and closes as the
 // person types, which item is selected, and the edit an accepted item makes. The engine
 // (complete.hpp) finds and ranks the items; an app only draws the list at the caret, in the order
-// given, and passes text changes and keys here. The native apps (GTK, macOS, Windows) drive it
-// through dd::host::Document::complete, and the web app's CodeMirror through the WebAssembly
-// module, so all of them open, filter and close the list alike.
+// given, and passes text changes and keys here. The web app's CodeMirror drives it through the
+// WebAssembly module, and so do the apps built on the web app.
 //
 // Offsets are UTF-8 bytes into the editor's text.
 
@@ -21,7 +20,7 @@
 
 namespace dd::complete {
 
-/// Whether typing `c` opens the list: after `:` `.` `=` `[` `"` and a space comes a part of a
+/// Whether typing `c` opens the list. After `:` `.` `=` `[` `"` and a space comes a part of a
 /// statement with its own words (a kind, a member, a value, a library…).
 [[nodiscard]] bool opens_completion(char c);
 

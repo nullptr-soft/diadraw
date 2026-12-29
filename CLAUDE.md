@@ -19,6 +19,13 @@ DSL's principles in [docs/dsl-principles.md](docs/dsl-principles.md).
   ran and passed, and what could not be run in the cloud (see below).
 - The owner merges. After a merge, start the next change from the new `main`.
 
+## Platform parity
+
+A feature is done when it works in the web app and in the desktop app, the web app in Tauri
+(`src/apps/desktop`), on macOS, Linux and Windows, unless the owner says otherwise for that
+feature. The native macOS, GTK and WinUI apps are gone
+([the decision](docs/decisions/the-desktop-app-is-the-web-app-in-tauri.md)).
+
 ## Translations and the plugin's cheat sheet
 
 A pull request that changes the docs changes only the English pages (`docs/`). It does not
@@ -36,14 +43,14 @@ agent from [.claude/agents/](.claude/agents/):
 
 | Command                     | Agent               | Reviews                                                                                               |
 | --------------------------- | ------------------- | ----------------------------------------------------------------------------------------------------- |
-| `/cpp-review [target]`      | `cpp-reviewer`      | correctness, RAII, UB, modern C++20, AI blind spots and this repository's conventions                 |
+| `/cpp-review [target]`      | `cpp-reviewer`      | correctness, RAII, UB, modern C++20, hostile input, AI blind spots and this repository's conventions  |
 | `/cpp-perf-review [target]` | `cpp-perf-reviewer` | complexity, allocations, copies, hot paths, build cost and binary size, and evidence for speed claims |
 
 The target is a branch, file, directory, commit range or pull request; without one they review
 the uncommitted diff, or the branch's commits since `main`. Each returns blockers, warnings,
 nitpicks and positives, with `file:line` for every finding.
 
-The rule for every change to C++ code (the core under `src/`, the CLI, the native shells, the
+The rule for every change to C++ code (the core under `src/`, the CLI, the
 bindings under `bindings/`):
 
 - The agent that wrote the change never reviews it. When the change is done, a separate, fresh
@@ -55,6 +62,22 @@ bindings under `bindings/`):
   apply, and asks for another round (`round 2 since <commit>; earlier findings: …`) when the
   fixes were not trivial. Only then is the pull request ready for the owner's review.
 - The pull request description lists the review rounds and what was fixed.
+
+## Reviewing TypeScript and JavaScript changes
+
+Every change to TypeScript or JavaScript code (the web app, which is also the desktop app's front
+end, the VS Code extension, the Confluence app, the end-to-end runner, the packages under `src/`,
+the Node.js binding, the website and the scripts) gets an independent review, by the same rule as
+C++:
+
+- When the change is done, a fresh `ts-reviewer` agent runs
+  [`/ts-review`](.claude/commands/ts-review.md) on it. The agent that wrote the change never
+  reviews it. The targets are those of `/cpp-review`.
+- The author fixes every blocker and warning, or says in the pull request why one does not apply,
+  and asks for another round when the fixes were not trivial. Only then is the pull request ready
+  for the owner's review.
+- The pull request description lists the TypeScript review rounds and what was fixed, beside the
+  C++ and DSL ones. A change that touches several of these gets each review.
 
 ## Reviewing changes to the DSL
 
@@ -72,7 +95,7 @@ patcher, completions, editor grammars, what importers write, style keys, kinds a
 
 ## Formatting C++
 
-Before committing a change to C++ or Objective-C++, run `npm run format:cpp` with the pinned
+Before committing a change to C++, run `npm run format:cpp` with the pinned
 clang-format (`pipx install clang-format==$(cat .clang-format-version)`). It formats only the
 lines changed since `origin/main`, so a pull request does not reformat code it does not touch;
 `npm run lint:cpp` checks them, as CI does.
@@ -89,7 +112,7 @@ CI does. The README's Development section lists the rules.
 The cloud container has CMake, Ninja, a C++20 compiler and Node 22. From the repository root:
 
 ```bash
-cmake --workflow --preset core     # core, CLI and tests with ASan/UBSan, no native app
+cmake --workflow --preset core     # core, CLI and tests with ASan/UBSan
 npm ci && npm run check && npm run typecheck && npm test
 ```
 
@@ -97,11 +120,6 @@ The C++ build downloads its pinned dependencies (miniz, lunasvg, googletest) fro
 the session's cloud environment must allow `github.com` and `codeload.github.com`. The WASM
 preset needs emsdk, and the web build needs the WASM module.
 
-The gtkmm app builds in the cloud too, when the environment also allows the Ubuntu package
-mirrors: after `sudo apt-get install -y libgtkmm-4.0-dev libcurl4-openssl-dev xvfb`,
-`xvfb-run -a cmake --workflow --preset dev` builds it and runs its gesture tests under a virtual
-display.
-
-These need the owner's machines and cannot run in the cloud: the macOS AppKit app, the WinUI
-app, and anything that needs a signed-in account. Say in the pull request which of these the
+These need the owner's machines and cannot run in the cloud: the desktop app on macOS and
+Windows, and anything that needs a signed-in account. Say in the pull request which of these the
 change touches so they get checked locally before merging.

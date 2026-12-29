@@ -78,9 +78,14 @@ Geometry apply_constraints(
     std::map<std::string, std::string, std::less<>> parent_of;
     std::map<std::string, ContainerPadding, std::less<>>
         pads; // where a container's differs from Top's
+    std::map<std::string_view, const LayoutNode*, std::less<>>
+        sized; // the nodes the view writes a `size` for, or whose header sets a least width
     for (const auto& n : graph.nodes) {
         if (n.header != ContainerHeader::Top || n.tab > 0) {
             pads.emplace(n.id, container_padding(n));
+        }
+        if (n.sized || n.least_width > 0) {
+            sized.emplace(n.id, &n);
         }
         if (!n.parent) {
             continue;
@@ -105,13 +110,15 @@ Geometry apply_constraints(
           };
     std::set<std::string, std::less<>> moved, fixed;
 
+    // Smaller moves than this are none.
+    constexpr double kMoved = 0.01;
     auto move_to = [&](const std::string& id, const Box& box) {
         const Box* old = nodes.find(id);
         if (!old) {
             return;
         }
         double dx = box.x - old->x, dy = box.y - old->y;
-        if (std::fabs(dx) < 0.01 && std::fabs(dy) < 0.01) {
+        if (std::fabs(dx) < kMoved && std::fabs(dy) < kMoved) {
             return;
         }
         std::vector<std::string> all { id };
@@ -126,32 +133,162 @@ Geometry apply_constraints(
         }
     };
 
-    for (const LayoutHint* hint : unmet) {
-        if (const auto* h = std::get_if<PinAtHint>(hint)) {
-            if (const Box* b = nodes.find(h->element)) {
-                move_to(h->element, Box { h->x, h->y, b->width, b->height });
+    // How deep a node sits, and whether it is inside `container`: bounded walks up the parents.
+    auto depth = [&](std::string_view id) {
+        std::size_t n = 0;
+        for (auto it = parent_of.find(id); it != parent_of.end() && n <= parent_of.size();
+            it = parent_of.find(it->second)) {
+            ++n;
+        }
+        return n;
+    };
+    auto inside = [&](std::string_view id, std::string_view container) {
+        std::size_t steps = 0;
+        for (auto it = parent_of.find(id); it != parent_of.end() && steps++ <= parent_of.size();
+            it = parent_of.find(it->second)) {
+            if (it->second == container) {
+                return true;
             }
-            fixed.insert(h->element);
-        } else if (const auto* pin = std::get_if<PinHint>(hint)) {
-            const Box* el = nodes.find(pin->element);
-            const Box* ref = nodes.find(pin->reference);
-            if (el && ref) {
-                move_to(pin->element, place_beside(*el, *ref, pin->placement));
+        }
+        return false;
+    };
+
+    // `pin … at` first, every one (one the layout met moves nothing), outer boxes before what they
+    // hold: moving a container carries its children along, so a child's own pin is applied after
+    // it and stays where it is written.
+    std::vector<std::pair<std::size_t, const PinAtHint*>> pins_at;
+    std::set<std::string_view, std::less<>> at_points;
+    for (const auto& h : hints) {
+        if (const auto* at = std::get_if<PinAtHint>(&h)) {
+            pins_at.emplace_back(depth(at->element), at);
+            at_points.insert(at->element);
+        }
+    }
+    std::stable_sort(pins_at.begin(), pins_at.end(),
+        [](const auto& a, const auto& b) { return a.first < b.first; });
+    const std::set<const LayoutHint*> unmet_set(unmet.begin(), unmet.end());
+    for (const auto& [_, h] : pins_at) {
+        if (const Box* b = nodes.find(h->element)) {
+            move_to(h->element, Box { h->x, h->y, b->width, b->height });
+        }
+        fixed.insert(h->element);
+    }
+
+    // Then `pin a below b`, against where its reference now is: one the layout did not honour, or
+    // whose reference a pin at a point took away from it, goes beside its reference. Each element
+    // is placed once, after its reference and what holds the reference, so a chain of pins
+    // follows its first link; a cycle of pins is cut where it closes.
+    std::map<std::string_view, std::vector<const LayoutHint*>, std::less<>> pins_of;
+    for (const auto& h : hints) {
+        if (const auto* pin = std::get_if<PinHint>(&h)) {
+            pins_of[pin->element].push_back(&h);
+        }
+    }
+    // Whether a pin at a point holds a box the pin's element is in and its reference is outside
+    // it, where following the reference would take the box off its point.
+    auto held_apart = [&](const PinHint& pin) {
+        std::size_t steps = 0;
+        for (auto it = parent_of.find(pin.element);
+            it != parent_of.end() && steps++ <= parent_of.size(); it = parent_of.find(it->second)) {
+            if (at_points.contains(it->second) && !inside(pin.reference, it->second)) {
+                return true;
             }
-            fixed.insert(pin->element);
-        } else if (const auto* align = std::get_if<AlignHint>(hint)) {
+        }
+        return false;
+    };
+    // Whether a pin the layout met stays where the layout put it: its element and reference were
+    // moved together (or not at all), or a pin at a point holds the box its element is in and the
+    // reference is outside it, where following the reference would take the box off its point.
+    auto stays = [&](const PinHint& pin, const Box& el, const Box& ref) {
+        const Box* laid_el = geometry.nodes.find(pin.element);
+        const Box* laid_ref = geometry.nodes.find(pin.reference);
+        if (!laid_el || !laid_ref
+            || (std::fabs((ref.x - laid_ref->x) - (el.x - laid_el->x)) < kMoved
+                && std::fabs((ref.y - laid_ref->y) - (el.y - laid_el->y)) < kMoved)) {
+            return true;
+        }
+        return held_apart(pin);
+    };
+    // Which pins to place on a walk: on the first, those the layout did not honour or whose
+    // reference was taken away from them; on the second, those whose reference an align or order
+    // moved away from them.
+    std::function<bool(const LayoutHint*, const PinHint&, const Box&, const Box&)> wants
+        = [&](const LayoutHint* hint, const PinHint& pin, const Box& el, const Box& ref) {
+              return unmet_set.contains(hint) || !stays(pin, el, ref);
+          };
+    std::set<std::string_view, std::less<>> seen;
+    std::function<void(std::string_view)> place = [&](std::string_view id) {
+        if (!seen.insert(id).second) {
+            return; // placed already, or a cycle closing here
+        }
+        // What holds it first: a container pinned beside another element carries it.
+        if (auto up = parent_of.find(id); up != parent_of.end()) {
+            place(up->second);
+        }
+        const auto ps = pins_of.find(id);
+        if (ps == pins_of.end()) {
+            return;
+        }
+        for (const LayoutHint* hint : ps->second) {
+            const auto& pin = std::get<PinHint>(*hint);
+            if (pin.reference == pin.element || inside(pin.reference, pin.element)) {
+                continue; // beside what it holds: no place it can go
+            }
+            place(pin.reference);
+            const Box* el = nodes.find(pin.element);
+            const Box* ref = nodes.find(pin.reference);
+            if (!el || !ref || at_points.contains(pin.element)) {
+                continue; // a pin at a point wins over a pin beside another element
+            }
+            if (!wants(hint, pin, *el, *ref)) {
+                continue;
+            }
+            const Box target = place_beside(*el, *ref, pin.placement);
+            move_to(pin.element, target);
+            fixed.insert(pin.element);
+        }
+    };
+    for (const auto& h : hints) {
+        if (const auto* pin = std::get_if<PinHint>(&h)) {
+            place(pin->element);
+        }
+    }
+
+    // Then `align` and `order`, in the order written: those the layout did not honour, and an
+    // align that a pin's move left out of line, lined up on the element the pin moved.
+    // What the pins at a point and beside another element moved, with what those carried.
+    const std::set<std::string, std::less<>> pin_moved = moved;
+    auto pinned_in = [&](const std::vector<ElementId>& ids) -> const ElementId* {
+        const auto it
+            = std::ranges::find_if(ids, [&](const ElementId& i) { return pin_moved.contains(i); });
+        return it == ids.end() ? nullptr : &*it;
+    };
+    std::vector<const LayoutHint*> lined_up;
+    for (const auto& h : hints) {
+        const auto* align = std::get_if<AlignHint>(&h);
+        if ((align || std::holds_alternative<OrderHint>(h))
+            && (unmet_set.contains(&h)
+                || (align && pinned_in(align->elements) && !hint_satisfied(h, nodes, flow)))) {
+            lined_up.push_back(&h);
+        }
+    }
+    const OrderedMap<Box> before_lining = lined_up.empty() ? OrderedMap<Box> { } : nodes;
+    for (const LayoutHint* hint : lined_up) {
+        if (const auto* align = std::get_if<AlignHint>(hint)) {
             if (align->elements.empty()) {
                 continue;
             }
-            const Box* anchor = nodes.find(align->elements.front());
+            // On the first element, or on one a pin moved, which the others follow.
+            const ElementId* pinned = pinned_in(align->elements);
+            const ElementId& first = pinned ? *pinned : align->elements.front();
+            const Box* anchor = nodes.find(first);
             if (!anchor) {
                 continue;
             }
             Point c = anchor->center();
-            for (std::size_t i = 1; i < align->elements.size(); ++i) {
-                const std::string& id = align->elements[i];
+            for (const auto& id : align->elements) {
                 const Box* b = nodes.find(id);
-                if (!b) {
+                if (!b || id == first || (pinned && pin_moved.contains(id))) {
                     continue;
                 }
                 Box target = *b;
@@ -208,6 +345,28 @@ Geometry apply_constraints(
         }
     }
 
+    // Once more for the pins whose reference an align or order moved away from them.
+    if (!lined_up.empty()) {
+        wants = [&](const LayoutHint*, const PinHint& pin, const Box& el, const Box& ref) {
+            const Box* was_el = before_lining.find(pin.element);
+            const Box* was_ref = before_lining.find(pin.reference);
+            auto same = [](const Box& a, const Box& b) {
+                return std::fabs(a.x - b.x) < kMoved && std::fabs(a.y - b.y) < kMoved;
+            };
+            // The reference moved and the element did not: an align or order that moved the
+            // element itself is written about it, and stays. Of two pins on one element, the
+            // first written that moves it wins here.
+            return was_el && was_ref && !same(ref, *was_ref) && same(el, *was_el)
+                && !held_apart(pin);
+        };
+        seen.clear();
+        for (const auto& h : hints) {
+            if (const auto* pin = std::get_if<PinHint>(&h)) {
+                place(pin->element);
+            }
+        }
+    }
+
     // Push nodes that a move landed on out of the way, across the flow.
     std::vector<std::string> leaves;
     for (const auto& n : graph.nodes) {
@@ -258,10 +417,6 @@ Geometry apply_constraints(
     }
 
     // Refit containers around their children, innermost first.
-    std::function<int(const std::string&)> depth = [&](const std::string& id) {
-        auto it = parent_of.find(id);
-        return it == parent_of.end() ? 0 : 1 + depth(it->second);
-    };
     std::vector<std::string> containers = parent_order;
     std::stable_sort(containers.begin(), containers.end(),
         [&](const std::string& a, const std::string& b) { return depth(b) < depth(a); });
@@ -293,7 +448,11 @@ Geometry apply_constraints(
         y0 -= pad.top;
         x1 += pad.right;
         y1 += pad.bottom;
-        nodes.set(id, Box { x0, y0, x1 - x0, y1 - y0 });
+        Size size { x1 - x0, y1 - y0 };
+        if (auto written = sized.find(id); written != sized.end()) {
+            size = container_size(*written->second, size);
+        }
+        nodes.set(id, Box { x0, y0, size.width, size.height });
         moved.insert(id);
     }
 

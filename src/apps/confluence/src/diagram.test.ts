@@ -87,6 +87,7 @@ describe('draw', () => {
       'aurora',
       'ember',
       'terminal',
+      'drawio',
     ]);
   });
 

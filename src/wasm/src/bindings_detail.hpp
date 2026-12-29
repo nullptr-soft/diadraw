@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "diadraw/base/json.hpp"
+#include "diadraw/dsl/parse.hpp"
 #include "diadraw/io/drawio.hpp"
 #include "diadraw/library/library.hpp"
 #include "diadraw/model/model.hpp"
@@ -18,6 +19,9 @@ namespace dd::wasm::detail {
 
 /// Bundles the host loaded (draw.io stencil sets, a user's own libraries), next to the built-ins.
 [[nodiscard]] std::vector<std::shared_ptr<const dd::Json>>& added_libraries();
+
+/// Reads an imported file from the host's file system (setFileSystem), as it is when asked.
+[[nodiscard]] dd::dsl::ImportReader disk_import_reader();
 
 /// The libraries of a document at `path` ("" when unsaved): on disk when the host gave a file
 /// system, otherwise the added and built-in ones.

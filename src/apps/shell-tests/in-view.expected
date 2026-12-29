@@ -1,0 +1,39 @@
+ok   add database
+selected: database1
+ok   selection
+ok   undo
+ok   add-port shop
+ok   remove-from-view user
+FAIL remove-from-view nowhere
+ok   view all
+ok   remove-from-view mail
+ok   undo
+ok   remove-from-view shop
+ok   remove-from-view mail
+selected:
+ok   selection
+--- text
+model {
+  user = person "User"
+  shop = system "Shop" {
+    web = container "Web"
+    port1 = port "New port"
+  }
+  mail = system "Mail"
+  user -> shop.web "browses"
+  shop.web -> mail "sends"
+}
+
+// What the page about the shop shows.
+view some {
+  include shop mail   // the main parts
+  layout direction right
+}
+
+view all {
+  // everything
+  include *
+  exclude shop mail
+}
+--- status
+

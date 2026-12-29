@@ -94,7 +94,7 @@ Nutze `blocks: 'marked'`, wenn die meisten Blöcke auf deinen Seiten die Sprache
 Füge das Skript nach dem gerenderten Markdown in die Seite ein:
 
 ```html
-<script type="module" src="https://mykulyak.github.io/diadraw/embed/diadraw.js"></script>
+<script type="module" src="https://nullptr-soft.github.io/diadraw/embed/diadraw.js"></script>
 ```
 
 Es findet jedes `<pre><code class="language-diadraw">` (und `lang-diadraw`, die andere Schreibweise mancher Renderer), zeichnet es und setzt das Diagramm an seine Stelle. Der Kern, `diadraw.wasm`, lädt einmal pro Seite vom selben Ort wie das Skript. Um ihn selbst auszuliefern, kopiere beide Dateien aus `src/markdown/dist/embed/` auf deine Website.

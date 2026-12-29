@@ -2,9 +2,9 @@
 
 ## Properties DiaDraw reads
 
-`prop "key" "value"` stores any key. `drawio.id` marks an element imported from draw.io, whose look
-is its tag blocks, kind-and-tag blocks, the blocks that name it and its own `style "…"` (see
-above), and keys that start with `bpmn.` keep BPMN details for the
+`prop "key" "value"` stores any key. `drawio.id` is the id of the draw.io cell an element was
+imported from, which the draw.io export gives back to it; it does not change how the element is
+drawn (the `drawio` theme does, see [freeform](freeform.md)). Keys that start with `bpmn.` keep BPMN details for the
 BPMN import and export round trip. Among them, until a trigger's details are facts: `bpmn.triggers`
 lists what a `trigger multiple` event combines (`"message,timer"`), `bpmn.definitionIds` the ids
 of its event definitions, and `bpmn.timer`, `bpmn.messageRef` and the like what each names. A
@@ -31,13 +31,87 @@ underline, dashes, double ellipse and double rhombus say what the element states
 up for something draw.io draws as part of another shape (an event sub-process's start event, its
 corner marker): the draw.io export leaves it out, unless a line is drawn to it.
 
+## Models in several files
+
+A model can be split over files. `import` reads another `.draw` file and adds what it declares to
+this one, so one model can be drawn by many files and kept in one place:
+
+```
+// people.draw
+model {
+  customer = person "Customer"
+  bank = system "Bank" tag "external"
+}
+```
+
+```
+// checkout.draw
+import "people.draw"
+
+model {
+  shop = system "Shop"
+  customer -> shop "buys from"
+  shop -> bank "takes payments"
+}
+
+view checkout { include * }
+```
+
+- `import` also imports a library (`import "uml"`, see [libraries.md](../libraries.md)). A
+  string that ends in `.draw` names a file, and any other string a library, so a file's path
+  always ends in `.draw`. A file takes no `as`: its names are used as they are written there.
+- The string is the file's path from the folder of the file that writes it, with `/` between
+  folders on every system: `"people.draw"`, `"shared/people.draw"`, `"../model/people.draw"`. An
+  absolute path, a URL or a `\` is an error, so a folder of files opens wherever it is checked out.
+- An import brings the file's library imports, its kinds, themes and style blocks, and its model
+  (elements, lines, groups and scenarios), and what the file itself imports. It does not bring
+  the file's views or the `theme` it picks: each file draws its own views.
+- Imported ids are used as they are written there (`customer`, not `people.customer`): the files
+  share one name space. An element, a named line, a scenario, a kind or a theme declared in two
+  files is an error that names the other file. Unnamed lines between the same two elements in
+  two files are numbered, as in one file. Style blocks an import brings come before the file's own,
+  so the file's own win where both set a key.
+- Groups are not names: a `group "Backend"` in two files is two boxes labelled Backend, as two
+  in one file are. An element is put into a group in the file that declares the group.
+- Two files may use the same library under the same alias; one alias for two different libraries
+  is an error at the `import`, and two ranges of one library a warning that says which one is read.
+- A name an import brings may not be a kind of this file or of another import, nor the other way
+  round: the error says which file declares which.
+- Each file checks its own style blocks, against what it declares and imports. To share looks in a
+  file of their own, write blocks for tags and kinds (`style tag "external" { … }`): a block there
+  for an element that only its importers declare warns when that file is opened, not in the
+  files that import it.
+- A file imported by several of the files a document imports is read once. One that imports a
+  file that imports it back, however far round, is an error that names the chain, and one
+  imported twice by the same file is a warning.
+- A file that cannot be read is an error at its path, and so is an error in an imported file,
+  with that file's name, line and column (`people.draw:3:5: …`). Its warnings show when that file
+  is opened.
+- A new document has no folder yet: its imports are errors until it is saved.
+- On the canvas, an imported element can be included in a view, pinned, sized, turned, routed and
+  connected: those statements are written in this file. Changing what the import declares
+  (renaming or deleting an imported element, editing it in the inspector, adding a child to it,
+  putting an element into an imported group, editing a style block it brought) is refused with a message that names the file to open, and
+  the printer never writes an imported item into this file.
+- The apps read the imported files again when one changes on disk. The web app reads them from
+  where the diagram was opened: the folder of a file in the desktop app, or other diagrams of the
+  same name in this browser, Google Drive or OneDrive (`import "people.draw"` finds the diagram
+  `people` there). A file opened in a browser on its own has no folder the page may read, so its
+  imports cannot be read there. The language server reads them at every edit. A tool given a text
+  with no file to read imports from (formatting a string through the C ABI, the Python bindings or
+  the WebAssembly module's `parse`) reports its imports as errors and writes the `import` lines
+  back as they are.
+- `import` here reads a `.draw` file. Bringing a file of another format into DiaDraw (draw.io,
+  PlantUML, Mermaid, …) is converting it, with the importers (see [Round-trip rules](references-and-diagnostics.md#round-trip-rules)),
+  which an `import` line does not run.
+
 ## Element kinds from libraries
 
 A library can add element kinds (its manifest's `kinds`, see [libraries.md](../libraries.md#element-kinds)).
 A document names them through the library's alias, as it names its shapes:
 
 ```
-use "acme-platform@^1" as acme
+import "acme-platform@^1" as acme
 
 model {
   orders = acme:service "Orders" classifier "Go"
@@ -56,7 +130,7 @@ model {
   and a closed kind's children are its definition, drawn only in a view of it (see `*` under
   [Views and selectors](views-and-scenarios.md#views-and-selectors)).
 - The kind is stored as written, `acme:topic`, so the model and the printed text keep it.
-- A kind whose alias no `use` declares is a parse warning. A kind the library does not have is
+- A kind whose alias no `import` declares is a parse warning. A kind the library does not have is
   a warning at the kind as written, with the library's closest kind (`er:attribute2`: did you
   mean `er:attribute`?), and the element draws as a box in the default colours. The library's
   relationship kind on an element is a warning that says to write it in an arrow, and one of its
@@ -84,7 +158,7 @@ feet, the Chen way or in IDEF1X. A library that offers several declares them (it
 default, and a view picks another with `notation alias:name`:
 
 ```
-use "er@^1"
+import "er"
 
 view lecture {
   include *
@@ -111,7 +185,7 @@ view lecture {
   library's own drawing, since its cells are the model's elements and lines, and `diadraw render`
   says so in a note ([libraries.md](../libraries.md#notations)).
 - A notation is always qualified by the library's alias, as its kinds and themes are. A bare
-  name (`notation chen`) is an error that shows the spelling to write; an alias no `use`
+  name (`notation chen`) is an error that shows the spelling to write; an alias no `import`
   declares is a warning, and so is a notation the library does not have (from `diadraw check`,
   `diadraw render`, the language server and the editor). The view then draws the library's own
   way.
@@ -134,7 +208,7 @@ what starts an event or whether a flow is the default one. A fact is written as 
 value after the declaration, as the other clauses are:
 
 ```
-use "team-flows@^1" as flow
+import "team-flows@^1" as flow
 
 model {
   buyer = person
@@ -173,18 +247,20 @@ model {
   a value. The facts of a library on disk are checked by the editor, `diadraw check` and
   `render`, as its kinds are.
 - A fact that is not set has the kind's default, if the manifest gives one.
-- Clauses may go on lines of their own under the declaration's head, several to a line
-  (`party buyer party seller`). A line that reads as a statement is one: `b person "B"` is a
-  declaration missing its `=`, and so is `b person` when the kind's facts are known and none is
-  close to `b`. A fact keeps
+- Clauses may go on lines of their own indented under the declaration's head, several to a line
+  (`party buyer party seller`). A line that is not indented is a statement of its own: `b person`
+  there is a declaration missing its `=`, and the error says so. Indented, `b person` is a fact;
+  when the kind's facts are known and none is close to `b`, it too is reported as a declaration
+  missing its `=`. A fact keeps
   its place when it is edited, and the printer writes facts after `on` and before tags and `in`.
 - A fact whose value is a word or a name goes before an `in` on the same line, whose list of
   groups would take its words as groups: `a = er:attribute "a" key true in g`. A text fact ends
   the list, as a compartment's line does. Written after it, it is an error that says so:
   `` `key` is a fact of er:attribute: write it before `in` ``. On a line, a fact goes on the head
-  or on a line of its own, not after `source` or `target`, whose facts run to the end of their
-  line:
-  `` `identifying` is a fact of the line: write it before `source`, or on a line of its own ``.
+  or on a line indented under it, not after `source` or `target`, whose facts run to the end of
+  their line:
+  `` `identifying` is a fact of the line: write it before `source`, or on a line indented under
+the line's head ``.
   An edit that adds a fact puts it before the `in`, and completion offers no fact after `in`.
 - A text fact reads like a compartment's line (`alternate "AK1"`). On an element it is the fact
   when the kind declares a fact of that name; otherwise the compartment's line when the kind has

@@ -1,8 +1,7 @@
 /**
  * The shared gesture scripts (src/apps/shell-tests): one command per line, words split on white
  * space, blank lines and lines starting with `#` skipped, as the apps' in-process interpreter
- * reads them (`run_script` in src/canvas/src/script.cpp; the macOS and WinUI apps still have their
- * own, `runScript:` in DDDocument+Scripts.mm and `run_script` in the WinUI window).
+ * reads them (`run_script` in src/canvas/src/script.cpp).
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -64,7 +63,7 @@ export function loadScenarios(dir: string, only: readonly string[] = []): Scenar
   return names
     .filter((n) => only.length === 0 || only.includes(n))
     .map((name) => {
-      // A script's own <name>.draw when it has one, else the shared gestures.draw (as run.sh).
+      // A script's own <name>.draw when it has one,, else the shared gestures.draw.
       const own = join(dir, `${name}.draw`);
       return {
         name,

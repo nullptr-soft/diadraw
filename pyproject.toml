@@ -45,9 +45,6 @@ sdist.exclude = ["site", "plugins", "node_modules", "corpus/local-only", "build"
 DIADRAW_BUILD_PYTHON = "ON"
 DIADRAW_BUILD_TESTS = "OFF"
 DIADRAW_BUILD_CLI = "OFF"
-DIADRAW_BUILD_GTK = "OFF"
-DIADRAW_BUILD_MACOS = "OFF"
-DIADRAW_BUILD_WINUI = "OFF"
 
 [tool.scikit-build.metadata.version]
 provider = "scikit_build_core.metadata.regex"

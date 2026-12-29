@@ -1,6 +1,6 @@
 # Drawing ER diagrams on the canvas
 
-The er library (`use "er@^1"`) gives an entity-relationship diagram its kinds: entities with
+The er library (`import "er"`) gives an entity-relationship diagram its kinds: entities with
 their attributes, relationships, associative entities, category sets and exclusive arcs, and the
 lines `er:relates`, `er:participates` and `er:subtype` (see [libraries](../libraries.md) for what
 each one means and draws). Every app lets you add them, put attributes in an entity, draw the
@@ -14,7 +14,7 @@ library groups them: Entities and relationships, Attributes, and Subtypes. The s
 the panel narrows it to the kinds whose name, library or group holds what you type.
 
 Clicking one adds an element of that kind to the view on the canvas. If the document does not
-use the er library yet, its `use` line is written at the same time, and one Undo takes both away
+use the er library yet, its `import` is written at the same time, and one Undo takes both away
 (two in the web app), as for the [flowchart](flowcharts.md#adding-a-symbol) kinds.
 
 An attribute is a row of its entity, so it goes where it belongs: with an entity (or a
@@ -22,8 +22,8 @@ relationship, or an associative entity) selected, **Attribute** in the Add panel
 inside it. The new attribute is selected, and adding another puts it beside the first, so
 clicking Attribute again and again fills in an entity's rows one after another:
 
-```
-use "er@^1"
+```diadraw example
+import "er"
 
 model {
   entity1 = er:entity "New entity" {

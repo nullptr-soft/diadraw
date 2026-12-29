@@ -3,7 +3,7 @@
 Les diagrammes DiaDraw sont du texte brut : un agent IA les écrit aussi facilement que du code. L’agent écrit un fichier `.draw`, le vérifie, en fait le rendu, regarde l’image et corrige ce qui se lit mal, la même boucle qu’une personne suit dans l’application. Deux éléments facilitent cette boucle et fonctionnent bien ensemble :
 
 - **Le serveur MCP**, `diadraw mcp` : donne à tout agent qui parle le [Model Context Protocol](https://modelcontextprotocol.io) (Claude Code, Claude Desktop et d’autres) des outils pour vérifier, rendre et importer des diagrammes. Le rendu renvoie une image : l’agent voit le diagramme qu’il a dessiné.
-- **La compétence (skill) pour Claude Code** : apprend à Claude Code le langage et la boucle vérifier, rendre, regarder et corriger. Installez-la avec `/plugin marketplace add mykulyak/diadraw` puis `/plugin install diadraw@diadraw` (voir [plugins/diadraw/README.md](../../plugins/diadraw/README.md)).
+- **La compétence (skill) pour Claude Code** : apprend à Claude Code le langage et la boucle vérifier, rendre, regarder et corriger. Installez-la avec `/plugin marketplace add nullptr-soft/diadraw` puis `/plugin install diadraw@diadraw` (voir [plugins/diadraw/README.md](../../plugins/diadraw/README.md)).
 
 ## Ce que l’agent peut faire
 

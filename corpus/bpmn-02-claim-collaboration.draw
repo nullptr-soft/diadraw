@@ -2,7 +2,7 @@
 // fixed view. Each pool has its own sequence flow; dashed message flows cross between the pools.
 // An event-based gateway waits for whichever comes first, the decision or a timeout, and a
 // business rule task reads a data store.
-use "bpmn@^1" as bpmn
+import "bpmn"
 
 style relationship { endArrow block endFill true }
 

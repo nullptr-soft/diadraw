@@ -40,7 +40,8 @@ namespace {
     constexpr EnumNames<FrameKind, 13> kFrameKind { kFrameKindNames };
     constexpr EnumNames<MessageEnd, 4> kMessageEnd { kMessageEndNames };
     constexpr EnumNames<NotePosition, 3> kNotePosition { { "over", "left", "right" } };
-    constexpr EnumNames<DecorationKind, 4> kDecorationKind { { "note", "text", "box", "legend" } };
+    constexpr EnumNames<DecorationKind, 5> kDecorationKind { { "note", "text", "box", "legend",
+        "arrow" } };
 
     // ── Writing
     // ────────────────────────────────────────────────────────────────────────────────────
@@ -95,8 +96,9 @@ namespace {
 
     Json library_use(const LibraryUse& u)
     {
-        return Json(
-            Json::Object { { "name", u.name }, { "range", u.range }, { "alias", u.alias } });
+        Json j(Json::Object { { "name", u.name }, { "range", u.range }, { "alias", u.alias } });
+        set_opt(j, "importedFrom", u.imported_from);
+        return j;
     }
 
     // ── Reading
@@ -174,6 +176,15 @@ namespace {
                 return std::nullopt;
             }
             return static_cast<std::size_t>(*v);
+        }
+
+        bool boolean(const char* key)
+        {
+            auto v = opt_bool(key);
+            if (!v && ok()) {
+                problem(std::string("needs \"") + key + "\"");
+            }
+            return v.value_or(false);
         }
 
         std::optional<bool> opt_bool(const char* key)
@@ -470,6 +481,7 @@ Json to_json(const Element& e)
     if (!e.declared_kinds.empty()) {
         j.set("declaredKinds", strings(e.declared_kinds));
     }
+    set_opt(j, "importedFrom", e.imported_from);
     return j;
 }
 
@@ -508,6 +520,7 @@ Result<Element> element_from_json(const Json& j)
     e.facts = read_facts(r);
     e.properties = r.opt_map("properties").value_or(StringMap { });
     e.style = r.opt_map("style");
+    e.imported_from = r.opt_str("importedFrom");
     if (!r.ok()) {
         return r.error();
     }
@@ -546,6 +559,7 @@ Json to_json(const Relationship& rel)
     if (rel.implied) {
         j.set("implied", true);
     }
+    set_opt(j, "importedFrom", rel.imported_from);
     return j;
 }
 
@@ -574,6 +588,7 @@ Result<Relationship> relationship_from_json(const Json& j)
     rel.properties = r.opt_map("properties").value_or(StringMap { });
     rel.style = r.opt_map("style");
     rel.implied = r.opt_bool("implied").value_or(false);
+    rel.imported_from = r.opt_str("importedFrom");
     if (!r.ok()) {
         return r.error();
     }
@@ -586,6 +601,7 @@ Json to_json(const Group& g)
     j.set("id", g.id);
     j.set("name", g.name);
     set_opt(j, "parent", g.parent);
+    set_opt(j, "importedFrom", g.imported_from);
     return j;
 }
 
@@ -593,6 +609,7 @@ Result<Group> group_from_json(const Json& j)
 {
     Reader r(j, "group");
     Group g { r.str("id"), r.str("name"), r.opt_str("parent") };
+    g.imported_from = r.opt_str("importedFrom");
     if (!r.ok()) {
         return r.error();
     }
@@ -910,6 +927,17 @@ Json to_json(const Decoration& d)
     if (d.style) {
         j.set("style", string_map(*d.style));
     }
+    auto end = [&](const char* key, const std::optional<DecorationEnd>& e) {
+        if (e) {
+            Json ej(Json::Object { { "id", e->id } });
+            if (e->decoration) {
+                ej.set("decoration", true);
+            }
+            j.set(key, std::move(ej));
+        }
+    };
+    end("from", d.from);
+    end("to", d.to);
     return j;
 }
 
@@ -927,8 +955,27 @@ Result<Decoration> decoration_from_json(const Json& j)
     d.width = r.opt_num("width");
     d.height = r.opt_num("height");
     d.style = r.opt_map("style");
+    auto end = [&](const char* key) -> std::optional<DecorationEnd> {
+        const Json* e = r.object(key);
+        if (!e) {
+            return std::nullopt;
+        }
+        Reader er(*e, key);
+        DecorationEnd out { er.str("id"), er.opt_bool("decoration").value_or(false) };
+        if (!er.ok()) {
+            r.nested(er.error());
+            return std::nullopt;
+        }
+        return out;
+    };
+    d.from = end("from");
+    d.to = end("to");
     if (!r.ok()) {
         return r.error();
+    }
+    // The text writes an arrow by its ends, so one without both has no way to be written.
+    if (d.kind == DecorationKind::Arrow && (!d.from || !d.to)) {
+        return fail("An arrow decoration needs both its ends, \"from\" and \"to\"");
     }
     return d;
 }
@@ -1025,6 +1072,7 @@ Json to_json(const StyleRule& rule)
     set_opt(s, "kind", rule.kind);
     set_opt(s, "tag", rule.tag);
     s.set("style", string_map(rule.style));
+    set_opt(s, "importedFrom", rule.imported_from);
     return s;
 }
 
@@ -1038,6 +1086,7 @@ Result<StyleRule> style_rule_from_json(const Json& j)
     rule.kind = s.opt_str("kind");
     rule.tag = s.opt_str("tag");
     rule.style = s.opt_map("style").value_or(Style { });
+    rule.imported_from = s.opt_str("importedFrom");
     if (!s.ok()) {
         return s.error();
     }
@@ -1059,6 +1108,7 @@ Json to_json(const ThemeDef& t)
         }
         j.set("rules", std::move(rules));
     }
+    set_opt(j, "importedFrom", t.imported_from);
     return j;
 }
 
@@ -1074,6 +1124,7 @@ Json to_json(const KindDef& k)
     if (!k.compartments.empty()) {
         j.set("compartments", strings(k.compartments));
     }
+    set_opt(j, "importedFrom", k.imported_from);
     return j;
 }
 
@@ -1085,6 +1136,7 @@ Result<KindDef> kind_from_json(const Json& j)
     k.base = r.opt_str("base");
     k.shape = r.opt_str("shape");
     k.style = r.opt_map("style").value_or(Style { });
+    k.imported_from = r.opt_str("importedFrom");
     // Names the DSL can write back as `compartment name`, each once.
     for (auto& name : r.strings("compartments")) {
         if (!is_compartment_name(name)) {
@@ -1111,6 +1163,8 @@ Result<ThemeDef> theme_from_json(const Json& j)
             t.name = v.as_string();
         } else if (k == "extends" && v.is_string()) {
             t.base = v.as_string();
+        } else if (k == "importedFrom" && v.is_string()) {
+            t.imported_from = v.as_string();
         } else if (k == "rules" && v.is_array()) {
             for (const auto& r : v.as_array()) {
                 auto rule = style_rule_from_json(r);
@@ -1137,7 +1191,9 @@ Json to_json(const Scenario& s)
     for (const auto& i : s.steps) {
         steps.push(to_json(i));
     }
-    return Json(Json::Object { { "id", s.id }, { "name", s.name }, { "steps", std::move(steps) } });
+    Json j(Json::Object { { "id", s.id }, { "name", s.name }, { "steps", std::move(steps) } });
+    set_opt(j, "importedFrom", s.imported_from);
+    return j;
 }
 
 Result<Scenario> scenario_from_json(const Json& j)
@@ -1147,6 +1203,7 @@ Result<Scenario> scenario_from_json(const Json& j)
     s.id = r.str("id");
     // Like a declaration without a label: the name is the last part of the id.
     s.name = r.opt_str("name").value_or(s.id.substr(s.id.rfind('.') + 1));
+    s.imported_from = r.opt_str("importedFrom");
     if (const Json* steps = r.array("steps")) {
         for (const auto& ij : steps->as_array()) {
             auto item = sequence_item_from_json(ij);
@@ -1189,6 +1246,9 @@ Json to_json(const Model& m)
             libs.push(library_use(u));
         }
         j.set("libraries", std::move(libs));
+    }
+    if (!m.imports.empty()) {
+        j.set("imports", strings(m.imports));
     }
     if (!m.scenarios.empty()) {
         Json scenarios = Json::array();
@@ -1297,13 +1357,14 @@ Result<Model> model_from_json(const Json& j)
         m.libraries.emplace();
         for (const auto& lj : libs->as_array()) {
             Reader l(lj, "library");
-            m.libraries->push_back(
-                { l.str("name"), l.opt_str("range").value_or("*"), l.str("alias") });
+            m.libraries->push_back({ l.str("name"), l.opt_str("range").value_or("*"),
+                l.str("alias"), l.opt_str("importedFrom") });
             if (!l.ok()) {
                 return l.error();
             }
         }
     }
+    m.imports = r.strings("imports");
     m.title = r.opt_str("title");
     m.description = r.opt_str("description");
     m.theme = r.opt_str("theme");
@@ -1483,6 +1544,20 @@ Json to_json(const Operation& operation)
             [](const op::SetLayout& o) {
                 return Json(Json::Object { { "type", "setLayout" }, { "view", o.view },
                     { "layout", layout_options(o.layout) } });
+            },
+            [](const op::SetSelectors& o) {
+                return Json(Json::Object { { "type", "setSelectors" }, { "view", o.view },
+                    { "include", strings(o.include) }, { "exclude", strings(o.exclude) } });
+            },
+            [](const op::SetViewOf& o) {
+                Json j(Json::Object { { "type", "setViewOf" }, { "view", o.view } });
+                set_opt(j, "scope", o.scope);
+                set_opt(j, "scenario", o.scenario);
+                return j;
+            },
+            [](const op::SetAutonumber& o) {
+                return Json(Json::Object { { "type", "setAutonumber" }, { "view", o.view },
+                    { "autonumber", o.autonumber } });
             },
             [](const op::AddHint& o) {
                 Json j(Json::Object {
@@ -1759,6 +1834,27 @@ Result<Operation> operation_from_json(const Json& j)
             return r.error();
         }
         return Operation { op::RenameView { std::move(id), std::move(to) } };
+    }
+    if (type == "setSelectors") {
+        op::SetSelectors o { r.str("view"), r.strings("include"), r.strings("exclude") };
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { std::move(o) };
+    }
+    if (type == "setViewOf") {
+        op::SetViewOf o { r.str("view"), r.opt_str("scope"), r.opt_str("scenario") };
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { std::move(o) };
+    }
+    if (type == "setAutonumber") {
+        op::SetAutonumber o { r.str("view"), r.boolean("autonumber") };
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { std::move(o) };
     }
     if (type == "setLayout") {
         op::SetLayout o { r.str("view"), { } };

@@ -19,8 +19,9 @@ proposal and milestones are in the project doc "DiaDraw C++ core: architecture p
 
 ## Decisions
 
-- Native UIs: AppKit with Objective-C++ (macOS), WinUI with C++/WinRT (Windows), gtkmm (Linux),
-  each calling the core directly. The web UI is built with Web Components over the WASM module.
+- Native UIs: AppKit (macOS), gtkmm (Linux) and WinUI (Windows) apps called the core directly; the
+  desktop app, the web app in Tauri (`apps/desktop`), replaced them. The web UI is built with Web
+  Components over the WASM module.
 - Layout: an in-house layered engine in C++ (no ELK, Graphviz or OGDF).
 - SVG output stayed byte-identical to the TypeScript renderer while both existed; snapshots in
   `src/wasm` now pin it.
@@ -37,14 +38,14 @@ proposal and milestones are in the project doc "DiaDraw C++ core: architecture p
 | C4 | `layout`: in-house layered engine, constraint pass, stability | done: beats ELK on the benchmark except bends (+0.8%), see below |
 | C5 | ship: `@diadraw/wasm`, Web Components front end, native CLI | done |
 | C6 | `io`, `library`, `lsp`, `export`: importers, exporters, libraries, language server, PNG/PDF | done: import, export, library, CLI and language-server parity clean (see below) |
-| C7 | native shells: macOS (AppKit), Linux (gtkmm), Windows (WinUI) | done: all three build; WinUI builds by default on Windows and runs its gesture tests there |
+| C7 | native shells: macOS (AppKit), Linux (gtkmm), Windows (WinUI) | done, then retired: the apps were removed for the desktop app (Tauri) |
 
 ## Build
 
 Needs CMake 3.25+, Ninja and a C++20 compiler; the WASM preset also needs emsdk. Third-party code
 comes through `FetchContent`, so nothing else has to be installed. Run presets from the repository
-root. [src/CMakeLists.txt](CMakeLists.txt) registers the source modules; the dependency and
-packaging modules live in [cmake/](../cmake/).
+root. [src/CMakeLists.txt](CMakeLists.txt) registers the source modules; the dependency modules
+live in [cmake/](../cmake/).
 Each core module declares its implementation files and public build include path in its
 `CMakeLists.txt`. They all share the same `diadraw` static library.
 
@@ -54,43 +55,34 @@ Numbers parse with `std::from_chars` where the standard library has it for `doub
 forces the fallback to test it. Reconfigure with `--fresh` after changing the macOS deployment
 target.
 
-Each workflow preset runs configure, build and test (and package, where it says so) in one
-command:
+Each workflow preset runs configure, build and test in one command:
 
 ```bash
-cmake --workflow --preset dev               # Debug with ASan/UBSan: core, CLI, the macOS or Linux app, all tests
-cmake --workflow --preset dev-headless      # the same without the app's gesture tests (label gui), which open a window
-cmake --workflow --preset core              # core, CLI and tests only: no AppKit, gtkmm or WinUI needed
-cmake --workflow --preset release           # Release: build, test (without gesture tests) and package the app
-cmake --workflow --preset windows           # Windows: build, test and package the WinUI app
-cmake --workflow --preset windows-headless  # the same without gesture tests or packaging, as CI runs it
+cmake --workflow --preset dev               # Debug with ASan/UBSan: core, CLI and tests
+cmake --workflow --preset core              # the same, the name the docs and CI's unity jobs use
+cmake --workflow --preset release           # Release: build and test
+cmake --workflow --preset windows           # Windows (MSVC): build and test the core and CLI
+cmake --workflow --preset docs              # the C++ API reference; needs Doxygen (see below)
 source "$EMSDK/emsdk_env.sh" && cmake --workflow --preset wasm  # configure and build; tests run with npm test
 ```
 
 | Platform | App | Day to day | Package |
 | --- | --- | --- | --- |
-| macOS | AppKit | `dev` | `release` (DMG) |
-| Linux | gtkmm 4 | `dev` (`xvfb-run -a cmake --workflow --preset dev` without a display) | `release` (tarball, plus DEB and RPM where their tools are installed) |
-| Windows | WinUI 3 | `windows` or `dev` | `release` or `windows` (ZIP) |
+| macOS | the desktop app (Tauri, `apps/desktop`) | `dev` for the core and CLI | `npm run build:native -w @diadraw/desktop` |
+| Linux | the desktop app (Tauri, `apps/desktop`) | `dev` for the core and CLI | `npm run build:native -w @diadraw/desktop` |
+| Windows | the desktop app (Tauri, `apps/desktop`) | `windows` for the core and CLI | `npm run build:native -w @diadraw/desktop` |
 | Web | WebAssembly core | `wasm`, or `npm run build -w @diadraw/wasm` | `npm run build` |
 
-On a fresh build tree, `dev` and `release` build the app of the platform they run on
-(`DIADRAW_BUILD_MACOS` on macOS, `DIADRAW_BUILD_GTK` on Linux, which needs gtkmm 4 and libcurl,
-and `DIADRAW_BUILD_WINUI` on Windows with MSVC). They follow the option's cached value, so a tree
-configured earlier with `-DDIADRAW_BUILD_GTK=OFF` keeps it until `cmake --fresh --preset dev`. On
-Windows MSVC gets no sanitizers, and `windows` builds the same app as `release` with debug
-information. Where no GUI toolkit is installed, as in a cloud container, use `core`. The `release`
-workflow runs the tests before packaging, so it needs them built (the default
-`DIADRAW_BUILD_TESTS=ON`). The gesture tests also run on their own with
-`ctest --preset dev-gui` (or `windows-gui`).
+On Windows MSVC gets no sanitizers, and `windows` builds the core and CLI with debug information.
+The workflows run the tests, so they need them built (the default `DIADRAW_BUILD_TESTS=ON`).
 
 On Windows the presets use Ninja, which finds MSVC only in a Visual Studio developer
 environment. From a plain PowerShell or Command Prompt window, `cmake/MSVCEnvironment.cmake` sets
 that up before `project()`: it finds the newest Visual Studio 2022 17.5 or later with the C++ tools
 (any edition, or the Build Tools) with `vswhere`, runs its `VsDevCmd.bat` for this machine's
 architecture (x64 or ARM64), and uses the compiler, Windows SDK and Ninja it sets up. It caches what
-it found, and passes the include and library paths to the build, so `cmake --build`, `ctest` and
-`cpack` work from the same plain shell. `cmake --fresh` looks for Visual Studio again.
+it found, and passes the include and library paths to the build, so `cmake --build` and `ctest`
+work from the same plain shell. `cmake --fresh` looks for Visual Studio again.
 
 In an x64 (or ARM64) Native Tools Command Prompt CMake uses that prompt's compiler instead. A build
 folder configured there can move to a plain shell: configure it again from there (a `--workflow` or
@@ -101,48 +93,53 @@ the build refuses. A build folder left with empty compiler flags (`CMAKE_<LANG>_
 for anything else, `cmake --fresh`. To build with MinGW or clang instead, set `CXX` and `CC`, or use
 a MinGW generator.
 
-The individual presets still work on their own. For a release build without testing or
-packaging, use `cmake --preset release && cmake --build --preset release`.
+The individual presets still work on their own. For a release build without testing, use
+`cmake --preset release && cmake --build --preset release`.
 
 Every preset builds outside the repository, in `diadraw-build/<preset>` next to the checkout
 (for `~/Developer/diadraw` that is `~/Developer/diadraw-build/dev`, `.../release` and so on).
 If a preset directory was configured before the move to the repository root, reconfigure it
 with `cmake --fresh --preset <name>` from the root so its cache uses the new source directory.
 
-## Native shells
+## The API reference (Doxygen)
 
-The shells only hold widgets. What they share lives in C++: `canvas/canvas.hpp` (hit-testing,
-selection, drag-to-place with hint preview, connecting, inline-edit requests and the overlay, as
-a display list), `host/include/host/document.hpp` (the session, views, status line, gestures turned into
-text edits, exports, importing from disk), `dsl/highlight.hpp` (syntax colouring) and
-`canvas/script.hpp` (the gesture scripts' interpreter, through a `ScriptShell` each shell
-implements: the macOS, GTK and WinUI apps', and the web app's test build through the
-WebAssembly module). `canvas/guides.hpp` snaps a dragged box to the alignment guides, and the
-overlay draws them. Each shell adds a painter for the display list and its own text view.
+[Doxygen](https://www.doxygen.nl/) 1.9.8 or later writes a browsable reference of the public headers
+(`<module>/include`), the C ABI included, from their comments. It is a local tool: nothing publishes
+it, and CI does not run it. Install it (`brew install doxygen graphviz`,
+`apt install doxygen graphviz` on Ubuntu 24.04 or Debian 13, or `winget install DimitriVanHeesch.Doxygen Graphviz.Graphviz`;
+Graphviz is optional and adds the include and inheritance graphs), then:
 
-The menu commands are described once, in `host/data/commands.txt`: each command's id, label,
-shortcuts, when it is enabled and which apps have it. `host/include/host/commands.hpp` reads it
-for the native apps, and the web app reads the same file (`src/apps/web/src/commands.ts`). The GTK
-and web apps draw their menus and shortcuts from it; the WinUI and macOS apps follow (see
-[the decision](../docs/decisions/menus-and-commands-are-described-once.md)). A command the table
-gives an app that has no handler for it fails that app's gesture tests.
+```bash
+cmake --workflow --preset docs   # writes ../diadraw-build/docs/cpp-api/index.html
+```
 
-| Shell | Where | Build |
-| --- | --- | --- |
-| macOS, AppKit + Objective-C++ | `apps/macos` | on by default on macOS: `diadraw-build/dev/apps/macos/DiaDraw.app` |
-| Linux, gtkmm 4 | `apps/gtk` | on by default on Linux; on macOS `brew install gtkmm4` and `-DDIADRAW_BUILD_GTK=ON` |
-| Windows, WinUI 3 + C++/WinRT | `apps/winui` | on by default with MSVC: `diadraw-build/windows/apps/winui/DiaDraw.exe`; see `apps/winui/README.md` |
+[cmake/Doxygen.cmake](../cmake/Doxygen.cmake) holds the settings and [api.md](api.md) is the front
+page. Write comments as before: `///` with Markdown, `/** */` in the C header, no `\brief` or
+`\param`. The first sentence is the summary in lists, so keep it whole:
 
-File › Cloud Storage (Google Drive and OneDrive) is shared too: `host/include/host/cloud.hpp`
-signs in through the system browser and a loopback redirect (OAuth with PKCE), and reads and
-writes files over each service's REST API with the platform's HTTPS client (libcurl on macOS and
-Linux, WinHTTP on Windows), off the UI thread. Its OAuth client IDs are CMake cache variables;
-see [docs/guide/cloud-storage.md](../docs/guide/cloud-storage.md). Without libcurl the
-`diadraw_cloud` library and its tests are left out, and the macOS and GTK apps refuse to configure.
+- Doxygen ends it at a `.` followed by anything but a letter, a digit, `_`, `)`, `,`, `:`, `;` or
+  another dot, even inside backticks, and newer versions at a `?` too: write "such as", not "e.g.",
+  and "a dot", not `` `.` ``, and keep `` `bpmn.<name>` `` or `` `{ label?: … }` `` for a later
+  sentence.
+- Put HTML tags and escapes such as `\n` in backticks, and code holding a `'` in double backticks.
+  Write a lone backslash or `"""` in words.
 
-Both run the same gesture scripts (`apps/shell-tests`, `ctest -L gui`) and must leave the same
-text. `DIADRAW_SCRIPT=<file>` and `DIADRAW_SNAPSHOT=<png>` drive an app from the environment; such
-runs never take focus and ignore real input.
+The build prints a warning for most comments it cannot read; there are none now, so fix any it
+shows. A raw string holding quotes in a header makes 1.9.8 leave out the whole file without one.
+
+## The retired native shells
+
+The native apps (AppKit on macOS, gtkmm on Linux, WinUI on Windows) are retired for the desktop
+app, the web app in Tauri
+([the decision](../docs/decisions/the-desktop-app-is-the-web-app-in-tauri.md)).
+The C++ only they used (the windowless canvas and the document, menus, inspector and panels in
+`host/`) is gone. Two parts outlive them: `canvas/script.hpp`, the gesture scripts' interpreter,
+which the web app's test build runs through the WebAssembly module (`src/apps/e2e`), and the data
+files in `host/data/` (the menu commands, the canvas help, the colour swatches and the credits),
+which the web app reads (`src/apps/web/src/commands.ts`, see
+[the decision](../docs/decisions/menus-and-commands-are-described-once.md)). `host/` keeps what the
+CLI, the language server, the MCP server and the bindings share: files, libraries on disk,
+exporting a diagram and the corpus examples.
 
 ## PNG and PDF export
 
@@ -273,8 +270,8 @@ bindings/              Python (nanobind), Node.js (Node-API) and Rust (C ABI) bi
   private name of another source of the same target in the same namespace, nor hide a name its
   namespace already has (`trim`, `split_lines`): share a helper two sources need instead of
   copying it, and give a private one a name of its own. Each test file puts its contents in a
-  namespace named after the file (`namespace io_test {`, or `dd::host::feedback_test` for one
-  written inside `dd::host`), with the module in front when two test files of one target share
+  namespace named after the file (`namespace io_test {`, or `dd::io::mermaid_test` for one
+  written inside `dd::io`), with the module in front when two test files of one target share
   a name (`layout_json_test`). A `using namespace` at namespace scope reaches the sources after
   it too: in a new source, prefer a namespace alias, using-declarations, or a directive inside a
   function. A CI job builds the core without unity builds, and with each target

@@ -41,8 +41,8 @@ In der [Google Cloud Console](https://console.cloud.google.com/):
 3. **Google Auth Platform › Branding:** App-Name, eine Support-Adresse und die Startseite (die Adresse der Website). **Audience:** External; solange die App im Status „Testing“ ist, können sich nur die dort eingetragenen Testnutzer anmelden. Veröffentliche sie also, wenn sie für alle funktionieren soll.
 4. **Data Access:** Füge den Bereich `https://www.googleapis.com/auth/drive.file` hinzu. Er ist nicht sensibel, daher braucht die App keine Sicherheitsprüfung durch Google.
 5. **Clients › Create client › Web application** (für die Web-App):
-   - Authorised JavaScript origins: der Origin der Website, z. B. `https://mykulyak.github.io`, und `http://localhost:5173` für `npm run dev:web`.
-   - Authorised redirect URIs: die `oauth.html` der App, z. B. `https://mykulyak.github.io/diadraw/app/oauth.html`, und `http://localhost:5173/oauth.html`.
+   - Authorised JavaScript origins: der Origin der Website, z. B. `https://nullptr-soft.github.io`, und `http://localhost:5173` für `npm run dev:web`.
+   - Authorised redirect URIs: die `oauth.html` der App, z. B. `https://nullptr-soft.github.io/diadraw/app/oauth.html`, und `http://localhost:5173/oauth.html`.
    - Seine **client ID** ist `VITE_GOOGLE_CLIENT_ID` unten.
 6. **Clients › Create client › Desktop app** (für die Apps für macOS, Linux und Windows). Seine **client ID** und sein **client secret** sind `DIADRAW_GOOGLE_CLIENT_ID` und `DIADRAW_GOOGLE_CLIENT_SECRET` unten. (Google vergibt auch für Desktop-Apps ein Secret; es steckt in jeder Kopie und ist daher nicht geheim, die Anmeldung schützt stattdessen PKCE.)
 
@@ -51,7 +51,7 @@ In der [Google Cloud Console](https://console.cloud.google.com/):
 Im [Microsoft Entra Admin Center](https://entra.microsoft.com/), **App registrations › New registration**:
 
 1. Name: „DiaDraw“. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**.
-2. **Authentication › Add a platform › Single-page application** (für die Web-App), mit den Umleitungs-URIs `https://mykulyak.github.io/diadraw/app/oauth.html` und `http://localhost:5173/oauth.html`.
+2. **Authentication › Add a platform › Single-page application** (für die Web-App), mit den Umleitungs-URIs `https://nullptr-soft.github.io/diadraw/app/oauth.html` und `http://localhost:5173/oauth.html`.
 3. **Authentication › Add a platform › Mobile and desktop applications** (für die Desktop-Apps), mit der benutzerdefinierten Umleitungs-URI `http://localhost`. (Auf `localhost` wird jeder Port akzeptiert.)
 4. **API permissions › Add a permission › Microsoft Graph › Delegated:** `Files.ReadWrite.AppFolder` und `offline_access`.
 5. Die **Application (client) ID** auf der Übersichtsseite ist sowohl `VITE_ONEDRIVE_CLIENT_ID` als auch `DIADRAW_ONEDRIVE_CLIENT_ID` unten. Ein Secret gibt es nicht.

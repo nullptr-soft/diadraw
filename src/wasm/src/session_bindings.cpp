@@ -34,6 +34,7 @@
 namespace {
 
 using dd::wasm::detail::added_libraries;
+using dd::wasm::detail::disk_import_reader;
 using dd::wasm::detail::error_json;
 using dd::wasm::detail::pages_to_json;
 using dd::wasm::detail::resolve_libraries_for;
@@ -41,6 +42,40 @@ using dd::wasm::detail::resolve_libraries_for;
 /// Whether a number from JavaScript is an index: whole, not negative, and below a billion (far
 /// past any list, and within what converts to an index).
 bool whole_index(double n) { return n >= 0 && n < 1e9 && n == std::floor(n); }
+
+/// An arrow's line as `[{ x, y }, …]`; empty for the other decorations.
+dd::Json arrow_points_json(const std::vector<dd::Point>& points)
+{
+    dd::Json out = dd::Json::array();
+    for (const auto& p : points) {
+        out.push(dd::Json(dd::Json::Object { { "x", p.x }, { "y", p.y } }));
+    }
+    return out;
+}
+
+/// An arrow's ends as `[{ decoration } | { element }, …]`; empty for the other decorations.
+dd::Json arrow_ends_json(const std::vector<dd::editor::ArrowTarget>& ends)
+{
+    dd::Json out = dd::Json::array();
+    for (const auto& e : ends) {
+        out.push(e.decoration ? dd::Json(dd::Json::Object { { "decoration", *e.decoration } })
+                              : dd::Json(dd::Json::Object { { "element", e.element } }));
+    }
+    return out;
+}
+
+/// An arrow's end from the canvas: decoration `index`, or with an index below 0 the element
+/// `element`. Nothing for an index that is not whole.
+std::optional<dd::editor::ArrowTarget> arrow_target(double index, const std::string& element)
+{
+    if (index < 0) {
+        return dd::editor::ArrowTarget { .element = element };
+    }
+    if (!whole_index(index)) {
+        return std::nullopt;
+    }
+    return dd::editor::ArrowTarget { .decoration = static_cast<std::size_t>(index) };
+}
 
 /// Element ids sent as `["id", …]`; anything else (not an array, or an item that is not a string)
 /// is an error. Duplicates and unknown ids are passed on for the session to handle.
@@ -185,6 +220,9 @@ public:
             return dd::library::parse_options(std::make_shared<const dd::library::LibrarySet>(
                 resolve_libraries_for(model, path).set));
         });
+        // Its `import` lines read files next to it, on the host's file system (setImports for
+        // another).
+        s_.set_imports(path, disk_import_reader());
         if (listener_.isUndefined() || listener_.isNull()) {
             return;
         }
@@ -212,13 +250,31 @@ public:
     /// `state()` has them at once.
     void setCheckNotation(bool on) { s_.set_check_notation(on); }
     void setSource(const std::string& source) { s_.set_source(source); }
+    /// Where the text lives and how its imports are read: `reader(path)` gives a file's text, or
+    /// undefined when there is none; undefined reads the host's file system (setFileSystem).
+    void setImports(const std::string& path, emscripten::val reader)
+    {
+        if (reader.isUndefined() || reader.isNull()) {
+            s_.set_imports(path, disk_import_reader());
+            return;
+        }
+        s_.set_imports(path, [reader](const std::string& file) -> std::optional<std::string> {
+            emscripten::val text = reader(file);
+            if (!text.isString()) {
+                return std::nullopt;
+            }
+            return text.as<std::string>();
+        });
+    }
+    /// Reads the text's imported files again, after one changed (`importedFiles` in the state).
+    void reloadImports() { s_.reload_imports(); }
 
     /// `{ model, diagnostics, views: [{ id, algorithm }] }` for the panes around the canvas.
     [[nodiscard]] std::string state() const { return state_json().dump(); }
 
     /// `{ view, content, viewBox, width, height, algorithm, nodes, edges, rotations, lanes,
     /// ignoredHints, elements, containers, relationships, ports, parents, scope, attached, holders,
-    /// rowTables, ends, groups, decorations }`.
+    /// closedToDrops, rowTables, ends, groups, decorations }`.
     std::string render(const std::string& view_id)
     {
         auto r = s_.render(view_id);
@@ -249,6 +305,12 @@ public:
                  row_tables = dd::Json::object();
         for (const auto& [row, table] : r->geometry.row_tables) {
             row_tables.add(row, dd::Json(table));
+        }
+        dd::Json interface_sides = dd::Json::object();
+        for (const auto& [id, sides] : r->scene.interface_symbols) {
+            interface_sides.add(id,
+                dd::Json(dd::Json::Object {
+                    { "provided", sides.provided }, { "required", sides.required } }));
         }
         for (const auto& e : r->view.elements) {
             elements.push_back(e.id);
@@ -297,7 +359,8 @@ public:
             decorations.push(dd::Json(dd::Json::Object { { "index", d.index },
                 { "kind", std::string(dd::decoration_word(d.kind)) }, { "box", dd::to_json(d.box) },
                 { "front", d.front }, { "movable", d.movable }, { "name", std::move(d.name) },
-                { "follows", strings_json(d.follows) } }));
+                { "follows", strings_json(d.follows) }, { "points", arrow_points_json(d.points) },
+                { "ends", arrow_ends_json(d.ends) } }));
         }
         // A sequence view's steps, for its canvas to pick and move (see dd::SequenceGeometry).
         dd::Json sequence;
@@ -317,13 +380,18 @@ public:
                 { "scope", r->view.view.scope ? dd::Json(*r->view.view.scope) : dd::Json() },
                 { "attached", strings_json(roles.attached) },
                 { "holders", strings_json(roles.holders) },
+                { "closedToDrops", strings_json(s_.closed_to_drops(*r)) },
                 { "joinable", strings_json(dd::editor::joinable_interfaces(*r)) },
-                { "rowTables", row_tables }, { "ends", ends }, { "groups", std::move(groups) },
+                { "interfaceSides", std::move(interface_sides) }, { "rowTables", row_tables },
+                { "ends", ends }, { "groups", std::move(groups) },
                 { "decorations", std::move(decorations) }, { "sequence", std::move(sequence) } })
             .dump();
     }
 
-    std::string apply(const std::string& operation_json)
+    /// `shown_json` is a list of the ids of elements the operation adds, which view `view_id` then
+    /// draws unless its `exclude` takes them (dd::editor::Session::apply_shown); "" for none.
+    std::string apply(const std::string& operation_json, const std::string& view_id,
+        const std::string& shown_json)
     {
         auto json = dd::Json::parse(operation_json);
         if (!json) {
@@ -333,8 +401,17 @@ public:
         if (!op) {
             return error_json(op.error().message);
         }
+        std::vector<std::string> shown;
+        if (!shown_json.empty()) {
+            auto ids = dd::Json::parse(shown_json);
+            if (!ids) {
+                return error_json(ids.error().message);
+            }
+            shown = strings_of(&*ids);
+        }
         std::string before = s_.source(); // a copy: apply() replaces the text the edits refer to
-        return update(before, s_.apply(*op));
+        return update(
+            before, shown.empty() ? s_.apply(*op) : s_.apply_shown(std::move(*op), view_id, shown));
     }
 
     std::string drop(const std::string& view_id, const std::string& id, double x, double y,
@@ -445,6 +522,48 @@ public:
         return dd::dsl::to_json(**r, before).dump();
     }
 
+    /// An arrow drawn on the canvas: each end a decoration of the view (its index, not below 0) or,
+    /// with an index below 0, the element named. The text update.
+    std::string drawArrow(const std::string& view_id, double from_index,
+        const std::string& from_element, double to_index, const std::string& to_element)
+    {
+        auto from = arrow_target(from_index, from_element);
+        auto to = arrow_target(to_index, to_element);
+        if (!from || !to) {
+            return error_json("A decoration's index is a whole number");
+        }
+        std::string before = s_.source();
+        auto r = s_.draw_arrow(view_id, *from, *to);
+        if (!r) {
+            return error_json(r.error().message);
+        }
+        return dd::dsl::to_json(*r, before).dump();
+    }
+
+    /// An end (`source` or `target`) of the arrow at `index` in the view's decorations dropped on
+    /// a decoration or an element, given as for drawArrow: the text update, or `null`.
+    std::string reconnectArrow(const std::string& view_id, double index, const std::string& end,
+        double onto_index, const std::string& onto_element)
+    {
+        if (end != "source" && end != "target") {
+            return error_json("End must be \"source\" or \"target\"");
+        }
+        auto onto = arrow_target(onto_index, onto_element);
+        if (!whole_index(index) || !onto) {
+            return error_json("A decoration's index is a whole number");
+        }
+        std::string before = s_.source();
+        auto r = s_.reconnect_arrow(view_id, static_cast<std::size_t>(index),
+            end == "source" ? dd::editor::End::Source : dd::editor::End::Target, *onto);
+        if (!r) {
+            return error_json(r.error().message);
+        }
+        if (!*r) {
+            return "null";
+        }
+        return dd::dsl::to_json(**r, before).dump();
+    }
+
     /// A node turned `degrees` clockwise (`rotate …`; 0 removes it): the text update, or `null`.
     std::string rotate(const std::string& view_id, const std::string& id, double degrees)
     {
@@ -536,7 +655,7 @@ public:
         }
         std::vector<dd::io::DrawioPage> page { { view_id, std::move(r->geometry.nodes),
             std::move(r->geometry.edges), std::move(r->geometry.lanes), own_drawing,
-            std::move(r->geometry.sequence) } };
+            std::move(r->geometry.sequence), std::move(r->geometry.decorations) } };
         return pages_to_json(page).as_array().front().dump();
     }
 
@@ -578,14 +697,15 @@ public:
             .dump();
     }
 
-    /// `{ id, update }`
+    /// `{ id, update }`; view `view_id` ("" for none) draws the element unless its `exclude` takes
+    /// it.
     std::string create(const std::string& kind, const std::string& parent, const std::string& name,
-        const std::string& shape)
+        const std::string& shape, const std::string& view_id)
     {
         std::string before = s_.source();
         auto r = s_.create(kind, parent.empty() ? std::nullopt : std::optional(parent),
             name.empty() ? std::nullopt : std::optional(name),
-            shape.empty() ? std::nullopt : std::optional(shape));
+            shape.empty() ? std::nullopt : std::optional(shape), view_id);
         if (!r) {
             return error_json(r.error().message);
         }
@@ -595,11 +715,11 @@ public:
     }
 
     /// Add Provided Interface (`provided`) or Add Required Interface on `owner`: `{ id, update }`,
-    /// `id` the new interface's.
-    std::string addInterface(const std::string& owner, bool provided)
+    /// `id` the new interface's, which view `view_id` ("" for none) draws as `create` has it.
+    std::string addInterface(const std::string& owner, bool provided, const std::string& view_id)
     {
         std::string before = s_.source();
-        auto r = s_.add_interface(owner, provided);
+        auto r = s_.add_interface(owner, provided, view_id);
         if (!r) {
             return error_json(r.error().message);
         }
@@ -627,6 +747,20 @@ public:
         return update(before, s_.switch_interface_line(id));
     }
 
+    /// The strings of a list; none when `list` is null or no list.
+    static std::vector<std::string> strings_of(const dd::Json* list)
+    {
+        std::vector<std::string> out;
+        if (list && list->is_array()) {
+            for (const auto& item : list->as_array()) {
+                if (item.is_string()) {
+                    out.push_back(item.as_string());
+                }
+            }
+        }
+        return out;
+    }
+
     /// `selectionJson`: `{ elements: [...], relationships: [...], groups?: [...], decorations?:
     /// [...] }`.
     static dd::Result<dd::editor::Selection> read_selection(const std::string& selection_json)
@@ -636,18 +770,9 @@ public:
             return json.error();
         }
         dd::editor::Selection selection;
-        auto read = [&](const char* key, std::vector<std::string>& into) {
-            if (const dd::Json* list = json->get(key); list && list->is_array()) {
-                for (const auto& item : list->as_array()) {
-                    if (item.is_string()) {
-                        into.push_back(item.as_string());
-                    }
-                }
-            }
-        };
-        read("elements", selection.elements);
-        read("relationships", selection.relationships);
-        read("groups", selection.groups);
+        selection.elements = strings_of(json->get("elements"));
+        selection.relationships = strings_of(json->get("relationships"));
+        selection.groups = strings_of(json->get("groups"));
         if (const dd::Json* list = json->get("decorations"); list && list->is_array()) {
             for (const auto& item : list->as_array()) {
                 if (item.is_number() && whole_index(item.as_number())) {
@@ -667,6 +792,25 @@ public:
         }
         std::string before = s_.source();
         auto r = s_.remove(*selection, view_id);
+        if (!r) {
+            return error_json(r.error().message);
+        }
+        if (!*r) {
+            return "null";
+        }
+        return dd::dsl::to_json(**r, before).dump();
+    }
+
+    /// Remove from This View: the selection (as `remove` takes it) left out of view `view_id`, and
+    /// kept in the model and the other views. The text update, or `null`.
+    std::string removeFromView(const std::string& view_id, const std::string& selection_json)
+    {
+        auto selection = read_selection(selection_json);
+        if (!selection) {
+            return error_json(selection.error().message);
+        }
+        std::string before = s_.source();
+        auto r = s_.remove_from_view(view_id, *selection);
         if (!r) {
             return error_json(r.error().message);
         }
@@ -729,20 +873,20 @@ public:
     }
     /// Whether element `id` is a port: its kind is `port`, or built on it here or in a library.
     [[nodiscard]] bool isPort(const std::string& id) const { return s_.is_port(id); }
+    [[nodiscard]] bool canContain(const std::string& id) const { return s_.can_contain(id); }
     /// Whether element `id` is drawn with a body apart from its header or tab, which `bodyFill`
     /// colours: a frame, a swimlane, a UML container holding others.
     [[nodiscard]] bool takesBodyFill(const std::string& id) const { return s_.takes_body_fill(id); }
 
-    /// The alias a new `use` of library `name` gets, as the native apps' Add and the unknown-kind
-    /// hint give it (dd::library::new_library_use): `fc` for the flowchart library, `fc2`… when
-    /// taken.
+    /// The alias a new `import` of library `name` gets, as Add and the unknown-kind hint give it
+    /// (dd::library::new_library_use): `fc` for the flowchart library, `fc2`… when taken.
     std::string newLibraryAlias(const std::string& name) const
     {
         return dd::library::new_library_use(s_.parsed().model, name).alias;
     }
 
     /// Where Add puts a new element of `kind` while `selected` is the one element selected (an
-    /// attribute into an entity, or beside an attribute); "" for the view's scope
+    /// attribute into an entity, or beside an attribute; a port onto it); "" for the view's scope
     /// (editor::Session::row_parent).
     std::string rowParent(
         const std::string& view, const std::string& kind, const std::string& selected) const
@@ -759,6 +903,31 @@ public:
     {
         auto op = dd::editor::add_view_operation(s_.parsed().model, std::string(dd::trim(id)),
             scope.empty() ? std::nullopt : std::optional(scope));
+        if (!op) {
+            return error_json(op.error().message);
+        }
+        std::string before = s_.source(); // a copy: apply() replaces the text the edits refer to
+        return update(before, s_.apply(*op));
+    }
+
+    /// Annotate: adds a `note`, `text`, `box` or `legend` to view `view` where the palette puts it,
+    /// by the elements `selected_json` (a JSON array of ids) names and, with `has_at`, the point
+    /// (`x`, `y`) its top-left corner goes (editor::add_decoration_operation).
+    std::string addDecoration(const std::string& view, const std::string& kind,
+        const std::string& selected_json, double x, double y, bool has_at)
+    {
+        static constexpr std::array kKinds { dd::DecorationKind::Note, dd::DecorationKind::Text,
+            dd::DecorationKind::Box, dd::DecorationKind::Legend };
+        const auto found = std::ranges::find(kKinds, kind, dd::decoration_word);
+        if (found == kKinds.end()) {
+            return error_json("No decoration \"" + kind + "\": note, text, box or legend");
+        }
+        auto selected = parse_ids(selected_json);
+        if (!selected) {
+            return error_json(selected.error().message);
+        }
+        auto op = dd::editor::add_decoration_operation(s_.parsed().model, view, *found, *selected,
+            has_at ? std::optional(dd::Point { x, y }) : std::nullopt);
         if (!op) {
             return error_json(op.error().message);
         }
@@ -992,8 +1161,8 @@ public:
 
     /// The element an inspector's edit wrote (`element_json`), with its facts that name elements by
     /// their ids marked as naming them when its facts differ from the element's now
-    /// (dd::library::LibraryCheck::mark_element_facts), as the native apps' Document::update_fields
-    /// does, so the text writes the shortest name that reaches each.
+    /// (dd::library::LibraryCheck::mark_element_facts), so the text writes the shortest name that
+    /// reaches each.
     [[nodiscard]] std::string markElementFacts(const std::string& element_json) const
     {
         auto json = dd::Json::parse(element_json);
@@ -1036,7 +1205,7 @@ public:
         }
         for (const auto& found :
             dd::library::LibraryCheck(s_.model(), libraries()).element_fact_choices(*e)) {
-            // First, unsaid, as the native apps' pickers list it (dd::host::FactPicker).
+            // First, unsaid.
             dd::Json choices = dd::Json::array();
             choices.as_array().emplace_back(
                 dd::Json::Object { { "value", "" }, { "label", "(none)" } });
@@ -1081,7 +1250,7 @@ public:
         return problems_json(problems);
     }
 
-    // ── Completion in the text pane, through the controller the native apps use ──
+    // ── Completion in the text pane, through complete::Completer ──
     // Offsets are UTF-16, as the text editor counts, in the session's text: the editor sets it
     // (setSource) before it tells of a key. Each returns `{ open, from, to }` (completion_state),
     // and the items are read with completionList only when the editor draws them.
@@ -1237,8 +1406,8 @@ private:
         return dd::complete::complete(text, caret, s_.parsed(), s_.source(), &libs);
     }
 
-    /// The document's libraries as completion reads them, and the ones a `use` can name: the
-    /// built-in ones and those the person added. Made again when the `use` lines or the added
+    /// The document's libraries as completion reads them, and the ones an `import` can name: the
+    /// built-in ones and those the person added. Made again when the library imports or the added
     /// libraries change.
     [[nodiscard]] const dd::complete::Libraries& completion_libraries() const
     {
@@ -1275,7 +1444,7 @@ private:
         return completion_libraries_->second;
     }
 
-    /// The libraries of the document, resolved as for drawing, by the `use` lines they were
+    /// The libraries of the document, resolved as for drawing, by the library imports they were
     /// resolved for: an inspector asks on every keystroke.
     [[nodiscard]] const dd::library::LibrarySet& libraries() const
     {
@@ -1336,7 +1505,7 @@ private:
         }
         return dd::Json(dd::Json::Object { { "model", dd::to_json(s_.model()) },
             { "diagnostics", dd::dsl::diagnostics_json(s_.parsed().diagnostics, s_.source()) },
-            { "views", views } });
+            { "views", views }, { "importedFiles", strings_json(s_.parsed().imported_files) } });
     }
 
     dd::editor::Session s_;
@@ -1357,6 +1526,8 @@ EMSCRIPTEN_BINDINGS(diadraw_session)
         .constructor<std::string, std::string, emscripten::val>()
         .function("source", &Session::source)
         .function("setSource", &Session::setSource)
+        .function("setImports", &Session::setImports)
+        .function("reloadImports", &Session::reloadImports)
         .function("state", &Session::state)
         .function("render", &Session::render)
         .function("apply", &Session::apply)
@@ -1373,6 +1544,8 @@ EMSCRIPTEN_BINDINGS(diadraw_session)
         .function("freeConnectorLabel", &Session::freeConnectorLabel)
         .function("move", &Session::move)
         .function("moveDecoration", &Session::moveDecoration)
+        .function("drawArrow", &Session::drawArrow)
+        .function("reconnectArrow", &Session::reconnectArrow)
         .function("exportSvg", &Session::exportSvg)
         .function("exportPage", &Session::exportPage)
         .function("connect", &Session::connect)
@@ -1383,6 +1556,7 @@ EMSCRIPTEN_BINDINGS(diadraw_session)
         .function("joinInterfaces", &Session::joinInterfaces)
         .function("switchInterfaceLine", &Session::switchInterfaceLine)
         .function("remove", &Session::remove)
+        .function("removeFromView", &Session::removeFromView)
         .function("updateRelationship", &Session::updateRelationship)
         .function("renameElement", &Session::renameElement)
         .function("elementProblems", &Session::elementProblems)
@@ -1400,9 +1574,11 @@ EMSCRIPTEN_BINDINGS(diadraw_session)
         .function("freshViewId", &Session::freshViewId)
         .function("lineName", &Session::lineName)
         .function("isPort", &Session::isPort)
+        .function("canContain", &Session::canContain)
         .function("takesBodyFill", &Session::takesBodyFill)
         .function("newLibraryAlias", &Session::newLibraryAlias)
         .function("rowParent", &Session::rowParent)
+        .function("addDecoration", &Session::addDecoration)
         .function("addView", &Session::addView)
         .function("freshScenarioId", &Session::freshScenarioId)
         .function("addScenario", &Session::addScenario)

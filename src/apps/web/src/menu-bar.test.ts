@@ -26,7 +26,6 @@ function header(changes: Partial<MenuBarState> = {}) {
       history: { undo: false, redo: false },
       source: false,
       fix: false,
-      inside: false,
       paste: false,
       keys: bindings,
       ...changes,
@@ -95,7 +94,7 @@ describe('Editor menus', () => {
     expect(groups('diagram')).toEqual([
       ['add-shape', 'add-port', 'add-provided-interface', 'add-required-interface'],
       ['connect', 'draw-connectors', 'reverse', 'style', 'switch-interface'],
-      ['fit', 'open-inside', 'new-inside'],
+      ['fit', 'open-inside'],
       ['diagram-views'],
       ['rename-diagram', 'diagram-properties', 'clear-canvas'],
     ]);
@@ -115,10 +114,38 @@ describe('Editor menus', () => {
     expect(disabled({ selection, interfaceLine: true })).toBe(false);
   });
 
+  it('enables Remove from this view only with a shape selected', () => {
+    const disabled = (elements: number, relationships: number) =>
+      header({ selection: { elements, relationships } }).querySelector<HTMLButtonElement>(
+        '[data-action=remove-from-view]',
+      )!.disabled;
+    expect(disabled(0, 0)).toBe(true);
+    expect(disabled(0, 1)).toBe(true);
+    expect(disabled(2, 1)).toBe(false);
+  });
+
   it('keeps presentation arrows disabled for a single view', () => {
     const root = document.createElement('div');
     render(presentationBar(['Overview'], 'Overview'), root);
     expect(root.querySelectorAll('[data-action=present-step]:disabled')).toHaveLength(2);
+  });
+
+  it('shows the presentation zoom and whether it fits the view', () => {
+    const root = document.createElement('div');
+    const zoom = (level: number, fitted: boolean) => {
+      render(presentationBar(['Overview'], 'Overview', level, fitted), root);
+      const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-action=present-zoom]')];
+      return buttons.map((b) => [b.dataset.value, b.textContent!.trim(), b.disabled]);
+    };
+    expect(zoom(0.5, true)).toEqual([
+      ['out', '', false],
+      ['fit', '50%', false],
+      ['in', '', false],
+    ]);
+    expect(root.querySelector('.zoom-level')!.getAttribute('aria-pressed')).toBe('true');
+    expect(zoom(8, false)[2]).toEqual(['in', '', true]);
+    expect(root.querySelector('.zoom-level')!.getAttribute('aria-pressed')).toBe('false');
+    expect(zoom(0.1, false)[0]).toEqual(['out', '', true]);
   });
 });
 

@@ -35,6 +35,14 @@ Fix each blocker and warning or explain in the PR why it does not apply. After n
 fixes, request another round with the previous findings and the commit to review from.
 List the rounds and fixes in the PR before handing it to the owner.
 
+## Independent TypeScript review
+
+Every change to TypeScript or JavaScript code (the web app and desktop front end, the VS Code
+extension, the Confluence app, the end-to-end runner, the packages, the Node.js binding, the
+website, and the scripts) needs a fresh `ts-reviewer` running
+[/ts-review](.claude/commands/ts-review.md). The targets, findings, further rounds, and the list of
+rounds in the PR work as for C++. A change that also touches C++ or the DSL gets those reviews too.
+
 ## Independent DSL review
 
 Every change to the DSL (grammar, parser, lowering and diagnostics, printer and patcher,
@@ -72,10 +80,5 @@ The C++ build fetches pinned dependencies (miniz, lunasvg, and googletest) from 
 and `codeload.github.com`. The WASM preset requires emsdk; build the WASM module before the
 web app.
 
-The gtkmm app builds in the cloud too, when the environment also allows the Ubuntu package
-mirrors: after `sudo apt-get install -y libgtkmm-4.0-dev libcurl4-openssl-dev xvfb`,
-`xvfb-run -a cmake --workflow --preset dev` builds it and runs its gesture tests under a virtual
-display.
-
-The owner checks the macOS AppKit app, the WinUI app, and signed-in workflows on their
+The owner checks the desktop app on macOS and Windows and signed-in workflows on their
 machines. If a change touches one of these, say exactly what needs checking before merge.

@@ -1,4 +1,4 @@
-import { withOwnLook, keepsInlineLook } from './style-fields';
+import { ownStyles, withOwnLook } from './style-fields';
 import type { Model, Operation, Relationship, Element, View, Diagnostic } from '@diadraw/wasm';
 
 export interface Clipboard {
@@ -12,14 +12,22 @@ export function copyShapes(model: Model, ids: readonly string[]): Clipboard {
     .filter((e) => ids.some((id) => e.id === id || e.id.startsWith(id + '.')))
     .sort((a, b) => a.id.length - b.id.length);
   const included = new Set(elements.map((e) => e.id));
+  const own = ownStyles(model);
+  const styled = <T extends Element | Relationship>(item: T) =>
+    withOwnLook(model, item, own(item.id));
   return {
-    elements: elements.map((element) => withOwnLook(model, element)),
+    elements: elements.map(styled),
     lines: Object.values(model.relationships)
       .filter((r) => included.has(r.source.element) && included.has(r.target.element))
-      .map((line) => withOwnLook(model, line)),
+      .map(styled),
   };
 }
 
+/**
+ * The operations that add a copy to `view`, the ids of its outermost elements to select, and those
+ * the view is to draw (Session.apply's `show`): the outermost, and what is inside them where the
+ * view's `include` names what it is a copy of.
+ */
 export function pasteShapes(model: Model, view: View, clip: Clipboard) {
   const renamed = new Map<string, string>();
   const taken = new Set(Object.keys(model.elements));
@@ -41,17 +49,14 @@ export function pasteShapes(model: Model, view: View, clip: Clipboard) {
     if (!container) {
       selection.push(id);
     }
-    const inline = keepsInlineLook(element);
     const copy = {
       ...props,
       id,
       ...(parent && { parent }),
       ...(group && model.groups[group] && { group }),
-      ...(inline && style && { style }),
-      ...(inline && shape && { shape }),
     };
     operations.push({ type: 'addElement', element: copy });
-    if (!inline && (style || shape)) {
+    if (style || shape) {
       operations.push({
         type: 'addStyleRule',
         rule: { kind: id, target: 'elements', style: { ...style, ...(shape && { shape }) } },
@@ -62,20 +67,31 @@ export function pasteShapes(model: Model, view: View, clip: Clipboard) {
     const source = { element: renamed.get(line.source.element)! };
     const target = { element: renamed.get(line.target.element)! };
     const base = source.element + '->' + target.element;
+    const { style, ...props } = line;
     let id = base;
-    for (let n = 2; lines.has(id); n++) {
-      id = base + '#' + n;
+    if (style) {
+      // The style block that says the look names the line, so the copy needs a name.
+      const last = (element: string) => element.slice(element.lastIndexOf('.') + 1);
+      const name = last(source.element) + '_' + last(target.element);
+      id = name;
+      for (let n = 2; lines.has(id) || taken.has(id); n++) {
+        id = name + n;
+      }
+    } else {
+      for (let n = 2; lines.has(id); n++) {
+        id = base + '#' + n;
+      }
     }
     lines.add(id);
-    operations.push({ type: 'addRelationship', relationship: { ...line, id, source, target } });
+    operations.push({ type: 'addRelationship', relationship: { ...props, id, source, target } });
+    if (style) {
+      operations.push({ type: 'addStyleRule', rule: { kind: id, target: 'elements', style } });
+    }
   }
-  if (view.include.length && !view.include.includes('*')) {
-    operations.push({
-      type: 'replaceView',
-      view: { ...view, include: [...new Set([...view.include, ...selection])] },
-    });
-  }
-  return { selection, operations };
+  const shown = clip.elements
+    .filter(({ id }) => selection.includes(renamed.get(id)!) || view.include.includes(id))
+    .map(({ id }) => renamed.get(id)!);
+  return { selection, operations, show: { view: view.id, elements: shown } };
 }
 
 export function reverseLine(line: Relationship): Operation {

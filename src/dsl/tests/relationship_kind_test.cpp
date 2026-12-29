@@ -60,7 +60,7 @@ namespace {
 
 TEST(RelationshipKinds, ArrowsCarryTheKind)
 {
-    auto r = dsl::parse(R"(use "uml@^1" as uml
+    auto r = dsl::parse(R"(import "uml" as uml
 model {
   a = uml:class
   b = uml:class
@@ -115,7 +115,7 @@ TEST(RelationshipKinds, ARouteFindsItsLineByItsEndsNotItsKind)
 TEST(RelationshipKinds, MalformedArrowsAreErrorsAndHighlightSafely)
 {
     for (std::string arrow : { "-[]->", "-[uml.]->", "-[x b", "-[x]- b", "<-[" }) {
-        std::string text = "use \"uml@^1\" as uml\nmodel {\n  a = uml:class\n  b = uml:class\n  a "
+        std::string text = "import \"uml\" as uml\nmodel {\n  a = uml:class\n  b = uml:class\n  a "
             + arrow + " b\n}\n";
         auto r = dsl::parse(text);
         EXPECT_TRUE(std::any_of(r.diagnostics.begin(), r.diagnostics.end(),
@@ -179,7 +179,7 @@ model {
             "\"weak\" is a relationship kind: write it in an arrow, as a -[weak]-> b",
             "Unknown relationship kind \"asyn\"; did you mean async?",
             "\"box2\" is an element kind, not a relationship kind",
-            "No library is used as \"nolib\"; add `use` for it",
+            "No library is imported as \"nolib\"; write import \"…\" as nolib",
         }));
     EXPECT_EQ(rel(r, "a->b#4").kind, std::optional<std::string>("weak"));
 }
@@ -231,7 +231,7 @@ TEST(RelationshipKinds, KindStyleWalksDeclaredKindsDownToALibrary)
 
 TEST(RelationshipKinds, PrintWritesTheShortestArrowAndReadsBack)
 {
-    const std::string text = R"(use "uml@^1" as uml
+    const std::string text = R"(import "uml" as uml
 
 kind weak = relationship {
   dashed true
@@ -370,7 +370,7 @@ model {
 
 TEST(RelationshipKinds, ABareRelationshipKindInAStyleBlockShowsTheNewSpelling)
 {
-    auto r = dsl::parse(R"(use "uml@^1" as uml
+    auto r = dsl::parse(R"(import "uml" as uml
 kind ping = relationship { dashed true }
 style async { stroke "#00ff00" }
 style ping tag "hot" { strokeWidth 3 }
@@ -398,8 +398,8 @@ model {
 
 TEST(RelationshipKinds, ARelationshipRuleNamesAKindOfALibraryOrADeclaredOne)
 {
-    auto r = dsl::parse(R"(use "uml@^1" as uml
-use "bpmn@^1" as bpmn
+    auto r = dsl::parse(R"(import "uml" as uml
+import "bpmn" as bpmn
 kind ping = relationship { dashed true }
 style relationship uml:inherits { stroke "#ff0000" }
 style relationship uml:inherit { stroke "#ff0000" }
@@ -436,7 +436,7 @@ model {
 
 TEST(RelationshipKinds, TheRendererDrawsTheNotation)
 {
-    auto r = dsl::parse(R"(use "uml@^1" as uml
+    auto r = dsl::parse(R"(import "uml" as uml
 model {
   a = uml:class
   b = uml:class
@@ -480,8 +480,8 @@ TEST(RelationshipKinds, LibrariesDeclareThemAndReportMissingOnes)
                   std::pair<std::string, std::string> { "uml:inherits", "Inherits" }),
         kinds.end());
 
-    auto r = dsl::parse(R"(use "uml@^1" as uml
-use "bpmn@^1" as bpmn
+    auto r = dsl::parse(R"(import "uml" as uml
+import "bpmn" as bpmn
 kind mine = uml:depends
 kind task2 = bpmn:task {}
 model {
@@ -507,7 +507,7 @@ model {
 
 TEST(RelationshipKinds, AMisspelledLibraryBaseIsReportedOnceAndElementsCannotUseOne)
 {
-    auto r = dsl::parse(R"(use "uml@^1" as uml
+    auto r = dsl::parse(R"(import "uml" as uml
 kind mine = uml:dpends
 kind heir = uml:inherits
 model {
@@ -599,7 +599,7 @@ class Bird extends Animal implements Pet
     EXPECT_EQ(r.model.libraries->front().name, "uml");
     // Read back from the text it prints, with no warnings.
     std::string text = dsl::print(r.model);
-    EXPECT_TRUE(contains(text, "use \"uml@^1\"\n")) << text;
+    EXPECT_TRUE(contains(text, "import \"uml\"\n")) << text;
     EXPECT_TRUE(contains(text, "Dog -[uml:inherits]-> Animal")) << text;
     EXPECT_TRUE(summary(dsl::parse(text)).empty())
         << ::testing::PrintToString(summary(dsl::parse(text)));
@@ -665,7 +665,7 @@ TEST(RelationshipKinds, MermaidDottedLinksAreAsync)
 
 TEST(RelationshipKinds, DrawioExportDrawsTheNotation)
 {
-    auto r = dsl::parse("use \"uml@^1\" as uml\nmodel {\n  a = uml:class\n  b = uml:class\n  a "
+    auto r = dsl::parse("import \"uml\" as uml\nmodel {\n  a = uml:class\n  b = uml:class\n  a "
                         "-[uml:realizes]-> b\n}\n");
     ASSERT_TRUE(summary(r).empty());
     Model m = with_default_view(r.model);
@@ -680,7 +680,7 @@ TEST(RelationshipKinds, DrawioExportDrawsTheNotation)
 
 TEST(RelationshipKinds, CompletionOffersKindsInAnArrow)
 {
-    std::string text = "use \"uml@^1\" as uml\nkind weak = relationship {}\nmodel {\n  a = "
+    std::string text = "import \"uml\" as uml\nkind weak = relationship {}\nmodel {\n  a = "
                        "uml:class\n  b = uml:class\n  a -[";
     auto r = dsl::parse(text);
     lsp::LibraryContext lib { builtin(*r.model.libraries), { } };
@@ -704,7 +704,7 @@ TEST(RelationshipKinds, CompletionOffersKindsInAnArrow)
 
 TEST(RelationshipKinds, CompletionOffersKindsAfterStyleRelationship)
 {
-    std::string text = "use \"uml@^1\" as uml\nkind weak = relationship {}\nstyle relationship ";
+    std::string text = "import \"uml\" as uml\nkind weak = relationship {}\nstyle relationship ";
     auto r = dsl::parse(text);
     lsp::LibraryContext lib { builtin(*r.model.libraries), { } };
     std::vector<std::string> labels;
@@ -730,7 +730,7 @@ TEST(RelationshipKinds, CompletionOffersKindsAfterStyleRelationship)
 
 TEST(RelationshipKinds, AKindDeclaredOnALibrarysLineIsARelationshipKindInARule)
 {
-    auto r = dsl::parse("use \"uml@^1\" as uml\nkind dep = uml:depends { dashed true }\nkind svc = "
+    auto r = dsl::parse("import \"uml\" as uml\nkind dep = uml:depends { dashed true }\nkind svc = "
                         "uml:class {}\nstyle dep { stroke "
                         "\"#f00\" }\nstyle relationship svc { stroke \"#0f0\" }\nstyle "
                         "relationship dep { stroke \"#00f\" }\nmodel {\n  "
@@ -755,22 +755,22 @@ TEST(RelationshipKinds, AKindCannotBeCalledTag)
             "\"tag\" starts a tag in a selector, so it cannot name an element: give the "
             "element another name" }));
     // A declared kind on a base the library lacks is reported at the declaration only.
-    auto ghost = dsl::parse("use \"uml@^1\" as uml\nkind ghost = uml:nope {}\nstyle relationship "
+    auto ghost = dsl::parse("import \"uml\" as uml\nkind ghost = uml:nope {}\nstyle relationship "
                             "ghost { dashed true }\n");
     for (const auto& m : messages(ghost)) {
         EXPECT_EQ(m.find("element kind"), std::string::npos) << m;
     }
     // Nor a library's alias, which no rule could name either.
-    EXPECT_EQ(messages(dsl::parse("use \"uml@^1\" as relationship\n")),
+    EXPECT_EQ(messages(dsl::parse("import \"uml\" as relationship\n")),
         (std::vector<std::string> {
             "\"relationship\" is a keyword in a selector, so no rule could name the library's "
             "kinds: give it another alias" }));
     // An alias taken from the name says what to write.
-    EXPECT_EQ(messages(dsl::parse("use \"@acme/tag@^1\"\n")),
+    EXPECT_EQ(messages(dsl::parse("import \"@acme/tag@^1\"\n")),
         (std::vector<std::string> {
             "\"tag\" is a keyword in a selector, so no rule could name the library's kinds: "
             "add `as` and another alias" }));
-    auto alias = dsl::parse("use \"uml@^1\" as tag\n");
+    auto alias = dsl::parse("import \"uml\" as tag\n");
     EXPECT_EQ(messages(alias),
         (std::vector<std::string> { "\"tag\" is a keyword in a selector, so no rule could name "
                                     "the library's kinds: give it another alias" }));

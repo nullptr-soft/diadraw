@@ -508,7 +508,7 @@ TEST(AwsImport, ThePlantumlAwsLibraryIsRetiredForAws)
     ASSERT_EQ(r.unresolved.size(), 1u);
     EXPECT_TRUE(test::contains(r.unresolved[0].message, "plantuml-aws was retired"))
         << r.unresolved[0].message;
-    EXPECT_TRUE(test::contains(r.unresolved[0].message, "use \"aws@^1\""))
+    EXPECT_TRUE(test::contains(r.unresolved[0].message, "import \"aws\""))
         << r.unresolved[0].message;
     EXPECT_TRUE(test::contains(r.unresolved[0].message, "`aws:lambda`")) << r.unresolved[0].message;
     EXPECT_EQ(library::builtin_bundle("plantuml-aws"), nullptr);

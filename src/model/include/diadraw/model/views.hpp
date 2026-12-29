@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -104,7 +105,8 @@ struct ViewMembers {
     NameSet outlines;
     /// Those of `shown` drawn on their owner's edge: ports of an owner drawn whole.
     NameSet ports;
-    /// A kind or tag selector that picks nothing: in `include`, else in `exclude`.
+    /// A kind or tag selector that does nothing: in `include` it picks nothing, else, in
+    /// `exclude`, it takes nothing out.
     struct Idle {
         bool include = true;
         Selector selector;
@@ -133,6 +135,10 @@ private:
     std::function<bool(const std::string&)> test_;
     std::unordered_map<std::string, bool, StringHash, std::equal_to<>> kinds_;
 };
+
+/// The ports of each element that has any, in model order, by the owner's id. It holds views of the
+/// model's ids and points into the model.
+using PortsByOwner = std::unordered_map<std::string_view, std::vector<const Element*>>;
 
 /// Where a view with these members draws element `id`: at `id` itself or its nearest drawn
 /// ancestor, as its lines are drawn. Nothing when neither is drawn, or the one that is is only an
@@ -190,8 +196,8 @@ public:
     /// or from anything inside it, each with its parent as an outline; without a scope it is `*`. A
     /// view of a scenario with an empty `include` shows the participants its steps name (with one,
     /// what it picks, as any view): a sequence as lifelines, a box layout as boxes with their
-    /// ports, as any element. `exclude` removes from all of that (a kind or tag from whatever the
-    /// view would hold), and a parent it removes is not added for its neighbour.
+    /// ports, as any element. `exclude` removes from all of that each element it picks and
+    /// everything inside one, drawn or not; the view's own_elements go alone.
     [[nodiscard]] ViewMembers members() const;
     /// What `*` and the kind and tag selectors of the view pick from: the scope's direct children
     /// (as a C4 container view shows containers, not their components), or in a view of everything
@@ -203,7 +209,21 @@ public:
     /// them (`idle`), without working out the whole view unless an exclude selector needs it.
     /// `candidates`, when given, is what the view's selectors pick from, and must be exactly that:
     /// selector_candidates(), in model order.
+    /// `ports`, when given, must be ports_by_owner() of the same model and library.
     [[nodiscard]] std::vector<ViewMembers::Idle> idle_selectors(
+        const std::vector<const Element*>* candidates = nullptr,
+        const PortsByOwner* ports = nullptr) const;
+    /// The model's ports by their owners, which a caller that checks many views gathers once.
+    [[nodiscard]] PortsByOwner ports_by_owner() const;
+    /// The view's own element (its scope) and what that is in, which `exclude` takes without what
+    /// is inside them: the view is of what they hold. Views of the model's ids.
+    [[nodiscard]] std::unordered_set<std::string_view> own_elements() const;
+    /// The selectors of `include` that `exclude` leaves nothing of because of what it takes around
+    /// what they pick: an element named inside one it takes, or a kind or tag whose every element
+    /// it takes, at least one of them so. Each with (the first of) the elements it takes around
+    /// them. Not one that `exclude` picks itself. `candidates` is as in idle_selectors. The keys
+    /// are views of the view's selectors, and the elements are the model's.
+    [[nodiscard]] std::unordered_map<std::string_view, const Element*> covered_includes(
         const std::vector<const Element*>* candidates = nullptr) const;
     /// The view resolved: see resolve_view, which fails only for a view the model lacks.
     [[nodiscard]] ResolvedView resolve() const;

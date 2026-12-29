@@ -161,6 +161,17 @@ writeFileSync(
 
 // ------------------------------------------------------------------ manifest
 
+// What can't contain other elements (`canContain`), nor can a kind built on one of these.
+for (const id of [
+  'decision',
+  'businessknowledgemodel',
+  'inputdata',
+  'knowledgesource',
+  'annotation',
+]) {
+  kinds[id].canContain = false;
+}
+
 const manifest = {
   name: 'dmn',
   version: '1.0.0',

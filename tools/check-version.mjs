@@ -1,5 +1,5 @@
 // Checks that every place that states DiaDraw's version agrees with the VERSION file, the one
-// source: CMake reads it for the core (dd_version), the native apps and the WASM module, and the
+// source: CMake reads it for the core (dd_version) and the WASM module, and the
 // site reads it at build time. The files below cannot read it, so they carry a copy that this
 // script keeps honest. `npm run lint` runs it; `npm run version:sync` updates them, and
 // `npm run version:bump` (tools/bump-version.mjs) changes VERSION and then updates them.
@@ -34,7 +34,6 @@ const copies = [
   ['src/apps/desktop/src-tauri/Cargo.lock', /^name = "diadraw-desktop"\nversion = "([^"]+)"/m],
   ['bindings/rust/Cargo.toml', /^version = "([^"]+)"/m],
   ['src/apps/desktop/src-tauri/tauri.conf.json', /^ {2}"version": "([^"]+)"/m],
-  ['src/apps/gtk/data/com.diadraw.DiaDraw.metainfo.xml', /<release version="([^"]+)"/],
   ['plugins/diadraw/.claude-plugin/plugin.json', /^ {2}"version": "([^"]+)"/m],
   ['.github/ISSUE_TEMPLATE/bug_report.yml', /placeholder: '(\d+\.\d+\.\d+)'/],
 ];

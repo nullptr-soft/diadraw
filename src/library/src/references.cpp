@@ -320,9 +320,9 @@ std::optional<KindMiss> kind_miss(
         // Not one that is only built on (bpmn's `event`): it is no kind to write.
         std::vector<std::string_view> ids;
         ids.reserve(kinds->as_object().size());
-        for (const auto& [k, entry] : kinds->as_object()) {
-            if (!entry.is_object() || !js_truthy(entry.get("abstract"))) {
-                ids.emplace_back(k);
+        for (const auto& [kind_id, kind] : kinds->as_object()) {
+            if (!kind.is_object() || !js_truthy(kind.get("abstract"))) {
+                ids.emplace_back(kind_id);
             }
         }
         if (auto near = closest(id, ids)) {

@@ -3,8 +3,8 @@
 // Alignment guides for a drag on the canvas: while a box is dragged, its left, centre and right
 // line up with those of the other boxes drawn, and its top, middle and bottom with theirs. A drag
 // that comes within a few pixels of one snaps onto it, and the lines it then shares are drawn as
-// guides. The canvas (Canvas::set_guides) and the web app's canvas (through the WebAssembly
-// module) share this code; it only finds the lines and the snap, it draws nothing.
+// guides. The web app's canvas reaches it through the WebAssembly module; it only finds the lines
+// and the snap, it draws nothing.
 
 #include <array>
 #include <cstddef>

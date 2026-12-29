@@ -49,7 +49,7 @@ namespace {
         return test::render_with_libraries(model, view_id, aws_set().theme_resolver());
     }
 
-    constexpr const char* kShop = R"(use "aws@^1"
+    constexpr const char* kShop = R"(import "aws"
 
 model {
   cloud = aws:cloud "AWS Cloud" {
@@ -137,7 +137,7 @@ TEST(AwsKinds, ServicesResourcesGroupsAndTheOtherServiceAreKinds)
 
 TEST(AwsKinds, ServicesAndResourcesAreTheBuiltInKindTheyAre)
 {
-    auto r = dsl::parse(R"(use "aws@^1"
+    auto r = dsl::parse(R"(import "aws"
 model {
   db = aws:dynamodb "Orders"
   bucket = aws:s3bucket "Files"
@@ -194,7 +194,7 @@ TEST(AwsKinds, AServiceDrawsItsIconAndAnotherServiceItsCategorys)
 TEST(AwsKinds, AServiceWithNoCategoryIsAPlainTileWithItsNameUnderneath)
 {
     auto r = dsl::parse(
-        "use \"aws@^1\"\nmodel {\n  x = aws:service \"New thing\"\n}\nview v {\n  include *\n}\n");
+        "import \"aws\"\nmodel {\n  x = aws:service \"New thing\"\n}\nview v {\n  include *\n}\n");
     ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics[0].message;
     const std::string x = test::item_svg(test::render_with_libraries(r.model, "v"), "dd-node", "x");
     EXPECT_TRUE(test::contains(x, "fill=\"#7D8998\"")) << x;
@@ -240,7 +240,7 @@ TEST(AwsKinds, TheAmazonThemeDrawsLinesInSquidInk)
 TEST(AwsKinds, AnUnknownCategoryIsReported)
 {
     const auto m
-        = messages_in("use \"aws@^1\"\nmodel {\n  x = aws:service \"X\" category computing\n}\n");
+        = messages_in("import \"aws\"\nmodel {\n  x = aws:service \"X\" category computing\n}\n");
     ASSERT_EQ(m.size(), 1U) << testing::PrintToString(m);
     EXPECT_TRUE(test::contains(m[0], "computing")) << m[0];
     EXPECT_TRUE(test::contains(m[0], "compute")) << m[0];
@@ -248,7 +248,7 @@ TEST(AwsKinds, AnUnknownCategoryIsReported)
 
 TEST(AwsKinds, RoundedDecidesAGroupsCorners)
 {
-    auto r = dsl::parse(R"(use "aws@^1"
+    auto r = dsl::parse(R"(import "aws"
 model {
   eu = aws:region "eu" {
     az = aws:availabilityzone "a" {
@@ -280,7 +280,7 @@ TEST(AwsKinds, TheCornerIconMovesWithTheNameWhenChildrenCoverTheCorner)
 {
     // A child over the name and the icon, then one over the icon alone.
     for (const char* pin : { "5, 5 size 48, 48", "2, 2 size 22, 22" }) {
-        auto r = dsl::parse(std::string(R"(use "aws@^1"
+        auto r = dsl::parse(std::string(R"(import "aws"
 model {
   eu = aws:region "eu-west-1" {
     a = aws:lambda "A"
@@ -324,7 +324,7 @@ TEST(AwsKinds, AnotherLookIsAShapeAStyleBlockPicks)
              "aws:cloud9resource", "aws:user", "aws:iotlambdafunction" }) {
         EXPECT_TRUE(set.has(look)) << look;
     }
-    auto r = dsl::parse(R"(use "aws@^1"
+    auto r = dsl::parse(R"(import "aws"
 model {
   db = aws:aurorainstance "Orders"
 }
@@ -349,12 +349,12 @@ view v {
 
 TEST(AwsKinds, AShapeWrittenAsAKindIsReportedAsAShape)
 {
-    const auto m = messages_in("use \"aws@^1\"\nmodel {\n  i = aws:internetalt1 \"Web\"\n}\n");
+    const auto m = messages_in("import \"aws\"\nmodel {\n  i = aws:internetalt1 \"Web\"\n}\n");
     ASSERT_EQ(m.size(), 1U) << testing::PrintToString(m);
     EXPECT_TRUE(test::contains(m[0], "is a shape, not a kind")) << m[0];
     EXPECT_TRUE(test::contains(m[0], "style i { shape aws:internetalt1 }")) << m[0];
     // A declared kind built on one is told to take it as its shape.
-    const auto k = messages_in("use \"aws@^1\"\nkind web = aws:internetalt1 {\n}\nmodel {\n}\n");
+    const auto k = messages_in("import \"aws\"\nkind web = aws:internetalt1 {\n}\nmodel {\n}\n");
     ASSERT_EQ(k.size(), 1U) << testing::PrintToString(k);
     EXPECT_TRUE(test::contains(k[0], "kind web = <the kind it draws> { shape aws:internetalt1 }"))
         << k[0];
@@ -362,7 +362,7 @@ TEST(AwsKinds, AShapeWrittenAsAKindIsReportedAsAShape)
 
 TEST(AwsKinds, AStyleBlocksShapeTakesTheCornerIconAway)
 {
-    auto r = dsl::parse(R"(use "aws@^1"
+    auto r = dsl::parse(R"(import "aws"
 model {
   eu = aws:region "eu" {
     x = aws:lambda "X"

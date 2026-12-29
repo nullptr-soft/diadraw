@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { ColorControl, StyleBlocksControl, StyleEditor, ThemeKeysControl } from './controls';
 import './controls';
+import { setNamedColors } from './field-editors';
 
 async function make<T extends HTMLElement & { value: string; updateComplete: Promise<boolean> }>(
   tag: string,
@@ -37,6 +38,9 @@ const key = (target: Element, k: string) =>
   target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
 
 afterEach(() => document.body.replaceChildren());
+
+// A few of the core's named colours (DiaDraw.namedColors), as the app gives them at start.
+setNamedColors({ aliceblue: '#f0f8ff', forestgreen: '#228b22' });
 
 // happy-dom has no popovers: closing one does nothing here.
 for (const name of ['showPopover', 'hidePopover', 'togglePopover'] as const) {
@@ -103,6 +107,38 @@ describe('<dd-color>', () => {
     hex.value = '3a7';
     key(hex, 'Enter');
     expect(changes).toEqual(['#33aa77']);
+  });
+});
+
+describe('<dd-color> with a colour name', () => {
+  it('shows a named colour in its colour, under its name', async () => {
+    const { el } = await make<ColorControl>('dd-color', 'forestgreen', { 'aria-label': 'Fill' });
+    const well = el.querySelector<HTMLElement>('.dd-well')!;
+    expect(well.style.getPropertyValue('--swatch')).toBe('#228b22');
+    expect(well.getAttribute('aria-label')).toBe('Fill: forestgreen');
+  });
+
+  it('keeps the name in the custom picker until the colour is moved', async () => {
+    const { el, changes } = await make<ColorControl>('dd-color', 'AliceBlue');
+    el.querySelector<HTMLButtonElement>('.dd-custom')!.click();
+    await el.updateComplete;
+    const hex = el.querySelector<HTMLInputElement>('.dd-hex')!;
+    expect(hex.value).toBe('AliceBlue');
+    type(el.querySelector<HTMLInputElement>('.dd-hue')!, '0');
+    await el.updateComplete;
+    expect(hex.value).toMatch(/^#[0-9a-f]{6}$/);
+    el.querySelector<HTMLButtonElement>('.dd-use')!.click();
+    expect(changes).toEqual([hex.value]);
+  });
+
+  it('takes a typed colour name on Enter', async () => {
+    const { el, changes } = await make<ColorControl>('dd-color', '');
+    el.querySelector<HTMLButtonElement>('.dd-custom')!.click();
+    await el.updateComplete;
+    const hex = el.querySelector<HTMLInputElement>('.dd-hex')!;
+    hex.value = ' ForestGreen ';
+    key(hex, 'Enter');
+    expect(changes).toEqual(['forestgreen']);
   });
 });
 

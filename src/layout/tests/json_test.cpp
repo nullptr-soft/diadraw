@@ -71,4 +71,39 @@ TEST(LayoutJson, ReadsBackTheSequenceGeometryItWrites)
         sequence_from_json(*Json::parse(R"({"messages":[1,{"style":7}]})")).messages.size(), 1u);
 }
 
+TEST(LayoutJson, DecorationsGoToJsonAndBack)
+{
+    const std::vector<DecorationGeometry> decorations {
+        { 0, Box { 1, 2, 30, 40 }, { { 31, 22 }, { 50, 22 } } },
+        { 3, Box { 5, 6, 7, 8 }, { } },
+    };
+    const Json json = to_json(decorations);
+    EXPECT_EQ(json.dump(),
+        R"([{"index":0,"box":{"x":1,"y":2,"width":30,"height":40},)"
+        R"("connector":[{"x":31,"y":22},{"x":50,"y":22}]},)"
+        R"({"index":3,"box":{"x":5,"y":6,"width":7,"height":8}}])");
+    const auto back = decorations_from_json(json);
+    ASSERT_EQ(back.size(), 2u);
+    EXPECT_EQ(back[0].index, 0u);
+    EXPECT_EQ(back[0].box.width, 30);
+    EXPECT_EQ(back[0].connector, decorations[0].connector);
+    EXPECT_EQ(back[1].index, 3u);
+    EXPECT_TRUE(back[1].connector.empty());
+    // An entry without a box, or whose index is not a whole number from 0 up to a billion, is left
+    // out.
+    EXPECT_TRUE(decorations_from_json(Json("x")).empty());
+    EXPECT_TRUE(decorations_from_json(
+        *Json::parse(
+            R"([1,{"index":0},{"index":"0","box":{}},{"index":-1,"box":{}},{"index":1.5,"box":{}},)"
+            R"({"index":1e20,"box":{}},{"index":2,"box":7}])"))
+            .empty());
+    const auto kept = decorations_from_json(
+        *Json::parse(R"([{"index":4,"box":{"x":"a"},"connector":[1,{"x":2,"y":3}]}])"));
+    ASSERT_EQ(kept.size(), 1u);
+    EXPECT_EQ(kept[0].index, 4u);
+    EXPECT_EQ(kept[0].box.x, 0);
+    ASSERT_EQ(kept[0].connector.size(), 1u);
+    EXPECT_EQ(kept[0].connector[0].y, 3);
+}
+
 } // namespace dd::layout_json_test

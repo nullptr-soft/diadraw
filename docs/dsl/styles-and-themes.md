@@ -26,7 +26,9 @@ view checkout of shop {
 - Themes: `default`, `dark` (dark background) and `mono` (black on white, grey fills, for print);
   the light `ocean`, `forest`, `sunset`, `lavender`, `sand`, `graphite`, `pastel`, `vivid` and
   `contrast` (black on white with larger text, for accessibility and projectors); and the dark
-  `blueprint`, `midnight`, `aurora`, `ember` and `terminal`. The
+  `blueprint`, `midnight`, `aurora`, `ember` and `terminal`; and `drawio`, draw.io's own defaults,
+  which a draw.io import picks and under which an item's blocks are its own draw.io style (see
+  [freeform](freeform.md)). The
   [styles and themes guide](../guide/styles-and-themes.md#built-in-themes) describes each one.
   A view's `theme` overrides the document's; an unknown name is a warning and draws with
   `default`. Without a `theme` statement every view uses `default`, exactly as before.
@@ -44,34 +46,47 @@ view checkout of shop {
   onto a kind in use while a block names the element. A view's `include` and `exclude` take the same
   element selectors (see [Views](views-and-scenarios.md#views-and-selectors)). A kind that is not built in, not a used
   library's and on no element is a warning, since the block applies to nothing.
-- Each line in a block is `key value`. Keys are the ones inline `style "…"` takes (listed above,
-  unknown keys are kept). A value is a string, a number, a word or a dotted name; `true` and
+- Each line in a block is `key value`. Keys are the ones [freeform](freeform.md) lists (unknown keys are kept). A value is a string, a number, a word, a dotted name, or for a key of several numbers, numbers joined by commas (`labelOffset 0, 10`); `true` and
   `false` are stored as `1` and `0`, as draw.io writes them.
+- A colour (`fill`, `stroke`, `fontColor`, `bodyFill`, `iconBackground`, and a theme's
+  `background`, `boundary`, `boundaryText`, `surface`, `dividerFill` and `labelText`) is hex
+  (`"#dae8fc"`, `"#abc"`, or with alpha `"#dae8fc80"`, `"#abcd"`) or one of the 148 named colours
+  of the web, in lower case (`fill aliceblue`, `stroke forestgreen`); `none` draws none.
+  Completion offers the names with their hex. A name in another case draws all the same, with a
+  warning that shows it in lower case, and `print` and the importers write it so. A word that
+  names no colour is a warning, with the name it most likely misspells (`fill forrestgreen` warns: did you mean forestgreen?), and so are hex
+  without its `#` (`fill "438dd5"`) and a name after one (`"#Orange"`, as PlantUML writes it).
+  `rgb(…)`, `transparent`, `currentColor` and `inherit` pass, as do the words draw.io writes in
+  an import (`default`, `swimlane`, `fillColor`, `strokeColor`, `light-dark(…)`). A colour
+  that names an address, such as `url(…)`, is a warning and is not drawn. SVG, PNG and PDF
+  draw every name, and the colour buttons show it. A colour name is not a colour tag: `fill red`
+  is `#ff0000`, while `tag "red"` takes the theme's red look (see
+  [Predefined styles](#predefined-styles)).
 - `shape` in an element block gives the outline: a base shape or `alias:shape`
   (`style container { shape cylinder }`, `style review { shape c4:database }`). The block that
-  names the element wins over the others, a draw.io import's own `shape` wins over every block,
-  and all of them win over the kind's. It is ignored, with a warning, in a `relationship` block.
+  names the element wins over the others, and all of them win over the kind's. It is ignored, with a warning, in a `relationship` block.
 - Precedence, lowest first: the theme, a declared kind's look, `*` blocks, kind blocks (a base
   kind's under the kind's), the theme's tag rules but `external`'s (its [predefined styles](#predefined-styles) among them, in the theme's own order), tag blocks, kind-and-tag blocks, blocks that name the element, those with a tag too (later blocks
-  win within one step), then a draw.io import's own `style "…"`. A view's `notation` changes a
+  win within one step). A view's `notation` changes a
   library kind's look in that view, at the step of a kind's own look: over the theme, under every
   style block. A `c4:instance` drawn as another element is styled as that element, then by its own
   blocks from the kind step on (a kind declared on it first, so over the `*` blocks). For a relationship: the theme,
   `relationship` blocks, its kind's drawing, in the view's notation when it has one (so a block
   for every line leaves an inheritance's triangle alone), the look of the interface it ends at
   (see [Provided and required interfaces](ports-and-groups.md#provided-and-required-interfaces)), a declared kind's
-  own keys, kind blocks, the theme's tag rules, tag blocks, kind-and-tag blocks, blocks that name the line, then
-  a draw.io import's own `style "…"`. For an item imported from draw.io, the steps from tag blocks
-  on are its own draw.io style.
+  own keys, kind blocks, the theme's tag rules, tag blocks, kind-and-tag blocks, blocks that name the line. For
+  an item of a document with the `drawio` theme, the steps from tag blocks on are its own draw.io
+  style.
 - A `style` block only changes what it sets: the element keeps the theme's other colours and its
-  bold label. A draw.io import's own style (its tag blocks, kind-and-tag blocks, the blocks
-  that name it and its `style "…"`) switches it to draw.io's look (white fill, black stroke) for
-  what it leaves out. Blocks for a kind that has children restyle its boundary
+  bold label. Under the `drawio` theme an item with a tag or kind-and-tag block is drawn
+  the draw.io way (white fill, black stroke) for what those and the blocks that name it leave out;
+  an item without one keeps the theme's look, whatever a block that names it changes. This is the
+  document's theme: `theme drawio` in a view changes the view's colours and fonts alone. Blocks for a kind that has children restyle its boundary
   (`fill`, `stroke`, `strokeWidth`, `dashed`, `rounded`, `fontColor`); a frame's corners are
   rounded unless `rounded` is `false`, or the kind draws an icon in the corner and `rounded` is
   not set.
 - `style` and `theme` are top-level statements; `theme` may also appear in a view. Inside
-  `model { … }` they stay ordinary names, and `style "…"` on a draw.io import is its own style.
+  `model { … }` they stay ordinary names.
 - `print` writes theme declarations first, then the chosen theme, then the blocks in order, one
   `key value` per line.
 
@@ -113,7 +128,7 @@ model {
   stays); a click on the one it has takes it off. Other tags stay. A style that says more than a
   colour (`critical` with its wide outline) is never taken off: when it sets the same colours,
   the click is refused and says to take it off first. An item drawn with a draw.io import's own
-  look (its `style "…"` or the tag blocks the importer wrote) shows no swatches. Completion
+  look (the blocks the importer wrote for it) shows no swatches. Completion
   after `tag "` offers the styles too, on a declaration and in a `style … tag`, those for lines on
   a line.
 
@@ -145,7 +160,8 @@ theme brand
   `style relationship` for every line and `style relationship uml:inherits` for a relationship
   kind, with a tag after any of them. `style note` also colours the note decorations. A theme
   serves any document, so its rules name kinds and tags, never an element or a line (an error),
-  and set no `shape` (an error: a theme colours what the document draws). A kind no element,
+  and set no `shape` (an error: a theme colours what the document draws) and no `labelAt`, nor a line's
+  `align` and `verticalAlign` (a warning: where labels go is the document's). A kind no element,
   declaration, library or built-in has is a warning, as in the document. A theme's rules are
   indented: a `style` at the start of a line ends a theme whose `}` is missing, as the document's.
 - A theme is the lowest layer of a drawing's look: under a kind's look (a declared kind's, or a
@@ -160,7 +176,7 @@ theme brand
   which rule to write: `node default` is `style *`, `node external` is `style tag "external"`,
   `edge` is `style relationship { stroke … }` and `edgeText` its `fontColor`.
 - Libraries ship themes too (see [libraries](../libraries.md#the-manifest)): with
-  `use "acme-brand@^1" as acme`, `theme acme:corporate` picks one and
+  `import "acme-brand@^1" as acme`, `theme acme:corporate` picks one and
   `theme mine extends acme:corporate { … }` builds on it.
 - Unknown keys, unknown `extends` targets, duplicate names, built-in names and `extends` cycles
   are reported; a theme that cannot be resolved draws as `default`.
@@ -207,10 +223,10 @@ model {
 ## Relationship kinds
 
 A relationship's kind says what the line means, and the kind draws it. It is
-written in the arrow:
+written in the `-[kind]->`:
 
 ```
-use "uml@^1" as uml
+import "uml"
 
 kind weak = relationship { dashed true dashPattern "2 3" }
 kind ping = async { stroke "#7c3aed" }

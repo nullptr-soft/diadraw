@@ -38,6 +38,5 @@ model {
 
 view triage {
   include *
-  layout layered direction down
   pin page right of assign
 }

@@ -17,12 +17,12 @@ model {
 
 view context {
   include customer shop payments
-  layout layered direction right
+  layout direction right
 }
 
 view containers of shop {
   include **
-  layout layered direction down spacing 60
+  layout spacing 60
   pin db below api
   pin payments right of api
 }

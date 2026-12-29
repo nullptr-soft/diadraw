@@ -1,0 +1,408 @@
+// The source patcher's plans for what a view is of, what it shows and how it is laid out: its head
+// and its `include`, `exclude`, `layout` and `autonumber` statements.
+
+#include "patching.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "diadraw/base/text.hpp"
+#include "diadraw/dsl/print.hpp"
+
+namespace dd::dsl::patching {
+
+namespace {
+
+    /// A selector the text has, and whether it stays.
+    struct WrittenSelector {
+        const SelectorSource* source;
+        bool kept = false;
+    };
+    /// One `include` or `exclude` statement's selectors.
+    using WrittenList = std::vector<WrittenSelector>;
+
+    /// What one of a view's lists needs besides the edits of its own statements.
+    struct ListPlan {
+        /// Its last statement that stays, if any.
+        std::optional<Span> last;
+        /// Statements to add after it.
+        std::vector<std::string> added;
+    };
+
+    /// Whether a statement holds a word besides its keyword and `list`: a name that is an error,
+    /// which is not in the model and stays in the text.
+    bool holds_more(std::string_view src, const WrittenList& list)
+    {
+        const Span statement = list.front().source->statement;
+        const Lexed lexed = lex_source(src.substr(statement.from, statement.to - statement.from));
+        std::size_t at = 0;
+        for (std::size_t i = 1; i < lexed.tokens.size(); ++i) { // after the keyword
+            const std::size_t from = statement.from + lexed.tokens[i].from;
+            while (at < list.size() && list[at].source->span.to <= from) {
+                ++at;
+            }
+            if (at == list.size() || from < list[at].source->span.from) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The edits that make the `include` (or `exclude`) statements of a view list `after`; nothing
+    /// when the text does not have the lists the model has.
+    std::optional<ListPlan> plan_list(std::string_view src, const Printer& printer,
+        const View& view, const ViewSource& source, bool include,
+        const std::vector<Selector>& after, std::vector<TextEdit>& edits)
+    {
+        const std::vector<Selector>& before = include ? view.include : view.exclude;
+        std::vector<WrittenList> lists;
+        std::size_t written = 0;
+        for (const auto& s : source.selectors) {
+            if (s.include != include) {
+                continue;
+            }
+            if (written == before.size() || before[written] != s.selector) {
+                return std::nullopt;
+            }
+            ++written;
+            if (lists.empty() || lists.back().front().source->statement.from != s.statement.from) {
+                lists.emplace_back();
+            }
+            lists.back().push_back({ &s });
+        }
+        ListPlan out;
+        if (before == after) {
+            if (!lists.empty()) {
+                out.last = lists.back().front().source->statement;
+            }
+            return out;
+        }
+        // The selectors that stay, in the order both have them.
+        std::size_t kept = 0;
+        const SelectorSource* last = nullptr;
+        for (auto& list : lists) {
+            const SelectorSource* kept_here = nullptr; // the last of this statement that stays
+            const SelectorSource* before_it = nullptr;
+            for (auto& s : list) {
+                // With what stood between them gone, `a b tag "x"` would read as `a tag "x"`: that
+                // tag goes on in a statement of its own.
+                const bool joins = kept_here && kept_here != before_it
+                    && reads_as_its_tag(kept_here->selector, s.source->selector);
+                if (!joins && kept < after.size() && s.source->selector == after[kept]) {
+                    s.kept = true;
+                    last = kept_here = s.source;
+                    ++kept;
+                }
+                before_it = s.source;
+            }
+        }
+        std::vector<std::string> added;
+        if (kept < after.size()) {
+            added = printer.selector_lists(
+                { after.begin() + static_cast<std::ptrdiff_t>(kept), after.end() },
+                view.names_from(), last ? &last->selector : nullptr);
+        }
+        if (lists.empty()) {
+            out.added = std::move(added);
+            return out;
+        }
+        // The first new ones go on after the last that stays, in the place of one that goes when
+        // there is one, so that no two edits touch; with none that stays, in the last statement.
+        const SelectorSource* instead = nullptr;
+        if (!added.empty() && !added.front().empty()) {
+            if (!last) {
+                instead = lists.back().front().source;
+            }
+            for (std::size_t i = 0; last && i < lists.size(); ++i) {
+                for (std::size_t j = 0; j + 1 < lists[i].size(); ++j) {
+                    if (lists[i][j].source == last) {
+                        instead = lists[i][j + 1].source;
+                    }
+                }
+            }
+            if (instead) {
+                edits.push_back({ instead->span.from, instead->span.to, added.front() });
+            } else {
+                edits.push_back({ last->span.to, last->span.to, " " + added.front() });
+            }
+        }
+        for (const auto& list : lists) {
+            bool stays = false;
+            for (const auto& s : list) {
+                stays = stays || s.kept || s.source == instead;
+            }
+            stays = stays || holds_more(src, list);
+            if (!stays) {
+                edits.push_back(deletion(src, list.front().source->statement));
+                continue;
+            }
+            out.last = list.front().source->statement;
+            for (const auto& s : list) {
+                if (!s.kept && s.source != instead) {
+                    edits.push_back(clause_deletion(src, s.source->span));
+                }
+            }
+        }
+        if (!added.empty()) {
+            out.added.assign(added.begin() + 1, added.end());
+        }
+        return out;
+    }
+
+    /// Whether statement `s` has its line, or lines, to itself but for a comment after it, so that
+    /// another statement can go on the line below.
+    bool alone_on_its_lines(std::string_view src, Span s)
+    {
+        const std::size_t ls = line_start(src, s.from);
+        const std::size_t le = line_end(src, s.to);
+        return le < src.size() && trim(src.substr(ls, s.from - ls)).empty()
+            && blank_or_comment(src.substr(s.to, le - s.to));
+    }
+
+    /// The edits that make the `layout` statement of `view`, whose source is `vs`, say its layout.
+    std::vector<TextEdit> layout_edits(std::string_view src, const ViewSource& vs, const View& view)
+    {
+        const std::string text = print_layout(view);
+        // A layout that is all defaults is written as no `layout` at all: one that did not count
+        // would, once the one that did is gone.
+        if (text.empty()) {
+            std::vector<TextEdit> edits;
+            if (vs.layout) {
+                edits.push_back(deletion(src, *vs.layout));
+            }
+            for (const Span& s : vs.spare_layouts) {
+                edits.push_back(deletion(src, s));
+            }
+            return edits;
+        }
+        if (vs.layout) {
+            return { { vs.layout->from, vs.layout->to, text } };
+        }
+        return insert_into_body(src, vs.body, text);
+    }
+
+    /// Where the spaces and tabs before `at` begin.
+    std::uint32_t after_blanks(std::string_view src, std::uint32_t at)
+    {
+        while (at > 0 && (src[at - 1] == ' ' || src[at - 1] == '\t')) {
+            --at;
+        }
+        return at;
+    }
+
+    /// The edits that make the head of a view say what it is of now: `target`, or nothing.
+    std::vector<TextEdit> head_edits(std::string_view src, const ParseResult& parsed,
+        const ViewSource& vs, const std::optional<ElementId>& target)
+    {
+        // What it is of is the one reference between its name and its body.
+        for (const auto& ref : parsed.source_map.references) {
+            const auto parts = parsed.source_map.parts(ref);
+            if (parts.empty() || parts.front().from < vs.name.to
+                || vs.body.from < parts.back().to) {
+                continue;
+            }
+            const Span whole = ref.whole(parts);
+            if (target) {
+                return { { whole.from, whole.to, *target } };
+            }
+            // With the `of` before it, but not with a comment between the two.
+            const Lexed lexed = lex_source(src.substr(vs.name.to, whole.from - vs.name.to));
+            if (lexed.tokens.empty()) {
+                break;
+            }
+            const Span of { vs.name.to + lexed.tokens.back().from,
+                vs.name.to + lexed.tokens.back().to };
+            if (lexed.comments.empty() || vs.name.to + lexed.comments.back().from < of.to) {
+                return { clause_deletion(src, { of.from, whole.to }) };
+            }
+            return { { after_blanks(src, of.from), of.to, "" },
+                { after_blanks(src, whole.from), whole.to, "" } };
+        }
+        return target ? std::vector<TextEdit> { { vs.name.to, vs.name.to, " of " + *target } }
+                      : std::vector<TextEdit> { };
+    }
+
+    /// Whether `less` is `more` with some left out.
+    template <class T> bool in_order(const std::vector<T>& less, const std::vector<T>& more)
+    {
+        auto at = more.begin();
+        for (const T& value : less) {
+            at = std::find(at, more.end(), value);
+            if (at == more.end()) {
+                return false;
+            }
+            ++at;
+        }
+        return true;
+    }
+
+} // namespace
+
+bool only_adds_to_view(const Model& read, const Model& expected, std::string_view expected_text,
+    const ViewId& id, const ViewSource& before)
+{
+    const View* now = read.views.find(id);
+    const View* then = expected.views.find(id);
+    if (!now || !then) {
+        return false;
+    }
+    // A view whose `include` found nothing showed everything, and shows what it finds now.
+    const bool included = std::ranges::any_of(before.selectors, &SelectorSource::include);
+    if ((included && !in_order(then->include, now->include))
+        || !in_order(then->exclude, now->exclude) || !in_order(then->hints, now->hints)
+        || !in_order(then->decorations, now->decorations)) {
+        return false;
+    }
+    View rest = *now;
+    rest.include = then->include;
+    rest.exclude = then->exclude;
+    rest.hints = then->hints;
+    rest.decorations = then->decorations;
+    if (!then->autonumber) {
+        rest.autonumber.reset();
+    }
+    if (rest != *then) {
+        return false;
+    }
+    Model without = read;
+    without.views.set(id, *then);
+    return print(without) == expected_text && same_attachments(read, expected)
+        && !other_memberships(read, expected);
+}
+
+Plan plan_set_layout(std::string_view src, const ParseResult& parsed, const op::SetLayout& o)
+{
+    auto v = parsed.source_map.views.find(o.view);
+    const View* view = parsed.model.views.find(o.view);
+    if (v == parsed.source_map.views.end() || !view) {
+        return std::nullopt;
+    }
+    View changed = *view;
+    changed.layout = o.layout;
+    return merge_edits(layout_edits(src, v->second, changed));
+}
+
+Plan plan_set_view_of(std::string_view src, const ParseResult& parsed, const op::SetViewOf& o)
+{
+    auto v = parsed.source_map.views.find(o.view);
+    const View* before = parsed.model.views.find(o.view);
+    const auto applied = apply_operation(parsed.model, o);
+    const View* after = applied ? applied->model.views.find(o.view) : nullptr;
+    if (v == parsed.source_map.views.end() || !before || !after) {
+        return std::nullopt;
+    }
+    if (*before == *after) {
+        return std::vector<TextEdit> { };
+    }
+    const ViewSource& vs = v->second;
+    std::vector<TextEdit> edits = head_edits(src, parsed, vs, o.scenario ? o.scenario : o.scope);
+    const std::string_view scope = after->names_from();
+    auto names = references_from(
+        src, parsed, vs, *before, scope.empty() ? std::vector<std::string> { } : split_dots(scope));
+    if (!names) {
+        return std::nullopt;
+    }
+    append(edits, std::move(*names));
+    if (before->layout != after->layout) {
+        append(edits, layout_edits(src, vs, *after));
+    }
+    // What a view without `include` shows is said by its `of`, so only `*` that goes is an edit.
+    if (after->include.empty()
+        && !plan_list(src, Printer(parsed.model), *before, vs, true, after->include, edits)) {
+        return std::nullopt;
+    }
+    // It would say nothing in a view that is not a scenario's. One that said nothing before is the
+    // text's own, and counts from now on when the view becomes a scenario's.
+    if (before->scenario && !after->scenario) {
+        for (const Span& s : vs.autonumber) {
+            edits.push_back(deletion(src, s));
+        }
+    }
+    return merge_edits(std::move(edits));
+}
+
+Plan plan_set_autonumber(
+    std::string_view src, const ParseResult& parsed, const op::SetAutonumber& o)
+{
+    auto v = parsed.source_map.views.find(o.view);
+    if (v == parsed.source_map.views.end()) {
+        return std::nullopt;
+    }
+    const std::vector<Span>& written = v->second.autonumber;
+    if (o.autonumber) {
+        return written.empty() ? insert_into_body(src, v->second.body, "autonumber")
+                               : std::vector<TextEdit> { };
+    }
+    std::vector<TextEdit> edits;
+    for (const Span& s : written) {
+        edits.push_back(deletion(src, s));
+    }
+    return merge_edits(std::move(edits));
+}
+
+Plan plan_set_selectors(std::string_view src, const ParseResult& parsed, const op::SetSelectors& o)
+{
+    auto v = parsed.source_map.views.find(o.view);
+    const View* view = parsed.model.views.find(o.view);
+    if (v == parsed.source_map.views.end() || !view) {
+        return std::nullopt;
+    }
+    const ViewSource& vs = v->second;
+    // As Printer::view writes a view without one.
+    const std::vector<Selector> everything { "*" };
+    const auto& include = o.include.empty() && !view->scenario ? everything : o.include;
+    std::vector<TextEdit> edits;
+    const Printer printer(parsed.model);
+    auto included = plan_list(src, printer, *view, vs, true, include, edits);
+    auto excluded = plan_list(src, printer, *view, vs, false, o.exclude, edits);
+    if (!included || !excluded) {
+        return std::nullopt;
+    }
+    // New statements go on the line below the list they add to, a view's first `exclude` below its
+    // `include`; else at the end of the view. Those for one place are one edit, `include` first.
+    std::string below; // on the line at `below_at`
+    std::uint32_t below_at = 0;
+    std::string at_end;
+    auto add = [&](const char* keyword, const ListPlan& list, const std::optional<Span>& last) {
+        if (list.added.empty()) {
+            return;
+        }
+        const bool fits = last && alone_on_its_lines(src, *last);
+        const std::size_t ls = fits ? line_start(src, last->from) : 0;
+        const std::string_view indent = fits ? src.substr(ls, last->from - ls) : "";
+        std::string text;
+        for (const auto& selectors : list.added) {
+            text.append(indent).append(keyword).append(" ").append(selectors).append("\n");
+        }
+        if (!fits) {
+            at_end += text;
+            return;
+        }
+        const auto at = u32(line_end(src, last->to) + 1);
+        if (!below.empty() && at != below_at) {
+            edits.push_back({ below_at, below_at, std::exchange(below, { }) });
+        }
+        below_at = at;
+        below += text;
+    };
+    add("include", *included, included->last);
+    add("exclude", *excluded, excluded->last ? excluded->last : included->last);
+    if (!below.empty()) {
+        edits.push_back({ below_at, below_at, std::move(below) });
+    }
+    if (!at_end.empty()) {
+        at_end.pop_back(); // its last line break
+        append(edits, insert_into_body(src, vs.body, at_end));
+    }
+    // A new line where a statement goes takes its place: one edit, not two at the same offset.
+    settle_edits(src, parsed.tree.comments, "", edits);
+    return merge_edits(std::move(edits));
+}
+
+} // namespace dd::dsl::patching

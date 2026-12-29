@@ -3,6 +3,7 @@
 #include "diadraw/lsp/server.hpp"
 
 #include <algorithm>
+#include <set>
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/diadraw.h"
@@ -172,9 +173,10 @@ LibraryResolver disk_resolver(std::shared_ptr<const library::DiskLibraries> disk
         };
 }
 
-Server::Server(Send send, LibraryResolver libraries)
+Server::Server(Send send, LibraryResolver libraries, dsl::ImportReader imports)
     : send_(std::move(send))
     , libraries_(std::move(libraries))
+    , imports_(std::move(imports))
 {
 }
 
@@ -197,7 +199,7 @@ void Server::notify(const std::string& method, Json params)
         { "jsonrpc", Json("2.0") }, { "method", Json(method) }, { "params", std::move(params) } }));
 }
 
-/// Libraries resolve per set of `use` statements.
+/// Libraries resolve per set of library imports.
 void Server::update_libraries(Document& doc, const std::string& uri)
 {
     update_libraries(doc, uri, doc.parsed.model.libraries);
@@ -206,34 +208,49 @@ void Server::update_libraries(Document& doc, const std::string& uri)
 void Server::update_libraries(
     Document& doc, const std::string& uri, const std::optional<std::vector<LibraryUse>>& used)
 {
-    const auto uses = used.value_or(std::vector<LibraryUse> { });
     std::string key = library_uses_key(used);
     if (doc.libraries && key == doc.library_key) {
         return;
     }
-    auto resolved = libraries_(uses, path_of_uri(uri));
-    doc.library_key = key;
-    doc.libraries
-        = LibraryContext { std::move(resolved.resolution.set), std::move(resolved.available) };
-    doc.unresolved = std::move(resolved.resolution.unresolved);
-    doc.options
-        = library::parse_options(std::make_shared<const library::LibrarySet>(doc.libraries->set));
+    auto& found = doc.by_uses[key];
+    if (!found) {
+        auto resolved = libraries_(used.value_or(std::vector<LibraryUse> { }), path_of_uri(uri));
+        Libraries made { LibraryContext {
+                             std::move(resolved.resolution.set), std::move(resolved.available) },
+            std::move(resolved.resolution.unresolved), std::nullopt };
+        made.options
+            = library::parse_options(std::make_shared<const library::LibrarySet>(made.context.set));
+        found = std::make_shared<const Libraries>(std::move(made));
+    }
+    doc.libraries = found;
+    doc.library_key = std::move(key);
 }
 
 void Server::parse(Document& doc, const std::string& uri)
 {
     ++parses_;
-    // The libraries are resolved (or reused, when the `use` lines are the ones last seen) while
-    // the text is parsed, once those lines are read: one parse per edit.
+    // The libraries are resolved (or reused, when the library imports are ones already seen) while
+    // the text is parsed, once those lines are read: one parse per edit. An imported file asks for
+    // its own lines before the text asks for all of them, so the text's are the last asked.
     bool asked = false;
-    doc.parsed = dsl::parse(doc.text, [&](const std::vector<LibraryUse>& uses) {
-        asked = true;
-        update_libraries(doc, uri, uses);
-        return doc.options;
-    });
+    std::set<std::string, std::less<>> used;
+    dsl::ParseOptions base; // its imports are read from its folder; an unsaved one's are errors
+    base.file = path_of_uri(uri).value_or("");
+    base.imports = imports_;
+    doc.parsed = dsl::parse(
+        doc.text,
+        [&](const std::vector<LibraryUse>& uses) {
+            asked = true;
+            update_libraries(doc, uri, uses);
+            used.insert(doc.library_key);
+            return doc.libraries->options;
+        },
+        base);
     if (!asked) {
         update_libraries(doc, uri, std::nullopt);
     }
+    used.insert(doc.library_key);
+    std::erase_if(doc.by_uses, [&](const auto& entry) { return !used.contains(entry.first); });
 }
 
 void Server::publish(const std::string& uri, Document& doc)
@@ -259,7 +276,7 @@ void Server::publish(const std::string& uri, Document& doc)
         if (span == result.source_map.libraries.end()) {
             continue;
         }
-        for (const auto& un : doc.unresolved) {
+        for (const auto& un : doc.libraries->unresolved) {
             if (un.message.find(u.name) != std::string::npos) {
                 diagnostic(span->second, 2, un.message);
                 break;
@@ -267,7 +284,7 @@ void Server::publish(const std::string& uri, Document& doc)
         }
     }
     for (const auto& u :
-        library::LibraryCheck(result.model, doc.libraries->set).unknown_references()) {
+        library::LibraryCheck(result.model, doc.libraries->context.set).unknown_references()) {
         if (dsl::reported_by_parse(result, u)) {
             continue; // a built-in library's kind, said above
         }
@@ -279,15 +296,15 @@ void Server::publish(const std::string& uri, Document& doc)
     }
     // Facts of the kinds of libraries on disk, when the text was not read with them (lowering
     // checks the built-in libraries' itself, and those it was given).
-    const auto fact_problems = doc.options
+    const auto fact_problems = doc.libraries->options
         ? std::vector<library::FactProblem> { }
-        : library::LibraryCheck(result.model, doc.libraries->set).fact_problems();
+        : library::LibraryCheck(result.model, doc.libraries->context.set).fact_problems();
     const NameSet in_use = fact_problems.empty() ? NameSet { } : result.model.kinds_in_use();
     for (const auto& problem : fact_problems) {
         if (auto at = dsl::fact_clause_span(
                 result, problem.owner, problem.relationship, problem.fact, problem.value)) {
             auto [severity, message]
-                = dsl::fact_problem_message(doc.text, result.model, *at, problem, &in_use);
+                = dsl::fact_problem_message(doc.text, result, *at, problem, &in_use);
             diagnostic(*at, severity == dsl::Severity::Error ? 1 : 2, message);
         }
     }
@@ -297,7 +314,7 @@ void Server::publish(const std::string& uri, Document& doc)
               if (!ref || !at) {
                   return;
               }
-              if (auto problem = doc.libraries->set.theme_problem(*ref)) {
+              if (auto problem = doc.libraries->context.set.theme_problem(*ref)) {
                   diagnostic(*at, 2, *problem);
               }
           };
@@ -309,14 +326,16 @@ void Server::publish(const std::string& uri, Document& doc)
         }
         check_theme(v.theme, src->second.theme);
         if (v.notation && src->second.notation) {
-            if (auto problem = doc.libraries->set.notation_problem(*v.notation)) {
+            if (auto problem = doc.libraries->context.set.notation_problem(*v.notation)) {
                 diagnostic(*src->second.notation, 2, *problem);
             }
         }
     }
     for (std::size_t i = 0; i < result.model.themes.size() && i < result.source_map.themes.size();
         ++i) {
-        check_theme(result.model.themes[i].base, result.source_map.themes[i].name);
+        if (!result.model.themes[i].imported_from) {
+            check_theme(result.model.themes[i].base, result.source_map.themes[i].name);
+        }
     }
     notify("textDocument/publishDiagnostics",
         Json(Json::Object { { "uri", Json(uri) }, { "version", Json(doc.version) },
@@ -556,7 +575,7 @@ void Server::handle(const Json& msg)
         if (doc) {
             update_libraries(*doc, uri);
             auto found = lsp::completions(doc->text, offset_at(doc->text, params->get("position")),
-                doc->parsed, &*doc->libraries);
+                doc->parsed, &doc->libraries->context);
             // Every item replaces the same word: its range is worked out once, since range_of reads
             // the text up to it.
             if (!found.empty()) {

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   documentFields,
   documentOperation,
+  kindTextOperation,
+  showsKindText,
   ownStyleOperation,
   parseStyleLines,
   printSelector,
@@ -118,9 +120,12 @@ describe('own looks', () => {
   it('show the block that names an element as its shape and style', () => {
     expect(withOwnLook(own, db)).toMatchObject({ shape: 'cylinder', style: { fill: '#fff' } });
     expect(withOwnLook(own, web).shape).toBeUndefined();
-    // A draw.io import keeps the look on its declaration.
-    const imported = { ...db, properties: { 'drawio.id': '3' }, style: { fill: '#000' } };
-    expect(withOwnLook(own, imported)).toBe(imported);
+    // So in a draw.io import too: its theme and its properties change nothing.
+    const imported = { ...db, properties: { 'drawio.id': '3' } };
+    expect(withOwnLook({ ...own, theme: 'drawio' }, imported)).toMatchObject({
+      shape: 'cylinder',
+      style: { fill: '#fff' },
+    });
   });
 
   it('add, update and remove the own block', () => {
@@ -340,5 +345,50 @@ describe('document fields', () => {
     expect(() =>
       documentOperation(model, 'checkout', { ...f, themeRules: 'person: fill=#08427b\nnope' }),
     ).toThrow(/^Rules, line 2: /);
+  });
+});
+
+describe('kind text', () => {
+  const every = (style: Record<string, string>) => ({ target: 'elements' as const, style });
+
+  it('is shown unless a * block says kindText false', () => {
+    expect(showsKindText(model)).toBe(true);
+    expect(showsKindText({ ...model, styles: [every({ kindText: '0' })] })).toBe(false);
+    // A kind's block does not count: it hides the text for that kind only.
+    expect(
+      showsKindText({
+        ...model,
+        styles: [{ target: 'elements', kind: 'container', style: { kindText: '0' } }],
+      }),
+    ).toBe(true);
+    expect(
+      showsKindText({ ...model, styles: [every({ kindText: '0' }), every({ kindText: '1' })] }),
+    ).toBe(true);
+  });
+
+  it('hides it with a * block, or in the last one there is', () => {
+    expect(kindTextOperation(model, true)).toBeUndefined();
+    expect(kindTextOperation(model, false)).toEqual({
+      type: 'addStyleRule',
+      index: (model.styles ?? []).length,
+      rule: every({ kindText: '0' }),
+    });
+    const styled = { ...model, styles: [every({ fill: '#ffffff' })] };
+    expect(kindTextOperation(styled, false)).toEqual({
+      type: 'updateStyleRule',
+      index: 0,
+      rule: every({ fill: '#ffffff', kindText: '0' }),
+    });
+  });
+
+  it('shows it again by taking the key out, and a block that only said it', () => {
+    const only = { ...model, styles: [every({ kindText: '0' })] };
+    expect(kindTextOperation(only, true)).toEqual({ type: 'removeStyleRule', index: 0 });
+    const styled = { ...model, styles: [every({ fill: '#ffffff', kindText: '0' })] };
+    expect(kindTextOperation(styled, true)).toEqual({
+      type: 'updateStyleRule',
+      index: 0,
+      rule: every({ fill: '#ffffff' }),
+    });
   });
 });

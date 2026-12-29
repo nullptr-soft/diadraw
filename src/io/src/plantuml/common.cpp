@@ -55,6 +55,14 @@ void Parser::style(int, const std::string& what)
     ++count(unknown_styles, what);
 }
 
+Placement note_placement(std::string_view side)
+{
+    return ascii_iequals(side, "left")                              ? Placement::LeftOf
+        : ascii_iequals(side, "top") || ascii_iequals(side, "over") ? Placement::Above
+        : ascii_iequals(side, "bottom")                             ? Placement::Below
+                                                                    : Placement::RightOf;
+}
+
 bool Parser::add_view(const std::string& name)
 {
     std::set<ElementId, std::less<>> hidden_ids;
@@ -79,7 +87,8 @@ bool Parser::add_view(const std::string& name)
     }
     ViewInit view;
     view.algorithm = type == "sequence" ? "sequence" : "layered";
-    view.direction = direction;
+    // A sequence has no direction: its messages run down.
+    view.direction = view.algorithm == "sequence" ? Direction::Down : direction;
     view.include = std::move(shown);
     for (const auto& h : hints) {
         if (const auto* pin = std::get_if<PinHint>(&h)) {
@@ -92,6 +101,7 @@ bool Parser::add_view(const std::string& name)
     }
     view.sequence = std::move(sequence);
     view.autonumber = autonumber;
+    view.decorations = std::move(decorations);
     b.add_view(name, std::move(view));
     return true;
 }
@@ -114,7 +124,7 @@ std::string unquote(std::string_view s)
 void make_uml_element(ModelBuilder& b, ElementInit& init, std::string_view id)
 {
     // Built aside: `id` may be a view of init.kind.
-    std::string kind = b.use_library("uml", "^1", "uml");
+    std::string kind = b.use_library("uml", "*", "uml");
     kind += ':';
     kind += id;
     init.kind = std::move(kind);
@@ -138,7 +148,7 @@ std::string Parser::icon_shape(std::string_view icon)
     static const Regex kLeadingDollar("^\\$");
     static const Regex kLeadingDigit("^(\\d)");
     std::string alias
-        = b.use_library("plantuml-" + libs[0], "^1", kNonId.replace(libs[0], "_", true));
+        = b.use_library("plantuml-" + libs[0], "*", kNonId.replace(libs[0], "_", true));
     std::string id = kLeadingDollar.replace(icon, "", false);
     id = kNonId.replace(id, "_", true);
     id = kLeadingDigit.replace(id, "_$1", false);
@@ -310,7 +320,7 @@ const std::vector<std::pair<std::string, KeywordSpec>>& element_keywords()
         { "database", { "database", std::nullopt } }, { "entity", { "component", "circle" } },
         { "file", { "component", "note" } }, { "folder", { "system", "folder" } },
         { "frame", { "system", std::nullopt } }, { "hexagon", { "component", "hexagon" } },
-        { "interface", { "component", "interface" } }, { "label", { "note", "text" } },
+        { "interface", { "component", "interface" } }, { "label", { "process", "text" } },
         { "node", { "system", "cube" } }, { "package", { "system", "folder" } },
         { "queue", { "queue", std::nullopt } }, { "rectangle", { "system", std::nullopt } },
         { "stack", { "component", std::nullopt } }, { "storage", { "database", std::nullopt } },

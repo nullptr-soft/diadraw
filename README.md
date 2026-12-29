@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/nullptr-soft/diadraw/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/nullptr-soft/diadraw?include_prereleases&sort=semver&label=release"></a>
   <a href="https://github.com/nullptr-soft/diadraw/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/nullptr-soft/diadraw/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="https://github.com/nullptr-soft/diadraw/actions/workflows/cpp.yml"><img alt="C++ core and native apps" src="https://github.com/nullptr-soft/diadraw/actions/workflows/cpp.yml/badge.svg"></a>
+  <a href="https://github.com/nullptr-soft/diadraw/actions/workflows/cpp.yml"><img alt="C++ core" src="https://github.com/nullptr-soft/diadraw/actions/workflows/cpp.yml/badge.svg"></a>
   <a href="https://nullptr-soft.github.io/diadraw/"><img alt="Website" src="https://img.shields.io/badge/website-nullptr--soft.github.io%2Fdiadraw-1d4ed8"></a>
   <a href="LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-1d4ed8"></a>
 </p>
@@ -31,7 +31,7 @@
 
 DiaDraw is a drawing and diagramming engine with a text DSL **and** a WYSIWYG editor on one
 model. Type a few lines and get a tidy diagram; drag a box on the canvas and the text updates to
-match. It runs in the browser, as native apps on macOS, Linux and Windows, in VS Code and
+match. It runs in the browser, as a desktop app on macOS, Linux and Windows, in VS Code and
 Confluence, and from the command line.
 
 ## ✨ Highlights
@@ -67,7 +67,7 @@ model {
 
 view checkout of shop {
   include *
-  layout layered direction right
+  layout direction right
   pin shop.db below shop.web
 }
 ```
@@ -83,13 +83,13 @@ The full picture of the apps around it is in [docs/architecture.md](docs/archite
 
 ## 🚀 Get DiaDraw
 
-| Where                    | How                                                                                                                                             |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| 🌐 **Browser**           | [Open the web app](https://nullptr-soft.github.io/diadraw/app/): nothing to install, text and canvas side by side                               |
-| 🍎 🐧 🪟 **Desktop**     | Native apps for macOS (AppKit), Linux (GTK) and Windows (WinUI) from [GitHub Releases](https://github.com/nullptr-soft/diadraw/releases)        |
-| ⌨️ **Command line**      | The `diadraw` CLI to check, format, render and import diagrams ([Using the CLI](#using-the-cli))                                                |
-| 🧑‍💻 **Editors and wikis** | A [VS Code extension](src/apps/vscode/README.md), a [Confluence macro](docs/guide/confluence.md) and [Markdown plugins](docs/guide/markdown.md) |
-| 📦 **Your own code**     | Bindings for [Python](bindings/python/README.md), [Node.js](bindings/node/README.md) and [Rust](bindings/rust/README.md)                        |
+| Where                    | How                                                                                                                                                                     |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 🌐 **Browser**           | [Open the web app](https://nullptr-soft.github.io/diadraw/app/): nothing to install, text and canvas side by side                                                       |
+| 🍎 🐧 🪟 **Desktop**     | The desktop app for macOS, Linux and Windows from [GitHub Releases](https://github.com/nullptr-soft/diadraw/releases): the web app with native menus, windows and files |
+| ⌨️ **Command line**      | The `diadraw` CLI to check, format, render and import diagrams ([Using the CLI](#using-the-cli))                                                                        |
+| 🧑‍💻 **Editors and wikis** | A [VS Code extension](src/apps/vscode/README.md), a [Confluence macro](docs/guide/confluence.md) and [Markdown plugins](docs/guide/markdown.md)                         |
+| 📦 **Your own code**     | Bindings for [Python](bindings/python/README.md), [Node.js](bindings/node/README.md) and [Rust](bindings/rust/README.md)                                                |
 
 New to DiaDraw? Start with [Getting started](https://nullptr-soft.github.io/diadraw/getting-started/)
 and the [tutorial](https://nullptr-soft.github.io/diadraw/tutorial/), then the
@@ -99,8 +99,8 @@ and the [tutorial](https://nullptr-soft.github.io/diadraw/tutorial/), then the
 
 Found a bug or have an idea? [Open an issue](https://github.com/nullptr-soft/diadraw/issues/new)
 or use the forms on the [feedback page](https://nullptr-soft.github.io/diadraw/feedback/). The web
-app has **Report a bug** and **Give feedback** in its toolbar, and the desktop apps have **Report a
-Bug…** in their Help menu.
+app has **Report a bug** and **Give feedback** in its toolbar, and the desktop app has **Report a
+bug…** and **Give feedback…** in its Help menu.
 
 ---
 
@@ -109,24 +109,23 @@ how to build it, and how it is released.
 
 ## Repository map
 
-| Path                                               | Package               | What it does                                                                                                                                                                                                                                    |
-| -------------------------------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/`                                             | —                     | The C++ core (`libdiadraw`): model, DSL, layout, render, editor, importers, libraries, language server; native CLI, C ABI and WebAssembly. See [src/README.md](src/README.md)                                                                   |
-| `src/wasm`                                         | `@diadraw/wasm`       | The core as one WebAssembly module with a typed, event-based API: parse, print, patch, render, import and export, editing sessions and a language server that report to listeners                                                               |
-| `src/markdown`                                     | `@diadraw/markdown`   | Draws ` ```diadraw ` blocks in Markdown: Sätteri (Astro), remark and markdown-it plugins for build time, and `diadraw.js` for the browser. See [the guide](docs/guide/markdown.md)                                                              |
-| `src/apps/web`                                     | `@diadraw/web`        | The web app: Web Components on `@diadraw/wasm`; text and canvas side by side, shared undo, files, import, export, libraries, share links                                                                                                        |
-| `src/apps/vscode`                                  | `diadraw-vscode`      | VS Code extension on `@diadraw/wasm`: the core's language server, grammar, live preview, SVG export                                                                                                                                             |
-| `src/apps/confluence`                              | `@diadraw/confluence` | Confluence Cloud app (Atlassian Forge): a DiaDraw diagram macro with an editor, live preview, themes and import, drawn in the page by `@diadraw/wasm`. See [the guide](docs/guide/confluence.md)                                                |
-| `src/apps/desktop`                                 | `@diadraw/desktop`    | Tauri 2 desktop app around the web app (builds on Linux; macOS pending a newer Rust)                                                                                                                                                            |
-| `src/apps/macos`, `src/apps/gtk`, `src/apps/winui` | —                     | Native shells (AppKit, gtkmm, WinUI) on the C++ core                                                                                                                                                                                            |
-| `src/apps/e2e`                                     | `@diadraw/e2e`        | End-to-end tests: runs the shared scenarios (`src/apps/shell-tests`) against an app with real clicks, drags and keystrokes, the web app first (`npm run e2e`). See [its README](src/apps/e2e/README.md)                                         |
-| `bindings/python`                                  | `diadraw` (Python)    | The core as a Python package (nanobind): check, format, render, import and edit diagrams from Python. See [bindings/python/README.md](bindings/python/README.md)                                                                                |
-| `bindings/node`                                    | `@diadraw/node`       | The core as a native Node.js addon (Node-API) for scripts and servers: parse, check, render SVG, PNG and PDF, import and export. See [bindings/node/README.md](bindings/node/README.md)                                                         |
-| `bindings/rust`                                    | `diadraw` (crate)     | Rust bindings over the C ABI: check, format, lay out, render, import and edit documents from Rust. See [bindings/rust/README.md](bindings/rust/README.md)                                                                                       |
-| `assets/`                                          | —                     | Built-in library sources (`builtin/`, compiled into the core) and draw.io's converted stencil sets (`drawio/`), restricted: build and tests only ([Licensing](#licensing))                                                                      |
-| `corpus/`                                          | —                     | Sample `.draw` files and diagrams in other formats, used by tests, benchmarks and import coverage                                                                                                                                               |
-| `docs/`                                            | —                     | [User guide](docs/guide/README.md), [architecture](docs/architecture.md), [DSL](docs/dsl/README.md), [DSL principles](docs/dsl-principles.md), [libraries](docs/libraries.md), [decisions](./docs/decisions/), [benchmarks](docs/benchmarks.md) |
-| `site/`                                            | `@diadraw/site`       | The website (Astro + Starlight): getting started, tutorial, reference generated from `docs/`, feedback, contact. See [site/README.md](site/README.md)                                                                                           |
+| Path                  | Package               | What it does                                                                                                                                                                                                                                    |
+| --------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/`                | —                     | The C++ core (`libdiadraw`): model, DSL, layout, render, editor, importers, libraries, language server; native CLI, C ABI and WebAssembly. See [src/README.md](src/README.md)                                                                   |
+| `src/wasm`            | `@diadraw/wasm`       | The core as one WebAssembly module with a typed, event-based API: parse, print, patch, render, import and export, editing sessions and a language server that report to listeners                                                               |
+| `src/markdown`        | `@diadraw/markdown`   | Draws ` ```diadraw ` blocks in Markdown: Sätteri (Astro), remark and markdown-it plugins for build time, and `diadraw.js` for the browser. See [the guide](docs/guide/markdown.md)                                                              |
+| `src/apps/web`        | `@diadraw/web`        | The web app: Web Components on `@diadraw/wasm`; text and canvas side by side, shared undo, files, import, export, libraries, share links                                                                                                        |
+| `src/apps/vscode`     | `diadraw-vscode`      | VS Code extension on `@diadraw/wasm`: the core's language server, grammar, live preview, SVG export                                                                                                                                             |
+| `src/apps/confluence` | `@diadraw/confluence` | Confluence Cloud app (Atlassian Forge): a DiaDraw diagram macro with an editor, live preview, themes and import, drawn in the page by `@diadraw/wasm`. See [the guide](docs/guide/confluence.md)                                                |
+| `src/apps/desktop`    | `@diadraw/desktop`    | Tauri 2 desktop app around the web app, on macOS, Linux and Windows                                                                                                                                                                             |
+| `src/apps/e2e`        | `@diadraw/e2e`        | End-to-end tests: runs the shared scenarios (`src/apps/shell-tests`) against an app with real clicks, drags and keystrokes, the web app first (`npm run e2e`). See [its README](src/apps/e2e/README.md)                                         |
+| `bindings/python`     | `diadraw` (Python)    | The core as a Python package (nanobind): check, format, render, import and edit diagrams from Python. See [bindings/python/README.md](bindings/python/README.md)                                                                                |
+| `bindings/node`       | `@diadraw/node`       | The core as a native Node.js addon (Node-API) for scripts and servers: parse, check, render SVG, PNG and PDF, import and export. See [bindings/node/README.md](bindings/node/README.md)                                                         |
+| `bindings/rust`       | `diadraw` (crate)     | Rust bindings over the C ABI: check, format, lay out, render, import and edit documents from Rust. See [bindings/rust/README.md](bindings/rust/README.md)                                                                                       |
+| `assets/`             | —                     | Built-in library sources (`builtin/`, compiled into the core) and draw.io's converted stencil sets (`drawio/`), restricted: build and tests only ([Licensing](#licensing))                                                                      |
+| `corpus/`             | —                     | Sample `.draw` files and diagrams in other formats, used by tests, benchmarks and import coverage                                                                                                                                               |
+| `docs/`               | —                     | [User guide](docs/guide/README.md), [architecture](docs/architecture.md), [DSL](docs/dsl/README.md), [DSL principles](docs/dsl-principles.md), [libraries](docs/libraries.md), [decisions](./docs/decisions/), [benchmarks](docs/benchmarks.md) |
+| `site/`               | `@diadraw/site`       | The website (Astro + Starlight): getting started, tutorial, reference generated from `docs/`, feedback, contact. See [site/README.md](site/README.md)                                                                                           |
 
 ## Using the CLI
 
@@ -153,17 +152,18 @@ and WBS diagrams, with the preprocessor and a vendored C4-PlantUML. BPMN 2.0 fil
 files import as the `dmn` and `cmmn` libraries' kinds, their diagrams as fixed views. Structurizr covers the DSL
 (local `!include`s and `workspace extends`, archetypes, groups, deployment, every view type, with
 dynamic views as sequence views) and workspace JSON, whose positions become fixed views. draw.io files
-(`.drawio`, `.xml`, `.drawio.svg`, `.drawio.png`) keep their positions, sizes and routes unless
+(`.drawio`, `.xml`, `.drawio.svg`, `.drawio.png`) keep their layout (moved to the top left corner), sizes and routes unless
 you pass `--geometry drop` (a page of only a sequence diagram becomes a scenario either way), and `render -o out.drawio` exports views back to draw.io.
-`--drawio-properties drop` leaves out the `drawio.*` bookkeeping but `drawio.id`, and every
-import writes its style blocks last.
+A draw.io import is drawn with the `drawio` theme, draw.io's own defaults;
+`--drawio-properties drop` leaves out the `drawio.*` bookkeeping, and every import writes its
+style blocks last.
 
 `diadraw mcp` serves the same commands to AI agents over the Model Context Protocol: Claude Code,
 Claude Desktop and other agents can check a diagram, render it, look at the image and fix it
 (`claude mcp add diadraw -- /path/to/diadraw mcp`). See
 [Drawing with AI agents](docs/guide/agents.md).
 
-Documents can use shape libraries (`use "c4@^1"`, then `shape c4:database`). `diadraw lib`
+Documents can use shape libraries (`import "c4"`, then `shape c4:database`). `diadraw lib`
 creates, builds, packs and installs them, pinning versions in `diadraw-lock.json`; rendering
 never fetches. See [docs/libraries.md](docs/libraries.md).
 
@@ -250,14 +250,13 @@ dependents consume the built output.
 
 The `VERSION` file holds DiaDraw's version (now `0.0.1`). CMake reads it for the core
 (`dd_version()`, which the CLI's `--version`, the language server, BPMN export, the WASM module
-and the web app report), the macOS bundle and the Windows package; the website reads it at build
-time and shows it beside its title. Each app shows it in Help › About (macOS: DiaDraw › About;
+and the web app, the desktop app's too, report); the website reads it at build time and shows it
+beside its title. Each app shows it in Help › About (the desktop app on macOS: DiaDraw › About;
 the web app: beside its title). The package manifests and a few other files keep a copy:
 `npm run lint` checks them against `VERSION`, and `npm run version:sync` updates them.
 
 To release a new version, run `npm run version:bump -- patch` (or `minor`, `major`, or an explicit
-`X.Y.Z` later than the current one). It writes `VERSION`, adds the release with today's date to
-the GTK app's AppStream metadata, updates every copy, and commits exactly those files as "Bump
+`X.Y.Z` later than the current one). It writes `VERSION`, updates every copy, and commits exactly those files as "Bump
 the version to X.Y.Z", leaving any other change in the working tree or the index out of the
 commit. It stops before changing anything when one of those files already has uncommitted changes.
 Pass `--no-commit` to only update the files. It does not tag.

@@ -31,9 +31,9 @@ namespace {
         "component" };
     constexpr std::string_view kC4 = "c4";
 
-    /// The library `qualified` (`alias:name`) is of, by the name its `use` gives it (a view of it);
-    /// empty for a name without an alias, and for an alias no `use` declares (lowering warns about
-    /// that one).
+    /// The library `qualified` (`alias:name`) is of, by the name its `import` gives it (a view of
+    /// it); empty for a name without an alias, and for an alias no `import` declares (lowering
+    /// warns about that one).
     std::string_view library_of(const Model& model, std::string_view qualified)
     {
         const auto colon = qualified.find(':');
@@ -271,6 +271,8 @@ std::vector<Diagnostic> notation_warnings(const ParseResult& parsed, std::string
         : library::builtin_kind_bases(written.libraries);
     const Model model = with_default_view(written);
     const RuleIndex rules(model.styles, model.kinds, bases);
+    // A document drawn with the drawio theme draws its shapes as draw.io draws them.
+    const bool drawio_looks = is_drawio_theme(model.theme, model.themes);
 
     // What does not depend on the view, worked out once: each kind's notation (a document has few
     // kinds), each element's, and each line's that has a kind of a library.
@@ -339,7 +341,7 @@ std::vector<Diagnostic> notation_warnings(const ParseResult& parsed, std::string
                 continue;
             }
             const Element* element = model.elements.find(ids[i]);
-            if (!element || keeps_inline_look(element->properties)) {
+            if (!element || drawio_looks) {
                 continue; // a draw.io import's look is draw.io's
             }
             auto [it, added] = shapes_of.try_emplace(element->id);

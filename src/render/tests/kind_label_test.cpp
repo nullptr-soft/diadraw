@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "diadraw/base/json.hpp"
@@ -55,13 +56,17 @@ namespace {
     }
 
     /// The view `v` of `model_body` drawn with the test library, in `notation` when one is given.
-    std::string draw(const std::string& model_body, const std::string& notation = "")
+    /// `theme` is `drawio` for a draw.io import, whose items keep their looks inline.
+    std::string draw(const std::string& model_body, const std::string& notation = "",
+        const std::string& theme = "")
     {
         const std::string view = notation.empty()
             ? "view v { include * }\n"
             : "view v {\n  include *\n  notation " + notation + "\n}\n";
-        const Model model
-            = test::parse_clean("use \"t@^1\"\n\nmodel {\n" + model_body + "}\n\n" + view).model;
+        const std::string themed = theme.empty() ? "" : "theme " + theme + "\n";
+        const Model model = test::parse_clean(
+            "import \"t@^1\"\n" + themed + "\nmodel {\n" + model_body + "}\n\n" + view)
+                                .model;
         return test::render_with_art(model, "v", library_set().renderer());
     }
 
@@ -81,6 +86,14 @@ namespace {
     }
 
     using Lines = std::vector<std::string>;
+
+    /// The view `v` of `text`, a whole document, drawn with the test library.
+    std::string draw_document(const std::string& text)
+    {
+        const Model model
+            = test::parse_clean("import \"t@^1\"\n\n" + text + "\nview v { include ** }\n").model;
+        return test::render_with_art(model, "v", library_set().renderer());
+    }
 
 } // namespace
 
@@ -211,7 +224,7 @@ TEST(KindLabel, TheBoxIsSizedForTheSecondLine)
     // The label makes the classifier line wider, and the box with it; `cache` is drawn the same
     // way (a database) without the label.
     const Model model = test::parse_clean(
-        "use \"t@^1\"\n\nmodel {\n  a = t:sql \"A\" classifier \"PostgreSQL 15, two read "
+        "import \"t@^1\"\n\nmodel {\n  a = t:sql \"A\" classifier \"PostgreSQL 15, two read "
         "replicas\"\n"
         "  b = t:cache \"A\" classifier \"PostgreSQL 15, two read replicas\"\n}\n\n"
         "view v { include * }\n")
@@ -241,7 +254,7 @@ TEST(KindLabel, TakesThePlaceOfC4sTypeLine)
     const LibrarySet set({ { { "c4", "^1", "c4" }, std::make_shared<const Json>(*m) } });
     // Kinds of this c4, not the built-in one, which the text warns lacks them.
     const Model model = dsl::parse(
-        "use \"c4@^1\"\n\nmodel {\n  a = c4:app \"Shop\"\n  b = c4:labelled \"Shop\"\n}\n\n"
+        "import \"c4\"\n\nmodel {\n  a = c4:app \"Shop\"\n  b = c4:labelled \"Shop\"\n}\n\n"
         "view v { include * }\n")
                             .model;
     const std::string svg = test::render_with_art(model, "v", set.renderer());
@@ -251,21 +264,27 @@ TEST(KindLabel, TakesThePlaceOfC4sTypeLine)
 
 TEST(KindLabel, AnImportedLookIsDrawnAsItCame)
 {
-    const std::string svg = draw("  db = t:sql \"Orders\" style \"rounded=1\" prop \"drawio.id\" "
-                                 "\"db\" prop \"drawio.style\" \"rounded=1\"\n");
+    // With its draw.io properties or without them.
+    const std::string svg = draw("  db = t:sql \"Orders\" tag \"plain\" prop \"drawio.id\" "
+                                 "\"db\" prop \"drawio.style\" \"rounded=1\"\n"
+                                 "  bare = t:sql \"Orders\" tag \"plain\"\n",
+        "", "drawio\nstyle tag \"plain\" { rounded true }");
     EXPECT_EQ(texts(svg, "db"), (Lines { "Orders" }));
+    EXPECT_EQ(texts(svg, "bare"), (Lines { "Orders" }));
 }
 
 TEST(KindLabel, AnImportedItemReadAsTheKindDrawsTheLabel)
 {
-    // The importer dropped draw.io's look (a cloud icon read as its kind): the kind draws it.
+    // The importer dropped draw.io's look (a cloud icon read as its kind): the kind draws it,
+    // whatever draw.io properties the item kept.
     const std::string svg = draw("  db = t:sql \"\" prop \"drawio.id\" \"db\"\n"
                                  "  run = t:sql \"Orders\" prop \"drawio.id\" \"run\"\n"
                                  "  kept = t:sql \"Orders\" prop \"drawio.id\" \"kept\" prop "
-                                 "\"drawio.style\" \"rounded=1\"\n");
+                                 "\"drawio.style\" \"rounded=1\"\n",
+        "", "drawio");
     EXPECT_EQ(texts(svg, "db"), (Lines { "Cloud SQL" }));
     EXPECT_EQ(texts(svg, "run"), (Lines { "Orders", "[Cloud SQL]" }));
-    EXPECT_EQ(texts(svg, "kept"), (Lines { "Orders" }));
+    EXPECT_EQ(texts(svg, "kept"), (Lines { "Orders", "[Cloud SQL]" }));
 }
 
 TEST(KindLabel, ABoxWithCompartmentLinesDrawsNoLabel)
@@ -280,7 +299,7 @@ TEST(KindLabel, ABoxWithCompartmentLinesDrawsNoLabel)
 
 TEST(KindLabel, GoogleCloudProductsDrawTheProductUnderTheName)
 {
-    const Model model = test::parse_clean(R"(use "gcp@^1"
+    const Model model = test::parse_clean(R"(import "gcp"
 
 model {
   db = gcp:cloudsql "Orders" classifier "PostgreSQL 15"
@@ -300,6 +319,174 @@ view v { include ** }
     EXPECT_EQ(texts(svg, "bq"), (Lines { "BigQuery" }));
     EXPECT_TRUE(
         test::contains(test::item_svg(svg, "dd-node", "k"), "Prod [Google Kubernetes Engine]"));
+}
+
+TEST(KindText, AStyleBlockTurnsItOff)
+{
+    // For a kind, for one element, and for everything; an unnamed element is still named by it.
+    const std::string svg = draw_document(R"(style t:sql { kindText false }
+style span { kindText false }
+
+model {
+  db = t:sql "Orders" classifier "PostgreSQL 15"
+  plain = t:sql
+  span = t:spanner "Ledger"
+  other = t:spanner "Books"
+}
+)");
+    EXPECT_EQ(texts(svg, "db"), (Lines { "Orders", "[PostgreSQL 15]" }));
+    EXPECT_EQ(texts(svg, "plain"), (Lines { "Cloud SQL" }));
+    EXPECT_EQ(texts(svg, "span"), (Lines { "Ledger" }));
+    EXPECT_EQ(texts(svg, "other"), (Lines { "Books", "[Spanner]" }));
+    const std::string all = draw_document("style * { kindText false }\n\nmodel {\n"
+                                          "  span = t:spanner \"Ledger\"\n}\n");
+    EXPECT_EQ(texts(all, "span"), (Lines { "Ledger" }));
+}
+
+TEST(KindText, AStyleBlockCanTurnItBackOn)
+{
+    // The more specific block wins, as for any key.
+    const std::string svg = draw_document(R"(style * { kindText false }
+style span { kindText true }
+
+model {
+  span = t:spanner "Ledger"
+  other = t:spanner "Books"
+}
+)");
+    EXPECT_EQ(texts(svg, "span"), (Lines { "Ledger", "[Spanner]" }));
+    EXPECT_EQ(texts(svg, "other"), (Lines { "Books" }));
+}
+
+TEST(KindText, ADeclaredKindCanTurnItOff)
+{
+    const std::string svg = draw_document(R"(kind ledger = t:spanner {
+  kindText false
+}
+
+model {
+  span = ledger "Ledger"
+}
+)");
+    EXPECT_EQ(texts(svg, "span"), (Lines { "Ledger" }));
+}
+
+TEST(KindText, TheBoxIsSizedWithoutTheLineItTurnsOff)
+{
+    auto sizes = [](const std::string& styles) {
+        const Model model = test::parse_clean("import \"t@^1\"\n\n" + styles
+            + "model {\n  a = t:sql \"A\"\n  b = t:cache \"A\"\n}\n\nview v { include * }\n")
+                                .model;
+        const LibraryArt art = library_set().renderer();
+        auto view = test::ok(resolve_view(model, "v", kind_bases(art.kinds)));
+        auto geometry
+            = test::ok(layout(view, create_measure(default_theme(), art.shapes, art.kinds)));
+        const Box* a = geometry.nodes.find("a");
+        const Box* b = geometry.nodes.find("b");
+        EXPECT_TRUE(a && b);
+        return a && b ? std::pair { a->height, b->height } : std::pair { 0.0, 0.0 };
+    };
+    const auto [labelled, bare] = sizes("");
+    EXPECT_GT(labelled, bare);
+    const auto [off, still_bare] = sizes("style a { kindText false }\n\n");
+    EXPECT_EQ(off, bare);
+    EXPECT_EQ(still_bare, bare);
+}
+
+TEST(KindText, HidesC4sTypeAndAUmlKindsStereotype)
+{
+    const Model model = test::parse_clean(R"(import "c4"
+import "uml" as u
+
+style * { kindText false }
+
+model {
+  api = container "API" classifier "Go"
+  web = container "Web"
+  shop = system "Shop" {
+    inner = container "Inner"
+  }
+  money = u:datatype "Money"
+  colour = u:enumeration "Colour" classifier "flags"
+}
+
+view v { include ** }
+)")
+                            .model;
+    const std::string svg = test::render_with_libraries(model, "v");
+    EXPECT_EQ(texts(svg, "api"), (Lines { "API", "[Go]" }));
+    EXPECT_EQ(texts(svg, "web"), (Lines { "Web" }));
+    EXPECT_FALSE(test::contains(test::item_svg(svg, "dd-node", "shop"), "[")) << svg;
+    const std::string money = test::item_svg(svg, "dd-node", "money");
+    EXPECT_FALSE(test::contains(money, "dataType")) << money;
+    const std::string colour = test::item_svg(svg, "dd-node", "colour");
+    EXPECT_FALSE(test::contains(colour, "enumeration")) << colour;
+    EXPECT_TRUE(test::contains(colour, "flags")) << colour;
+}
+
+TEST(KindText, AUmlTabIsSizedWithoutTheStereotypeItHides)
+{
+    // The child sits as far under the tab whether a block or a declared kind hides «profile».
+    auto child_y = [](const std::string& text) {
+        const Model model = test::parse_clean(text).model;
+        const LibraryArt art = test::builtin_art(model);
+        auto view = test::ok(resolve_view(model, "v", kind_bases(art.kinds)));
+        auto geometry
+            = test::ok(layout(view, create_measure(default_theme(), art.shapes, art.kinds)));
+        const Box* p = geometry.nodes.find("p");
+        const Box* x = geometry.nodes.find("p.x");
+        EXPECT_TRUE(p && x);
+        return p && x ? x->y - p->y : 0.0;
+    };
+    const std::string body
+        = "model {\n  p = u:profile \"Prof\" {\n    x = u:class \"X\"\n  }\n}\n\n"
+          "view v { include ** }\n";
+    const double shown = child_y("import \"uml\" as u\n\n" + body);
+    const double by_block = child_y("import \"uml\" as u\n\nstyle p { kindText false }\n\n" + body);
+    const double by_kind = child_y("import \"uml\" as u\n\nkind prof = u:profile {\n  kindText "
+                                   "false\n}\n\nmodel {\n  p = prof \"Prof\" {\n    x = u:class "
+                                   "\"X\"\n  }\n}\n\nview v { include ** }\n");
+    EXPECT_LT(by_block, shown);
+    EXPECT_EQ(by_block, by_kind);
+}
+
+TEST(KindText, ALibrarysKindOrThemeDoesNotHideIt)
+{
+    // `lib build` warns about either; loading drops the key, so the drawing keeps the line the
+    // layout made room for.
+    auto m = Json::parse(R"({"name":"q","version":"1.0.0","license":"MIT",
+  "kinds":{"svc":{"kind":"component","label":"Service","kindLabel":true,
+                  "style":{"kindText":"0"}}},
+  "themes":{"quiet":{"extends":"default","rules":[{"style":{"kindText":"0"}}]}}})");
+    ASSERT_TRUE(m);
+    const LibrarySet set({ { { "q", "^1", "q" }, std::make_shared<const Json>(*m) } });
+    const Model model
+        = test::parse_clean("import \"q@^1\"\n\ntheme q:quiet\n\nmodel {\n  a = q:svc "
+                            "\"Orders\"\n}\n\nview v { include * }\n")
+              .model;
+    const std::string svg = test::render_with_art(model, "v", set.renderer());
+    EXPECT_EQ(texts(svg, "a"), (Lines { "Orders", "[Service]" }));
+}
+
+TEST(KindText, ABlockTurnsAUmlTabsStereotypeBackOn)
+{
+    auto child_y = [](const std::string& styles) {
+        const Model model = test::parse_clean("import \"uml\" as u\n\nkind prof = u:profile {\n  "
+                                              "kindText false\n}\n\n"
+            + styles
+            + "model {\n  p = prof \"Prof\" {\n    x = u:class \"X\"\n  }\n}\n\nview v { include "
+              "** }\n")
+                                .model;
+        const LibraryArt art = test::builtin_art(model);
+        auto view = test::ok(resolve_view(model, "v", kind_bases(art.kinds)));
+        auto geometry
+            = test::ok(layout(view, create_measure(default_theme(), art.shapes, art.kinds)));
+        const Box* p = geometry.nodes.find("p");
+        const Box* x = geometry.nodes.find("p.x");
+        EXPECT_TRUE(p && x);
+        return p && x ? x->y - p->y : 0.0;
+    };
+    EXPECT_GT(child_y("style p { kindText true }\n\n"), child_y(""));
 }
 
 } // namespace kind_label_test

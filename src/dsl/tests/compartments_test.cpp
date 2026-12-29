@@ -23,7 +23,7 @@ namespace {
     using test::errors;
     using test::warnings;
 
-    const char* const kUml = R"dd(use "uml@^1"
+    const char* const kUml = R"dd(import "uml"
 
 model {
   order = uml:class "Order"
@@ -78,7 +78,7 @@ TEST(Compartments, LinesLowerIntoTheirCompartments)
     EXPECT_EQ(lines(*r.model.elements.find("paid"), "behavior"),
         (std::vector<std::string> { "entry / notify()", "do / ship()" }));
     // Each compartment once, in the order first written, its lines in theirs.
-    ParseResult mixed = parse("use \"uml@^1\"\nmodel {\n  a = uml:class method \"m()\" attribute "
+    ParseResult mixed = parse("import \"uml\"\nmodel {\n  a = uml:class method \"m()\" attribute "
                               "\"x\" method \"n()\"\n}\n");
     EXPECT_EQ(mixed.model.elements.find("a")->compartments,
         (std::vector<Compartment> { { "method", { "m()", "n()" } }, { "attribute", { "x" } } }));
@@ -103,7 +103,7 @@ TEST(Compartments, PrintOneLineEachUnderTheHead)
 TEST(Compartments, AWordTheKindLacksIsAnErrorThatSaysWhatItHas)
 {
     auto first_error = [](const std::string& body) {
-        auto e = errors(parse("use \"uml@^1\"\nmodel {\n" + body + "\n}\n"));
+        auto e = errors(parse("import \"uml\"\nmodel {\n" + body + "\n}\n"));
         return e.empty() ? std::string() : e[0];
     };
     EXPECT_EQ(first_error("  a = uml:class attribte \"x\""),
@@ -127,7 +127,7 @@ TEST(Compartments, AWordTheKindLacksIsAnErrorThatSaysWhatItHas)
     EXPECT_EQ(first_error("  a = container clasifier \"Go\""),
         "Unknown clause \"clasifier\"; did you mean classifier?");
     // The line is dropped, not drawn.
-    ParseResult r = parse("use \"uml@^1\"\nmodel {\n  a = uml:state slot \"x\"\n}\n");
+    ParseResult r = parse("import \"uml\"\nmodel {\n  a = uml:state slot \"x\"\n}\n");
     EXPECT_TRUE(r.model.elements.find("a")->compartments.empty());
     // A line has none.
     EXPECT_EQ(first_error("  a = container\n  b = container\n  a -> b attribute \"x\""),
@@ -139,7 +139,7 @@ TEST(Compartments, AKindTheCoreDoesNotKnowKeepsItsLines)
     // An unknown kind is warned about once, and its lines are kept: the host checks a library on
     // disk, and parses with it, which tells a text fact from a compartment's line.
     ParseResult r = parse(
-        "use \"acme@^1\"\nmodel {\n  a = acme:box risk \"high\"\n  b = thing note \"x\"\n}\n");
+        "import \"acme@^1\"\nmodel {\n  a = acme:box risk \"high\"\n  b = thing note \"x\"\n}\n");
     EXPECT_TRUE(errors(r).empty()) << errors(r)[0];
     EXPECT_EQ(lines(*r.model.elements.find("a"), "risk"), (std::vector<std::string> { "high" }));
     EXPECT_EQ(lines(*r.model.elements.find("b"), "note"), (std::vector<std::string> { "x" }));
@@ -150,7 +150,7 @@ TEST(Compartments, ABuiltInShapeThatDrawsAKindHasItsCompartments)
     // bpmn's kinds and c4's kinds built on a built-in one (`bpmn:annotation`, `c4:browserapp`) have
     // that kind's compartments, none: a line in one is the error, as for the kind.
     ParseResult r = parse(
-        "use \"bpmn@^1\"\nuse \"c4@^1\"\nmodel {\n  a = bpmn:annotation \"A\" detail \"x\"\n"
+        "import \"bpmn\"\nimport \"c4\"\nmodel {\n  a = bpmn:annotation \"A\" detail \"x\"\n"
         "  b = c4:browserapp \"B\" detail \"y\"\n}\n");
     ASSERT_EQ(errors(r).size(), 2U) << testing::PrintToString(errors(r));
     for (const auto& e : errors(r)) {
@@ -162,7 +162,7 @@ TEST(Compartments, ABuiltInShapeThatDrawsAKindHasItsCompartments)
 
 TEST(Compartments, ADeclaredKindDeclaresItsOwnAndKeepsItsBases)
 {
-    const std::string source = R"dd(use "uml@^1"
+    const std::string source = R"dd(import "uml"
 
 kind requirement = process {
   compartment risk
@@ -344,7 +344,7 @@ TEST(Compartments, ALibraryManifestIsChecked)
 TEST(Compartments, AKindsCompartmentsAsTheHostKnowsThem)
 {
     Model model
-        = parse("use \"uml@^1\"\nkind entity = uml:class {\n  compartment key\n}\nmodel {\n}\n")
+        = parse("import \"uml\"\nkind entity = uml:class {\n  compartment key\n}\nmodel {\n}\n")
               .model;
     KindResolver kinds = test::builtin_art(model).kinds;
     EXPECT_EQ(library::kind_compartments(model.kinds, "entity", kinds),
@@ -384,7 +384,7 @@ TEST(Compartments, NoCompartmentIsNamedAfterAStyleKey)
 TEST(Compartments, AKindBodyNamesACompartmentByAWord)
 {
     ParseResult r
-        = parse("use \"uml@^1\"\nkind k = process {\n  compartment \"risk\"\n}\n"
+        = parse("import \"uml\"\nkind k = process {\n  compartment \"risk\"\n}\n"
                 "kind entity = uml:class {\n  compartment attribute\n  compartment key\n}\n");
     EXPECT_EQ(errors(r),
         (std::vector<std::string> { "A compartment is named by a word: write compartment risk" }));
@@ -395,7 +395,7 @@ TEST(Compartments, AKindBodyNamesACompartmentByAWord)
 
 TEST(Compartments, AStatementAfterABlockLeftOpenIsAStatement)
 {
-    ParseResult r = parse("model {\n  a = process \"A\"\nuse \"uml@^1\"\n");
+    ParseResult r = parse("model {\n  a = process \"A\"\nimport \"uml\"\n");
     ASSERT_TRUE(r.model.libraries.has_value());
     EXPECT_EQ(r.model.libraries->size(), 1u);
     EXPECT_TRUE(r.model.elements.find("a")->compartments.empty());
@@ -432,9 +432,9 @@ TEST(Compartments, TheCornerBoxStaysInsideTheNode)
 TEST(Compartments, AShapeOfItsOwnKeepsTheBoxItIsMeasuredAs)
 {
     Model plain
-        = parse("use \"uml@^1\"\nmodel {\n  a = uml:class \"A\"\n}\nview all { include * }\n")
+        = parse("import \"uml\"\nmodel {\n  a = uml:class \"A\"\n}\nview all { include * }\n")
               .model;
-    Model shaped = parse("use \"uml@^1\"\nstyle a { shape cylinder }\nmodel {\n  a = uml:class "
+    Model shaped = parse("import \"uml\"\nstyle a { shape cylinder }\nmodel {\n  a = uml:class "
                          "\"A\"\n}\nview all { include * }\n")
                        .model;
     const Box p = *test::layout_with_libraries(plain, "all").nodes.find("a");
@@ -446,14 +446,14 @@ TEST(Compartments, AShapeOfItsOwnKeepsTheBoxItIsMeasuredAs)
 TEST(Compartments, AShapeOfItsOwnTakesNoKindSizeOrHiddenName)
 {
     const std::string name = "A rather long actor name here";
-    Model model = parse("use \"uml@^1\"\nstyle a { shape rect }\nmodel {\n  a = uml:actor \"" + name
+    Model model = parse("import \"uml\"\nstyle a { shape rect }\nmodel {\n  a = uml:actor \"" + name
         + "\"\n}\nview all { include * }\n")
                       .model;
     const Box box = *test::layout_with_libraries(model, "all").nodes.find("a");
     EXPECT_GT(box.width, 48);
     // uml:initial hides a name that only repeats the id; with a shape of its own the name is drawn,
     // so it is measured.
-    Model initial = parse("use \"uml@^1\"\nstyle a_long_initial_node_id { shape rect }\nmodel {\n"
+    Model initial = parse("import \"uml\"\nstyle a_long_initial_node_id { shape rect }\nmodel {\n"
                           "  a_long_initial_node_id = uml:initial\n}\nview all { include * }\n")
                         .model;
     EXPECT_GT(

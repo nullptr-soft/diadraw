@@ -1,5 +1,5 @@
 {
-  "$comment": "The automation ids every app gives its controls, so tests find them by id, never by label (docs/decisions/end-to-end-tests-drive-every-app-as-a-person-does.md). tools/gen/automation_ids.mjs writes them into src/host/include/host/automation_ids.hpp for the native apps and src/apps/web/src/automation-ids.ts for the web app. A prefix's ids are the prefix, a dot and a key; for a prefix of fields (fields: true) the web app's camelCase keys are spelled as the native apps' (sourceRole is source-role).",
+  "$comment": "The automation ids every app gives its controls, so tests find them by id, never by label (docs/decisions/end-to-end-tests-drive-every-app-as-a-person-does.md). tools/gen/automation_ids.mjs writes them into src/apps/web/src/automation-ids.ts for the web app and the desktop app. A prefix's ids are the prefix, a dot and a key; for a prefix of fields (fields: true) the web app's camelCase keys are spelled with dashes (sourceRole is source-role).",
   "controls": {
     "canvas": "The canvas, as much of it as is in sight (the scrolled view around the drawing)",
     "text-pane": "The text pane's editor",

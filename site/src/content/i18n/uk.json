@@ -6,5 +6,11 @@
   "diadraw.open": "Відкрити DiaDraw",
   "diadraw.openStep": "Відкрити цей крок у DiaDraw",
   "diadraw.viewAlt": "Подання {{view}} з файлу {{name}}.draw",
-  "diadraw.openDiagram": "Відкрити цю діаграму в DiaDraw"
+  "diadraw.openDiagram": "Відкрити цю діаграму в DiaDraw",
+  "diadraw.exampleAlt": "Діаграма, намальована з тексту вище",
+  "diadraw.copyPage": "Копіювати сторінку",
+  "diadraw.copyPageTitle": "Скопіювати цю сторінку як Markdown, щоб вставити її в ШІ-асистента",
+  "diadraw.copied": "Скопійовано",
+  "diadraw.copyFailed": "Не вдалося скопіювати",
+  "diadraw.viewMarkdown": "Переглянути як Markdown"
 }

@@ -1,43 +1,12 @@
 # Line ends and line styles
 
 A relationship's arrow (`->`, `->>`, `<->`) gives the usual look: a solid or dashed line with a
-filled arrowhead. When a diagram follows a notation, such as UML, an entity-relationship model
-or a data flow, the ends and the line itself carry meaning. A relationship kind brings its
-notation (`book -[uml:inherits]-> item`, see [Relationship kinds](../dsl/styles-and-themes.md#relationship-kinds));
-for anything else, give the relationship a style to pick them, on one line or for every line of a
-kind or with a tag.
+filled arrowhead. In a notation such as UML or an entity-relationship model, the ends and the
+line itself carry meaning, and a style picks them.
 
-## Picking them in the app
-
-Select a line. The **Style** section of the properties panel has a control for each:
-
-- **Start** and **End** pick the ends. On macOS and Linux each entry shows a small picture of
-  the line. On macOS and the web the entries are grouped into Arrows, Shapes, Lines and Crow's
-  foot.
-- **Filled start** and **Filled end** draw a triangle, half arrow, diamond, circle or square
-  hollow when unticked.
-- **Line style** picks how the line is drawn: solid, dashed, dotted, short or long dashes, dash
-  and dot, or dash and two dots. On macOS and Linux each entry shows a small picture of the line.
-- **Double line** draws two thin lines instead of one; **Line width** makes the line thicker.
-- **Routing** picks how the line runs: as the layout routes it (Default), in one straight line
-  (Straight), straight with a short stub square out of each end's side (Straight+), or at right
-  angles. **Corners** draws its corners sharp, rounded off, or curved smoothly through its bend
-  points, whatever the routing.
-
-Each control writes its key into the style block that names the line (`style places { … }`) and
-leaves the rest of your text as it was. Line style writes `dashed` and `dashPattern`, and
-Corners writes `rounded` or `curved`. Setting a control back to its default removes its key
-again. A line needs a name for that: a line without one is named when you first style it, from its label
-or else its ends (`a_b`), and its `route` follows the new name. To choose the name yourself, type
-it in the Name field first.
-
-## Writing them in the text
-
-The same keys go in a style block that names the line:
-
-```
+```diadraw example
 style places { startArrow ERmandOne endArrow ERzeroToMany }
-style notifies { dashed true dashPattern "1 3" endArrow open curved true }
+style notifies { dashed true dashPattern "1 3" endArrow open }
 
 model {
   customer = process "Customer"
@@ -47,15 +16,46 @@ model {
 }
 ```
 
-A line imported from draw.io keeps draw.io's `style "key=value;…"` on its declaration instead.
+A relationship kind brings its notation with it, as in `book -[uml:inherits]-> item` (see
+[Relationship kinds](../dsl/styles-and-themes.md#relationship-kinds)). This page is for every
+other line.
 
-To style every line of a kind or with a tag, use a style block instead (see
+## Picking them in the app
+
+Select a line. The properties panel shows its look under **Connection style**, and each control
+there writes one or two keys of the line's style.
+
+| Control                          | What it picks                                                                                  | Key it writes            |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------ |
+| **Line**                         | The colour                                                                                     | `stroke`                 |
+| **Line width**                   | How thick the line is                                                                          | `strokeWidth`            |
+| **Line pattern**                 | Solid, dashed, dotted, short or long dashes, dash and dot, or dash and two dots                | `dashed`, `dashPattern`  |
+| **Double line**                  | Two thin lines instead of one                                                                  | `double`                 |
+| **Routing**                      | How the line runs between its ends (see [Routing](#routing))                                   | `edgeStyle`              |
+| **Corners**                      | Sharp, rounded, or curved smoothly through the bend points                                     | `rounded`, `curved`      |
+| **Source**, **Target**           | The end at each side, from four groups: Arrows, Shapes, Lines and Crow's foot                  | `startArrow`, `endArrow` |
+| **Filled start**, **Filled end** | Unticked, a triangle, diamond, circle or square is drawn hollow. Shown once that end is picked | `startFill`, `endFill`   |
+
+A control writes its key into the style block that names the line (`style places { … }`) and
+leaves the rest of your text as it was. Setting it back to its default removes the key again.
+
+A line needs a name for that. A line without one is named when you first style it, from its
+label or else its ends (`customer_order`), and its `route` follows the new name. To choose the
+name yourself, type it in the **Name** field under **Advanced** first.
+
+## Writing them in the text
+
+The same keys go in a style block that names the line, as in the example above. To style every
+line of a kind or with a tag, name the kind or the tag instead (see
 [Styles and themes](styles-and-themes.md)):
 
 ```
-style relationship async { dashPattern "1 3" endArrow open }
+style relationship async { dashed true dashPattern "1 3" endArrow open }
 style relationship tag "legacy" { stroke "#999999" }
 ```
+
+A line imported from draw.io takes its look from the block of its tag, such as
+`style relationship tag "black line" { … }`.
 
 ### Ends
 
@@ -64,65 +64,107 @@ from draw.io keeps its ends.
 
 | Value                                   | Drawn as                    | Typical use                                    |
 | --------------------------------------- | --------------------------- | ---------------------------------------------- |
-| `classic`                               | arrow                       | a call or a dependency (the default end)       |
-| `block`                                 | triangle                    | UML inheritance (hollow, `endFill=0`)          |
-| `open`                                  | open arrow                  | UML dependency, a message                      |
-| `async`, `openAsync`                    | half arrow, open half arrow | an asynchronous message                        |
-| `doubleBlock`                           | double triangle             | a fast or prioritised flow                     |
-| `diamond`                               | diamond                     | UML composition (filled), aggregation (hollow) |
-| `oval`                                  | circle                      | a connection point                             |
-| `box`                                   | square                      | a port or a qualifier                          |
-| `circlePlus`                            | circle with a plus          | UML containment                                |
-| `halfCircle`                            | socket                      | a required interface                           |
-| `baseDash`, `dash`, `cross`             | bar, slash, cross           | a stop, a break, a forbidden flow              |
-| `ERone`, `ERmandOne`, `ERzeroToOne`     | crow's foot: one            | one, exactly one, zero or one                  |
-| `ERmany`, `ERoneToMany`, `ERzeroToMany` | crow's foot: many           | many, one or many, zero or many                |
-| `none`                                  | nothing                     | an undirected line                             |
+| `classic`                               | Arrow                       | A call or a dependency (the default end)       |
+| `block`                                 | Triangle                    | UML inheritance (hollow, `endFill false`)      |
+| `open`                                  | Open arrow                  | UML dependency, a message                      |
+| `async`, `openAsync`                    | Half arrow, open half arrow | An asynchronous message                        |
+| `doubleBlock`                           | Double triangle             | A fast or prioritised flow                     |
+| `diamond`                               | Diamond                     | UML composition (filled), aggregation (hollow) |
+| `oval`                                  | Circle                      | A connection point                             |
+| `box`                                   | Square                      | A port or a qualifier                          |
+| `circlePlus`                            | Circle with a plus          | UML containment                                |
+| `halfCircle`                            | Socket                      | A required interface                           |
+| `baseDash`, `dash`, `cross`             | Bar, slash, cross           | A stop, a break, a forbidden flow              |
+| `ERone`, `ERmandOne`, `ERzeroToOne`     | Crow's foot: one            | One, exactly one, zero or one                  |
+| `ERmany`, `ERoneToMany`, `ERzeroToMany` | Crow's foot: many           | Many, one or many, zero or many                |
+| `none`                                  | Nothing                     | An undirected line                             |
 
-Without `startArrow`, a line has no start end unless it is written with `<->`. Without
-`endArrow`, it ends in an arrow. `startFill=0` and `endFill=0` make the shapes hollow.
+Without `endArrow`, a line ends in an arrow. Without `startArrow`, it has no start end unless it
+is written with `<->`. `startFill false` and `endFill false` make a shape hollow.
 
 ### The line
 
-| Key                             | Effect                                                                     |
-| ------------------------------- | -------------------------------------------------------------------------- |
-| `dashed=1`                      | dashes the line (as `->>` does)                                            |
-| `dashPattern=…`                 | the dashes: `1 3` dotted, `3 3` short, `12 6` long, `8 3 1 3` dash and dot |
-| `double=1`                      | two lines with the background between them                                 |
-| `strokeWidth=…`                 | the width, 1.25 by default                                                 |
-| `stroke=#…`                     | the colour                                                                 |
-| `edgeStyle=none`                | a straight line, through its bend points                                   |
-| `edgeStyle=perpendicular`       | straight, between 16-pixel stubs square to each end's side                 |
-| `edgeStyle=orthogonalEdgeStyle` | right-angle routing                                                        |
-| `curved=1`                      | smooth curves through the bend points                                      |
-| `rounded=1`                     | rounded corners                                                            |
+| Key                 | Effect                                                                            |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `dashed true`       | Dashes the line, as `->>` does                                                    |
+| `dashPattern "1 3"` | The dashes: `1 3` is dotted, `3 3` short, `12 6` long, and `8 3 1 3` dash and dot |
+| `double true`       | Two lines with the page's background colour between them                          |
+| `strokeWidth 2`     | The width, 1.25 by default                                                        |
+| `stroke "#999999"`  | The colour                                                                        |
+| `rounded true`      | Rounded corners                                                                   |
+| `curved true`       | Smooth curves through the bend points                                             |
 
-A `dashPattern` only shows on a dashed line; the app's Line style control sets both.
+Three of them depend on something else:
 
-A `perpendicular` line leaves each end from the middle of the side that a line from the box's
-centre towards the other end crosses, runs 16 pixels straight out of it, and joins the two stubs
-with one straight segment, through any bend points. A fixed end (`route … from … to …`) leaves
-square to its nearest side, and a line to a port leaves square to the port's side. In a view
-laid out automatically, a straight or `perpendicular` line is drawn from where its ends were
-placed and does not go round other boxes. A line to itself or to a table row keeps its own
-route. Where a stub at a port would cut through the port's owner, the line keeps its stubs and
-goes round the owner between them, unless you gave it bend points; its other end, at a box, then
-takes the side of that box the shortest way round reaches, unless a `route`'s `from` or `to`
-fixes it or the box is turned. draw.io has no such style: the export writes the stubs' ends as waypoints, so draw.io draws the line the same, and the import
-takes them off again.
+- A `dashPattern` shows only on a dashed line. The app's **Line pattern** sets both keys.
+- `rounded` and `curved` show only where a line bends: at right angles, around boxes, along a
+  `route`, or at the stubs of a Straight+ line.
+- The gap in a double line shows the page colour, also where the line crosses a filled group or
+  container.
 
-## Things to know
+### Routing
 
-- A straight line has no corners, so `curved` and `rounded` change nothing on it. They show
-  once the line bends: in a layout that routes it around boxes, at right angles, along the
-  bend points of a `route`, or at the two stubs of a `perpendicular` line.
-- The gap in a double line is painted in the page's background colour, so where a double line
-  crosses a filled group or container the gap shows the page colour.
-- On export to draw.io, the ends, `dashPattern`, `curved` and `rounded` go with the line;
-  `double` does not, as draw.io draws double lines as a different kind of line, without
-  arrowheads. A double line imported from draw.io goes back as it came, unless it
-  was imported without its draw.io properties.
-- When importing from draw.io, the ends, curves, rounded corners and a dashed line's
-  `dashPattern` come over. draw.io's double line (`shape=link`) comes over as `double` with no
-  arrowheads, as draw.io draws it; on an ER line it is total participation, which the ER
-  notation draws.
+`edgeStyle` picks how the line runs. Without it, the layout routes the line.
+
+| `edgeStyle`           | In the app              | The line runs                                         |
+| --------------------- | ----------------------- | ----------------------------------------------------- |
+| not set               | Default                 | As the layout routes it                               |
+| `none`                | Straight                | In one straight line, through its bend points         |
+| `perpendicular`       | Straight+ (square ends) | Straight, between two stubs square to its ends' sides |
+| `orthogonalEdgeStyle` | Right angles            | At right angles                                       |
+
+```diadraw example
+style direct { edgeStyle none }
+style square { edgeStyle perpendicular }
+style angled { edgeStyle orthogonalEdgeStyle }
+
+model {
+  order = process "Order"
+  stock = process "Stock"
+  invoice = process "Invoice"
+  parcel = process "Parcel"
+  direct = order -> stock "Straight"
+  square = order -> invoice "Straight+"
+  angled = order -> parcel "Right angles"
+}
+
+view routing {
+  include *
+  layout fixed
+  pin order at 0, 120
+  pin stock at 320, 0
+  pin invoice at 320, 190
+  pin parcel at 320, 340
+}
+```
+
+A Straight+ line runs 16 pixels straight out of each end, then joins the two stubs with one
+straight segment, through any bend points. Where a stub leaves depends on the end:
+
+| The end is at                       | Its stub leaves                                                                   |
+| ----------------------------------- | --------------------------------------------------------------------------------- |
+| A box                               | The middle of the side that a line from the box's centre to the other end crosses |
+| A fixed end (`route … from … to …`) | Square to its nearest side                                                        |
+| A port                              | Square to the port's side                                                         |
+
+Some lines are drawn another way:
+
+- In a view laid out automatically, a straight or Straight+ line is drawn from where its ends
+  were placed and does not go round other boxes.
+- A line to itself or to a table row keeps its own route.
+- Where a stub at a port would cut through the port's owner, the line goes round the owner
+  between its stubs, unless you gave it bend points.
+- The other end of that line, at a box, takes the side the shortest way round reaches, unless a
+  `route` fixes that end or the box is turned.
+
+## To draw.io and back
+
+| What                                     | Export to draw.io                                                              | Import from draw.io                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| Ends, `dashPattern`, `curved`, `rounded` | Go with the line                                                               | Come over                                                                       |
+| `double`                                 | Is left out: draw.io's double line is another kind of line, with no arrowheads | draw.io's double line (`shape=link`) comes over as `double`, with no arrowheads |
+| Straight+                                | The stubs' ends are written as waypoints, so draw.io draws the line the same   | The waypoints are taken off again                                               |
+
+A double line imported from draw.io goes back as it came, unless it was imported without its
+draw.io properties. On an ER line, draw.io's double line is total participation, which the ER
+notation draws.

@@ -1,6 +1,6 @@
 // UML activity diagram: fulfilling an order, with an initial and a final node, a decision and
 // its merge, and a fork and join (bars) for work done in parallel.
-use "uml@^1" as uml
+import "uml"
 
 model {
   begin   = uml:initial
@@ -33,7 +33,6 @@ model {
 
 view activity {
   include *
-  layout layered direction down
   size merge 40, 40
   size fork 220, 8
   size join 220, 8

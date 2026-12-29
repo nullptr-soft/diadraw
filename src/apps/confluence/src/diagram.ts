@@ -47,6 +47,7 @@ export const BUILT_IN_THEMES: readonly string[] = [
   'aurora',
   'ember',
   'terminal',
+  'drawio',
 ];
 
 /** Formats the importer understands, by the file extension it reads them from. */
@@ -75,7 +76,7 @@ export const STARTER_SOURCE = `model {
 
 view overview of app {
   include *
-  layout layered direction right
+  layout direction right
 }
 `;
 

@@ -37,7 +37,7 @@ namespace {
         return { member_of.begin(), member_of.end() };
     }
 
-    const char* const kShop = R"(use "bpmn@^1" as bpmn
+    const char* const kShop = R"(import "bpmn" as bpmn
 model {
   shop = bpmn:pool "Shop" {
     sales = bpmn:lane "Sales" {
@@ -99,7 +99,7 @@ TEST(BpmnMembership, AFlowNodeStaysInItsPoolAndIsInItsLane)
 
 TEST(BpmnMembership, ALaneOwnsOnlyItsChildLanes)
 {
-    auto r = parse(R"(use "bpmn@^1" as bpmn
+    auto r = parse(R"(import "bpmn" as bpmn
 kind team = bpmn:lane { }
 model {
   shop = bpmn:pool "Shop" {
@@ -132,7 +132,7 @@ model {
     ASSERT_EQ(test::summary(r).size(), 3u);
     EXPECT_TRUE(test::summary(r)[0].starts_with("7:9 error")) << test::summary(r)[0];
     // Following the advice gives a file without messages.
-    auto fixed = parse(R"(use "bpmn@^1" as bpmn
+    auto fixed = parse(R"(import "bpmn" as bpmn
 kind team = bpmn:lane { }
 model {
   shop = bpmn:pool "Shop" {
@@ -151,7 +151,7 @@ model {
 
 TEST(BpmnMembership, ADeclaredLaneOwnsWhatItsBaseOwns)
 {
-    auto r = parse(R"(use "bpmn@^1" as b
+    auto r = parse(R"(import "bpmn" as b
 kind team = b:lane { }
 model {
   shop = b:pool "Shop" {
@@ -168,7 +168,7 @@ model {
 
 TEST(BpmnMembership, AMembershipALaneCannotListIsAWarning)
 {
-    auto r = parse(R"(use "bpmn@^1" as bpmn
+    auto r = parse(R"(import "bpmn" as bpmn
 model {
   shop = bpmn:pool "Shop" {
     sales = bpmn:lane "Sales" {
@@ -352,7 +352,7 @@ TEST(BpmnMembership, TheImportPutsFlowNodesInTheirPoolAndInTheirLane)
 
 TEST(BpmnMembership, TheExportListsOnlyWhatBpmnCanSay)
 {
-    auto r = parse(R"(use "bpmn@^1" as bpmn
+    auto r = parse(R"(import "bpmn" as bpmn
 model {
   shop = bpmn:pool "Shop" {
     sales = bpmn:lane "Sales" {
@@ -393,9 +393,9 @@ view v {
 
 TEST(BpmnMembership, AGroupTheProcessDoesNotListStillDeclaresItsValue)
 {
-    auto r = parse(R"(use "bpmn@^1" as bpmn
+    auto r = parse(R"(import "bpmn" as bpmn
 model {
-  t = bpmn:task "T" {
+  t = component "T" {
     g = bpmn:group "G"
   }
   a = bpmn:task "A" in t.g

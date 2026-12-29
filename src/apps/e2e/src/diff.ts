@@ -1,6 +1,6 @@
 /**
  * A line diff in the unified format's spirit (`-` expected, `+` actual, two lines of context), as
- * `diff -u` shows a native shell's failing log in run.sh. The logs are short, so a plain longest
+ * `diff -u` shows it. The logs are short, so a plain longest
  * common subsequence is enough.
  */
 export function lineDiff(expected: string, actual: string, context = 2): string {

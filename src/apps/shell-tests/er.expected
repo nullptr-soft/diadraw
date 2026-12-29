@@ -7,7 +7,7 @@ ok   connect entity2 entity3
 ok   add er:relationship
 ok   connect relationship1 entity2
 --- text
-use "er@^1"
+import "er"
 
 // a comment that must survive
 model {

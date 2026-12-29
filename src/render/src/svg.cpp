@@ -22,6 +22,7 @@
 
 #include "c4.hpp"
 #include "corner_icon.hpp"
+#include "diadraw/base/color.hpp"
 #include "diadraw/base/json.hpp"
 #include "diadraw/base/text.hpp"
 #include "diadraw/layout/layout.hpp"
@@ -94,12 +95,25 @@ namespace {
         return style ? style->find(key) : nullptr;
     }
 
+    /// Whether an element writes its kind's text beside its name: a kind's label (`kindLabel` in a
+    /// manifest), C4's type (`Container`) and a kind's stereotype («dataType»). Its own style, else
+    /// `rules` (its style blocks, when known), turns it off with `kindText false`.
+    bool draws_kind_text(const std::optional<Style>& own, const Style* rules)
+    {
+        const std::string* v = style_value(own, "kindText");
+        if (!v && rules) {
+            v = rules->find("kindText");
+        }
+        return !v || *v != "0";
+    }
+
     /// `color(v, fallback)`: a colour from a style, escaped for an attribute value (a document can
-    /// put anything in one), or `fallback`, which must be safe there already: a literal or a colour
-    /// of the theme render_scene draws with (see attribute_safe).
+    /// put anything in one), or, without one or for a value that is no plain paint, `fallback`,
+    /// which must be safe there already: a literal or a colour of the theme render_scene draws with
+    /// (see attribute_safe).
     std::string color(const std::string* v, const std::string& fallback)
     {
-        if (!v || v->empty() || *v == "default") {
+        if (!v || v->empty() || *v == "default" || !is_plain_paint(*v)) {
             return fallback;
         }
         return escape_xml(*v);
@@ -199,8 +213,9 @@ namespace {
         return table;
     }
 
-    /// Every built-in kind with the base shape it draws (docs/dsl/semantics.md has the same table).
-    /// A function, so other translation units' static initialisers can use it.
+    /// Every built-in kind with the base shape it draws (docs/dsl/semantics.md has the same table),
+    /// and `note`, which no element is but a kind can be built on (uml:comment). A function, so
+    /// other translation units' static initialisers can use it.
     const std::vector<std::pair<std::string, std::string>>& kind_shapes()
     {
         static const std::vector<std::pair<std::string, std::string>> table {
@@ -219,7 +234,9 @@ const std::vector<std::string>& builtin_kinds()
     static const std::vector<std::string> kinds = [] {
         std::vector<std::string> out;
         for (const auto& [kind, shape] : kind_shapes()) {
-            out.push_back(kind);
+            if (kind != kNoteBase) {
+                out.push_back(kind);
+            }
         }
         return out;
     }();
@@ -250,6 +267,10 @@ KindBaseResolver kind_bases(const KindResolver& library)
         [library](const std::string& kind) {
             auto art = library(kind);
             return art && art->closed;
+        },
+        [library](const std::string& kind) {
+            auto art = library(kind);
+            return art ? art->can_contain : std::nullopt;
         } };
 }
 
@@ -397,10 +418,12 @@ namespace {
     /// Names the element as its kind's notation does: a BPMN data object's, input's or output's
     /// state under its name, and a kind's label (add_kind_label) or else a C4 kind's type
     /// (add_c4_type) before its classifiers, unless it is drawn as a box with compartments, which
-    /// says its classifiers as a class does.
-    void name_as_notation(Element& element, const KindArt* kind)
+    /// says its classifiers as a class does. Without `kind_text` (draws_kind_text) neither type is
+    /// written; a name that is not written is still the kind's label.
+    void name_as_notation(Element& element, const KindArt* kind, bool kind_text)
     {
-        if (!draws_compartments(element, kind) && !add_kind_label(element, kind)) {
+        if (!draws_compartments(element, kind) && !add_kind_label(element, kind, kind_text)
+            && kind_text) {
             add_c4_type(element, kind);
         }
         if (!kind
@@ -486,6 +509,13 @@ const std::vector<std::string>& decoration_style_keys()
     return keys;
 }
 
+const std::vector<std::string>& arrow_style_keys()
+{
+    static const std::vector<std::string> keys { "stroke", "strokeWidth", "dashed", "dashPattern",
+        "opacity", "startArrow", "endArrow" };
+    return keys;
+}
+
 const std::vector<std::string>& legend_style_keys()
 {
     static const std::vector<std::string> keys { "fill", "stroke", "strokeWidth", "dashed",
@@ -507,7 +537,15 @@ bool boolean_style_key(std::string_view key)
     return key == "dashed" || key == "rounded" || key == "bold" || key == "italic"
         || key == "startFill" || key == "endFill" || key == "double" || key == "curved"
         || key == "boundedLbl" || key == "lifelineDashed" || key == "horizontal"
-        || key == "abstract" || key == "gatewayMarker";
+        || key == "abstract" || key == "gatewayMarker" || key == "kindText";
+}
+
+bool color_style_key(std::string_view key)
+{
+    static constexpr auto kKeys = std::to_array<std::string_view>(
+        { "fill", "stroke", "fontColor", "bodyFill", "iconBackground", "background", "boundary",
+            "boundaryText", "surface", "dividerFill", "labelText" });
+    return std::ranges::find(kKeys, key) != kKeys.end();
 }
 
 namespace {
@@ -716,7 +754,8 @@ namespace {
         }
         // A colour; `default`, as for every colour key, is the same as leaving it out (a frame's
         // body then is unfilled, a swimlane's takes the fill); `none` is unfilled.
-        if (const std::string* v = get("bodyFill"); v && !v->empty() && *v != "default") {
+        if (const std::string* v = get("bodyFill");
+            v && !v->empty() && *v != "default" && is_plain_paint(*v)) {
             p.body_fill_set = true;
             if (*v != "none") {
                 p.body_fill = escape_xml(*v);
@@ -726,6 +765,20 @@ namespace {
     }
 
 } // namespace
+
+ContainerPadding cube_face_inset(const Style& style)
+{
+    const ShapeParams params = shape_params(style);
+    if (!drawio_cube(params)) {
+        return { };
+    }
+    const double depth = params.size.value_or(20.0);
+    const CubeFlip flip = cube_flip(params);
+    ContainerPadding inset;
+    (flip.x ? inset.right : inset.left) = depth;
+    (flip.y ? inset.bottom : inset.top) = depth;
+    return inset;
+}
 
 ShapeParams shape_params(const Style& style)
 {
@@ -905,13 +958,14 @@ std::string polygon_svg(
 /// Whether the element's shape is the one its kind gives it, by value: the first of its document
 /// kinds that names one, else its library kind's (`library`, whose shape draw_scene copies onto
 /// an element that has none). A shape a style block restates is the kind's all the same.
-bool kind_gives_shape(const ResolvedView& view, const Element& declared, const KindArt* library)
+bool kind_gives_shape(
+    std::span<const KindDef> kinds, const Element& declared, const KindArt* library)
 {
     if (!declared.shape) {
         return library != nullptr;
     }
     for (const std::string& name : declared.declared_kinds) {
-        for (const KindDef& kind : view.kinds) {
+        for (const KindDef& kind : kinds) {
             if (kind.name == name && kind.shape) {
                 return *kind.shape == *declared.shape;
             }
@@ -919,6 +973,9 @@ bool kind_gives_shape(const ResolvedView& view, const Element& declared, const K
     }
     return library && library->shape == declared.shape;
 }
+
+/// How far down a folder's body starts under its tab when no `tabWidth` or `tabHeight` sets it.
+constexpr double kFolderOutlineTab = 8;
 
 /// A folder's tab (draw.io's, a CMMN case plan model's): `tabWidth` by `tabHeight` on the top
 /// edge, left or right, kept in the box.
@@ -1146,8 +1203,10 @@ std::string shape_svg(const std::string& shape, const Box& b, const std::string&
     }
     if (shape == "folder") {
         double tab = std::min(w * 0.35, 40.0);
-        return path("M" + num(x) + "," + num(y + 8) + " v" + num(h - 8) + " h" + num(w) + " v"
-            + num(-(h - 8)) + " h" + num(-(w - tab)) + " l-6,-8 h" + num(-(tab - 6)) + " z");
+        const double d = kFolderOutlineTab;
+        return path("M" + num(x) + "," + num(y + d) + " v" + num(h - d) + " h" + num(w) + " v"
+            + num(-(h - d)) + " h" + num(-(w - tab)) + " l-6," + num(-d) + " h" + num(-(tab - 6))
+            + " z");
     }
     if (shape == "frame") {
         return frame_svg(b, frame_tab(b, 0, 0, params), paint, true, params.body_fill);
@@ -1195,22 +1254,34 @@ namespace {
         }
     }
 
-    /// `t` with every colour and the font family escaped for an attribute value. Themes come from
+    /// A theme's colour, escaped for an attribute value; `fallback` for one that is no plain paint.
+    void make_paint(std::string& s, const std::string& fallback)
+    {
+        if (!is_plain_paint(s)) {
+            s = fallback;
+        }
+        escape_in_place(s);
+    }
+
+    /// `t` with every colour and the font family escaped for an attribute value, and the default
+    /// theme's colour for one that is no plain paint. Themes come from
     /// documents, libraries and hosts, and the renderer writes their values into attributes as they
     /// are, so it draws with this copy only.
     Theme attribute_safe(Theme t)
     {
-        for (std::string* s : { &t.background, &t.font_family, &t.edge, &t.edge_text, &t.boundary,
-                 &t.boundary_text, &t.surface, &t.divider_fill, &t.label_text }) {
-            escape_in_place(*s);
+        const Theme& d = default_theme();
+        escape_in_place(t.font_family);
+        for (std::string Theme::* key : { &Theme::background, &Theme::edge, &Theme::edge_text,
+                 &Theme::boundary, &Theme::boundary_text, &Theme::surface, &Theme::divider_fill,
+                 &Theme::label_text }) {
+            make_paint(t.*key, d.*key);
         }
-        auto node = [](NodeStyle& n) {
-            escape_in_place(n.fill);
-            escape_in_place(n.stroke);
-            escape_in_place(n.text);
-        };
-        node(t.base);
-        node(t.note);
+        for (NodeStyle Theme::* node : { &Theme::base, &Theme::note }) {
+            for (std::string NodeStyle::* key :
+                { &NodeStyle::fill, &NodeStyle::stroke, &NodeStyle::text }) {
+                make_paint(t.*node.*key, d.*node.*key);
+            }
+        }
         // The rules' values reach an attribute through color() and the other style readers, which
         // escape them there.
         return t;
@@ -1453,6 +1524,8 @@ namespace {
         /// blocks: a UML entry point's or a pin's name goes under it. Empty when neither sets one.
         std::string vertical_label_position;
         std::string label_position;
+        /// `labelAt inside`: a port's name goes inside its owner (outside by default).
+        bool label_inside = false;
 
         /// The face the label is measured in: Inter, or draw.io's Helvetica for an imported look,
         /// in its weight.
@@ -1627,6 +1700,7 @@ namespace {
         if (const std::string* v = st.get("labelPosition")) {
             p.label_position = *v;
         }
+        p.label_inside = is("labelAt", "inside");
         return p;
     }
 
@@ -1704,12 +1778,15 @@ namespace {
         return drawio ? kDrawioFontFamily : std::string_view { };
     }
 
+    /// text_block's inset on each side of its text.
+    constexpr double kTextInset = 4;
+
     std::string text_block(const std::vector<Line>& lines, const Box& b, const Paint& p,
         const Theme& t, double offset_y = 0)
     {
         auto line_height = [](double size) { return size * 1.25; };
         double total = lines_height(lines);
-        const double inset = 4;
+        const double inset = kTextInset;
         double y = p.vertical_align == "top" ? b.y + inset
             : p.vertical_align == "bottom"   ? b.y + b.height - inset - total
                                              : b.y + b.height / 2 - total / 2 + offset_y;
@@ -1957,6 +2034,61 @@ namespace {
                                             : std::string_view { };
     }
 
+    /// The side of the icon a UML kind draws in its top right corner (a component's, an
+    /// artifact's), and how far in from the corner's two sides it and the other corner marks (a
+    /// model's triangle) sit.
+    constexpr double kCornerMark = 16;
+    constexpr double kCornerMarkInset = 6;
+    /// The room a corner icon takes beside a header's text: the icon, and its inset on each side.
+    constexpr double kCornerMarkRoom = kCornerMark + 2 * kCornerMarkInset;
+    /// How far in from its left side a UML container's title starts (uml_container_node): in a
+    /// folder's tab and elsewhere, before text_block's own inset.
+    constexpr double kFolderTitleIndent = 8;
+    constexpr double kUmlTitleIndent = 10;
+
+    /// The box a container drawn as a dashed boundary shows a miniature of its own shape in, in
+    /// its top right corner as far in as a component's icon, so that a database still reads as one
+    /// once it holds others. It starts this far right of the boundary's title.
+    constexpr double kMiniatureWidth = 22, kMiniatureHeight = 14, kMiniatureGap = 8;
+    /// Where a boundary's title starts, from its left side, and the depth of the header row it
+    /// is drawn in (boundary).
+    constexpr double kBoundaryTitleIndent = 10, kBoundaryHeader = 22;
+    /// The room a miniature takes beside a boundary's title: the gap before it, the miniature, and
+    /// its inset from the right side.
+    constexpr double kMiniatureRoom = kMiniatureGap + kMiniatureWidth + kCornerMarkInset;
+
+    /// Whether a container of the base shape `base` drawn as a dashed boundary shows a miniature
+    /// of it: not a plain box, which the boundary is already, unless it draws compartments (a UML
+    /// class), and not the shapes that frame, annotate or stand in for others. (A kind with a
+    /// drawing of its own shows that in the boundary's top left corner instead.)
+    bool shows_miniature(std::string_view base, bool compartments)
+    {
+        static constexpr auto kNone = std::to_array<std::string_view>(
+            { "text", "image", "invisible", "frame", "lifeline", "port", "swimlane", "looplimit",
+                "table", "row", "category", "arc", "bar", "person", "actor" });
+        if (std::ranges::find(kNone, base) != kNone.end()) {
+            return false;
+        }
+        return compartments || (base != "rect" && base != "rounded");
+    }
+
+    /// The miniature of a container's shape (shows_miniature) in the `kMiniatureWidth` by
+    /// `kMiniatureHeight` box at `at`, in its paint `p` with a thin solid outline: the shape alone,
+    /// with the line under a name compartment when it draws compartments.
+    std::string miniature_svg(const std::string& base, bool compartments, Point at, Paint p)
+    {
+        p.stroke_width = 1;
+        p.dashed = false;
+        const Box b { at.x, at.y, kMiniatureWidth, kMiniatureHeight };
+        std::string out = shape_svg(base, b, p.attrs(), false, ShapeParams { });
+        if (compartments) {
+            const double y = b.y + b.height * 0.45;
+            out += "<path d=\"M" + num(b.x) + "," + num(y) + " H" + num(b.x + b.width)
+                + "\" stroke=\"" + p.stroke + "\" stroke-width=\"1\"/>";
+        }
+        return "<g class=\"dd-miniature\" pointer-events=\"none\">" + out + "</g>";
+    }
+
     /// The UML kinds that hold other elements in a drawing of their own (a package's folder, an
     /// activity's rounded box) rather than in a plain dashed boundary.
     bool uml_container(std::string_view notation)
@@ -2001,11 +2133,11 @@ namespace {
         if (notation == "uml:component" || notation == "uml:artifact") {
             // An icon in the top right corner: a component's box with two tabs, or an artifact's
             // page.
-            const double s = std::min({ 16.0, w / 4, h / 3 });
+            const double s = std::min({ kCornerMark, w / 4, h / 3 });
             if (s < 6) {
                 return "";
             }
-            const double ix = x + w - s - 6, iy = y + 6;
+            const double ix = x + w - s - kCornerMarkInset, iy = y + kCornerMarkInset;
             if (notation == "uml:artifact") {
                 const double f = s * 0.3, iw = s * 0.75;
                 return stroke("M" + num(ix) + "," + num(iy) + " H" + num(ix + iw - f) + " L"
@@ -2025,12 +2157,12 @@ namespace {
                 + "\" stroke-width=\"1\"/>" + tab(iy + s * 0.15) + tab(iy + s * 0.5);
         }
         if (notation == "uml:model") {
-            // A small triangle in the body's top right corner.
+            // A small triangle in the body's top right corner, as far in as a component's icon.
             const double s = std::min({ 12.0, w / 4, h / 3 });
             if (s < 4) {
                 return "";
             }
-            const double ix = x + w - s - 6, iy = y + 14;
+            const double ix = x + w - s - kCornerMarkInset, iy = y + kCornerMarkInset;
             return stroke("M" + num(ix + s / 2) + "," + num(iy) + " L" + num(ix + s) + ","
                 + num(iy + s * 0.87) + " H" + num(ix) + " Z");
         }
@@ -2404,7 +2536,7 @@ namespace {
     {
         std::string body = art.body.value_or("");
         auto swap = [&](const std::vector<std::string>& from, const std::string* to) {
-            if (from.empty() || !to || to->empty() || *to == "default") {
+            if (from.empty() || !to || to->empty() || *to == "default" || !is_plain_paint(*to)) {
                 return;
             }
             for (const auto& c : from) {
@@ -2516,14 +2648,19 @@ namespace {
         const std::string& shape, bool description = true,
         const std::optional<std::string>& keyword = std::nullopt);
 
+    /// A library drawing's viewBox: its own, else its size's (48 × 48 without one).
+    std::string art_view_box(const ShapeArt& art)
+    {
+        return art.view_box.value_or("0 0 " + js_number_string(art.width.value_or(48)) + " "
+            + js_number_string(art.height.value_or(48)));
+    }
+
     std::string NodePainter::library_node(const Box& b, const ShapeArt& art) const
     {
-        std::string default_view_box = "0 0 " + js_number_string(art.width.value_or(48)) + " "
-            + js_number_string(art.height.value_or(48));
-        std::string view_box_of = art.view_box.value_or(default_view_box);
+        const std::string view_box_of = art_view_box(art);
         if (e.style) {
             const std::string* tile_color = style_value(e.style, "iconBackground");
-            bool tile_on = tile_color && !tile_color->empty();
+            bool tile_on = tile_color && !tile_color->empty() && is_plain_paint(*tile_color);
             double inset = tile_on ? std::min(b.width, b.height) * 0.15 : 0;
             std::string tile = tile_on ? "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y)
                     + "\" width=\"" + num(b.width) + "\" height=\"" + num(b.height) + "\" fill=\""
@@ -2561,7 +2698,6 @@ namespace {
         Size icon { natural.width * scale, natural.height * scale };
         double x = b.x + (b.width - icon.width) / 2;
         double y = outside ? b.y + (b.height - icon.height) / 2 : b.y + 4;
-        std::string view_box = art.view_box.value_or(default_view_box);
         Paint p = paint();
         p.fill = "none";
         p.stroke = "none";
@@ -2583,7 +2719,7 @@ namespace {
         return "<rect x=\"" + num(b.x) + "\" y=\"" + num(b.y) + "\" width=\"" + num(b.width)
             + "\" height=\"" + num(b.height) + "\" fill=\"none\" stroke=\"none\"/>" + "<svg x=\""
             + num(x) + "\" y=\"" + num(y) + "\" width=\"" + num(icon.width) + "\" height=\""
-            + num(icon.height) + "\" viewBox=\"" + escape_xml(view_box)
+            + num(icon.height) + "\" viewBox=\"" + escape_xml(view_box_of)
             + "\" preserveAspectRatio=\"xMidYMid meet\">" + art.body.value_or("undefined")
             + "</svg>" + text_block(lines, label_box, label_paint, t);
     }
@@ -2767,12 +2903,17 @@ namespace {
 
     /// Where a port's name goes: outside its owner and beside the port, clear of the lines that
     /// come straight in. Above it on the west and east sides, to its right on the north and south
-    /// sides, or across from where its first line turns (`turn`, from port_turns).
+    /// sides, or across from where its first line turns (`turn`, from port_turns). With `labelAt
+    /// inside` it goes inside the owner instead, next to the port and level with it, where no line
+    /// comes in.
     struct PortLabel {
         std::vector<Line> lines;
         Box at; // the block text_block fills
         Box ink; // the part the text covers, for the drawing's frame
         bool right = false, below = false;
+        bool centre = false, middle = false; // inside: centred on the port, level with it
+        bool inside = false; // inside its owner (`labelAt inside`)
+        std::string owner_text; // inside: the text colour for the owner's fill
     };
 
     PortLabel place_port_label(const Element& e, const Box& port, const Box& owner, const Paint& p,
@@ -2788,6 +2929,34 @@ namespace {
         const double cx = port.x + port.width / 2, cy = port.y + port.height / 2;
         const PortSide side = nearest_side(owner, { cx, cy });
         const bool across = side == PortSide::West || side == PortSide::East;
+        if (p.label_inside) {
+            out.inside = true;
+            // The text block's 4 px inset leaves 2 px between the port and its name.
+            switch (side) {
+            case PortSide::West:
+                out.at = { port.x + port.width - 2, cy - h / 2, 200, h };
+                break;
+            case PortSide::East:
+                out.at = { port.x + 2 - 200, cy - h / 2, 200, h };
+                out.right = true;
+                break;
+            case PortSide::North:
+                out.at = { cx - 100, port.y + port.height - 2, 200, h };
+                out.centre = true;
+                out.below = true;
+                break;
+            case PortSide::South:
+                out.at = { cx - 100, port.y + 2 - h, 200, h };
+                out.centre = true;
+                break;
+            }
+            out.middle = across;
+            const double x = out.centre ? cx - w / 2
+                : out.right             ? out.at.x + out.at.width - w
+                                        : out.at.x;
+            out.ink = { x, out.at.y, w, h };
+            return out;
+        }
         // Below or left instead when the line turns up or right.
         const bool flip = turn && (across ? turn->y < cy - 1 : turn->x > cx + 1);
         out.right = side == PortSide::West || (!across && flip);
@@ -2806,11 +2975,16 @@ namespace {
     std::string port_label(const PortLabel& label, const Paint& p, const Theme& t)
     {
         Paint q = p;
-        if (!p.canvas_text.empty()) {
+        // A name inside the owner is on its fill, so it takes the owner's text colour.
+        if (label.inside) {
+            if (!label.owner_text.empty()) {
+                q.text = label.owner_text;
+            }
+        } else if (!p.canvas_text.empty()) {
             q.text = p.canvas_text;
         }
-        q.align = label.right ? "right" : "left";
-        q.vertical_align = label.below ? "top" : "bottom";
+        q.align = label.centre ? "center" : label.right ? "right" : "left";
+        q.vertical_align = label.middle ? "middle" : label.below ? "top" : "bottom";
         return text_block(label.lines, label.at, q, t);
     }
 
@@ -3316,10 +3490,10 @@ namespace {
         const bool with_icon = icon && icon->body && !icon->body->empty() && icon->view_box;
         // Its name sits at the top left, after the icon if it has one, unless children placed there
         // cover it (header_clear_of): then both move to the gap it finds.
-        const double indent = with_icon ? kCornerIconSize + 6 : 10;
+        const double indent = with_icon ? kCornerIconSize + 6 : kBoundaryTitleIndent;
         const double mid = with_icon ? kCornerIconSize / 2 : 14;
         Point corner { b.x, b.y };
-        const Box header { b.x, b.y, b.width, with_icon ? kCornerIconSize : 22 };
+        const Box header { b.x, b.y, b.width, with_icon ? kCornerIconSize : kBoundaryHeader };
         if (!name.empty() || with_icon) {
             if (const std::span<const Box> placed = kids(); reaches_into(header, placed)) {
                 // What a child must not cover: the name as measured, and the icon before it if
@@ -3355,7 +3529,7 @@ namespace {
     /// in.
     double uml_folder_tab(const std::vector<Line>& lines)
     {
-        return std::max(kFolderTabMin, lines_height(lines) + 8);
+        return std::max(kFolderTabMin, lines_height(lines) + 2 * kTextInset);
     }
 
     /// A UML element that holds others, drawn in its kind's notation (`base` is its outline) with
@@ -3375,7 +3549,7 @@ namespace {
             lines.emplace_back(*keyword, t.small_font_size, false);
         }
         lines.emplace_back(e.name, p.font_size, p.bold);
-        const double text_h = lines_height(lines) + 8; // text_block's insets
+        const double text_h = lines_height(lines) + 2 * kTextInset;
         Paint head = p;
         head.vertical_align = "middle";
         // A state's name is centred over the line under it; the others' sit at the top left, as a
@@ -3383,7 +3557,7 @@ namespace {
         const bool state = notation == "uml:state";
         if (!state) {
             head.align = "left";
-            head.spacing_left = base == "folder" ? 8 : 10;
+            head.spacing_left = base == "folder" ? kFolderTitleIndent : kUmlTitleIndent;
         }
         if (base == "folder") {
             // The tab fits the title; the body starts under it.
@@ -3413,7 +3587,9 @@ namespace {
                 = face_paint.spacing_bottom = 0;
             face = label_area(b, face_paint, "cube");
         }
-        const double h = std::min(std::max(24.0, text_h), face.height);
+        // Only a state's line keeps a least depth; the others' title sits at the top of the face,
+        // as the layout measures it (create_measure).
+        const double h = std::min(state ? std::max(kStateHeaderMin, text_h) : text_h, face.height);
         const Box header { face.x, face.y, face.width, h };
         std::string out = shape_svg(base, b, body, p.rounded, p.shape)
             + text_block(lines, label_area(header, head, "rect"), head, t)
@@ -4525,6 +4701,8 @@ namespace {
             p.font_size = style_number(st, "fontSize", t.small_font_size);
             p.bold = true;
             break;
+        case DecorationKind::Arrow: // drawn by SceneBuilder::arrow_svg, never painted as a shape
+            break;
         }
         // Boxes are dashed and rounded unless the style says otherwise.
         p.dashed = d.kind == DecorationKind::Box ? !is("dashed", "0") : is("dashed", "1");
@@ -4608,6 +4786,52 @@ namespace {
 
     const std::set<std::string, std::less<>> kC4Kinds { "person", "system", "container",
         "component" };
+
+    /// The line a boundary writes after its name (SceneBuilder::stereotype), for `e` of the
+    /// library kind `kind` (null for none): a UML kind's keyword line, else its classifiers, else
+    /// with its kind's text a C4 kind's type or its kind's stereotype in brackets.
+    std::optional<std::string> boundary_subtitle(
+        const Element& e, const KindArt* kind, bool kind_text)
+    {
+        if (const std::string& n = notation_of(e, kind); is_uml(n)) {
+            return uml_keyword_line(e, n, kind_text && kind ? kind->stereotype : kNoStereotype);
+        }
+        if (auto own = tech_line(e)) {
+            return own;
+        }
+        if (!kind_text) {
+            return std::nullopt;
+        }
+        if (kC4Kinds.count(e.kind)) {
+            return "[" + e.kind + "]";
+        }
+        if (kind && kind->stereotype) {
+            return "[" + *kind->stereotype + "]";
+        }
+        if (kind && kind->base && kC4Kinds.count(*kind->base)) {
+            return "[" + *kind->base + "]";
+        }
+        return std::nullopt;
+    }
+
+    /// The title a container drawn as a boundary writes on one line, as render_scene names it:
+    /// its kind's shape and hidden name (draw_nodes), its name as its notation gives it
+    /// (name_as_notation), and its boundary_subtitle after it.
+    std::string boundary_title(const Element& declared, const KindArt* kind, bool kind_text)
+    {
+        Element e = declared;
+        if (kind) {
+            if (kind->shape && !e.shape) {
+                e.shape = kind->shape;
+            }
+            if (!declared.shape && !shows_name(e, kind)) {
+                e.name.clear();
+            }
+        }
+        name_as_notation(e, kind, kind_text);
+        const std::optional<std::string> subtitle = boundary_subtitle(e, kind, kind_text);
+        return subtitle && !subtitle->empty() ? e.name + " " + *subtitle : e.name;
+    }
 
 } // namespace
 
@@ -4717,21 +4941,69 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
     // As render_scene draws a container: its kind's shape unless it has its own, and the look of
     // its library kind and declared kinds, from one look-up of the library kind.
     m.container = [kinds, font = theme.font_size, small = theme.small_font_size](
-                      const Element& e, const std::vector<KindDef>& declared) {
+                      const Element& e, const std::vector<KindDef>& declared_kinds) {
         const std::optional<KindArt> kind = library_kind(e, kinds);
         const std::optional<std::string>& shape = e.shape || !kind ? e.shape : kind->shape;
-        ContainerLook look { base_shape(shape, e.kind), kind_style(declared, e, kind) };
-        // A UML package draws its name in a tab over its body (uml_container_node), which its
-        // children keep their padding below. The layout sizes the name again in the font size its
-        // style blocks give it.
-        if (kind && !e.style && look.shape == "folder" && uml_container(kind->notation)) {
-            std::vector<Line> lines;
-            if (auto keyword = uml_keyword_line(e, kind->notation, kind->stereotype)) {
-                lines.emplace_back(std::move(*keyword), small, false);
-            }
-            lines.emplace_back(e.name, font, true);
-            look.tab = lines_height(lines) + 8; // as uml_folder_tab, but for its least height
+        ContainerLook look { base_shape(shape, e.kind), kind_style(declared_kinds, e, kind) };
+        // A UML element that holds others draws its keyword line and name in a header at its top
+        // (uml_container_node), which its children keep their padding below: a package's in the
+        // tab over its body, a state's over the line under it, the others' down to the name's last
+        // line (a node's under its depth, which the layout adds from its look). The layout sizes
+        // the name again in the font size its style blocks give it. Those that render_scene draws
+        // otherwise (an inline style keeps an imported look) are left out.
+        if (kind && !e.style && uml_container(kind->notation) && look.shape != "frame"
+            && look.shape != "looplimit" && look.shape != "lifeline" && look.shape != "swimlane"
+            && look.shape != "table") {
+            const bool folder = look.shape == "folder";
+            const bool state = kind->notation == "uml:state";
+            const std::optional<std::string> keyword
+                = uml_keyword_line(e, kind->notation, kind->stereotype);
+            // Without its kind's stereotype (`kindText false`, which the layout reads from the
+            // style blocks), its classifiers alone.
+            const std::optional<std::string> plain
+                = kind->stereotype ? uml_keyword_line(e, kind->notation, kNoStereotype) : keyword;
+            // One line each, as lines_height counts them.
+            const double name = font * kLineHeight;
+            // Down to the tab's bottom or the state's line, text_block's insets on both sides of
+            // the text; down to the text alone over the children.
+            const double insets = folder || state ? 2 * kTextInset : kTextInset;
+            auto tab = [&](const std::optional<std::string>& line) {
+                return name + (line ? small * kLineHeight : 0) + insets;
+            };
+            look.tab = tab(keyword);
+            look.tab_kind_text = look.tab - tab(plain);
             look.tab_name_size = font;
+            // A tab or a state's line keeps its least depth; a title alone, none.
+            look.tab_least = folder ? kFolderTabMin : state ? kStateHeaderMin : 0;
+            // As wide as uml_container_node draws them: a folder's tab fits them with its indent
+            // on each side; the others' start at its indent and keep as far from the right side,
+            // or from a corner icon (uml_marks), and a state's are centred.
+            look.head_name = text_width(e.name, font, face_of(true));
+            look.head_keyword = keyword ? text_width(*keyword, small, face_of(false)) : 0;
+            look.head_keyword_plain = plain ? text_width(*plain, small, face_of(false)) : 0;
+            const bool icon = kind->notation == "uml:component" || kind->notation == "uml:artifact";
+            const double indent = (folder ? kFolderTitleIndent : kUmlTitleIndent) + kTextInset;
+            look.head_room = icon ? indent + kCornerMarkRoom : 2 * indent;
+        } else if (!e.style && !uml_container(notation_of(e, kind))
+            && !(kind && kind->drawing && !kind->drawing->label_inside && !e.shape)
+            && look.shape != "frame" && look.shape != "looplimit" && look.shape != "lifeline"
+            && look.shape != "swimlane" && look.shape != "table"
+            && !((look.shape == "octagon" || look.shape == "folder")
+                && kind_gives_shape(declared_kinds, e, kind ? &*kind : nullptr))) {
+            // A container drawn as a dashed boundary (render_scene's draw_container: not a kind's
+            // drawing with its icon in the corner, nor an octagon or folder its kind gives it) has
+            // its title on one line in the theme's small type, and its shape in miniature after it
+            // when it shows one: as wide as both. Its type is counted as its kind's text draws it,
+            // and without it for `kindText false` (head_keyword_plain), which the layout reads.
+            const KindArt* art = kind ? &*kind : nullptr;
+            const bool miniature = shows_miniature(look.shape, draws_compartments(e, art));
+            auto title = [&](bool kind_text) {
+                return text_width(boundary_title(e, art, kind_text), small, Face::InterSemiBold);
+            };
+            look.head_name = title(true);
+            look.head_keyword_plain = title(false);
+            look.head_room
+                = kBoundaryTitleIndent + (miniature ? kMiniatureRoom : kBoundaryTitleIndent);
         }
         return look;
     };
@@ -4741,15 +5013,21 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
     m.outline = [kinds](const Element& e) {
         return outline_of(e, e.shape ? std::nullopt : library_kind(e, kinds), kinds);
     };
-    m.node = [theme, shapes, kinds](const Element& element_in) -> Size {
+    // `rules` is the element's style blocks' look, when the layout knows it (node_in_look).
+    auto node_impl = [theme, shapes, kinds](const Element& element_in, const Style* rules) -> Size {
         // The library kind, once: its compartments and its notation are drawn whatever the
         // element's shape, as render_scene draws them.
         const std::optional<KindArt> kind = library_kind(element_in, kinds);
+        // Its kind's text, unless its style turns it off (`kindText false`), as draw_nodes reads
+        // it.
+        const bool kind_text = draws_kind_text(element_in.style, rules);
+        const std::optional<std::string>& kind_stereotype
+            = kind && kind_text ? kind->stereotype : kNoStereotype;
         {
             const KindArt* art = kind ? &*kind : nullptr;
             if (draws_compartments(element_in, art)) {
-                ClassContent c = class_content(element_in, art, notation_of(element_in, art),
-                    kind ? kind->stereotype : kNoStereotype);
+                ClassContent c
+                    = class_content(element_in, art, notation_of(element_in, art), kind_stereotype);
                 double widest = text_width(c.title, theme.font_size, Face::InterSemiBold);
                 if (c.stereotype) {
                     widest = std::max(widest, text_width(*c.stereotype, theme.font_size));
@@ -4780,7 +5058,7 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
         if (!element_in.shape && !shows_name(element_in, kind ? &*kind : nullptr)) {
             element.name.clear();
         }
-        name_as_notation(element, kind ? &*kind : nullptr); // as render_scene does
+        name_as_notation(element, kind ? &*kind : nullptr, kind_text); // as render_scene does
         // A kind's drawing is sized as a library shape is; its layers do not change its size.
         auto art = !element_in.shape && kind && kind->drawing
             ? std::optional<ShapeArt>(drawing_frame(*kind->drawing))
@@ -4872,9 +5150,8 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
         }
         // A UML kind's keyword line («artifact») takes the place of the classifiers' line, over the
         // name.
-        auto tech = is_uml(notation)
-            ? uml_keyword_line(element, notation, kind ? kind->stereotype : kNoStereotype)
-            : tech_line(element);
+        auto tech = is_uml(notation) ? uml_keyword_line(element, notation, kind_stereotype)
+                                     : tech_line(element);
         // A lane draws its name in a header of its own depth (styled_container): on one line, at
         // the top or turned up its side, unless it has a header `size` at the top, which stacks the
         // lines. Read as element_paint reads them: the element's style over its kind's look.
@@ -4966,6 +5243,11 @@ Measure create_measure(const Theme& theme_in, ShapeResolver shapes, KindResolver
             : text_h / std::sqrt(1 - (room / width) * (room / width));
         return { width, std::max(height, std::ceil(fit)) };
     };
+    // One copy of the closure (and of the theme it holds), shared by both entry points and every
+    // copy of the Measure; it has no state, so sharing it is safe.
+    auto node = std::make_shared<const decltype(node_impl)>(std::move(node_impl));
+    m.node = [node](const Element& e) { return (*node)(e, nullptr); };
+    m.node_in_look = [node](const Element& e, const Style& rules) { return (*node)(e, &rules); };
     m.decoration = [theme](const Decoration& d) -> Size {
         DecorationText content = decoration_text(d, theme, std::nullopt);
         double widest = 0;
@@ -5194,9 +5476,11 @@ namespace {
         [[nodiscard]] bool theme_sets_text(const Element& e) const;
         [[nodiscard]] Style rules_for(const Element& e);
         [[nodiscard]] NodeStyle theme_paint(const Element& e) const;
-        [[nodiscard]] const std::optional<std::string>& kind_stereotype(const Element& e) const;
+        // `kind_text`: whether the element writes its kind's text (draws_kind_text).
+        [[nodiscard]] const std::optional<std::string>& kind_stereotype(
+            const Element& e, bool kind_text) const;
         [[nodiscard]] const Style& kind_look(const Element& e) const;
-        [[nodiscard]] std::optional<std::string> stereotype(const Element& e) const;
+        [[nodiscard]] std::optional<std::string> stereotype(const Element& e, bool kind_text) const;
         [[nodiscard]] std::string drawn_base(const Element& e);
 
         // ── What the nodes need from each other ──
@@ -5224,11 +5508,15 @@ namespace {
         void draw_groups();
         void draw_nodes();
         void draw_container(const Element& declared, const Element& element, const KindArt* library,
-            const Box& box, const std::string& attrs, const Style& rules, const NodeStyle& palette);
+            const Box& box, const std::string& attrs, const Style& rules, const NodeStyle& palette,
+            bool kind_text);
+        // `kind_text`: whether the element writes its kind's text (draws_kind_text).
         void draw_node(std::size_t index, const Element& declared, const Element& element,
             const KindArt* library, const Box& box, const std::string& attrs, const Style& rules,
-            const NodeStyle& palette);
+            const NodeStyle& palette, bool kind_text);
         void draw_front_decorations();
+        /// An arrow between decorations along `points`, its heads' markers added.
+        std::string arrow_svg(const Decoration& d, const std::vector<Point>& points);
 
         // ── UML interfaces ──
         void find_interfaces();
@@ -5492,7 +5780,7 @@ namespace {
         // A rule's value is escaped here; the fallback is `t_.base`, which attribute_safe escaped.
         auto pick = [&](std::string_view key, const std::string& fallback) {
             const std::string* v = s.find(key);
-            if (!v || v->empty()) {
+            if (!v || v->empty() || !is_plain_paint(*v)) {
                 return fallback;
             }
             std::string out = *v;
@@ -5504,8 +5792,12 @@ namespace {
     }
 
     // A uml kind's own stereotype, from its library («dataType»).
-    const std::optional<std::string>& SceneBuilder::kind_stereotype(const Element& e) const
+    const std::optional<std::string>& SceneBuilder::kind_stereotype(
+        const Element& e, bool kind_text) const
     {
+        if (!kind_text) {
+            return kNoStereotype;
+        }
         auto it = kinds_.find(e.kind);
         return it != kinds_.end() ? it->second.stereotype : kNoStereotype;
     }
@@ -5517,25 +5809,10 @@ namespace {
         return it != kinds_.end() ? it->second.style : no_rules();
     }
 
-    std::optional<std::string> SceneBuilder::stereotype(const Element& e) const
+    std::optional<std::string> SceneBuilder::stereotype(const Element& e, bool kind_text) const
     {
-        if (const std::string& n = notation(e); is_uml(n)) {
-            return uml_keyword_line(e, n, kind_stereotype(e));
-        }
-        if (auto own = tech_line(e)) {
-            return own;
-        }
-        if (kC4Kinds.count(e.kind)) {
-            return "[" + e.kind + "]";
-        }
         auto it = kinds_.find(e.kind);
-        if (it != kinds_.end() && it->second.stereotype) {
-            return "[" + *it->second.stereotype + "]";
-        }
-        if (it != kinds_.end() && it->second.base && kC4Kinds.count(*it->second.base)) {
-            return "[" + *it->second.base + "]";
-        }
-        return std::nullopt;
+        return boundary_subtitle(e, it != kinds_.end() ? &it->second : nullptr, kind_text);
     }
 
     // The base shape an element is drawn as, as draw_nodes works it out: its library kind's shape
@@ -5787,14 +6064,26 @@ namespace {
             if (!port || !owner) {
                 continue;
             }
-            auto art = art_of(e, options_.shapes);
-            if ((art && art->body && !art->body->empty())
-                || base_shape(art && art->base ? art->base : e.shape, e.kind) != "port") {
-                continue;
+            // Beside a port drawn as one, and beside a symbol whose kind sets its size (a UML pin),
+            // whatever shape the document draws it as: that shape keeps the port's size
+            // (to_layout_graph), too small for its name. A library kind built on `port` without a
+            // size, drawn as another shape, is that shape holding its name.
+            if (e.kind != kPortKind) {
+                const KindArt* kind = kind_art(e);
+                if (!kind
+                    || (!(kind->width && kind->height)
+                        && base_shape(kind->shape, kind->base.value_or(e.kind)) != "port")) {
+                    continue;
+                }
             }
             const auto turn = turns.find(e.id);
             PortLabel label = place_port_label(e, *port, *owner, element_paint(e, t_, rules_for(e)),
                 turn == turns.end() ? std::nullopt : std::optional<Point>(turn->second));
+            if (label.inside) {
+                if (const Element* holder = source_of(*e.parent)) {
+                    label.owner_text = element_paint(*holder, t_, rules_for(*holder)).text;
+                }
+            }
             boxes.push_back(label.ink);
             port_labels_.emplace(e.id, std::move(label));
         }
@@ -5916,7 +6205,7 @@ namespace {
                 add_back("<g " + (sample_ ? "class=\"dd-sample\"" : decoration_attrs(d, g.index))
                         + ">" + decoration_svg(d, g, t_) + "</g>",
                     g.box);
-            } else if (g.connector.size() >= 2) {
+            } else if (g.connector.size() >= 2 && d.kind != DecorationKind::Arrow) {
                 connectors_.push_back("<path class=\"dd-note-connector\" d=\"" + path_d(g.connector)
                     + "\" fill=\"none\" stroke=\"" + t_.boundary
                     + "\" stroke-width=\"1\" stroke-dasharray=\"4 3\"/>");
@@ -5954,11 +6243,12 @@ namespace {
                     element.name.clear();
                 }
             }
-            if (!sample_) {
-                name_as_notation(
-                    element, library); // a legend's sample has no name or type of its own
-            }
             const Style rules = rules_for(element);
+            const bool kind_text = draws_kind_text(element.style, &rules);
+            if (!sample_) {
+                // A legend's sample has no name or type of its own.
+                name_as_notation(element, library, kind_text);
+            }
             const NodeStyle palette = theme_paint(element);
             std::string attrs = sample_
                 ? "class=\"dd-sample\""
@@ -5970,9 +6260,10 @@ namespace {
                     + " " + num(box->y + box->height / 2) + ")\"";
             }
             if (parents_.count(element.id)) {
-                draw_container(declared, element, library, *box, attrs, rules, palette);
+                draw_container(declared, element, library, *box, attrs, rules, palette, kind_text);
             } else {
-                draw_node(index, declared, element, library, *box, attrs, rules, palette);
+                draw_node(
+                    index, declared, element, library, *box, attrs, rules, palette, kind_text);
             }
         }
     }
@@ -5981,7 +6272,7 @@ namespace {
     // keep their look; other model containers get a boundary.
     void SceneBuilder::draw_container(const Element& declared, const Element& element,
         const KindArt* library, const Box& box, const std::string& attrs, const Style& rules,
-        const NodeStyle& palette)
+        const NodeStyle& palette, bool kind_text)
     {
         const NodePainter painter { .e = element, .t = t_, .rules = rules, .palette = palette };
         const std::string base = base_shape(element.shape, element.kind);
@@ -6017,12 +6308,12 @@ namespace {
                 box);
         } else if (const std::string& n = notation(element); uml_container(n)) {
             add_back("<g " + attrs + ">"
-                    + painter.uml_container_node(
-                        n, base, box, uml_keyword_line(element, n, kind_stereotype(element)))
+                    + painter.uml_container_node(n, base, box,
+                        uml_keyword_line(element, n, kind_stereotype(element, kind_text)))
                     + "</g>",
                 box);
         } else if ((base == "octagon" || base == "folder")
-            && kind_gives_shape(view_, declared, library)) {
+            && kind_gives_shape(view_.kinds, declared, library)) {
             // A kind drawn as one of these outlines keeps it round its children, with its name at
             // the top (a CMMN stage's cut corners) or in its tab (a CMMN case plan model's),
             // whether a library's kind or a document's. A shape a style block or the element itself
@@ -6041,10 +6332,32 @@ namespace {
             if (!declared.shape && library && library->drawing && !library->drawing->label_inside) {
                 icon = draw_kind(*library->drawing, facts_of(declared), rules);
             }
+            const std::optional<std::string> subtitle = stereotype(element, kind_text);
+            // Without a drawing of its own, the outline it would have on its own, in miniature in
+            // the top right corner, where the title leaves room for it and no child covers it.
+            std::string miniature;
+            const bool compartments = draws_compartments(element, kind_art(element));
+            if (!icon && shows_miniature(base, compartments)) {
+                const std::string title = subtitle && !subtitle->empty()
+                    ? element.name + " " + *subtitle
+                    : element.name;
+                const Point at { box.x + box.width - kCornerMarkInset - kMiniatureWidth,
+                    box.y + kCornerMarkInset };
+                const double title_end = box.x + kBoundaryTitleIndent
+                    + text_width(title, t_.small_font_size, Face::InterSemiBold);
+                // boundary moves the title along its header row when a child covers it, and the
+                // corner is in that row: a child in it leaves no miniature.
+                const Box header_row { box.x, box.y, box.width, kBoundaryHeader };
+                if (title_end + kMiniatureGap <= at.x && box.height >= 2 * kMiniatureHeight
+                    && !reaches_into(header_row, kids_of(element.id))) {
+                    miniature = miniature_svg(base, compartments, at, painter.paint());
+                }
+            }
             add_back("<g " + attrs + ">"
                     + boundary(
-                        element.name, stereotype(element), box, t_, "6 4", rules,
+                        element.name, subtitle, box, t_, "6 4", rules,
                         [&] { return kids_of(element.id); }, icon ? &*icon : nullptr)
+                    + miniature
                     + (library ? c4_extras(declared, library->notation, box, t_) : std::string())
                     + "</g>",
                 box);
@@ -6054,7 +6367,7 @@ namespace {
     // A node that holds nothing: by its kind's drawing, its shape, or its notation's outline.
     void SceneBuilder::draw_node(std::size_t index, const Element& declared, const Element& element,
         const KindArt* library, const Box& box, const std::string& attrs, const Style& rules,
-        const NodeStyle& palette)
+        const NodeStyle& palette, bool kind_text)
     {
         // A row in its table is one line of it, whatever compartments its kind declares.
         if (geometry_.row_tables.count(element.id)) {
@@ -6066,13 +6379,13 @@ namespace {
             add_node(index,
                 "<g " + attrs + ">"
                     + painter.class_box(
-                        kind, box, notation_of(element, kind), kind_stereotype(element))
+                        kind, box, notation_of(element, kind), kind_stereotype(element, kind_text))
                     + "</g>",
                 box);
             return;
         }
         // A kind with a drawing of its own is drawn from it, by the element's facts and style: the
-        // rules', and its own on the declaration (a draw.io item keeps its look there), which wins.
+        // rules', and its own (what the blocks of a draw.io import make), which wins.
         std::optional<ShapeArt> art;
         if (!declared.shape && library && library->drawing) {
             if (element.style && !element.style->empty()) {
@@ -6087,6 +6400,19 @@ namespace {
         } else {
             art = art_of(element, options_.shapes);
         }
+        const auto port_label_of = port_labels_.find(element.id);
+        if (art && art->body && !art->body->empty() && port_label_of != port_labels_.end()) {
+            // A port drawn as a library drawing: the drawing fills the port, its name beside it.
+            // No `iconBackground` tile or stretched `aspect`: at a port's size only the drawing
+            // reads.
+            front_.push_back("<g " + attrs + "><svg x=\"" + num(box.x) + "\" y=\"" + num(box.y)
+                + "\" width=\"" + num(box.width) + "\" height=\"" + num(box.height)
+                + "\" viewBox=\"" + escape_xml(art_view_box(*art))
+                + "\" preserveAspectRatio=\"xMidYMid meet\" overflow=\"visible\">"
+                + recolor(*art, element.style) + "</svg>"
+                + port_label(port_label_of->second, painter.paint(), t_) + "</g>");
+            return;
+        }
         if (art && art->body && !art->body->empty()) {
             add_node(index,
                 "<g " + attrs + ">" + painter.library_node(box, *art)
@@ -6098,6 +6424,16 @@ namespace {
         }
         Paint p = painter.paint();
         std::string shape = base_shape(art && art->base ? art->base : element.shape, element.kind);
+        // A port, whatever shape draws it (a stick figure or a frame included), is its shape at the
+        // port's size with its name beside it.
+        if (port_label_of != port_labels_.end()) {
+            front_.push_back("<g " + attrs + ">"
+                + shape_svg(shape, box, p.attrs(), p.rounded, p.shape)
+                + (declared.shape ? std::string()
+                                  : uml_marks(notation(element), box, p.stroke, p.fill, t_))
+                + port_label(port_label_of->second, p, t_) + "</g>");
+            return;
+        }
         // Whether a person is a stick figure changes its size, so it is decided as layout measured
         // it: by the element's own style and its kind's look, not by style blocks, which measure
         // cannot see.
@@ -6109,12 +6445,6 @@ namespace {
             // A frame encloses other nodes, so it goes behind them and the edges.
             push_frame(element, box, p,
                 "<g " + attrs + ">" + frame_node(element, box, p, t_, false) + "</g>");
-            return;
-        }
-        if (auto label = port_labels_.find(element.id); label != port_labels_.end()) {
-            front_.push_back("<g " + attrs + ">"
-                + shape_svg(shape, box, p.attrs(), p.rounded, p.shape)
-                + port_label(label->second, p, t_) + "</g>");
             return;
         }
         if (shape == "row") {
@@ -6216,12 +6546,20 @@ namespace {
             outline += shape_svg(
                 shape, inner, replace_fill(paint, "fill=\"none\""), p.rounded, p.shape);
         }
+        // A folder's marks go on its body, under its tab, as uml_container_node puts them.
+        Box marked = box;
+        if (shape == "folder") {
+            const double tab = p.shape.tab_width || p.shape.tab_height
+                ? folder_tab(box, p.shape).height
+                : std::min(kFolderOutlineTab, box.height);
+            marked = Box { box.x, box.y + tab, box.width, box.height - tab };
+        }
         const std::string marks
-            = declared.shape ? std::string() : uml_marks(n, box, p.stroke, p.fill, t_);
+            = declared.shape ? std::string() : uml_marks(n, marked, p.stroke, p.fill, t_);
         add_node(index,
             "<g " + attrs + ">" + outline + marks
                 + node_label(element, box, p, t_, shape, true,
-                    uml_keyword_line(element, n, kind_stereotype(element)))
+                    uml_keyword_line(element, n, kind_stereotype(element, kind_text)))
                 + (library ? bpmn_extras(declared, library->notation, box, view_, t_)
                            : std::string())
                 + "</g>",
@@ -6239,12 +6577,55 @@ namespace {
             if (d.kind == DecorationKind::Legend) {
                 front_.push_back("<g " + decoration_attrs(d, g.index) + ">"
                     + legend_svg(d, g.box, view_, options_, legend_markers_) + "</g>");
+            } else if (d.kind == DecorationKind::Arrow) {
+                if (g.connector.size() >= 2) {
+                    front_.push_back("<g " + decoration_attrs(d, g.index) + ">"
+                        + arrow_svg(d, g.connector) + "</g>");
+                }
             } else if (d.kind != DecorationKind::Box) {
                 front_.push_back("<g "
                     + (sample_ ? "class=\"dd-sample\"" : decoration_attrs(d, g.index)) + ">"
                     + decoration_svg(d, g, t_) + "</g>");
             }
         }
+    }
+
+    // An arrow between decorations: the theme's boundary colour, dashed as a note's line is, with
+    // a classic head at its end unless its look names others (`startArrow` for one at its start).
+    std::string SceneBuilder::arrow_svg(const Decoration& d, const std::vector<Point>& points)
+    {
+        const std::optional<Style>& st = d.style;
+        auto is = [&](std::string_view key, std::string_view value) {
+            const std::string* v = style_value(st, key);
+            return v && *v == value;
+        };
+        const std::string stroke = color(style_value(st, "stroke"), t_.boundary);
+        const double width = style_number(st, "strokeWidth", 1);
+        std::string out = "<path d=\"" + path_d(points) + "\" fill=\"none\" stroke=\"" + stroke
+            + "\" stroke-width=\"" + num(width) + "\"";
+        if (!is("dashed", "0")) {
+            const std::string* pattern = style_value(st, "dashPattern");
+            out += " stroke-dasharray=\""
+                + (pattern && !pattern->empty() ? escape_xml(*pattern) : std::string("4 3")) + "\"";
+        }
+        if (const std::string* opacity = style_value(st, "opacity")) {
+            out += " opacity=\"" + num(js_to_number(*opacity) / 100) + "\"";
+        }
+        auto head = [&](const char* key, bool drawn, bool start) -> std::string {
+            static const std::string classic = "classic";
+            static const std::string none = "none";
+            const std::string* named = style_value(st, key);
+            const std::string kind = arrow_kind(named ? *named : drawn ? classic : none);
+            if (kind == "none") {
+                return "";
+            }
+            MarkerSpec spec { kind, stroke, true };
+            const std::string id = spec.id(start);
+            markers_.add(id, [&] { return spec.def(start, t_); });
+            return std::string(" marker-") + (start ? "start" : "end") + "=\"url(#" + id + ")\"";
+        };
+        out += head("startArrow", false, true) + head("endArrow", true, false) + "/>";
+        return out;
     }
 
     // ── Lines ──
@@ -6744,8 +7125,9 @@ namespace {
         scene.height = frame.height;
         scene.view_box = num(frame.min_x) + " " + num(frame.min_y) + " " + num(frame.width) + " "
             + num(frame.height);
-        for (const auto& [id, _] : interface_lines_) {
-            scene.interface_symbols.emplace(id);
+        for (const auto& [id, lines] : interface_lines_) {
+            scene.interface_symbols.emplace(
+                id, InterfaceSides { !lines.provided.empty(), !lines.required.empty() });
         }
         for (std::size_t i = 0; i < content.size(); ++i) {
             if (i) {

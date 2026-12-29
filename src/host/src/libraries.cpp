@@ -63,7 +63,7 @@ namespace {
 
     /// An environment variable as UTF-8 (paths are UTF-8 everywhere, host/files.hpp). On Windows
     /// `getenv` answers in the ANSI code page, which is UTF-8 only in hosts with a UTF-8 manifest
-    /// (the CLI, the WinUI app) and not in others, such as Python.
+    /// (the CLI) and not in others, such as Python.
     std::string env(const char* name)
     {
 #if defined(_WIN32)
@@ -153,6 +153,11 @@ const library::DiskLibraries& disk()
     return libraries;
 }
 
+dsl::ImportReader import_reader()
+{
+    return [](const std::string& path) { return disk().fs().read(path); };
+}
+
 const Json* drawio_index() { return disk().drawio_index(); }
 
 namespace {
@@ -209,15 +214,14 @@ namespace {
                 { true, file.string() + ": " + manifest.error().message, { } });
             return built;
         }
-        fs::path dir = fs::weakly_canonical(built.dir, ec);
         built.result = library::build_bundle(
             *manifest, [&](const std::string& p) -> std::optional<std::string> {
-                fs::path target = fs::weakly_canonical(dir / p, ec);
-                auto rel = target.lexically_relative(dir).string();
-                if (rel.rfind("..", 0) == 0) {
-                    return std::nullopt; // stay inside the library
+                const auto asset = file_beneath(built.dir, p);
+                if (!asset) {
+                    return std::nullopt;
                 }
-                return read_text(target);
+                auto text = read_file(path_utf8(*asset), kMaxAssetBytes + 1);
+                return text && text->size() <= kMaxAssetBytes ? std::move(text) : std::nullopt;
             });
         return built;
     }
@@ -351,7 +355,7 @@ namespace {
             "# " + name
                 + "\n\nA DiaDraw shape library. Build it with `diadraw lib build`, pack it with "
                   "`diadraw lib pack`, "
-                  "and use it in a document with:\n\n```\nuse \""
+                  "and import it in a document with:\n\n```\nimport \""
                 + name + "@^0.1\" as " + kNonId.replace(base, "_", true) + "\n```\n");
         return written;
     }
@@ -587,10 +591,13 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
                 }
             } else {
                 bundle = std::make_shared<const Json>(load_source((cwd / *target).string(), cwd));
-                std::string rel = fs::weakly_canonical(cwd / *target, ec)
-                                      .lexically_relative(fs::weakly_canonical(base, ec))
-                                      .string();
-                resolved = rel.empty() ? "." : rel;
+                const fs::path source = fs::weakly_canonical(cwd / *target, ec);
+                const fs::path rel = source.lexically_relative(fs::weakly_canonical(base, ec));
+                // On another drive than the lockfile there is no relative path.
+                resolved = path_utf8(rel.empty() ? source : rel);
+                if (resolved.empty()) {
+                    throw std::runtime_error(*target + " cannot be written in the lockfile");
+                }
             }
             write_to_cache(*bundle, cache_dir());
             std::string spec = bundle->string_at("name") + "@"
@@ -611,7 +618,7 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
             }
             std::cout << "added " << name << "@" << bundle->string_at("version") << " as " << spec
                       << " (" << lockfile << ")\n"
-                      << "use it with: use \"" << spec << "\" as " << alias << "\n";
+                      << "import it with: import \"" << spec << "\" as " << alias << "\n";
             return 0;
         } catch (const std::exception& e) {
             std::cerr << "lib add: " << e.what() << "\n";

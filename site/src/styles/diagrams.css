@@ -1,0 +1,45 @@
+/*
+ * A diagram the build drew into a page: from a ```diadraw render block (figure.diadraw) and under
+ * a ```diadraw example block (figure.dd-example, scripts/example-blocks.mjs). It stands on white
+ * in the light and the dark theme, because a diagram's own colours are chosen for white.
+ */
+.sl-markdown-content figure.diadraw,
+.sl-markdown-content .dd-example-picture {
+  padding: 0.5rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+  background: #ffffff;
+  overflow-x: auto;
+}
+
+.sl-markdown-content figure.diadraw svg,
+.sl-markdown-content .dd-example-picture svg {
+  display: block;
+  margin-inline: auto;
+}
+
+/* An example's diagram belongs to the text above it, so it stands closer to it than a paragraph. */
+.sl-markdown-content figure.dd-example {
+  margin-top: 0.5rem;
+}
+
+.sl-markdown-content figure.dd-example figcaption {
+  margin-top: 0.25rem;
+  font-size: var(--sl-text-sm);
+  text-align: end;
+}
+
+@media print {
+  .sl-markdown-content figure.dd-example figcaption {
+    display: none;
+  }
+}
+
+/*
+ * A picture of the app (docs/guide/images/, taken by scripts/screenshots.mjs): its edge is
+ * drawn, because the app is as white as the page.
+ */
+.sl-markdown-content p > img {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+}

@@ -3,14 +3,19 @@
 #include "diadraw/io/builder.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cstring>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
+#include "diadraw/library/builtin.hpp"
 #include "diadraw/model/json.hpp"
 #include "diadraw/model/views.hpp"
 
@@ -152,64 +157,99 @@ namespace {
         return m;
     }
 
+    /// What a digit counts for in a base up to 36: 0 to 9, then the letters, in either case, 10 to
+    /// 35. Anything else is 36.
+    constexpr std::uint32_t digit_value(char c)
+    {
+        if (c >= '0' && c <= '9') {
+            return static_cast<std::uint32_t>(c - '0');
+        }
+        const char l = ascii_lower(c);
+        return l >= 'a' && l <= 'z' ? static_cast<std::uint32_t>(l - 'a') + 10 : 36;
+    }
+
+    constexpr bool is_letter_or_digit(char c) { return digit_value(c) < 36; }
+
+    /// The code point `digits` write in base 10 or 16, or nullopt when they are not a number. What
+    /// is no character (zero, a surrogate, anything past U+10FFFF however long) is U+FFFD, the
+    /// replacement character, as HTML reads it.
+    std::optional<std::uint32_t> numeric_code_point(std::string_view digits, std::uint32_t base)
+    {
+        constexpr std::uint32_t kLast = 0x10FFFF;
+        if (digits.empty()) {
+            return std::nullopt;
+        }
+        std::uint32_t cp = 0;
+        for (char c : digits) {
+            const std::uint32_t digit = digit_value(c);
+            if (digit >= base) {
+                return std::nullopt;
+            }
+            // Held just past the last code point, so no number of digits overflows.
+            cp = std::min(cp * base + digit, kLast + 1);
+        }
+        return cp == 0 || cp > kLast || (cp >= 0xD800 && cp <= 0xDFFF) ? 0xFFFD : cp;
+    }
+
+    /// The character a reference (`amp`, `#65`, `#x41`: what stands between `&` and `;`) names, or
+    /// nullopt when it names none. The names XML has, and nbsp, are read in any case.
+    std::optional<std::uint32_t> referenced_code_point(std::string_view reference)
+    {
+        if (starts_with_ascii_icase(reference, "#x")) {
+            return numeric_code_point(reference.substr(2), 16);
+        }
+        if (reference.starts_with('#')) {
+            return numeric_code_point(reference.substr(1), 10);
+        }
+        static constexpr std::array<std::pair<std::string_view, char>, 6> kAnyCase { {
+            { "amp", '&' },
+            { "lt", '<' },
+            { "gt", '>' },
+            { "quot", '"' },
+            { "apos", '\'' },
+            { "nbsp", ' ' },
+        } };
+        for (const auto& [name, c] : kAnyCase) {
+            if (ascii_iequals(reference, name)) {
+                return static_cast<std::uint32_t>(c);
+            }
+        }
+        const auto it = named_entities().find(reference);
+        return it == named_entities().end() ? std::nullopt : std::optional(it->second);
+    }
+
 } // namespace
 
 std::string decode_entities(std::string_view text)
 {
     std::string out;
     for (std::size_t i = 0; i < text.size();) {
-        if (text[i] == '&') {
-            auto semi = text.find(';', i + 1);
-            if (semi != std::string_view::npos) {
-                std::string_view e = text.substr(i + 1, semi - i - 1);
-                std::string lower;
-                for (char c : e) {
-                    lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-                }
-                auto all = [&](std::size_t from, auto pred) {
-                    return lower.size() > from
-                        && std::all_of(
-                            lower.begin() + static_cast<std::ptrdiff_t>(from), lower.end(), pred);
-                };
-                std::optional<std::string> replacement;
-                if (lower.rfind("#x", 0) == 0 && all(2, [](char c) {
-                        return std::isxdigit(static_cast<unsigned char>(c));
-                    })) {
-                    std::string r;
-                    append_utf8(
-                        r, static_cast<std::uint32_t>(std::stoul(lower.substr(2), nullptr, 16)));
-                    replacement = r;
-                } else if (lower.rfind("#", 0) == 0
-                    && all(1, [](char c) { return std::isdigit(static_cast<unsigned char>(c)); })) {
-                    std::string r;
-                    append_utf8(
-                        r, static_cast<std::uint32_t>(std::stoul(lower.substr(1), nullptr, 10)));
-                    replacement = r;
-                } else if (lower == "amp") {
-                    replacement = "&";
-                } else if (lower == "lt") {
-                    replacement = "<";
-                } else if (lower == "gt") {
-                    replacement = ">";
-                } else if (lower == "quot") {
-                    replacement = "\"";
-                } else if (lower == "apos") {
-                    replacement = "'";
-                } else if (lower == "nbsp") {
-                    replacement = " ";
-                } else if (auto it = named_entities().find(e); it != named_entities().end()) {
-                    std::string r;
-                    append_utf8(r, it->second);
-                    replacement = r;
-                }
-                if (replacement) {
-                    out += *replacement;
-                    i = semi + 1;
-                    continue;
-                }
-            }
+        // Most text has no `&`: each run up to one is copied at once.
+        const std::size_t amp = std::min(text.find('&', i), text.size());
+        out.append(text.substr(i, amp - i));
+        if (amp == text.size()) {
+            break;
         }
-        out.push_back(text[i++]);
+        // A reference is `&`, letters and digits (after a `#` for a character's number), `;`.
+        // Looking no further than those keeps text full of `&` linear to read.
+        std::size_t end = amp + 1;
+        if (end < text.size() && text[end] == '#') {
+            ++end;
+        }
+        while (end < text.size() && is_letter_or_digit(text[end])) {
+            ++end;
+        }
+        std::optional<std::uint32_t> cp;
+        if (end < text.size() && text[end] == ';') {
+            cp = referenced_code_point(text.substr(amp + 1, end - amp - 1));
+        }
+        if (cp) {
+            append_utf8(out, *cp);
+            i = end + 1;
+        } else {
+            out.push_back('&');
+            i = amp + 1;
+        }
     }
     return out;
 }
@@ -218,6 +258,7 @@ std::string plain_text(std::string_view html)
 {
     // .replace(/<br\s*\/?>/gi, ' ').replace(/<\/(div|p)>/gi, ' ').replace(/<[^>]*>/g, '')
     std::string s;
+    bool closes = true; // whether a `>` may still follow; without one, no later `<` has one either
     for (std::size_t i = 0; i < html.size();) {
         if (html[i] == '<') {
             // <br\s*/?>
@@ -242,11 +283,12 @@ std::string plain_text(std::string_view html)
                 continue;
             }
             // <[^>]*>
-            auto close = html.find('>', i);
+            const auto close = closes ? html.find('>', i) : std::string_view::npos;
             if (close != std::string_view::npos) {
                 i = close + 1;
                 continue;
             }
+            closes = false;
         }
         s.push_back(html[i++]);
     }
@@ -322,6 +364,11 @@ void ModelBuilder::note(const std::string& message)
     }
 }
 
+void ModelBuilder::set_theme(const std::string& name)
+{
+    apply(op::SetTheme { std::nullopt, name });
+}
+
 std::string ModelBuilder::use_library(
     const std::string& name, const std::string& range, const std::string& alias)
 {
@@ -347,6 +394,23 @@ std::string ModelBuilder::use_library(
     }
     apply(op::UseLibrary { { name, range, candidate }, std::nullopt });
     return candidate;
+}
+
+const KindBaseResolver& ModelBuilder::kind_bases()
+{
+    const std::size_t used = model_.libraries ? model_.libraries->size() : 0;
+    if (kind_bases_for_ != used) {
+        kind_bases_ = library::builtin_kind_bases(model_.libraries);
+        kind_bases_for_ = used;
+    }
+    return kind_bases_;
+}
+
+bool ModelBuilder::can_hold(std::string_view source_id)
+{
+    const auto element_id = id(source_id);
+    const Element* e = element_id ? model_.elements.find(*element_id) : nullptr;
+    return !e || can_contain(model_.kinds, e->kind, kind_bases());
 }
 
 std::optional<ElementId> ModelBuilder::id(std::string_view source_id) const
@@ -378,6 +442,20 @@ ElementId ModelBuilder::add_element(const std::string& source_id, ElementInit in
         return *existing;
     }
     std::optional<ElementId> parent = init.parent ? id(*init.parent) : std::nullopt;
+    // What the source draws inside an element of a kind that can't contain others goes beside it:
+    // in the same container, and in its group.
+    bool moved = false;
+    if (parent && !is_port_kind(model_.kinds, init.kind, kind_bases())) {
+        const Element* owner = model_.elements.find(*parent);
+        while (owner && !can_contain(model_.kinds, owner->kind, kind_bases())) {
+            if (!init.group) {
+                init.group = owner->group;
+            }
+            parent = owner->parent;
+            moved = true;
+            owner = parent ? model_.elements.find(*parent) : nullptr;
+        }
+    }
     std::string local = to_identifier(init.local ? *init.local : source_id);
     std::string prefix = parent ? *parent + "." : "";
     // A kind's name is not an id, so `queue` imported as a queue becomes queue1 (or the source's
@@ -413,6 +491,9 @@ ElementId ModelBuilder::add_element(const std::string& source_id, ElementInit in
     apply(op::AddElement { std::move(e) });
     if (!prefix.empty()) {
         nested_names_.insert(element_id.substr(prefix.size()));
+    }
+    if (moved) {
+        moved_out_.push_back(element_id);
     }
     ids_[source_id] = element_id;
     keys_[element_id] = source_id;
@@ -482,6 +563,15 @@ void ModelBuilder::attach_to_line(std::string_view source_id, const Relationship
     });
 }
 
+bool ModelBuilder::needs_naming_block(const Style& style) const
+{
+    if (!is_drawio_theme(model_.theme, model_.themes)) {
+        return !style.empty();
+    }
+    return std::ranges::any_of(
+        style, [](const auto& entry) { return is_item_style_key(entry.first); });
+}
+
 std::optional<RelationshipId> ModelBuilder::add_relationship(Endpoint s, Endpoint t,
     RelationshipInit init,
     std::optional<int> /*line: its ends are resolved, so nothing is dropped*/)
@@ -495,8 +585,7 @@ std::optional<RelationshipId> ModelBuilder::add_relationship(Endpoint s, Endpoin
         rid = dsl::LineNamer(model_).unique(
             init.label && !init.label->empty() ? *init.label : dsl::ends_name(s, t), &kinds_in_use_,
             nested_names_);
-    } else if (init.style && !init.style->empty()
-        && !(init.properties && keeps_inline_look(*init.properties))) {
+    } else if (init.style && needs_naming_block(*init.style)) {
         std::string base = dsl::ends_name(s, t);
         rid = base;
         // An element's name is not a line's (and no element added later takes the line's); kinds
@@ -551,9 +640,23 @@ ImportResult ModelBuilder::result() const
 {
     Model model = model_;
     std::vector<std::string> notes = notes_;
+    if (!moved_out_.empty()) {
+        constexpr std::size_t kNamed = 5;
+        const std::string names
+            = join({ moved_out_.begin(),
+                       moved_out_.begin()
+                           + static_cast<std::ptrdiff_t>(std::min(moved_out_.size(), kNamed)) },
+                ", ");
+        notes.push_back(std::to_string(moved_out_.size())
+            + " element(s) drawn inside one that can't contain others are beside it: " + names
+            + (moved_out_.size() > kNamed ? ", …" : ""));
+    }
     const NameSet& kinds = kinds_in_use_;
+    // A draw.io import shares its looks among its items (share_looks in drawio.cpp), so only the
+    // lines' names are seen to here.
+    const bool shared_looks = is_drawio_theme(model_.theme, model_.themes);
     for (const Element& e : model_.elements) {
-        if ((!e.shape && !e.style) || keeps_inline_look(e.properties)) {
+        if ((!e.shape && !e.style) || shared_looks) {
             continue;
         }
         Element bare = e;
@@ -573,7 +676,7 @@ ImportResult ModelBuilder::result() const
         model.styles.push_back(std::move(rule));
     }
     for (const Relationship& r : model_.relationships) {
-        if (!r.style || keeps_inline_look(r.properties)) {
+        if (!r.style || (shared_looks && !needs_naming_block(*r.style))) {
             continue;
         }
         // add_relationship named the line; a kind added after it may have taken the name since (no
@@ -581,7 +684,18 @@ ImportResult ModelBuilder::result() const
         std::string name = r.id;
         auto strip = [&](const std::string& id) {
             Relationship bare = *model.relationships.find(id);
-            bare.style.reset();
+            std::optional<Style> kept;
+            if (shared_looks && bare.style) { // the look goes to its tag's block all the same
+                for (const auto& [key, value] : *bare.style) {
+                    if (!is_item_style_key(key)) {
+                        if (!kept) {
+                            kept.emplace();
+                        }
+                        kept->set(key, value);
+                    }
+                }
+            }
+            bare.style = std::move(kept);
             model.relationships.set(id, std::move(bare));
         };
         // An empty look, or a line add_relationship gave none (only an empty style has no name).
@@ -602,6 +716,9 @@ ImportResult ModelBuilder::result() const
                 strip(r.id);
                 continue;
             }
+        }
+        if (shared_looks) {
+            continue;
         }
         strip(name);
         model.styles.push_back(StyleRule { StyleTarget::Elements, name, std::nullopt, *r.style });
@@ -701,6 +818,10 @@ ViewId ModelBuilder::add_view(const std::string& name, ViewInit init)
         }
         if (v.include.empty() && !v.scenario) {
             v.include = { "*" };
+            // A view of only notes and texts shows none of the model's elements.
+            if (init.include->empty() && !init.decorations.empty()) {
+                v.exclude = { "*" };
+            }
         }
     }
     v.layout.algorithm = init.algorithm.value_or("layered");
@@ -715,6 +836,33 @@ ViewId ModelBuilder::add_view(const std::string& name, ViewInit init)
         v.autonumber = true;
     }
     v.notation = std::move(init.notation);
+    for (auto& d : init.decorations) {
+        // A note or a text without words prints as `note ""`: one with no text would not read back.
+        // (PlantUML's `note "" as N` is one; draw.io keeps its empty notes as elements.)
+        if ((d.kind == DecorationKind::Note || d.kind == DecorationKind::Text) && !d.text) {
+            d.text = "";
+        }
+        if (d.reference) {
+            if (auto mapped = id(*d.reference)) {
+                d.reference = *mapped;
+            } else {
+                d.reference.reset();
+                d.placement.reset();
+            }
+        }
+        std::vector<ElementId> around;
+        for (const auto& s : d.around) {
+            if (auto mapped = id(s)) {
+                around.push_back(*mapped);
+            }
+        }
+        d.around = std::move(around);
+        // A box with nothing left to go around, and no place of its own, has nowhere to be drawn.
+        if (d.kind == DecorationKind::Box && d.around.empty() && !d.at) {
+            continue;
+        }
+        v.decorations.push_back(std::move(d));
+    }
     apply(op::AddView { std::move(v) });
     return view_id;
 }

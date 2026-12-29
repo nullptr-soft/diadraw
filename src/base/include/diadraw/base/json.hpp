@@ -140,6 +140,8 @@ private:
 void append_json_string(std::string& out, std::string_view s);
 /// Formats a number for JSON: as JavaScript's `String(n)`, with non-finite values as `null`.
 std::string format_number(double d);
+/// format_number without an exponent (`0.0000001`, not `1e-7`), for a text whose numbers have none.
+std::string plain_number(double d);
 /// JavaScript's `String(n)`, including `NaN` and `Infinity`.
 std::string js_number_string(double d);
 /// JavaScript's `Math.round`: halves round up, towards +∞.

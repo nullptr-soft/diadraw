@@ -1,3 +1,5 @@
+@import './inspector.css';
+
 /*
  * Inter, the font the diagram is drawn in and that layout measures text in (the core's
  * base/text_metrics.hpp), shipped with the app so that text fits its boxes on every system.
@@ -532,6 +534,7 @@ dd-app .presentation-bar {
   opacity: 0.35;
   transition: opacity 0.2s;
   user-select: none;
+  cursor: default;
 }
 
 dd-app .presentation-bar:hover,
@@ -556,6 +559,38 @@ dd-app .presentation-bar button {
 
 dd-app .presentation-bar button:hover {
   background: var(--panel);
+}
+
+dd-app .presentation-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+dd-app .presentation-zoom {
+  display: flex;
+  align-items: center;
+  margin-left: 0.2rem;
+  padding-left: 0.2rem;
+  border-left: 1px solid var(--border);
+}
+
+dd-app .presentation-zoom .zoom-level {
+  min-width: 3.4rem;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Zoomed in, the slide pans by dragging. */
+dd-app.presenting .canvas-stage {
+  touch-action: none;
+}
+
+dd-app.presenting .canvas-stage.zoomed {
+  cursor: grab;
+}
+
+dd-app.presenting .canvas-stage.panning {
+  cursor: grabbing;
 }
 
 dd-app .presentation-bar button[data-action='present'] {
@@ -676,7 +711,8 @@ dd-canvas {
   display: none;
 }
 
-.canvas-pane .messages p {
+.canvas-pane .messages p,
+.canvas-pane .messages .warning {
   margin: 0;
   padding: 0.4rem 1rem;
   font-size: 0.85rem;
@@ -690,6 +726,29 @@ dd-canvas {
 
 .canvas-pane .warning {
   color: var(--warning);
+}
+
+/* The hints that could not be honoured: a few at a time, so they never push the canvas away. */
+.canvas-pane .messages .warning ul {
+  max-height: 6rem;
+  margin: 0.2rem 0 0;
+  padding-left: 1.2rem;
+  overflow-y: auto;
+}
+
+.canvas-pane .messages .warning button {
+  padding: 0;
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+
+.canvas-pane .messages .warning button:hover {
+  text-decoration: underline;
 }
 
 /* A side panel the toolbar hid (⌘B, ⌥⌘B), with its splitter: the canvas takes the room. */
@@ -919,20 +978,6 @@ dd-app dialog.palette-popup[open] {
   color: var(--muted);
 }
 
-/* Inspector and the theme and styles panel: the contents of the properties panel. */
-.inspector {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.5rem 0.6rem 0.7rem;
-  font-size: 0.8rem;
-}
-
-.inspector[hidden],
-.inspector [hidden] {
-  display: none;
-}
-
 /* The steps of a scenario's view: one line of the language per row, indented in frames. */
 .steps-tools {
   display: flex;
@@ -982,596 +1027,6 @@ dd-app dialog.palette-popup[open] {
 
 .steps-error {
   color: var(--error);
-}
-
-/* The theme and styles panel: block lists are code, so they keep their columns. */
-.style-panel textarea {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.75rem;
-}
-
-.inspector-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  color: var(--muted);
-}
-
-/* The predefined styles: one swatch per tag the theme gives a look, in its fill and line. */
-.dd-style-swatches {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(2.2rem, 1fr));
-  gap: 6px;
-  margin: 0.2rem 0 0.6rem;
-}
-
-.dd-style-swatch {
-  height: 1.6rem;
-  padding: 0;
-  border: 1.5px solid var(--look-stroke);
-  border-radius: 4px;
-  background: var(--look-fill);
-  cursor: pointer;
-}
-
-.dd-style-swatch:hover {
-  transform: scale(1.06);
-}
-
-.dd-style-swatch[aria-pressed='true'] {
-  box-shadow:
-    0 0 0 2px var(--bg),
-    0 0 0 4px var(--fg);
-}
-
-.inspector-fields {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-}
-
-.inspector-fields[hidden] {
-  display: none;
-}
-
-/* The panel's folding sections (sections.ts): a heading that opens and closes its fields. */
-.panel-section {
-  border-top: 1px solid var(--border);
-  padding-top: 0.3rem;
-}
-
-.panel-section:first-of-type {
-  border-top: none;
-  padding-top: 0;
-}
-
-.panel-section > summary {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.2rem 0;
-  list-style: none;
-  cursor: pointer;
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.panel-section > summary::-webkit-details-marker {
-  display: none;
-}
-
-.panel-section > summary::before {
-  content: '';
-  width: 0.35rem;
-  height: 0.35rem;
-  border-right: 1.5px solid currentColor;
-  border-bottom: 1.5px solid currentColor;
-  transform: rotate(-45deg);
-  transition: transform 0.12s;
-}
-
-.panel-section[open] > summary::before {
-  transform: rotate(45deg) translate(-0.1rem, -0.05rem);
-}
-
-.panel-section > summary:hover {
-  color: var(--fg, inherit);
-}
-
-.panel-section-body {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.25rem 0 0.5rem;
-}
-
-.inspector label {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  color: var(--muted);
-}
-
-.inspector input,
-.inspector textarea,
-.inspector select {
-  font: inherit;
-  color: var(--fg, inherit);
-  min-width: 0;
-  resize: vertical;
-}
-
-/* Under the Facts field: what the item's kind declares. */
-.inspector .facts-hint {
-  font-size: 0.85em;
-}
-
-.inspector .facts-hint[hidden] {
-  display: none;
-}
-
-/* Under an element's Facts field: a pop-up for each fact that names an element, after its name. */
-.inspector .fact-pickers {
-  display: grid;
-  gap: 4px;
-  margin-bottom: 6px;
-}
-.inspector .fact-pickers[hidden] {
-  display: none;
-}
-.inspector .fact-picker {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 6px;
-}
-
-/* A field the edit as typed would refuse (its tooltip says why): outlined red, focused or not. */
-.inspector [aria-invalid='true'],
-.inspector [aria-invalid='true']:focus,
-.inspector [aria-invalid='true']:focus-visible {
-  outline: 2px solid var(--error);
-  outline-offset: -1px;
-  border-radius: 2px;
-}
-
-/* Fields with a control of their own (controls.ts): a caption above the control. A hidden one
-   stays hidden (the theme's keys and rules while the view's theme is not declared). */
-.inspector .field:not([hidden]) {
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  color: var(--muted);
-}
-
-.inspector textarea.grow {
-  field-sizing: content;
-  min-height: 2.6rem;
-  max-height: 11rem;
-  resize: none;
-}
-
-/* The visual style editor: a label and a control per key, grouped in sections. */
-.dd-style-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  margin-top: 0.25rem;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--fg, inherit);
-}
-
-.dd-style-grid {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 0.3rem 0.5rem;
-  align-items: center;
-}
-
-.dd-style-grid .dd-section {
-  grid-column: 1 / -1;
-  font-weight: 600;
-  font-size: 0.72rem;
-  color: var(--muted);
-  margin-top: 0.2rem;
-}
-
-.dd-style-grid .dd-key {
-  color: var(--muted);
-  text-align: right;
-}
-
-/* A port-only or body-only key's control is a grid cell of its own; hidden with its caption off a
-   port, or off an element without a body. */
-.dd-style-grid .dd-keyed-control {
-  display: contents;
-}
-
-.dd-style-grid [data-port-only][hidden],
-.dd-style-grid [data-body-only][hidden] {
-  display: none;
-}
-
-.dd-style-grid input[type='number'] {
-  width: 5rem;
-}
-
-.dd-style-grid input[type='checkbox'] {
-  justify-self: start;
-  margin: 0;
-}
-
-.dd-style-grid select {
-  justify-self: start;
-}
-
-.dd-other {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.72rem;
-}
-
-.dd-clear-style {
-  align-self: flex-start;
-  font: inherit;
-  font-size: 0.72rem;
-}
-
-/* A colour button with a clear button; an unset one shows the colour it inherits (when known)
-   inside a dashed outline. It opens the preset swatches, with Custom… for a picker of its own. */
-.dd-color {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  justify-self: start;
-}
-
-/* :not(:disabled) outranks the buttons' hover background, which would hide the colour. */
-.dd-color .dd-well:not(:disabled) {
-  width: 2.2rem;
-  height: 1.3rem;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--swatch) content-box;
-  box-shadow: inset 0 0 0 2px var(--bg);
-  cursor: pointer;
-}
-
-.dd-color .dd-well:focus-visible,
-.dd-swatches button:focus-visible {
-  outline: 2px solid #6366f1;
-  outline-offset: 1px;
-}
-
-.dd-color[data-unset] .dd-well:not(:disabled) {
-  border-style: dashed;
-  border-color: var(--muted);
-}
-
-/* Beside an unset well: says that its colour is inherited. */
-.dd-color .dd-inherited {
-  font-size: 0.7rem;
-  color: var(--muted);
-}
-
-.dd-swatches {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  padding: 0.4rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--fg);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 16%);
-}
-
-.dd-swatch-row {
-  display: flex;
-  gap: 3px;
-}
-
-.dd-swatch-row + .dd-swatch-row {
-  margin-top: 3px;
-}
-
-.dd-swatch-row:first-child {
-  margin-bottom: 6px;
-}
-
-.dd-swatches .dd-swatch:not(:disabled) {
-  width: 1.15rem;
-  height: 1.15rem;
-  padding: 0;
-  border: 1px solid rgb(0 0 0 / 12%);
-  border-radius: 3px;
-  background: var(--swatch);
-  cursor: pointer;
-}
-
-.dd-swatch:hover {
-  transform: scale(1.15);
-}
-
-.dd-swatch[aria-pressed='true'] {
-  box-shadow:
-    0 0 0 1px var(--bg),
-    0 0 0 3px var(--fg);
-}
-
-/* Custom…: a saturation (left to right) and brightness (top to bottom) square over the hue, a hue
-   slider, and a hex field beside the colour. */
-.dd-custom-picker {
-  display: grid;
-  gap: 0.45rem;
-}
-
-.dd-sv {
-  position: relative;
-  height: 8rem;
-  border-radius: 4px;
-  background:
-    linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, var(--hue));
-  cursor: crosshair;
-  touch-action: none;
-}
-
-.dd-sv:focus-visible,
-.dd-custom-picker input:focus-visible {
-  outline: 2px solid #6366f1;
-  outline-offset: 1px;
-}
-
-.dd-sv-thumb {
-  position: absolute;
-  width: 0.8rem;
-  height: 0.8rem;
-  border: 2px solid #fff;
-  border-radius: 50%;
-  background: var(--swatch);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-}
-
-.dd-hue {
-  width: 100%;
-  height: 0.7rem;
-  margin: 0;
-  border-radius: 4px;
-  appearance: none;
-  background: linear-gradient(
-    to right,
-    #f00 0%,
-    #ff0 16.67%,
-    #0f0 33.33%,
-    #0ff 50%,
-    #00f 66.67%,
-    #f0f 83.33%,
-    #f00 100%
-  );
-}
-
-.dd-hue::-webkit-slider-thumb {
-  width: 0.5rem;
-  height: 0.9rem;
-  border: 2px solid #fff;
-  border-radius: 3px;
-  background: transparent;
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
-  appearance: none;
-}
-
-.dd-hue::-moz-range-thumb {
-  width: 0.5rem;
-  height: 0.9rem;
-  border: 2px solid #fff;
-  border-radius: 3px;
-  background: transparent;
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 45%);
-}
-
-.dd-custom-row {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.dd-preview {
-  flex: none;
-  width: 1.6rem;
-  height: 1.3rem;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--swatch);
-}
-
-.dd-hex {
-  flex: 1;
-  min-width: 0;
-  font: inherit;
-  font-family: ui-monospace, monospace;
-  font-size: 0.8rem;
-}
-
-.dd-swatch-actions {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.4rem;
-  margin-top: 0.45rem;
-}
-
-.dd-swatch-actions button {
-  padding: 0.15rem 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--panel);
-  color: var(--fg);
-  font: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
-}
-
-.dd-swatch-actions button:disabled {
-  color: var(--muted);
-  cursor: default;
-}
-
-.dd-color .dd-clear,
-.dd-chip button,
-.dd-props .dd-remove {
-  border: none;
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-  padding: 0 0.15rem;
-  font: inherit;
-  line-height: 1;
-}
-
-.dd-toggles {
-  display: inline-flex;
-  justify-self: start;
-}
-
-.dd-toggles button {
-  font: inherit;
-  min-width: 1.7rem;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--fg, inherit);
-  cursor: pointer;
-  padding: 0.1rem 0.3rem;
-}
-
-.dd-toggles button + button {
-  border-left: none;
-}
-
-.dd-toggles button[aria-pressed='true'] {
-  background: var(--panel);
-  box-shadow: inset 0 0 0 1px var(--muted);
-}
-
-/* Tags as chips, with a field to add one. */
-.dd-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  align-items: center;
-  padding: 0.15rem 0.25rem;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  background: var(--bg);
-  cursor: text;
-}
-
-.dd-chips {
-  display: contents;
-}
-
-.dd-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.1rem;
-  padding: 0 0.1rem 0 0.4rem;
-  border-radius: 999px;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  color: var(--fg, inherit);
-}
-
-.dd-tags input {
-  flex: 1;
-  min-width: 4rem;
-  border: none;
-  outline: none;
-  background: none;
-  padding: 0.1rem 0;
-}
-
-/* Properties as a key/value table. */
-.dd-props {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.dd-props .dd-row {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto;
-  gap: 0.2rem;
-}
-
-.dd-props .dd-add {
-  align-self: flex-start;
-  font: inherit;
-  min-width: 1.6rem;
-}
-
-/* The theme and styles panel's lists: style blocks and a theme's rules. */
-.dd-blocks {
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  color: var(--fg, inherit);
-}
-
-.dd-block-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.dd-block-head {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 0.2rem;
-  align-items: center;
-}
-
-.dd-block-head .dd-selector {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.75rem;
-}
-
-.dd-toggle,
-.dd-blocks .dd-remove {
-  border: none;
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-  font: inherit;
-  padding: 0 0.2rem;
-}
-
-.dd-block-summary {
-  display: block;
-  margin-left: 1.2rem;
-  font-size: 0.7rem;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dd-block-summary[hidden] {
-  display: none;
-}
-
-.dd-blocks .dd-style-editor {
-  margin-left: 0.6rem;
-}
-
-.dd-add-block,
-.dd-add-node {
-  align-self: flex-start;
-  font: inherit;
-  font-size: 0.75rem;
 }
 
 @media (max-width: 760px) {
@@ -2210,6 +1665,17 @@ dd-app .zoom-control .zoom-fit svg {
   font: inherit;
   box-sizing: border-box;
 }
+/* The box around the chips is the field; the line typed into it has none of its own. */
+.properties .dd-tags {
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+.properties .dd-tags input {
+  border: none;
+  padding: 1px 0;
+  min-height: 23px;
+  background: none;
+}
 .dd-style-grid {
   grid-template-columns: minmax(72px, 34%) minmax(0, 1fr);
   gap: 10px 6px;
@@ -2285,6 +1751,12 @@ dd-app .zoom-control .zoom-fit svg {
   min-height: 33px;
   font-size: 13px;
   font-weight: 400;
+}
+.kind-text-field input[type='checkbox'] {
+  justify-self: end;
+  width: auto;
+  min-height: 0;
+  margin: 0;
 }
 .appearance-sample {
   display: grid;
@@ -2694,4 +2166,10 @@ dd-app .example-list section:last-child {
   dd-app .editor-dialog:has(.example-list) .example-list {
     columns: 1;
   }
+}
+
+/* The desktop app draws these menus in its native menu bar. */
+dd-app.native-menus header .menus,
+dd-app.native-menus header button.compact-menu {
+  display: none;
 }

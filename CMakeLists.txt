@@ -26,22 +26,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(DIADRAW_BUILD_TESTS "Build unit tests" ON)
 option(DIADRAW_BUILD_CLI "Build the diadraw command-line tool" ON)
 option(DIADRAW_BUILD_BENCH "Build the layout benchmark, diadraw-bench (docs/benchmarks.md)" ${DIADRAW_BUILD_TESTS})
-option(DIADRAW_BUILD_MACOS "Build the macOS app (apps/macos)" ${APPLE})
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  set(DIADRAW_GTK_DEFAULT ON)
-else()
-  set(DIADRAW_GTK_DEFAULT OFF)
-endif()
-option(DIADRAW_BUILD_GTK "Build the gtkmm app (apps/gtk); needs gtkmm-4.0" ${DIADRAW_GTK_DEFAULT})
-# Off in the Node addon's build, which cannot have it (see below), and the Python module's.
-if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND NOT DIADRAW_BUILD_NODE
-   AND NOT DIADRAW_BUILD_PYTHON)
-  set(DIADRAW_WINUI_DEFAULT ON)
-else()
-  set(DIADRAW_WINUI_DEFAULT OFF)
-endif()
-option(DIADRAW_BUILD_WINUI "Build the WinUI 3 app (apps/winui); Windows and MSVC only"
-       ${DIADRAW_WINUI_DEFAULT})
+# The C++ API reference (cmake/Doxygen.cmake); the `docs` preset turns it on.
+option(DIADRAW_BUILD_DOCS "Add the diadraw_docs target; needs Doxygen" OFF)
 option(DIADRAW_SANITIZE "Build with address and undefined-behaviour sanitizers" OFF)
 # The Python extension module (bindings/python); built by scikit-build-core from pyproject.toml.
 option(DIADRAW_BUILD_PYTHON "Build the Python extension module; needs nanobind" OFF)
@@ -62,19 +48,10 @@ if(EMSCRIPTEN)
   set(DIADRAW_BUILD_TESTS OFF)
   set(DIADRAW_BUILD_CLI OFF)
   set(DIADRAW_BUILD_BENCH OFF)
-  set(DIADRAW_BUILD_MACOS OFF)
   # Native WebAssembly exceptions: the core reports malformed input (e.g. a regular expression
   # built from a PlantUML macro) by throwing, and the bindings catch it.
   add_compile_options(-fwasm-exceptions)
   add_link_options(-fwasm-exceptions)
-endif()
-
-if(DIADRAW_BUILD_NODE)
-  # cmake-js also links the static C runtime on Windows, as node.exe does, which the WinUI app
-  # cannot use; the addon is built on its own.
-  if(DIADRAW_BUILD_WINUI)
-    message(FATAL_ERROR "DIADRAW_BUILD_NODE and DIADRAW_BUILD_WINUI cannot be on in one build")
-  endif()
 endif()
 
 add_library(diadraw_warnings INTERFACE)
@@ -141,11 +118,10 @@ if(DIADRAW_BUILD_CLI)
     target_sources(diadraw_cli PRIVATE src/apps/cli/cli.manifest)
   endif()
   target_link_libraries(diadraw_cli PRIVATE diadraw diadraw_host diadraw_export diadraw_warnings)
-  # The CLI goes into the Linux and Windows packages (the macOS DMG holds the app only); on
-  # Windows it sits beside DiaDraw.exe.
+  # `cmake --install` puts the CLI in bin under the prefix, or at its root on Windows.
   if(WIN32)
     install(TARGETS diadraw_cli RUNTIME DESTINATION . COMPONENT cli)
-  elseif(NOT APPLE)
+  else()
     install(TARGETS diadraw_cli RUNTIME DESTINATION bin COMPONENT cli)
   endif()
 endif()
@@ -169,7 +145,7 @@ if(DIADRAW_BUILD_TESTS)
   # unevenly, which skews a Cost test's comparison of two inputs and pushes a time limit over.
   set(timed_tests "Cost.*:Drawio.FindsTheSvgContentAttributeInLinearTime:Drawio.ImportsALabelWithALargeEmbeddedImage:\
 Drawio.ImportsLargeEntityRelationPagesInTime:DrawioC4.*InTime:DrawioEr.ReadsALongChainOfPartsWithoutRecursion:\
-Render.WrappingALongParagraphTakesTimeInItsLength:SvgSanitize.StaysLinearOnHostileInput")
+Labels.*InLinearTime:Render.WrappingALongParagraphTakesTimeInItsLength:SvgSanitize.StaysLinearOnHostileInput:Xml.*InLinearTime")
   gtest_discover_tests(diadraw_tests TEST_FILTER "-${timed_tests}")
   gtest_discover_tests(diadraw_tests TEST_FILTER "${timed_tests}" TEST_LIST diadraw_timed_tests
                        PROPERTIES RUN_SERIAL TRUE)
@@ -187,7 +163,7 @@ if(DIADRAW_BUILD_PYTHON AND NOT EMSCRIPTEN)
   add_subdirectory(bindings/python "${CMAKE_BINARY_DIR}/python")
 endif()
 
-# ── Packages (CPack) ─────────────────────────────────────────────────────────────────────────────
-if(NOT EMSCRIPTEN AND (DIADRAW_BUILD_MACOS OR DIADRAW_BUILD_GTK OR DIADRAW_BUILD_WINUI))
-  include("${CMAKE_CURRENT_LIST_DIR}/cmake/Packaging.cmake")
+# ── C++ API reference ───────────────────────────────────────────────────────────────────────────
+if(DIADRAW_BUILD_DOCS)
+  include("${CMAKE_CURRENT_LIST_DIR}/cmake/Doxygen.cmake")
 endif()

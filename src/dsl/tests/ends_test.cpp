@@ -21,7 +21,7 @@ using namespace dd::dsl;
 
 namespace {
 
-    const char* const kSource = R"dd(use "uml@^1"
+    const char* const kSource = R"dd(import "uml"
 
 model {
   order = uml:class "Order"
@@ -246,7 +246,7 @@ TEST(Ends, MessagesShowWhatToWrite)
 
 TEST(Ends, ALineThatContradictsItsKindsPresetIsWarned)
 {
-    const std::string source = "use \"uml@^1\"\nmodel {\n  a = uml:class\n  b = uml:class\n  a "
+    const std::string source = "import \"uml\"\nmodel {\n  a = uml:class\n  b = uml:class\n  a "
                                "-[uml:composes]-> b source shared\n}\n";
     EXPECT_EQ(warning_with(source, "makes its"),
         "`uml:composes` makes its source end composite; this line says otherwise there, and the "
@@ -256,7 +256,7 @@ TEST(Ends, ALineThatContradictsItsKindsPresetIsWarned)
 TEST(Ends, ThePresetWarningPointsAtTheClauseThatSaysIt)
 {
     const std::string source
-        = "use \"uml@^1\"\nmodel {\n  a = uml:class\n  b = uml:class\n  a -[uml:composes]-> b\n"
+        = "import \"uml\"\nmodel {\n  a = uml:class\n  b = uml:class\n  a -[uml:composes]-> b\n"
           "    source shared\n    source \"whole\" navigable\n}\n";
     bool found = false;
     for (const auto& d : parse(source).diagnostics) {
@@ -269,49 +269,36 @@ TEST(Ends, ThePresetWarningPointsAtTheClauseThatSaysIt)
     EXPECT_TRUE(found);
 }
 
-TEST(Ends, ALinesOwnStyleOverAnEndIsWarned)
+TEST(Ends, ALookOfADrawioImportOverAnEndIsWarned)
 {
-    // A draw.io import keeps an arrowhead no end read in the line's style; an end edited later to
+    // A draw.io import keeps an arrowhead no end read in a style block; an end edited later to
     // say its navigability would not be drawn, so it is warned.
-    const std::string source = kLine
-        + " style \"endArrow=classic;\" prop \"drawio.id\" \"e\"\n    target navigable\n}\n";
-    EXPECT_EQ(warning_with(source, "own style"),
-        "This line's own style sets `endArrow` at its target end, which hides what the end says; "
-        "take it "
-        "out of the style to draw the end");
-    EXPECT_TRUE(warning_with(
-        kLine + " style \"endArrow=classic;\" prop \"drawio.id\" \"e\"\n    target \"x\"\n}\n",
-        "own style")
-            .empty());
+    auto said = [](const std::string& look, const std::string& end) {
+        return warning_with("theme drawio\nstyle relationship tag \"red line\" { " + look + " }\n"
+                + kLine + " tag \"red line\"\n    " + end + "\n}\n",
+            "style blocks");
+    };
+    EXPECT_EQ(said("endArrow classic", "target navigable"),
+        "This line's style blocks set `endArrow` at its target end, which hides what the end says; "
+        "take it out of the blocks to draw the end");
+    EXPECT_TRUE(said("endArrow classic", "target \"x\"").empty());
     // The source side, and a fill alone: it tells composite from shared.
-    EXPECT_EQ(warning_with(kLine
-                      + " style \"startArrow=classic;\" prop \"drawio.id\" \"e\"\n    source "
-                        "composite\n}\n",
-                  "own style"),
-        "This line's own style sets `startArrow` at its source end, which hides what the end says; "
-        "take "
-        "it out of the style to draw the end");
-    EXPECT_EQ(warning_with(kLine
-                      + " style \"endFill=0;\" prop \"drawio.id\" \"e\"\n    target composite\n}\n",
-                  "own style"),
-        "This line's own style sets `endFill` at its target end, which hides what the end says; "
-        "take it out of "
-        "the style to draw the end");
-    EXPECT_EQ(warning_with(kLine
-                      + " style \"endArrow=classic;endFill=0;\" prop \"drawio.id\" \"e\"\n    "
-                        "target composite\n}\n",
-                  "own style"),
-        "This line's own style sets `endArrow` and `endFill` at its target end, which hides what "
-        "the end says; "
-        "take them out of the style to draw the end");
-    // A fill means nothing to an arrowhead, and a style that draws what the end says hides nothing.
-    EXPECT_TRUE(warning_with(
-        kLine + " style \"endFill=0;\" prop \"drawio.id\" \"e\"\n    target navigable\n}\n",
-        "own style")
-            .empty());
-    EXPECT_TRUE(warning_with(
-        kLine + " style \"endArrow=open;\" prop \"drawio.id\" \"e\"\n    target navigable\n}\n",
-        "own style")
+    EXPECT_EQ(said("startArrow classic", "source composite"),
+        "This line's style blocks set `startArrow` at its source end, which hides what the end "
+        "says; take it out of the blocks to draw the end");
+    EXPECT_EQ(said("endFill false", "target composite"),
+        "This line's style blocks set `endFill` at its target end, which hides what the end says; "
+        "take it out of the blocks to draw the end");
+    EXPECT_EQ(said("endArrow classic endFill false", "target composite"),
+        "This line's style blocks set `endArrow` and `endFill` at its target end, which hides what "
+        "the end says; take them out of the blocks to draw the end");
+    // A fill means nothing to an arrowhead, and a look that draws what the end says hides nothing.
+    EXPECT_TRUE(said("endFill false", "target navigable").empty());
+    EXPECT_TRUE(said("endArrow open", "target navigable").empty());
+    // Under another theme the blocks are the writer's own.
+    EXPECT_TRUE(warning_with("style relationship tag \"red line\" { endArrow classic }\n" + kLine
+            + " tag \"red line\"\n    target navigable\n}\n",
+        "style blocks")
             .empty());
 }
 
@@ -448,7 +435,7 @@ TEST(Ends, ANewLineIsWrittenWithItsEnds)
 TEST(Ends, AKindPresetsItsEnds)
 {
     ParseResult r = parse(
-        "use \"uml@^1\"\nkind owns = uml:composes {}\nmodel {\n  a = uml:class\n  b = uml:class\n"
+        "import \"uml\"\nkind owns = uml:composes {}\nmodel {\n  a = uml:class\n  b = uml:class\n"
         "  a -[uml:composes]-> b\n  a -[uml:aggregates]-> b target \"part\"\n"
         "  a -[owns]-> b source shared\n  a -[uml:associates]-> b\n}\n");
     EXPECT_TRUE(errors(r).empty()) << errors(r)[0];
@@ -489,7 +476,7 @@ TEST(Ends, DrawTheirFacts)
 TEST(Ends, AKindsPresetEndDrawsAsTheLongForm)
 {
     auto marker = [](const std::string& kind) {
-        Model model = parse("use \"uml@^1\"\nmodel {\n  a = uml:class\n  b = uml:class\n  l = a -["
+        Model model = parse("import \"uml\"\nmodel {\n  a = uml:class\n  b = uml:class\n  l = a -["
             + kind + "]-> b\n}\nview v {\n  include *\n}\n")
                           .model;
         return test::item_svg(test::render_with_libraries(model, "v"), "dd-edge", "l");
@@ -504,7 +491,7 @@ TEST(Ends, AStyleThatNamesTheLineWinsOverItsEnds)
 {
     // An end's arrowhead is drawn as the kind's look is, under the style blocks.
     Model model
-        = parse("use \"uml@^1\"\nmodel {\n  a = uml:class\n  b = uml:class\n"
+        = parse("import \"uml\"\nmodel {\n  a = uml:class\n  b = uml:class\n"
                 "  pay = a -[uml:composes]-> b\n  own = a -[uml:associates]-> b source composite "
                 "target navigable\n"
                 "  plain = a -[uml:composes]-> b\n}\n"
@@ -656,9 +643,10 @@ TEST(Ends, AnImportedAssociationDrawsAnEditToItsEnds)
     io::ImportResult r = io::import_drawio(xml);
     ASSERT_EQ(r.model.relationships.size(), 1u);
     Relationship e = *r.model.relationships.begin();
-    ASSERT_TRUE(e.style);
+    const Style look = test::as_drawn(r.model).relationships.begin()->style.value_or(Style { });
+    EXPECT_TRUE(look.find("edgeStyle"));
     for (const char* k : { "startArrow", "startFill", "endArrow", "endFill" }) {
-        EXPECT_FALSE(e.style->find(k)) << k;
+        EXPECT_FALSE(look.find(k)) << k;
     }
     e.source_end.aggregation = Aggregation::Composite;
     e.target_end.navigable = false;
@@ -798,7 +786,7 @@ TEST(Ends, AnEndAddedToAPlainImportedLineGoesToDrawio)
 TEST(Ends, AnArrowheadNoEndReadsStaysOnTheImportedLine)
 {
     // A composition drawn with a classic arrowhead at the part: the end reads the diamond, and the
-    // arrowhead stays in the line's style, so it is still drawn.
+    // arrowhead stays in the line's look, so it is still drawn.
     const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
     <mxCell id="0"/><mxCell id="1" parent="0"/>
     <mxCell id="a" value="Whole" vertex="1" parent="1"><mxGeometry x="10" y="20" width="80" height="40" as="geometry"/></mxCell>
@@ -808,7 +796,8 @@ TEST(Ends, AnArrowheadNoEndReadsStaysOnTheImportedLine)
   </root></mxGraphModel></diagram></mxfile>)";
     io::ImportResult r = io::import_drawio(xml);
     ASSERT_EQ(r.model.relationships.size(), 1u);
-    const Relationship& e = *r.model.relationships.begin();
+    const Model drawn = test::as_drawn(r.model);
+    const Relationship& e = *drawn.relationships.begin();
     EXPECT_EQ(e.source_end.aggregation, Aggregation::Composite);
     ASSERT_TRUE(e.style);
     EXPECT_FALSE(e.style->find("startArrow"));

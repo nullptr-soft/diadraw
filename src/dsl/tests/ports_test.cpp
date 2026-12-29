@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <optional>
 #include <regex>
 #include <string>
 #include <vector>
@@ -95,7 +96,10 @@ TEST(Ports, NamedAloneBringTheirOwner)
 
 TEST(Ports, AreLeftOutWithAnOwnerTheViewExcludes)
 {
-    auto r = parse_clean(std::string(kModel) + "view v { include user api.admin\n exclude api }\n");
+    auto r = dsl::parse(std::string(kModel) + "view v { include user api.admin\n exclude api }\n");
+    ASSERT_EQ(r.diagnostics.size(), 1u);
+    EXPECT_EQ(r.diagnostics[0].message,
+        "\"api.admin\" is inside \"api\", which this view excludes, so it is not drawn");
     EXPECT_EQ(ids(test::ok(resolve_view(r.model, "v"))), (Ids { "user" }));
 }
 
@@ -195,6 +199,90 @@ view v { include *
     const Box& out = *g.nodes.find("b.out");
     // The name starts at the port and is about 27 characters wide.
     EXPECT_GT(right, out.x + out.width + 150);
+}
+
+TEST(Ports, KeepTheirSizeAndNameBesideThemWhateverShapeDrawsThem)
+{
+    // A block's shape (a stick figure, a frame and a library drawing included), a declared
+    // kind's, and none: each port is as large as its kind draws it, with its name beside it, at
+    // the same x as a plain port's on that side, rather than in it.
+    auto r = parse_clean(R"(import "aws"
+kind socket = port { shape circle }
+style p.diamond { shape rhombus }
+style p.figure { shape person }
+style p.frame { shape frame }
+style p.icon { shape aws:ec2autoscalingresource }
+model {
+  p = process "New process" {
+    diamond = port "New port"
+    sock = socket "Socket"
+    figure = port "Person port"
+    frame = port "Frame port"
+    icon = port "Icon port"
+    plain = port "Plain"
+  }
+}
+style port { side west }
+view v { include p }
+)");
+    // Laid out and drawn as a host does, with the libraries' art.
+    Geometry g = test::layout_with_libraries(r.model, "v");
+    const Box& plain = *g.nodes.find("p.plain");
+    const std::string svg = test::render_with_libraries(r.model, "v");
+    // Up to the next item: a library drawing has groups of its own.
+    const auto node = [](const std::string& drawn, const std::string& id) {
+        const auto at = drawn.find("<g class=\"dd-node\" data-id=\"" + id + "\"");
+        return at == std::string::npos ? std::string()
+                                       : drawn.substr(at, drawn.find("<g class=", at + 1) - at);
+    };
+    const auto text_x = [](const std::string& drawn) {
+        std::smatch m;
+        return std::regex_search(drawn, m, std::regex(R"re(<text x="(-?[\d.]+)")re"))
+            ? std::string(m[1])
+            : std::string("none");
+    };
+    const std::string plain_x = text_x(node(svg, "p.plain"));
+    for (const char* id : { "p.diamond", "p.sock", "p.figure", "p.frame", "p.icon" }) {
+        const Box& port = *g.nodes.find(id);
+        EXPECT_EQ(port.width, plain.width) << id;
+        EXPECT_EQ(port.height, plain.height) << id;
+        const std::string drawn = node(svg, id);
+        EXPECT_EQ(text_x(drawn), plain_x) << drawn;
+        EXPECT_NE(drawn.find("text-anchor=\"end\""), std::string::npos) << drawn;
+    }
+    EXPECT_NE(node(svg, "p.diamond").find("<polygon"), std::string::npos) << svg;
+    EXPECT_NE(node(svg, "p.sock").find("<circle"), std::string::npos) << svg;
+    EXPECT_NE(node(svg, "p.icon").find("<svg"), std::string::npos) << svg;
+    // A UML pin keeps the size its library gives it, whatever shape draws it (which warns, as
+    // the shape contradicts its kind).
+    const auto shaped = dsl::parse(R"(import "uml"
+style a.pin { shape ellipse }
+model {
+  a = uml:action "Ship" { pin = uml:inputpin "order" }
+}
+view w { include a }
+)");
+    EXPECT_FALSE(shaped.diagnostics.empty());
+    Geometry h = test::layout_with_libraries(shaped.model, "w");
+    const Box& pin = *h.nodes.find("a.pin");
+    EXPECT_EQ(pin.width, 12);
+    EXPECT_EQ(pin.height, 12);
+    const std::string pin_svg = node(test::render_with_libraries(shaped.model, "w"), "a.pin");
+    EXPECT_NE(pin_svg.find("<ellipse"), std::string::npos) << pin_svg;
+    EXPECT_EQ(pin_svg.find("text-anchor=\"middle\""), std::string::npos) << pin_svg;
+    // A declared kind's own label key moves no port's name either.
+    const auto keyed = dsl::parse(R"(kind socket = port {
+  shape circle
+  labelPosition left
+}
+model {
+  p = process { s = socket }
+}
+)");
+    ASSERT_EQ(keyed.diagnostics.size(), 1U);
+    EXPECT_EQ(keyed.diagnostics[0].message,
+        "\"socket\" is a port, so its name does not go by labelPosition: it is beside the port, or "
+        "inside its owner with `labelAt inside`");
 }
 
 TEST(Ports, OneWithAnEmptyLabelHasNoName)
@@ -497,6 +585,85 @@ TEST(Ports, CompletionOffersTheirSides)
     for (const char* side : { "north", "south", "east", "west" }) {
         EXPECT_TRUE(std::find(values.begin(), values.end(), side) != values.end()) << side;
     }
+}
+
+TEST(Ports, LabelAtIsKeptWhenPrintedAndAKindOfPortCarriesIt)
+{
+    const std::string source
+        = "kind plug = port { labelAt inside }\nmodel {\n  a = component \"A\" "
+          "{\n    p = plug \"Plug\"\n    q = port \"Q\"\n  }\n  b = component "
+          "\"B\"\n  ab = a -> b \"x\"\n}\nview v {\n  include *\n}\nstyle a.q "
+          "{ labelAt inside }\nstyle ab { labelAt end }\n";
+    auto r = parse_clean(source);
+    const std::string printed = dsl::print(r.model);
+    EXPECT_NE(printed.find("labelAt inside"), std::string::npos) << printed;
+    EXPECT_NE(printed.find("labelAt end"), std::string::npos) << printed;
+    // Printed and read again, it is the same model.
+    EXPECT_EQ(parse_clean(printed).model, r.model);
+    // The kind's look makes room in the owner as a block does.
+    auto room = [](const std::string& doc) {
+        auto parsed = parse_clean(doc);
+        auto v = test::ok(resolve_view(parsed.model, "v"));
+        const Geometry g = test::ok(layout(v, create_measure()));
+        const Box* a = g.nodes.find("a");
+        return a ? a->width : 0.0;
+    };
+    const std::string plain
+        = "kind plug = port {}\nmodel {\n  a = component \"A\" {\n    p = plug "
+          "\"Plug\"\n  }\n}\nview v {\n  include *\n}\nstyle a.p { side west }\n";
+    std::string inside = plain;
+    inside.replace(inside.find("port {}"), 7, "port { labelAt inside }");
+    EXPECT_GT(room(inside), room(plain) + 40);
+}
+
+TEST(Ports, AKindIsJudgedByItsWholeLineageWhereverItsBaseIsDeclared)
+{
+    // `b` is built on a kind of port declared after it: its labelAt stays.
+    auto r = parse_clean("kind b = a { labelAt inside }\nkind a = port {}\nmodel {}\n");
+    const KindDef* b = nullptr;
+    for (const auto& k : r.model.kinds) {
+        if (k.name == "b") {
+            b = &k;
+        }
+    }
+    ASSERT_TRUE(b);
+    ASSERT_TRUE(b->style.find("labelAt"));
+    EXPECT_EQ(*b->style.find("labelAt"), "inside");
+}
+
+TEST(Ports, AWrappedNameInsideMakesRoomForEveryLine)
+{
+    auto owner_box = [](const std::string& look) {
+        auto parsed = parse_clean("model {\n  a = component \"A\" {\n    n = port \"A rather long "
+                                  "port name that the renderer wraps\"\n  }\n}\nview v {\n  "
+                                  "include *\n}\nstyle a.n { side north "
+            + look + " }\n");
+        auto v = test::ok(resolve_view(parsed.model, "v"));
+        const Geometry g = test::ok(layout(v, create_measure()));
+        const Box* a = g.nodes.find("a");
+        return a ? *a : Box { };
+    };
+    const Box outside = owner_box("");
+    const Box inside = owner_box("labelAt inside");
+    EXPECT_GT(inside.height, outside.height + 40); // two lines
+    EXPECT_GE(inside.width, 190); // as wide as the wrapped name
+}
+
+TEST(Ports, AKindsRejectedLabelAtLeavesTheOneThatWins)
+{
+    auto label_at = [](const char* body) -> std::optional<std::string> {
+        auto r = dsl::parse(std::string("kind plug = port {\n  ") + body + "\n}\nmodel {}\n");
+        for (const auto& k : r.model.kinds) {
+            if (k.name == "plug") {
+                const std::string* at = k.style.find("labelAt");
+                return at ? std::optional<std::string>(*at) : std::nullopt;
+            }
+        }
+        return std::nullopt;
+    };
+    // The last one wins, so a rejected word before it leaves it, and one after it is dropped.
+    EXPECT_EQ(label_at("labelAt start\n  labelAt inside"), "inside");
+    EXPECT_EQ(label_at("labelAt inside\n  labelAt start"), std::nullopt);
 }
 
 } // namespace ports_test

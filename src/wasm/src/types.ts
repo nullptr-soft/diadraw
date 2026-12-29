@@ -34,7 +34,6 @@ export type BuiltinElementKind =
   | 'decision'
   | 'start'
   | 'end'
-  | 'note'
   | 'group'
   | 'port';
 
@@ -72,6 +71,8 @@ export interface Element {
    * was written with first); `kind` is then the kind that chain comes down to.
    */
   readonly declaredKinds?: readonly string[];
+  /** The file an `import` brought it from; absent for one the document declares itself. */
+  readonly importedFrom?: string;
   readonly tags: readonly string[];
   /**
    * The lines of its compartments (`attribute "…"`, `slot "…"`), each compartment once, in the order
@@ -142,6 +143,8 @@ export interface Relationship {
   readonly style?: Style;
   /** Set on relationships a view lifted from hidden descendants; never stored in a model. */
   readonly implied?: boolean;
+  /** The file an `import` brought it from; absent for one the document declares itself. */
+  readonly importedFrom?: string;
 }
 
 /** A named boundary around elements that is not itself part of the model's hierarchy. */
@@ -149,6 +152,8 @@ export interface Group {
   readonly id: GroupId;
   readonly name: string;
   readonly parent?: GroupId;
+  /** The file an `import` brought it from; absent for one the document declares itself. */
+  readonly importedFrom?: string;
 }
 
 export type Direction = 'right' | 'left' | 'down' | 'up';
@@ -282,12 +287,12 @@ export type SequenceItem =
     };
 
 /**
- * A note, free text, box or legend drawn on one view only (`note "…" right of web`,
- * `text "…" at 0, -40`, `box "PCI" around api db`, `legend below db`). Placed after layout; not
+ * A note, free text, box, legend or arrow drawn on one view only (`note "…" right of web`,
+ * `text "…" at 0, -40`, `box "PCI" around api db`, `legend below db`, `memo -> db`). Placed after layout; not
  * part of the model. A legend has no text: it lists what the view draws.
  */
 export interface Decoration {
-  readonly kind: 'note' | 'text' | 'box' | 'legend';
+  readonly kind: 'note' | 'text' | 'box' | 'legend' | 'arrow';
   /** Optional name, unique in the view. */
   readonly name?: string;
   readonly text?: string;
@@ -301,6 +306,16 @@ export interface Decoration {
   readonly width?: number;
   readonly height?: number;
   readonly style?: Style;
+  /** An arrow's ends (`memo -> db`): a decoration of the view by its name, or an element. */
+  readonly from?: DecorationEnd;
+  readonly to?: DecorationEnd;
+}
+
+/** One end of an arrow between decorations. */
+export interface DecorationEnd {
+  readonly id: string;
+  /** `id` is a decoration's name in the view, not an element's id. */
+  readonly decoration?: boolean;
 }
 
 /**
@@ -346,6 +361,8 @@ export interface Scenario {
   readonly id: ScenarioId;
   readonly name: string;
   readonly steps: readonly SequenceItem[];
+  /** The file an `import` brought it from; absent for one the document declares itself. */
+  readonly importedFrom?: string;
 }
 
 /**
@@ -363,10 +380,12 @@ export interface StyleRule {
   /** Only items with this tag. */
   readonly tag?: string;
   readonly style: Style;
+  /** The file an `import` brought it from; absent for one the document declares itself. */
+  readonly importedFrom?: string;
 }
 
 /**
- * A shape library a document uses: `use "aws-icons@^1" as aws`. Shapes are then referenced as
+ * A shape library a document uses: `import "aws-icons" as aws`. Shapes are then referenced as
  * `shape aws:lambda`. Resolving the library is up to the host; the model only records the use.
  */
 export interface LibraryUse {
@@ -374,6 +393,8 @@ export interface LibraryUse {
   /** A semver range, `*` when the spec has none. */
   readonly range: string;
   readonly alias: string;
+  /** The file an `import` brought it from; absent for one the document declares itself. */
+  readonly importedFrom?: string;
 }
 
 export interface Model {
@@ -385,7 +406,9 @@ export interface Model {
   readonly relationships: Readonly<Record<RelationshipId, Relationship>>;
   readonly groups: Readonly<Record<GroupId, Group>>;
   readonly views: Readonly<Record<ViewId, View>>;
-  /** Libraries in `use` order; absent when the document uses none. */
+  /** The files the document's `import` lines name, as written; absent when it has none. */
+  readonly imports?: readonly string[];
+  /** Libraries in `import` order (its imports' after its own); absent when the document uses none. */
   readonly libraries?: readonly LibraryUse[];
   /** Scenarios in source order; absent when there are none. */
   readonly scenarios?: readonly Scenario[];
@@ -410,6 +433,8 @@ export interface KindDef {
   readonly style?: Style;
   /** The compartments its elements draw (`compartment risk`), after its base's. */
   readonly compartments?: readonly string[];
+  /** The file an `import` brought it from; absent for one the document declares itself. */
+  readonly importedFrom?: string;
 }
 
 /**
@@ -426,6 +451,8 @@ export interface ThemeDef {
    * element or a line, and set no `shape`.
    */
   readonly rules?: readonly StyleRule[];
+  /** The file an `import` brought it from; absent for one the document declares itself. */
+  readonly importedFrom?: string;
   readonly [key: string]: unknown;
 }
 
@@ -524,6 +551,30 @@ export type Operation =
   /** Replaces a scenario's name and steps; its id stays. */
   | { readonly type: 'replaceScenario'; readonly scenario: Scenario }
   | { readonly type: 'setLayout'; readonly view: ViewId; readonly layout: LayoutOptions }
+  /**
+   * What a view shows: both of its selector lists, whole, as `View` holds them. An empty `include`
+   * is written `include *`, and as no `include` in a scenario's view, which then shows its
+   * participants.
+   */
+  | {
+      readonly type: 'setSelectors';
+      readonly view: ViewId;
+      readonly include: readonly Selector[];
+      readonly exclude: readonly Selector[];
+    }
+  /**
+   * What a view is of: element `scope`, scenario `scenario`, or with neither the whole model. The
+   * rest of the view stays, but for what it says by default: between a scenario's view and another,
+   * the usual layout of the one becomes that of the other, and so does showing everything.
+   */
+  | {
+      readonly type: 'setViewOf';
+      readonly view: ViewId;
+      readonly scope?: ElementId;
+      readonly scenario?: ScenarioId;
+    }
+  /** Whether a scenario's view numbers its messages. */
+  | { readonly type: 'setAutonumber'; readonly view: ViewId; readonly autonumber: boolean }
   | {
       readonly type: 'addHint';
       readonly view: ViewId;
@@ -554,7 +605,7 @@ export type Operation =
       readonly index: number;
       readonly decoration: Decoration;
     }
-  /** Adds a `use` of a library; the alias must be free. */
+  /** Adds an `import` of a library; the alias must be free. */
   | { readonly type: 'useLibrary'; readonly use: LibraryUse; readonly index?: number }
   | { readonly type: 'unuseLibrary'; readonly alias: string }
   /** Adds a `style` block at `index` in `model.styles`; appends when omitted. */

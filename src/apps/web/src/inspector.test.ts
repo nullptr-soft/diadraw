@@ -214,6 +214,34 @@ describe('<dd-inspector>', () => {
     expect((updates[0] as { relationship: Relationship }).relationship.label).toBe('reads');
   });
 
+  it("makes a line go both ways, and says when its style hides the source's arrowhead", async () => {
+    const { el, updates } = await inspector();
+    el.relationship = writes;
+    await el.updateComplete;
+    const arrow = field(el, 'arrow', 'relationship') as HTMLSelectElement;
+    expect(arrow.id).toBe('relationship.arrow');
+    expect([...arrow.options].map((o) => o.textContent)).toEqual(['One way', 'Both ways']);
+    expect(arrow.value).toBe('->');
+    arrow.value = '<->';
+    commit(arrow);
+    expect(updates).toEqual([
+      { relationship: { ...writes, bidirectional: true }, name: undefined },
+    ]);
+    const note = () => el.querySelector('.panel-section .marker-warning');
+    el.relationship = { ...writes, bidirectional: true };
+    await el.updateComplete;
+    expect(arrow.value).toBe('<->');
+    expect(note()).toBeNull();
+    el.relationship = { ...writes, bidirectional: true, style: { startArrow: 'none' } };
+    await el.updateComplete;
+    expect(note()!.textContent).toContain('hides the arrowhead');
+    note()!.querySelector('button')!.click();
+    expect((updates.at(-1) as { relationship: Relationship }).relationship).toEqual({
+      ...writes,
+      bidirectional: true,
+    });
+  });
+
   it('hides a relationship when nothing is shown instead', async () => {
     const { el } = await inspector();
     el.relationship = writes;
@@ -223,5 +251,33 @@ describe('<dd-inspector>', () => {
     await el.updateComplete;
     expect(el.hidden).toBe(true);
     expect(el.relationship).toBeUndefined();
+  });
+
+  it("sets a container's own direction, and has no control for what flows nothing", async () => {
+    const { el, updates } = await inspector();
+    const flows: unknown[] = [];
+    el.addEventListener('dd-flow-update', (e) => flows.push((e as CustomEvent).detail));
+    const picker = () => el.querySelector<HTMLSelectElement>('[id="element.direction"]');
+    el.element = db;
+    await el.updateComplete;
+    expect(picker()).toBeNull();
+    el.flow = { around: 'right', read: true };
+    await el.updateComplete;
+    expect(picker()!.value).toBe('');
+    expect(picker()!.options[0]!.textContent).toBe('Inherited (Right)');
+    expect(el.querySelector<HTMLElement>('.layout-note')!.hidden).toBe(true);
+    picker()!.value = 'up';
+    commit(picker()!);
+    el.flow = { own: 'up', around: 'right', read: false };
+    await el.updateComplete;
+    expect(picker()!.value).toBe('up');
+    expect(el.querySelector<HTMLElement>('.layout-note')!.hidden).toBe(false);
+    picker()!.value = '';
+    commit(picker()!);
+    expect(flows).toEqual([
+      { element: 'shop.db', direction: 'up' },
+      { element: 'shop.db', direction: '' },
+    ]);
+    expect(updates).toEqual([]);
   });
 });

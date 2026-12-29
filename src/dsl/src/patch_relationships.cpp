@@ -358,7 +358,7 @@ bool SourcePatcher::rename_relationships(const op::RenameRelationships& o)
     const auto& rules = parsed_.model.styles;
     for (std::size_t i = 0; i < rules.size() && i < map.styles.size(); ++i) {
         const auto& kind = rules[i].kind;
-        if (!rules[i].names_by_id()) {
+        if (!rules[i].names_by_id() || rules[i].imported_from) {
             continue;
         }
         auto it = renamed.find(*kind);

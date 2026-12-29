@@ -45,7 +45,8 @@ struct ImportOptions {
 };
 
 /// Imports a file's contents (text, or raw bytes for draw.io PNGs) in a format this core supports
-/// so far; others are refused.
+/// so far; others are refused, and so is a diagram nested deeper than DiaDraw text can be
+/// (`dsl::kMaxNesting`).
 Result<ImportResult> import_diagram(
     std::string_view data, Format format, const ImportOptions& options = { });
 

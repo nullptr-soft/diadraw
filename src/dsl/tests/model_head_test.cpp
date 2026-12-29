@@ -102,9 +102,9 @@ TEST(ModelHead, AnotherClauseOnTheHeadIsAnError)
 
 TEST(ModelHead, ABlockInTheModelKeepsItsOwnMessage)
 {
+    // The rest of the group's line goes with it, its block too, so the model's `}` closes it.
     EXPECT_EQ(test::errors(parse("model {\n  group \"G\" tag \"x\" {\n  }\n}\n")),
-        (std::vector<std::string> { "Expected { to open the block, found \"tag\"",
-            "Unexpected \"}\"; expected use, theme, kind, style, model or view" }));
+        (std::vector<std::string> { "Expected { to open the block, found \"tag\"" }));
 }
 
 TEST(ModelHead, ADescriptionBeingTypedKeepsTheModel)

@@ -115,14 +115,16 @@
           "default": "disjoint",
           "description": "Whether an instance may be in several subtypes"
         }
-      }
+      },
+      "canContain": false
     },
     "arc": {
       "label": "Exclusive arc",
       "description": "Barker's exclusive arc: for each instance, exactly one of the lines that are its members holds. Drawn across those lines near the element they share.",
       "category": "Subtypes",
       "base": "arc",
-      "hideName": true
+      "hideName": true,
+      "canContain": false
     }
   },
   "relationships": {

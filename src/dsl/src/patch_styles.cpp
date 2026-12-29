@@ -19,12 +19,12 @@ namespace dd::dsl::patching {
 
 namespace {
 
-    /// What a top-level statement is: `use`, `theme` (a theme statement), `themedef` (a
+    /// What a top-level statement is: `import`, `theme` (a theme statement), `themedef` (a
     /// declaration), `kind`, `style`, `model` or `view`.
     std::string_view statement_kind(std::string_view src, Span span)
     {
         auto text = src.substr(span.from, span.to - span.from);
-        for (std::string_view kw : { "use", "kind", "style", "model", "view" }) {
+        for (std::string_view kw : { "use", "import", "kind", "style", "model", "view" }) {
             if (text.substr(0, kw.size()) == kw) {
                 return kw;
             }
@@ -111,7 +111,8 @@ namespace {
     /// Appends `key value` entries (or `node` blocks) to a body: one per line in a multi-line body,
     /// side by side in a one-line one. An empty `{}` alone at the end of its line has no layout of
     /// its own to keep: its entries go one per line, as the printer writes a block.
-    TextEdit append_entries(std::string_view src, Span body, const std::vector<std::string>& lines)
+    std::vector<TextEdit> append_entries(
+        std::string_view src, Span body, const std::vector<std::string>& lines)
     {
         auto inside = src.substr(body.from, body.to - body.from);
         // Only a written `{…}` is a block whose layout can be kept or replaced.
@@ -127,17 +128,17 @@ namespace {
                     out += (line.empty() ? "" : indent) + line + "\n";
                 }
             }
-            return { body.from, body.to, out + indent_of(src, body.from) + "}" };
+            return { { body.from, body.to, out + indent_of(src, body.from) + "}" } };
         }
         // A body the parser recovered without its `}` has none to insert before: the entries go
         // after it.
         if (!closed) {
-            return { body.to, body.to, " " + join(lines, " ") };
+            return { { body.to, body.to, " " + join(lines, " ") } };
         }
         bool multi = inside.find('\n') != std::string_view::npos
             || std::any_of(lines.begin(), lines.end(),
                 [](const auto& l) { return l.find('\n') != std::string::npos; });
-        return insert_into_body(src, body, join(lines, multi ? "\n" : " "));
+        return insert_into_body(src, body, join(lines, multi ? "\n" : " "), Entries::SideBySide);
     }
 
     /// Edits that turn a body's `key value` entries from `before` into `after`: a changed value is
@@ -170,29 +171,55 @@ namespace {
         }
     }
 
-    std::vector<Span> decls(const std::vector<StyleSource>& styles)
+    /// Whether a source map entry stands for something an import brought, written in another file.
+    template <class Source> bool imported(const Source& source) { return source.decl == Span { }; }
+
+    /// The declarations the text writes, without those of imports (which come first in the model).
+    template <class Source> std::vector<Span> decls(const std::vector<Source>& sources)
     {
         std::vector<Span> out;
-        for (const auto& s : styles) {
-            out.push_back(s.decl);
+        for (const auto& s : sources) {
+            if (!imported(s)) {
+                out.push_back(s.decl);
+            }
         }
         return out;
     }
 
-    std::vector<Span> decls(const std::vector<ThemeSource>& themes)
+    /// An index into a model list as an index into the text's own declarations: the imported ones
+    /// come first.
+    template <class Source>
+    std::size_t own_index(const std::vector<Source>& sources, std::size_t index)
     {
-        std::vector<Span> out;
-        for (const auto& t : themes) {
-            out.push_back(t.decl);
+        std::size_t skipped = 0;
+        for (std::size_t i = 0; i < sources.size() && i < index; ++i) {
+            skipped += imported(sources[i]) ? 1 : 0;
         }
-        return out;
+        return index - skipped;
     }
 
-    /// The last `use` statement, the anchor for statements that come after the uses.
+    /// The last declaration the text writes itself, if any.
+    template <class Source> std::optional<Span> last_own(const std::vector<Source>& sources)
+    {
+        for (auto it = sources.rbegin(); it != sources.rend(); ++it) {
+            if (!imported(*it)) {
+                return it->decl;
+            }
+        }
+        return std::nullopt;
+    }
+
+    /// The last `use` or `import` line, which the printer writes first: a new statement goes
+    /// after them.
     std::optional<Span> last_use(const SourceMap& map)
     {
         std::optional<Span> out;
         for (const auto& [_, s] : map.libraries) {
+            if (!out || s.from > out->from) {
+                out = s;
+            }
+        }
+        for (const Span& s : map.imports) {
             if (!out || s.from > out->from) {
                 out = s;
             }
@@ -210,19 +237,17 @@ Plan plan_add_style(std::string_view src, const ParseResult& parsed, const Style
         return std::nullopt;
     }
     std::string text = print_style_rule(rule);
-    if (auto run = insert_in_run(src, decls(map.styles), index.value_or(map.styles.size()), text)) {
+    if (auto run = insert_in_run(src, decls(map.styles),
+            own_index(map.styles, index.value_or(map.styles.size())), text)) {
         return *run;
     }
     // Styles come after the kinds they may name, as the printer writes them.
-    std::optional<Span> after;
-    if (!map.kinds.empty()) {
-        after = map.kinds.back().decl;
-    }
+    std::optional<Span> after = last_own(map.kinds);
     if (!after) {
         after = map.theme;
     }
-    if (!after && !map.themes.empty()) {
-        after = map.themes.back().decl;
+    if (!after) {
+        after = last_own(map.themes);
     }
     if (!after) {
         after = last_use(map);
@@ -246,7 +271,7 @@ Plan plan_update_style(
     std::vector<std::string> added;
     patch_entries(src, ss.entries, before.style, rule.style, edits, added);
     if (!added.empty()) {
-        edits.push_back(append_entries(src, ss.body, added));
+        append(edits, append_entries(src, ss.body, added));
     }
     return merge_edits(std::move(edits));
 }
@@ -265,8 +290,7 @@ Plan plan_set_theme(std::string_view src, const ParseResult& parsed, const op::S
             if (!o.theme) {
                 return std::vector<TextEdit> { };
             }
-            return std::vector<TextEdit> { insert_into_body(
-                src, v->second.body, "theme " + *o.theme) };
+            return insert_into_body(src, v->second.body, "theme " + *o.theme);
         }
     } else {
         written = map.theme;
@@ -274,10 +298,7 @@ Plan plan_set_theme(std::string_view src, const ParseResult& parsed, const op::S
             if (!o.theme) {
                 return std::vector<TextEdit> { };
             }
-            std::optional<Span> after;
-            if (!map.themes.empty()) {
-                after = map.themes.back().decl;
-            }
+            std::optional<Span> after = last_own(map.themes);
             if (!after) {
                 after = last_use(map);
             }
@@ -303,8 +324,7 @@ Plan plan_set_notation(std::string_view src, const ParseResult& parsed, const op
         if (!o.notation) {
             return std::vector<TextEdit> { };
         }
-        return std::vector<TextEdit> { insert_into_body(
-            src, v->second.body, "notation " + *o.notation) };
+        return insert_into_body(src, v->second.body, "notation " + *o.notation);
     }
     if (!o.notation) {
         return std::vector<TextEdit> { deletion(src, *written) };
@@ -334,7 +354,8 @@ Plan plan_add_theme(std::string_view src, const ParseResult& parsed, const Theme
         return std::nullopt;
     }
     std::string text = print_theme_def(theme);
-    if (auto run = insert_in_run(src, decls(map.themes), index.value_or(map.themes.size()), text)) {
+    if (auto run = insert_in_run(src, decls(map.themes),
+            own_index(map.themes, index.value_or(map.themes.size())), text)) {
         return *run;
     }
     return std::vector<TextEdit> { insert_statement(
@@ -381,7 +402,7 @@ Plan plan_update_theme(std::string_view src, const ParseResult& parsed, const Th
         std::vector<std::string> rule_added;
         patch_entries(src, block.entries, was.style, now.style, edits, rule_added);
         if (!rule_added.empty()) {
-            edits.push_back(append_entries(src, block.body, rule_added));
+            append(edits, append_entries(src, block.body, rule_added));
         }
     };
     std::size_t next_before = 0; // the first old rule not yet kept, rewritten or deleted
@@ -443,7 +464,7 @@ Plan plan_update_theme(std::string_view src, const ParseResult& parsed, const Th
         return std::nullopt;
     }
     if (!added.empty()) {
-        edits.push_back(append_entries(src, ts.body, added));
+        append(edits, append_entries(src, ts.body, added));
     }
     return merge_edits(std::move(edits));
 }

@@ -46,7 +46,7 @@ namespace {
         return it == view.relationships.end() ? nullptr : &*it;
     }
 
-    constexpr const char* kModel = R"(use "c4@^1"
+    constexpr const char* kModel = R"(import "c4"
 
 model {
   bank = system "Internet banking" {
@@ -136,7 +136,7 @@ TEST(C4InstanceLines, AWrittenLineWins)
 TEST(C4InstanceLines, ALineBetweenElementsInsideIsLiftedToTheInstances)
 {
     // Only the components' line joins the web app to the API.
-    auto view = resolved(R"(use "c4@^1"
+    auto view = resolved(R"(import "c4"
 
 model {
   bank = system "Internet banking" {
@@ -171,7 +171,7 @@ TEST(C4InstanceLines, AViewOfTheNodesJoinsTheNodes)
 
 TEST(C4InstanceLines, AnInstanceOutsideAnEnvironmentHasNone)
 {
-    auto view = resolved(R"(use "c4@^1"
+    auto view = resolved(R"(import "c4"
 
 model {
   a = container "A"
@@ -216,7 +216,7 @@ TEST(C4InstanceLines, EveryLineBetweenWhatTheyAreOfIsDrawnBetweenTheInstances)
 
 TEST(C4InstanceLines, TheBlocksThatNameALineGiveItsCopiesTheirLook)
 {
-    auto view = resolved(R"(use "c4@^1"
+    auto view = resolved(R"(import "c4"
 
 model {
   a = container "A"
@@ -293,7 +293,7 @@ TEST(C4InstanceLines, AnInstanceDrawnAsAnotherDoesNotHideTheLinesOfTheOneDrawn)
     // drawn at `outer`, and does not take the place of `outer`'s own lines, in either order.
     for (const char* lines : { "  a -> b \"First\"\n  inner_of -> b \"Second\"\n",
              "  inner_of -> b \"Second\"\n  a -> b \"First\"\n" }) {
-        auto view = resolved(std::string(R"(use "c4@^1"
+        auto view = resolved(std::string(R"(import "c4"
 
 model {
   a = container "A"
@@ -320,19 +320,20 @@ TEST(C4InstanceLines, ACopyOfAnImportedLineLooksAsTheLineDoes)
 {
     // A line from draw.io keeps its draw.io look, with the blocks that name it over that: its
     // copies are drawn the same.
-    const std::string source = R"(use "c4@^1"
+    const std::string source = R"(import "c4"
 
+theme drawio
 model {
   a = container "A"
   b = container "B"
-  calls = a -> b "Calls" prop "drawio.id" "7"
+  calls = a -> b "Calls" tag "red line" prop "drawio.id" "7"
   live = c4:environment "Live" {
     ia = c4:instance of a
     ib = c4:instance of b
   }
 }
 
-style calls {
+style relationship tag "red line" {
   stroke "#ff0000"
 }
 

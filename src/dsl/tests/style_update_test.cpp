@@ -11,6 +11,7 @@
 #include <optional>
 #include <random>
 #include <sstream>
+#include <string>
 
 #include "diadraw/dsl/patch.hpp"
 #include "diadraw/dsl/print.hpp"
@@ -164,7 +165,7 @@ TEST(StyleBlocks, KeysAddedToABlockWrittenWithoutBracesKeepWhatWasWritten)
     // The parser keeps a block whose `{` or `}` is missing: adding a key must neither throw nor
     // take it for an empty `{}`, and every word written stays.
     const std::string model = "model {\n  a = process\n}\n";
-    for (const std::string source : { "style database\n" + model, model + "style database",
+    for (const std::string& source : { "style database\n" + model, model + "style database",
              model + "style a { x", model + "style a { stroke" }) {
         const ParseResult parsed = parse(source);
         ASSERT_FALSE(parsed.model.styles.empty()) << source;

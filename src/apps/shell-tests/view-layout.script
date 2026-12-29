@@ -1,0 +1,15 @@
+# How a view is laid out, from the View section shown while nothing is selected: each part is
+# written on the view's `layout` line, and a part put back to its default leaves it.
+styles
+set layout tree
+set direction right
+set spacing 50
+set layout layered
+set spacing
+# A container flows its own way from its Layout section; what is in it has no such field.
+select build
+set direction down
+select build.test
+set direction up
+select build
+set direction left

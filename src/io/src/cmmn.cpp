@@ -62,9 +62,7 @@ namespace {
         if (std::ranges::find(kEvents, trimmed) == std::ranges::end(kEvents)) {
             return std::nullopt;
         }
-        std::string out(trimmed);
-        std::ranges::transform(out, out.begin(), ascii_lower);
-        return out;
+        return ascii_lowered(trimmed);
     }
 
     Fact word(std::string name, std::string value)
@@ -90,7 +88,7 @@ ImportResult read(std::string_view xml, bool keep_geometry)
         b.drop("Not a CMMN file: no <definitions>", std::nullopt, "definitions");
         return finish();
     }
-    b.use_library("cmmn", "^1", "cmmn");
+    b.use_library("cmmn", "*", "cmmn");
 
     std::map<std::string, const XmlNode*, std::less<>> by_id;
     walk_xml(*definitions, [&](const XmlNode& n) {
@@ -172,6 +170,10 @@ ImportResult read(std::string_view xml, bool keep_geometry)
     // uses it: walking one again would only add its criteria and lines twice, and a stage that
     // uses itself would never end.
     std::set<const XmlNode*> walked;
+    // The items of a stage that sits in this many others are left out. A stage names what it holds
+    // by reference, so a flat file can chain any number of them, and laying each out takes a call
+    // of its own.
+    constexpr int kMaxStageDepth = 128;
 
     const auto add_criteria = [&](const XmlNode& item, const std::string& on,
                                   const std::optional<std::string>& parent) {
@@ -183,10 +185,19 @@ ImportResult read(std::string_view xml, bool keep_geometry)
         }
     };
 
+    /// Whether a stage or plan fragment holds anything add_stage would lay out.
+    const auto holds_items = [](const XmlNode& stage) {
+        return std::ranges::any_of(stage.children, [](const auto& c) {
+            const std::string_view t = local_name(c->name);
+            return t == "planItem" || t == "planningTable"
+                || (t == "humanTask" && c->local_child("planningTable"));
+        });
+    };
+
     /// The plan items, discretionary items and their criteria of a stage (or the case plan model),
-    /// as children of `parent`.
+    /// as children of `parent`. `depth` is how many stages it sits in.
     const auto add_stage
-        = [&](auto& self, const XmlNode& stage, const std::string& parent) -> void {
+        = [&](auto& self, const XmlNode& stage, const std::string& parent, int depth) -> void {
         const auto add_item = [&](const XmlNode& item, bool discretionary,
                                   const std::string& owner) {
             const std::string id = item.attr_or("id");
@@ -229,13 +240,19 @@ ImportResult read(std::string_view xml, bool keep_geometry)
                 items_of_definition[definition->attr_or("id")].push_back(id);
             }
             if (type == "stage" || type == "planFragment") {
-                if (walked.insert(definition).second) {
-                    self(self, *definition, id);
-                } else {
+                if (walked.contains(definition)) {
                     b.drop("Plan item " + id + " uses " + std::string(type) + " "
                             + definition->attr_or("id")
                             + ", whose items are drawn in the first plan item that uses it",
                         std::nullopt, "plan item definition reused");
+                } else if (depth < kMaxStageDepth) {
+                    walked.insert(definition);
+                    self(self, *definition, id, depth + 1);
+                } else if (holds_items(*definition)) {
+                    b.drop("Plan item " + id + " sits in " + std::to_string(kMaxStageDepth)
+                            + " stages already, so the items of its " + std::string(type)
+                            + " are not drawn in it",
+                        std::nullopt, "stage nested too deep");
                 }
             }
         };
@@ -293,7 +310,7 @@ ImportResult read(std::string_view xml, bool keep_geometry)
             "casePlanModel");
         add_criteria(*plan, id, std::nullopt);
         walked.insert(plan);
-        add_stage(add_stage, *plan, id);
+        add_stage(add_stage, *plan, id, 0);
         // The case file's items, which the plan's sentries can listen to; at the top, as they are
         // the case's, not its plan's.
         if (const XmlNode* file = c->local_child("caseFileModel")) {

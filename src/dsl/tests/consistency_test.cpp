@@ -55,24 +55,28 @@ namespace {
 TEST(SilentCases, AStyleKeyCloseToAKnownOneIsReportedAndOtherUnknownKeysPassThrough)
 {
     auto r = parse(R"(style container { colour "#ff0000" fontcolor "#ffffff" shadow 1 }
-model { a = container "A" style "fontcolour=#fff;fillColour=#000;whiteSpace=wrap;html=1;strokeColor=#333" prop "drawio.id" "2" }
+theme drawio
+model { a = container "A" prop "drawio.id" "2" }
+style a { fontcolour "#fff" fillColour "#000" whiteSpace wrap html 1 strokeColor "#333" }
 )");
     EXPECT_EQ(summary(r),
         (Ids {
             "1:19 warning Unknown style key \"colour\": the key is fontColor (text) or fill",
             "1:36 warning Unknown style key \"fontcolor\"; did you mean fontColor?",
-            "2:34 warning Unknown style key \"fontcolour\": the key is fontColor",
+            "4:11 warning Unknown style key \"fontcolour\": the key is fontColor",
         }))
         << testing::PrintToString(summary(r));
     // Kept all the same, as draw.io's keys are; fillColour is close to no key DiaDraw reads.
     EXPECT_TRUE(r.model.styles[0].style.find("shadow"));
-    EXPECT_TRUE(r.model.elements.find("a")->style->find("html"));
+    EXPECT_TRUE(r.model.styles[1].style.find("html"));
 }
 
 TEST(SilentCases, AWordWhereAStyleKeyTakesANumberIsReported)
 {
     auto r = parse(R"(style relationship { dashed yes }
-model { a = container "A" style "fontStyle=bold;opacity=half;rounded=1" prop "drawio.id" "2" }
+theme drawio
+model { a = container "A" prop "drawio.id" "2" }
+style a { fontStyle bold opacity half rounded true }
 )");
     EXPECT_EQ(messages(r),
         (Ids {
@@ -82,6 +86,82 @@ model { a = container "A" style "fontStyle=bold;opacity=half;rounded=1" prop "dr
             "added up (or bold true, italic true)",
             "\"opacity\" takes a number, not \"half\"",
         }));
+}
+
+TEST(SilentCases, AValueThatIsNoColourIsReported)
+{
+    auto r = parse(R"dd(style container { fill "forrestgreen" stroke "438dd5" fontColor "#12345"
+  bodyFill "rgb(1, 2, 3" }
+style person { fill aliceblue stroke "#Orange" fontColor "#FFF" bodyFill none }
+style relationship { stroke blah fontColor "rgb(10, 20, 30)" }
+style component { fill "hsl(120, 50%, 50%)" stroke default fontColor " inherit " }
+theme t { background midnigthblue surface "light-dark(#fff, #000)" labelText currentColor }
+theme drawio
+model { a = container "A" prop "drawio.id" "2" }
+style a { fill blu fontColor default strokeColor nonsense stroke White }
+)dd");
+    EXPECT_EQ(messages(r),
+        (Ids {
+            "Unknown colour \"forrestgreen\"; did you mean forestgreen?",
+            "A hex colour starts with #; did you mean \"#438dd5\"?",
+            "\"#12345\" is not a hex colour: write 3 or 6 digits after # (4 or 8 with alpha), "
+            "such as \"#dae8fc\"",
+            "Unknown colour \"rgb(1, 2, 3\": write a hex colour, such as \"#dae8fc\", or a web "
+            "colour name, such as forestgreen",
+            "A colour name takes no #: write orange",
+            "Unknown colour \"blah\": write a hex colour, such as \"#dae8fc\", or a web colour "
+            "name, such as forestgreen",
+            "Unknown colour \"hsl(120, 50%, 50%)\": write a hex colour, such as \"#dae8fc\", or a "
+            "web colour name, such as forestgreen",
+            "Unknown colour \"midnigthblue\"; did you mean midnightblue?",
+            "Unknown colour \"blu\"; did you mean blue?",
+            "A colour name is written in lower case: write white, not White",
+        }))
+        << testing::PrintToString(messages(r));
+}
+
+TEST(SilentCases, AColourThatNamesAnAddressIsReported)
+{
+    // The renderer draws neither: showing the picture would ask the address for something.
+    const auto r = parse(R"dd(style container { fill "light-dark(#fff, url(//x.test/a))"
+  stroke "rgb(1, 2, 3) url(//x.test/b)" }
+model { a = container "A" }
+)dd");
+    EXPECT_EQ(messages(r),
+        (Ids {
+            "Unknown colour \"light-dark(#fff, url(//x.test/a))\": write a hex colour, such as "
+            "\"#dae8fc\", or a web colour name, such as forestgreen",
+            "Unknown colour \"rgb(1, 2, 3) url(//x.test/b)\": write a hex colour, such as "
+            "\"#dae8fc\", or a web colour name, such as forestgreen",
+        }))
+        << testing::PrintToString(messages(r));
+}
+
+TEST(SilentCases, AColourNameInABlockIsWrittenInLowerCase)
+{
+    // Kept, as CSS reads any case.
+    auto r = parse(R"(style container { fill ForestGreen }
+theme t { background Navy }
+kind store = container { stroke DarkRed }
+model { a = container "A" }
+)");
+    EXPECT_EQ(messages(r),
+        (Ids {
+            "A colour name is written in lower case: write forestgreen, not ForestGreen",
+            "A colour name is written in lower case: write navy, not Navy",
+            "A colour name is written in lower case: write darkred, not DarkRed",
+        }))
+        << testing::PrintToString(messages(r));
+    ASSERT_EQ(r.model.styles.size(), 1u);
+    EXPECT_EQ(*r.model.styles[0].style.find("fill"), "ForestGreen");
+    // The printer writes it in lower case, and that reads back without a warning.
+    const std::string printed = dsl::print(r.model);
+    EXPECT_NE(printed.find("fill forestgreen"), std::string::npos) << printed;
+    EXPECT_NE(printed.find("stroke darkred"), std::string::npos) << printed;
+    EXPECT_NE(printed.find("background navy"), std::string::npos) << printed;
+    auto again = parse(printed);
+    EXPECT_TRUE(again.diagnostics.empty()) << testing::PrintToString(messages(again));
+    EXPECT_EQ(*again.model.styles[0].style.find("fill"), "forestgreen");
 }
 
 TEST(SilentCases, AStyleBlockForAKindNothingHasIsReported)
@@ -121,6 +201,10 @@ view v {
     EXPECT_EQ(messages(r),
         (Ids {
             "`description` is already set here; the last one wins",
+            "This file was imported from draw.io before looks went into style blocks: import the "
+            "diagram again, or write `theme drawio` at the top and move each `shape` "
+            "and what items share into the block of their tag (`style tag \"…\" { … }`), and what "
+            "one item has into the block that names it",
             "`shape` is already set here; the last one wins",
             "`style` is already set here; the last one wins",
             "The view's layout is already set; the last `layout` wins",
@@ -252,7 +336,7 @@ view v {
     EXPECT_EQ(none.model.theme, std::optional<std::string>("dork"));
     EXPECT_EQ(*none.model.styles.front().style.find("fontSize"), "huge");
     // A library's theme or notation it does not have, and a notation of no library in use.
-    auto library = parse(R"(use "er@^1" as er
+    auto library = parse(R"(import "er" as er
 theme dark
 theme er:nosuch
 model {
@@ -271,13 +355,13 @@ view v {
     EXPECT_NE(std::ranges::find(said, "No notation \"er:nosuch\" in its library"), said.end());
     // One a later one replaces says so too.
     auto replaced
-        = parse("use \"er@^1\" as er\ntheme er:nosuch\ntheme dark\nmodel {\n  a = container\n}\n"
+        = parse("import \"er\" as er\ntheme er:nosuch\ntheme dark\nmodel {\n  a = container\n}\n"
                 "view v {\n  notation er:nosuch\n  notation er:chen\n}\n");
     const Ids lost = messages(replaced);
     EXPECT_NE(std::ranges::find(lost, "No theme \"er:nosuch\" in its library"), lost.end())
         << testing::PrintToString(lost);
     EXPECT_NE(std::ranges::find(lost, "No notation \"er:nosuch\" in its library"), lost.end());
-    auto view_theme = parse("use \"er@^1\" as er\nmodel {\n  a = container\n}\nview v {\n  theme "
+    auto view_theme = parse("import \"er\" as er\nmodel {\n  a = container\n}\nview v {\n  theme "
                             "er:nosuch\n  theme dark\n}\n");
     const Ids view_lost = messages(view_theme);
     EXPECT_NE(
@@ -393,7 +477,7 @@ TEST(SyntaxErrors, OneMessagePerMistakeSayingWhatWasExpected)
     EXPECT_EQ(messages(parse("model {\n  order-service = system \"Orders\"\n}")),
         (Ids { "A name cannot hold -: write order_service instead" }));
     EXPECT_EQ(messages(parse("model {\n  a = person\n  b = person\n  a <- b\n}")),
-        (Ids { "Expected an arrow (->, ->>, <-> or -[kind]->) after \"a\", found \"<\"; write "
+        (Ids { "Expected ->, ->>, <-> or -[kind]-> after \"a\", found \"<\"; write "
                "a <- b as b -> a" }));
     EXPECT_EQ(messages(parse("model { x = \n}")),
         (Ids { "Expected an element kind after =, such as container, found \"}\"" }));
@@ -448,10 +532,25 @@ TEST(SyntaxErrors, HintsForHabitsFromOtherLanguages)
     EXPECT_EQ(messages(parse("model { a = person }\nview v {\n  layout layered right\n}")),
         (Ids { "Unexpected \"right\"; a direction follows the word direction: layout layered "
                "direction right" }));
+    EXPECT_EQ(messages(parse("model { a = person }\nview v {\n  layout tree spacing 40 right\n}")),
+        (Ids { "Unexpected \"right\"; a direction follows the word direction: layout tree spacing "
+               "40 direction right" }));
+    EXPECT_EQ(messages(parse("model { a = person }\nview v {\n  layout spacing right\n}")),
+        (Ids { "Say how much room after `spacing`, as `spacing 60`",
+            "Unexpected \"right\"; a direction follows the word direction: layout direction "
+            "right" }));
+    EXPECT_EQ(messages(parse("model { a = person }\nview v {\n  layout sequence right\n}")),
+        (Ids { "Unexpected \"right\"; a direction follows the word direction: layout layered "
+               "direction right" }));
+    EXPECT_EQ(
+        messages(parse("model { b = system { c = container } }\nview v {\n  layout of b right\n}")),
+        (Ids { "Say which way the container's children flow, as `layout of b direction right`",
+            "Unexpected \"right\"; a direction follows the word direction: layout of b direction "
+            "right" }));
     EXPECT_EQ(messages(parse("model { a = person }\nview v \"Checkout\" { include * }")),
         (Ids { "A view has no title; write it in the view as text \"Checkout\" (expected {)" }));
     EXPECT_EQ(messages(parse("model { a = person\n b = person\n c = person\n a -> b -> c }")),
-        (Ids { "Unexpected \"->\"; one relationship per statement: write each arrow on its own "
+        (Ids { "Unexpected \"->\"; one relationship per statement: write each -> on its own "
                "line" }));
 }
 
@@ -492,8 +591,8 @@ TEST(Scenarios, AViewOfOneWithoutALayoutDrawsItAsASequence)
                    "v of s {\n}");
     EXPECT_TRUE(r.diagnostics.empty()) << testing::PrintToString(messages(r));
     EXPECT_EQ(r.model.views.find("v")->layout.algorithm, "sequence");
-    // The printer writes it, so the text says what is drawn.
-    EXPECT_NE(print(r.model).find("layout sequence"), std::string::npos);
+    // It is the default there, so the printer leaves it out.
+    EXPECT_EQ(print(r.model).find("layout"), std::string::npos) << print(r.model);
     auto layered
         = parse("model {\n  u = person\n  w = system\n  s = scenario { u -> w \"hi\" }\n}\n"
                 "view v of s {\n  layout layered\n}");
@@ -571,6 +670,50 @@ view boxes of s {
             in("v"), "\"w\" is excluded from view \"e\", so its steps are not drawn", in("e") }));
     ASSERT_EQ(r.diagnostics.size(), 3u);
     EXPECT_EQ(r.diagnostics[0].line, 12);
+}
+
+TEST(SequenceLists, ParticipantsInsideAnExcludedContainerAreNamed)
+{
+    auto r = parse(R"(model {
+  u = person
+  shop = system {
+    web = container
+    api = container
+  }
+  s = scenario {
+    u -> shop.web "a"
+    shop.web -> shop.api "b"
+  }
+}
+view e of s {
+  exclude shop
+}
+)");
+    EXPECT_EQ(messages(r),
+        (Ids { "\"shop.web\" is excluded from view \"e\", so its steps are not drawn",
+            "\"shop.api\" is excluded from view \"e\", so its steps are not drawn" }));
+    // Listed as well, each still has one message.
+    EXPECT_EQ(messages(parse(R"(model {
+  u = person
+  shop = system {
+    web = container
+  }
+  s = scenario {
+    u -> shop.web "a"
+  }
+}
+view e of s {
+  include u shop.web
+  exclude shop
+}
+view f of s {
+  include u
+  exclude shop
+}
+)")),
+        // Nor is there the advice to add it to `include`, which would not draw it.
+        (Ids { "\"shop.web\" is excluded from view \"e\", so its steps are not drawn",
+            "\"shop.web\" is excluded from view \"f\", so its steps are not drawn" }));
 }
 
 // A wildcard `exclude` excludes: it is not a participant `include` left out.
@@ -956,10 +1099,10 @@ view v {
 
 TEST(RouteByName, ARouteByNameWorksInAOneLineViewBody)
 {
-    auto r
-        = parse("model { a = person\n  b = person\n  calls = a -> b }\n"
-                "view v { route calls via 1, 2 }\nview w { layout fixed route a -> b via 3, 4 }\n"
-                "view x { include * route calls via 5, 6 }\n");
+    auto r = parse(
+        "model { a = person\n  b = person\n  calls = a -> b }\n"
+        "view v { route calls via 1, 2 }\nview w {\n  layout fixed\n  route a -> b via 3, 4\n}\n"
+        "view x {\n  include *\n  route calls via 5, 6\n}\n");
     EXPECT_TRUE(r.diagnostics.empty()) << testing::PrintToString(messages(r));
     ASSERT_EQ(r.model.views.find("v")->hints.size(), 1u);
     ASSERT_EQ(r.model.views.find("w")->hints.size(), 1u);
@@ -1082,32 +1225,18 @@ TEST(RouteByName, ReconnectingALineRoutedByItsEndsNamesItsNewId)
     EXPECT_NE(r.source.find("  route reads via 70, 80\n"), std::string::npos) << r.source;
 }
 
-// ── 5. true and false in inline styles ───────────────────────────────────────────────────────
+// ── 5. true and false in style blocks ────────────────────────────────────────────────────────
 
-TEST(InlineStyles, TrueAndFalseReadAsOneAndZeroAsInStyleBlocks)
+TEST(StyleBlocks, TrueAndFalseReadAsOneAndZero)
 {
     auto r = parse(
-        R"(model { a = container "A" style "dashed=true;rounded=false" prop "drawio.id" "2" })");
+        R"(theme drawio
+model { a = container "A" prop "drawio.id" "2" }
+style a { dashed true rounded false })");
     EXPECT_TRUE(r.diagnostics.empty());
-    const Style& s = *r.model.elements.find("a")->style;
+    const Style& s = r.model.styles.at(0).style;
     EXPECT_EQ(*s.find("dashed"), "1");
     EXPECT_EQ(*s.find("rounded"), "0");
-}
-
-TEST(InlineStyles, AnInspectorEditWithTrueChangesOnlyTheStyle)
-{
-    // The host reads what the user typed with parse_style_text, as lowering does, so the edit
-    // matches the reparsed model and the rest of the text (comments, spacing) stays.
-    const std::string source
-        = "// keep me\nmodel {\n  a = system   \"A\" prop \"drawio.id\" \"2\"  // and me\n}\n";
-    Element e = *parse(source).model.elements.find("a");
-    e.style = parse_style_text("dashed=true;fill=#fff");
-    EXPECT_EQ(*e.style->find("dashed"), "1");
-    auto r = update_source(source, op::UpdateElement { e });
-    ASSERT_TRUE(r.ok()) << r.error().message;
-    EXPECT_TRUE(r->minimal);
-    EXPECT_NE(r->source.find("// keep me"), std::string::npos) << r->source;
-    EXPECT_NE(r->source.find("// and me"), std::string::npos) << r->source;
 }
 
 // ── 6. One selector grammar ──────────────────────────────────────────────────────────────────
@@ -1180,7 +1309,15 @@ TEST(Selectors, AKindBeforeATagIsChecked)
         (Ids { "No element has the kind \"contaner\", so this selects nothing; did you mean "
                "container?" }));
     EXPECT_EQ(messages(parse("model { a = container tag \"x\" }\nview v { include a tag \"x\" }")),
-        (Ids { "\"a\" is an element; before `tag` a selector takes a kind, such as container" }));
+        (Ids {
+            "\"a\" is an element; before `tag` a selector takes a kind, such as container; a tag "
+            "of its own after a name goes on a line of its own: `include tag \"x\"`" }));
+    EXPECT_EQ(
+        messages(parse("model { a = container tag \"x\" }\nview v {\n  include *\n  exclude a "
+                       "tag \"x\"\n}")),
+        (Ids {
+            "\"a\" is an element; before `tag` a selector takes a kind, such as container; a tag "
+            "of its own after a name goes on a line of its own: `exclude tag \"x\"`" }));
 }
 
 TEST(Selectors, AnUnknownNestedNameSuggestsItsFullId)
@@ -1222,10 +1359,12 @@ TEST(Kinds, EveryBuiltInKindDrawsAShape)
     EXPECT_EQ(base_shape(std::nullopt, "widget"), "rect");
     // `shape` still wins.
     EXPECT_EQ(base_shape(std::string("rect"), "decision"), "rect");
-    // The thirteen general words; UML's and BPMN's kinds are their libraries'.
+    // The twelve general words; UML's and BPMN's kinds are their libraries'.
     EXPECT_EQ(builtin_kinds(),
         (std::vector<std::string> { "person", "system", "container", "component", "database",
-            "queue", "process", "decision", "start", "end", "note", "group", "port" }));
+            "queue", "process", "decision", "start", "end", "group", "port" }));
+    // `note` is no element's kind, but kinds are built on it (uml:comment): it still draws one.
+    EXPECT_EQ(kind_shape("note"), std::optional<std::string>("note"));
 }
 
 TEST(Kinds, AShapeUsedAsAKindOrAMisspeltKindGetsAHint)
@@ -1242,18 +1381,18 @@ TEST(Kinds, AShapeUsedAsAKindOrAMisspeltKindGetsAHint)
         (Ids { "Unknown element kind \"Person\"; did you mean person?" }));
     // UML's and BPMN's kinds say which library has them, and with which alias.
     EXPECT_EQ(messages(parse("model { a = class \"A\" }")),
-        (Ids { "Unknown element kind \"class\": it is the uml library's; add use \"uml@^1\" and "
+        (Ids { "Unknown element kind \"class\": it is the uml library's; add import \"uml\" and "
                "write uml:class" }));
-    EXPECT_EQ(messages(parse("use \"bpmn@^1\" as b\nmodel { a = task \"A\" }")),
+    EXPECT_EQ(messages(parse("import \"bpmn\" as b\nmodel { a = task \"A\" }")),
         (Ids { "Unknown element kind \"task\"; write b:task" }));
 }
 
 TEST(Kinds, ABuiltInLibraryKindTheLibraryLacksIsReportedWhereItIsWritten)
 {
-    const std::string source = R"(use "er@^1" as er
-use "bpmn@^1" as b
-use "plantuml-azure@^1" as az
-use "c4@^1" as c4
+    const std::string source = R"(import "er" as er
+import "bpmn" as b
+import "plantuml-azure" as az
+import "c4" as c4
 kind mine = er:nosuch { }
 kind web = az:vm { }
 kind old = b:user_task { }
@@ -1295,7 +1434,7 @@ model {
             << d.message;
     }
     // The kinds the library has, its relationship kinds as a kind's base included, say nothing.
-    EXPECT_EQ(messages(parse("use \"er@^1\" as er\nkind link = er:relates { }\nmodel { e = "
+    EXPECT_EQ(messages(parse("import \"er\" as er\nkind link = er:relates { }\nmodel { e = "
                              "er:entity { a = er:attribute } }")),
         Ids { });
     // The apps' editors show what the session parsed.
@@ -1336,7 +1475,7 @@ TEST(Kinds, TheTextSaysOfEveryBuiltInLibrarysKindWhatTheHostsSay)
                 }
             }
         }
-        std::string source = "use \"" + name + "@^1\" as l\n";
+        std::string source = "import \"" + name + "@^1\" as l\n";
         for (std::size_t i = 0; i < ids.size(); ++i) {
             source += "kind k" + std::to_string(i) + " = l:" + ids[i] + " { }\n";
         }
@@ -1395,8 +1534,8 @@ model {
 TEST(Kinds, AShapeThatContradictsALibraryKindIsReported)
 {
     // A library kind's notation is its outline: a state's rounded box is its own family.
-    auto r = parse(R"(use "uml@^1" as uml
-use "bpmn@^1" as bpmn
+    auto r = parse(R"(import "uml" as uml
+import "bpmn" as bpmn
 style paid { shape person }
 style who { shape rhombus }
 style gate { shape rect }
@@ -1571,8 +1710,8 @@ TEST(Cost, ImportedLooksDrawAndPrintInLinearTime)
 }
 
 // A route by its ends is found, printed and checked by one lookup in an index of the lines:
-// counting the lines for every route grew with routes times lines. Eight times the routes should
-// take about eight times as long; the patch is timed alone, where a quadratic step would show.
+// counting the lines for every route grew with routes times lines. The whole patch is timed, with
+// its reading and printing, but not the first parse.
 TEST(Cost, RoutesByTheirEndsPatchInLinearTime)
 {
     auto document = [](int n) {
@@ -1602,9 +1741,11 @@ TEST(Cost, RoutesByTheirEndsPatchInLinearTime)
         }
         return best;
     };
-    // Eight times the lines: a quadratic renumbering costs 14 to 18 times as much at these sizes.
-    double small = seconds(document(400)), large = seconds(document(3200));
-    EXPECT_LT(large, 11 * small + 0.005) << small << " s for 400, " << large << " s for 3200";
+    // Eight times the lines: measured at 11 to 12 times as much, and 26 to 31 times with a count of
+    // the lines for every route put back. At half these sizes the two are too close (12 and 18).
+    // A sanitizer build shows them as 8 and 17, so the optimized builds catch that count.
+    double small = seconds(document(800)), large = seconds(document(6400));
+    EXPECT_LT(large, 18 * small + 0.005) << small << " s for 800, " << large << " s for 6400";
 }
 
 // Lines on lines: a document with many of them parses, resolves and draws in time that grows
@@ -1618,7 +1759,7 @@ TEST(Cost, LinesOnLinesInLinearTime)
             const std::string k = std::to_string(i);
             model += "  a" + k + " = container\n  b" + k + " = container\n  l" + k + " = a" + k
                 + " -> b" + k + "\n";
-            model += "  c" + k + " = container on l" + k + "\n  n" + k + " = note\n  n" + k
+            model += "  c" + k + " = container on l" + k + "\n  n" + k + " = process\n  n" + k
                 + " -> l" + k + "\n";
         }
         return model + "}\nview v {\n  include *\n}\n";
@@ -1685,7 +1826,7 @@ TEST(Cost, RemovingWhatLinesOnLinesHangFromPatchesInLinearTime)
             const std::string k = std::to_string(i);
             model += "  a" + k + " = container\n  b" + k + " = container\n  l" + k + " = a" + k
                 + " -> b" + k + "\n";
-            model += "  c" + k + " = container on l" + k + "\n  n" + k + " = note\n  n" + k
+            model += "  c" + k + " = container on l" + k + "\n  n" + k + " = process\n  n" + k
                 + " -> l" + k + "\n";
         }
         return model + "}\n";

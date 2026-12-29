@@ -1,17 +1,17 @@
-// Every element a built-in library offers can be added to a diagram, as every app adds it: each
-// entry of the native apps' Add panel (Document::add), and each shape, composite, kind and
-// fragment of the web app's library palette (a shape's or a composite's element is created with
-// `shape alias:id`, a kind's as `alias:id`, a fragment's text is put in the model). Each one is
-// added to an empty diagram that uses its library; the edits the app applies give the session's
-// text, and that text has no errors, names no kind or shape its library lacks, and lays out.
+// Every element a built-in library offers can be added to a diagram, as the apps add it: each
+// shape, composite, kind and fragment of the library palette (a shape's or a composite's element is
+// created with `shape alias:id`, a kind's as `alias:id`, a fragment's text is put in the model).
+// Each one is added to an empty diagram that uses its library; the edits the app applies give the
+// session's text, and that text has no errors, names no kind or shape its library lacks, and lays
+// out.
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <iterator>
+#include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -20,36 +20,37 @@
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/patch.hpp"
 #include "diadraw/dsl/print.hpp"
+#include "diadraw/editor/editor.hpp"
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/library/library.hpp"
 #include "diadraw/model/model.hpp"
-#include "document_helpers.hpp"
+#include "diadraw/model/views.hpp"
 #include "helpers.hpp"
 #include "host/diagram.hpp"
-#include "host/document.hpp"
+#include "session_helpers.hpp"
 
 using namespace dd;
 using namespace dd::host;
-using dd::host::test::applied;
+using dd::host::test::session_for;
 
 namespace {
 
 constexpr std::string_view kView = "\nview main {\n  include *\n}\n";
 
-/// What the apps show for `doc`'s text that adding a library's item should never cause: any
-/// diagnostic, any library warning (an unresolved `use`, a kind, shape, theme or notation its
-/// libraries lack), and a view that does not lay out.
-std::vector<std::string> problems(Document& doc)
+/// What the apps show for `text` that adding a library's item should never cause: any diagnostic,
+/// any library warning (an unresolved `import`, a kind, shape, theme or notation its libraries
+/// lack), and a view that does not lay out.
+std::vector<std::string> problems(const std::string& text)
 {
-    Analysis analysis = analyze(doc.text(), "test.draw");
+    Analysis analysis = analyze(text, "test.draw");
     std::vector<std::string> out;
     for (const auto& d : analysis.parse.diagnostics) {
         out.push_back(std::to_string(d.line) + ": " + d.message);
     }
     std::ranges::move(analysis.library_warnings, std::back_inserter(out));
-    const auto refreshed = doc.refresh();
-    if (refreshed.error || !refreshed.render) {
-        out.push_back("does not lay out: " + refreshed.status);
+    const Model model = with_default_view(analysis.parse.model);
+    if (auto laid = layout_view(model, "main", analysis.libraries.set.renderer()); !laid) {
+        out.push_back("does not lay out: " + laid.error().message);
     }
     return out;
 }
@@ -117,23 +118,6 @@ std::string indented(const std::string& text)
 
 } // namespace
 
-TEST(LibraryItems, EveryAddPanelEntryAddsAnElement)
-{
-    const std::string source = "model {\n}\n" + std::string(kView);
-    ASSERT_EQ(dd::test::errors(dsl::parse(source)), std::vector<std::string> { });
-    for (const auto& choice : add_choices()) {
-        SCOPED_TRACE(choice.value);
-        Document doc(source, "test.draw");
-        doc.refresh();
-        std::string created;
-        applied(doc, source, doc.add(choice.value, &created));
-        EXPECT_TRUE(doc.session().model().elements.contains(created)) << doc.text();
-        const Element* e = doc.session().model().elements.find(created);
-        const std::string kind = e ? e->kind : std::string();
-        EXPECT_EQ(unasked(problems(doc), kind), asks_for(kind)) << doc.text();
-    }
-}
-
 class LibraryPalette : public testing::TestWithParam<std::string> { };
 
 TEST_P(LibraryPalette, EveryItemAddsAnElement)
@@ -148,35 +132,41 @@ TEST_P(LibraryPalette, EveryItemAddsAnElement)
     }
     const std::string head = dsl::print_use(use) + "\n\n";
     const std::string source = head + "model {\n}\n" + std::string(kView);
-    {
-        Document empty(source, "test.draw");
-        ASSERT_EQ(problems(empty), std::vector<std::string> { }) << source;
-    }
+    ASSERT_EQ(problems(source), std::vector<std::string> { }) << source;
+    // A kind of port (a UML pin) goes on an element, as Add puts it on the selected one.
+    const std::string owned
+        = head + "model {\n  owner = process \"Owner\"\n}\n" + std::string(kView);
+    const auto bases = library::builtin_kind_bases(std::vector<LibraryUse> { use });
     for (const auto& item : items) {
         SCOPED_TRACE(item.ref + " (" + item.type + ")");
-        Document doc(source, "test.draw");
         if (item.type == "fragment") {
             auto text = set.expand(item.alias, item.id);
             ASSERT_TRUE(text);
-            doc.set_text(head + "model {\n" + indented(*text) + "}\n" + std::string(kView));
-            EXPECT_FALSE(doc.session().model().elements.empty()) << doc.text();
-            EXPECT_EQ(problems(doc), std::vector<std::string> { }) << doc.text();
+            const std::string filled
+                = head + "model {\n" + indented(*text) + "}\n" + std::string(kView);
+            EXPECT_FALSE(session_for(filled).model().elements.empty()) << filled;
+            EXPECT_EQ(problems(filled), std::vector<std::string> { }) << filled;
         } else {
+            const bool port = item.type == "kind" && is_port_kind({ }, item.ref, bases);
+            const std::string& before = port ? owned : source;
+            editor::Session session = session_for(before);
             // As the web app inserts it (the WASM session's create): a kind as the kind, a shape or
             // a composite as the look of an element of the kind it draws (a component when it says
             // none), named after its label, where an empty name is no name.
             const bool kind = item.type == "kind";
-            auto created = doc.session().create(kind ? item.ref : item.kind.value_or("component"),
-                std::nullopt, kind || item.label.empty() ? std::nullopt : std::optional(item.label),
+            auto created = session.create(kind ? item.ref : item.kind.value_or("component"),
+                port ? std::optional<ElementId>("owner") : std::nullopt,
+                kind || item.label.empty() ? std::nullopt : std::optional(item.label),
                 kind ? std::nullopt : std::optional(item.ref));
             ASSERT_TRUE(created) << created.error().message;
-            EXPECT_TRUE(doc.session().model().elements.contains(created->first));
+            EXPECT_TRUE(session.model().elements.contains(created->first));
             // The web app applies the update's edits to its text.
             const auto& update = created->second;
             EXPECT_FALSE(update.edits.empty());
-            EXPECT_EQ(dsl::apply_edits(source, update.edits), doc.text());
+            EXPECT_EQ(dsl::apply_edits(before, update.edits), session.source());
             const std::string written = kind ? item.ref : item.kind.value_or("component");
-            EXPECT_EQ(unasked(problems(doc), written), asks_for(written)) << doc.text();
+            EXPECT_EQ(unasked(problems(session.source()), written), asks_for(written))
+                << session.source();
         }
     }
 }
@@ -188,17 +178,11 @@ INSTANTIATE_TEST_SUITE_P(BuiltIn, LibraryPalette, testing::ValuesIn(builtin_libr
         return name;
     });
 
-// The libraries Add offers, and bpmn (whose kinds only the palette offers), have items to add.
+// The libraries Add offers (ADD_LIBRARIES in src/apps/web/src/add-menu.ts), and bpmn (whose kinds
+// only the palette offers), have items to add.
 TEST(LibraryItems, TheAddLibrariesAndBpmnHavePaletteItems)
 {
-    std::set<std::string> names { "bpmn" };
-    for (const auto& choice : add_choices()) {
-        if (const auto colon = choice.value.find(':'); colon != std::string::npos) {
-            names.insert(choice.value.substr(0, colon));
-        }
-    }
-    EXPECT_GE(names.size(), 7U);
-    for (const auto& name : names) {
+    for (const std::string_view name : { "flowchart", "uml", "er", "c4", "gcp", "aws", "bpmn" }) {
         const LibraryUse use = library::new_library_use(Model { }, name);
         EXPECT_FALSE(library::LibrarySet({ { use, library::builtin_bundle_shared(name) } })
                 .palette()

@@ -1,6 +1,6 @@
 {
   "name": "@diadraw/desktop",
-  "version": "0.0.26",
+  "version": "0.0.32",
   "description": "DiaDraw desktop app: the web app in Tauri 2 with native files and a file watcher.",
   "private": true,
   "license": "MIT",
@@ -8,7 +8,8 @@
   "scripts": {
     "tauri": "tauri",
     "dev:native": "tauri dev",
-    "build:native": "tauri build"
+    "build:native": "tauri build",
+    "build:e2e": "tauri build --debug --no-bundle --config src-tauri/tauri.e2e.conf.json"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.5.0"

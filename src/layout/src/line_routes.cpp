@@ -171,6 +171,24 @@ namespace {
 
 } // namespace
 
+void LayoutFinish::place_label_spots()
+{
+    for (const auto& e : graph.edges) {
+        if (!e.label_spot) {
+            continue;
+        }
+        const EdgeRoute* found = g.edges.find(e.id);
+        if (!found || !found->label || found->points.size() < 2) {
+            continue;
+        }
+        EdgeRoute route = *found;
+        // In a fixed view `labelOffset` and `align` move it from the word's spot.
+        route.label = label_at_spot(route.points, { found->label->width, found->label->height },
+            *e.label_spot, e.label_anchor.value_or(LabelAnchor { }));
+        g.edges.set(e.id, std::move(route));
+    }
+}
+
 /// Routes each line that ends on a line, once the line it ends on has its route: from its
 /// element's outline, or the middle of a line, to the middle of the line it ends on, through the
 /// waypoints its route hint gives. Then the dashed line of each element attached to a line.
