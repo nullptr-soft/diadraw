@@ -1710,8 +1710,8 @@ TEST(Cost, ImportedLooksDrawAndPrintInLinearTime)
 }
 
 // A route by its ends is found, printed and checked by one lookup in an index of the lines:
-// counting the lines for every route grew with routes times lines. Eight times the routes should
-// take about eight times as long; the patch is timed alone, where a quadratic step would show.
+// counting the lines for every route grew with routes times lines. The whole patch is timed, with
+// its reading and printing, but not the first parse.
 TEST(Cost, RoutesByTheirEndsPatchInLinearTime)
 {
     auto document = [](int n) {
@@ -1741,9 +1741,11 @@ TEST(Cost, RoutesByTheirEndsPatchInLinearTime)
         }
         return best;
     };
-    // Eight times the lines: a quadratic renumbering costs 14 to 18 times as much at these sizes.
-    double small = seconds(document(400)), large = seconds(document(3200));
-    EXPECT_LT(large, 11 * small + 0.005) << small << " s for 400, " << large << " s for 3200";
+    // Eight times the lines: measured at 11 to 12 times as much, and 26 to 31 times with a count of
+    // the lines for every route put back. At half these sizes the two are too close (12 and 18).
+    // A sanitizer build shows them as 8 and 17, so the optimized builds catch that count.
+    double small = seconds(document(800)), large = seconds(document(6400));
+    EXPECT_LT(large, 18 * small + 0.005) << small << " s for 800, " << large << " s for 6400";
 }
 
 // Lines on lines: a document with many of them parses, resolves and draws in time that grows

@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "diadraw/base/text.hpp"
 #include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
@@ -45,6 +46,28 @@ TEST(Json, EqualityIgnoresMemberOrder)
 {
     EXPECT_TRUE((*Json::parse(R"({"a":1,"b":2})") == *Json::parse(R"({"b":2,"a":1})")));
     EXPECT_FALSE(*Json::parse("[1,2]") == *Json::parse("[2,1]"));
+}
+
+TEST(Json, PrintsPlainNumbersWithoutAnExponent)
+{
+    EXPECT_EQ(plain_number(0), "0");
+    EXPECT_EQ(plain_number(-0.5), "-0.5");
+    EXPECT_EQ(plain_number(123456789012345680000.0), "123456789012345680000");
+    EXPECT_EQ(plain_number(1e21), "1000000000000000000000");
+    EXPECT_EQ(plain_number(-1.25e22), "-12500000000000000000000");
+    EXPECT_EQ(plain_number(0.000001), "0.000001");
+    EXPECT_EQ(plain_number(1e-7), "0.0000001");
+    EXPECT_EQ(plain_number(-1.5e-8), "-0.000000015");
+    // Every digit is kept, at both ends of what a double holds.
+    for (const double d : { 1.7976931348623157e308, -1.7976931348623157e308,
+             2.2250738585072014e-308, 5e-324, 5.551115123125783e-17, 1.2345678901234567e21 }) {
+        const std::string text = plain_number(d);
+        EXPECT_EQ(text.find('e'), std::string::npos) << text;
+        double back = 0;
+        const auto read = from_chars_double(text.data(), text.data() + text.size(), back);
+        EXPECT_EQ(read.ptr, text.data() + text.size()) << text;
+        EXPECT_EQ(back, d) << text;
+    }
 }
 
 TEST(Json, PrintsNumbersAsJavaScriptDoes)

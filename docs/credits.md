@@ -212,6 +212,7 @@ The website is a static build; it credits the packages it is built with.
 | [safer-buffer](https://www.npmjs.com/package/safer-buffer)                                             | 2.1.2   | MIT                       | Confluence app                               |
 | [scheduler](https://www.npmjs.com/package/scheduler)                                                   | 0.23.2  | MIT                       | Confluence app                               |
 | [semver](https://www.npmjs.com/package/semver)                                                         | 7.8.6   | ISC                       | VS Code extension                            |
+| [sharp](https://www.npmjs.com/package/sharp)                                                           | 0.35.5  | Apache-2.0                | Website                                      |
 | [space-separated-tokens](https://www.npmjs.com/package/space-separated-tokens)                         | 2.0.2   | MIT                       | Confluence app, @diadraw/markdown            |
 | [style-mod](https://www.npmjs.com/package/style-mod)                                                   | 4.1.5   | MIT                       | Web app, Desktop app (Tauri), Confluence app |
 | [tslib](https://www.npmjs.com/package/tslib)                                                           | 1.14.1  | 0BSD                      | VS Code extension                            |

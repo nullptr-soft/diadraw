@@ -1373,12 +1373,14 @@ namespace {
         }
     }
 
-    /// A number of a place within `limit`: 0 for a malformed one or one nearer 0 than
-    /// kLeastWritten.
+    /// A number of a place nearer 0 than this is what is left of draw.io's sums (`1.1e-16`).
+    constexpr double kLeastPlace = 1e-6;
+
+    /// A number of a place within `limit`: 0 for a malformed one or one nearer 0 than kLeastPlace.
     std::string place_number(double v, double limit)
     {
         return js_number_string(
-            std::isfinite(v) && std::fabs(v) >= kLeastWritten ? std::clamp(v, -limit, limit) : 0);
+            std::isfinite(v) && std::fabs(v) >= kLeastPlace ? std::clamp(v, -limit, limit) : 0);
     }
 
     /// "X,Y" within the bounds the layout reads.

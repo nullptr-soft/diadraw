@@ -13,5 +13,7 @@ src/content/docs/*/reference/guide/*.md
 src/content/docs/*/credits.md
 src/content/docs/*/agents.md
 src/content/docs/*/agents/
+# The guide's pictures (docs/guide/images/), copied by scripts/sync-docs.mjs.
+src/assets/docs/
 # Rendered from src/tutorial/ by scripts/render-tutorial.mjs.
 public/tutorial/

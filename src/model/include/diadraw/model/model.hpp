@@ -93,8 +93,6 @@ inline constexpr std::array<std::string_view, 8> kLabelPositionKeys { "labelPosi
 /// of pixels in `anchorOffset`, `labelOffset` and `labelAt`: bounds that keep every box finite.
 inline constexpr double kMaxAnchor = 1e3;
 inline constexpr double kMaxPlaceOffset = 1e7;
-/// A number of a list nearer 0 than this is written as 0: the language has no exponents.
-inline constexpr double kLeastWritten = 1e-6;
 /// Whether a spot is one along a line (start, middle, end) rather than a port's.
 [[nodiscard]] constexpr bool is_line_spot(LabelSpot spot)
 {

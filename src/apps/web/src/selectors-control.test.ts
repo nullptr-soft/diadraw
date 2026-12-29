@@ -83,6 +83,9 @@ describe('<dd-selectors>', () => {
     expect(asked).toHaveLength(2);
     key(input, 'Escape');
     expect(input.value).toBe('');
+    // Typed again it is asked for again: the diagram may have it by now.
+    await type('ghost', 'leave');
+    expect(asked).toHaveLength(3);
   });
 
   it('removes a chip from its button, and the last one on Backspace', async () => {
@@ -95,11 +98,17 @@ describe('<dd-selectors>', () => {
     expect(asked).toEqual(['a\nc', 'a']);
   });
 
+  it('asks for nothing on Backspace when nothing is listed', async () => {
+    const { asked, input } = await control('');
+    key(input, 'Backspace');
+    expect(asked).toEqual([]);
+  });
+
   it('suggests what is not listed yet, only while the field is used', async () => {
     const { el, asked, input } = await control('container');
     const offered = () => [...el.querySelectorAll('option')].map((o) => o.getAttribute('value'));
     expect(offered()).toEqual([]);
-    input.dispatchEvent(new Event('focus'));
+    input.dispatchEvent(new Event('focusin', { bubbles: true }));
     await el.updateComplete;
     expect(offered()).toEqual(['tag "old"', 'shop.web']);
     input.value = 'shop.web';
@@ -107,7 +116,7 @@ describe('<dd-selectors>', () => {
       new InputEvent('input', { inputType: 'insertReplacementText', bubbles: true }),
     );
     expect(asked).toEqual(['container\nshop.web']);
-    input.dispatchEvent(new Event('blur'));
+    input.dispatchEvent(new Event('focusout', { bubbles: true }));
     await el.updateComplete;
     expect(offered()).toEqual([]);
   });

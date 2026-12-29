@@ -115,6 +115,14 @@
   color: var(--muted);
 }
 
+/* A box to tick at the end of its line, as the panel's other fields are. */
+.inspector label.tick {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
 /* A decoration's Bold and Italic: the box before its caption, on one line. */
 .inspector label.check {
   flex-direction: row;

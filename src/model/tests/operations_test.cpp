@@ -49,6 +49,11 @@ TEST(ApplyOperation, RejectsDuplicateIdsAndMissingParents)
 {
     auto model = build({ op::AddElement { shop_el() } });
     EXPECT_TRUE((contains(apply_error(model, op::AddElement { shop_el() }), "already exists")));
+    // An id without a last part has no name to write, and none to move it by.
+    for (const std::string id : { "", ".", "shop." }) {
+        EXPECT_EQ(apply_error(model, op::AddElement { make_element(id, "system") }),
+            "\"" + id + "\" is not an element name");
+    }
     EXPECT_TRUE((contains(apply_error(Model { }, op::AddElement { web_el() }), "Parent \"shop\"")));
 }
 
@@ -82,6 +87,12 @@ TEST(ApplyOperation, KeepsElementsOutOfAKindThatCannotContainThem)
     EXPECT_TRUE(
         (contains(apply_error(model, op::MoveElement { "shop.web", "alice", { }, { }, { }, { } }),
             "can't contain other elements")));
+    // An element whose id has no last part, from a model read from JSON, has no name to move by.
+    Model nameless = model;
+    nameless.elements.set("shop.", make_element("shop.", "container", "Web", "shop"));
+    EXPECT_TRUE(
+        (contains(apply_error(nameless, op::MoveElement { "shop.", { }, { }, { }, { }, { } }),
+            "is not named by its place in the model")));
     // A container that becomes one with something in it.
     auto shop = shop_el();
     shop.kind = "decision";

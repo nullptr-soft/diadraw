@@ -29,7 +29,8 @@ source of truth.
 
 The elements are moving to [Lit](https://lit.dev), one at a time (see
 docs/decisions/the-web-apps-elements-move-to-lit.md). The inspector's and the style panel's
-controls (`controls.ts`, `tags-control.ts`, `selectors-control.ts`, `properties-control.ts`) are Lit elements, and so are
+controls (`controls.ts`, `chips-control.ts` with `tags-control.ts` and `selectors-control.ts`,
+`properties-control.ts`) are Lit elements, and so are
 `<dd-app>` (its template; the rest is plain methods), `<dd-inspector>`, `<dd-palette>`,
 `<dd-style-panel>`, `<dd-steps>`, `<dd-storage>`, `<dd-help>` and `<dd-about>`. `<dd-canvas>` and
 `<dd-text>` stay plain custom elements: they wrap the core's SVG and CodeMirror. A Lit element extends `LightElement` or

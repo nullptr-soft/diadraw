@@ -666,6 +666,9 @@ namespace {
         Result<Operation> operator()(const op::AddElement& o)
         {
             const auto& e = o.element;
+            if (e.id.empty() || e.id.ends_with('.')) {
+                return fail(quoted(e.id), " is not an element name");
+            }
             if (m_.elements.contains(e.id)) {
                 return fail("Element ", quoted(e.id), " already exists");
             }
@@ -1046,7 +1049,8 @@ namespace {
             // Its own last part, under the new parent: `shop.web` into `edge` is `edge.web`.
             auto dot = o.id.rfind('.');
             std::string local = dot == std::string::npos ? o.id : o.id.substr(dot + 1);
-            if ((element->parent ? *element->parent + "." + local : local) != o.id) {
+            if (local.empty()
+                || (element->parent ? *element->parent + "." + local : local) != o.id) {
                 return fail(
                     quoted(o.id), " is not named by its place in the model: it cannot move");
             }

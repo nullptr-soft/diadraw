@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -329,17 +330,17 @@ view w {
 // What is refused for a reason of its own names the line that would change.
 TEST(ViewOf, ALineThatDoesNotReadBackIsNamed)
 {
-    // The printer writes the number as 1e+21, which the language does not read.
-    const std::string source = "model {\n  a = system\n}\nview v {\n"
-                               "  pin a at 0, 1000000000000000000000\n}\n";
-    const op::AddGroup add { Group { "g", "G", { } } };
+    // A place that is not finite is no number of the language.
+    const std::string source = "model {\n  a = system\n}\nview v {\n  include *\n}\n";
+    const op::AddHint add { "v",
+        PinAtHint { "a", 0, std::numeric_limits<double>::infinity(), { }, { } }, { } };
     const auto alone = update_source(source, add);
     ASSERT_FALSE(alone);
     // The error it gives is in the text already.
-    const auto r = update_source(source + "view w {\n  pin a at 0, 1e+21\n}\n", add);
+    const auto r = update_source(source + "view w {\n  pin a at 0, null\n}\n", add);
     ASSERT_FALSE(r);
     EXPECT_EQ(r.error().message,
-        "The text could not keep this edit: \"pin a at 0, 1e+21\" would not read the same");
+        "The text could not keep this edit: \"pin a at 0, null\" would not read the same");
 }
 
 // A `;` is an error, and an edit that takes the statement before it takes it too: left alone, less

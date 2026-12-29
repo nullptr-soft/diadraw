@@ -19,6 +19,8 @@ shapes** (the built-in kinds) and each built-in library (**Flowchart**, **UML**,
 ⇧A opens it from the canvas with the keyboard in its search field, which looks through every
 library at once (by name, kind, library, group or keyword); Enter adds the first match.
 
+![Add shape in the web app with the Flowchart library chosen: its kinds by group, each with a small picture](images/add-shape.png)
+
 Clicking one adds an element of that kind to the view on the canvas. If the document does not
 use the flowchart library yet, its `import` is written at the same time:
 

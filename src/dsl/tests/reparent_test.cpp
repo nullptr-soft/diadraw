@@ -4,6 +4,7 @@
 // resolves from where it stands now, and comments and formatting elsewhere stay.
 
 #include <cstddef>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -758,8 +759,8 @@ view hand {
         }
     }
 
-    // A fixed view pins the box where it was let go. A point the text cannot say (a number this big
-    // prints as `1e+21`) is left out, and the move is still written.
+    // A fixed view pins the box where it was let go. A point the text cannot say (one that is not
+    // finite) is left out, and the move is still written.
     TEST(Reparent, MovesWithoutAPinTheTextCannotSay)
     {
         editor::Session session(R"(model {
@@ -774,11 +775,12 @@ view v {
   layout fixed
   pin a at 0, 0 size 200, 120
   pin a.x at 20, 40  // by hand
-  pin b at 900000000000000000000, 0 size 200, 120
+  pin b at 300, 0 size 200, 120
 }
 )");
         ASSERT_TRUE(session.render("v"));
-        auto r = test::ok(session.reparent("v", "a.x", "b", Box { 1e21, 0, 120, 60 }));
+        const double nowhere = std::numeric_limits<double>::infinity();
+        auto r = test::ok(session.reparent("v", "a.x", "b", Box { nowhere, 0, 120, 60 }));
         ASSERT_TRUE(r);
         EXPECT_EQ(r->id, "b.x");
         EXPECT_TRUE(r->update.minimal);

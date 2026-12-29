@@ -1053,7 +1053,13 @@ export async function runScript(dd: DiaDraw, script: string): Promise<string> {
   });
   status.observe(document.body, { subtree: true, childList: true, characterData: true });
   const errors: string[] = [];
-  const onError = (e: ErrorEvent) => errors.push(e.message);
+  const onError = (e: ErrorEvent) => {
+    // The browser's notice that a resize made within a frame is told to its observers in the next
+    // one. It reaches the page as an error event, but nothing threw.
+    if (!e.message.startsWith('ResizeObserver loop')) {
+      errors.push(e.message);
+    }
+  };
   window.addEventListener('error', onError);
   const run = dd.createScriptRun(shell);
   let typing = false;

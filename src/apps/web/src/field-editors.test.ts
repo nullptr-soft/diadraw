@@ -366,7 +366,7 @@ describe('style blocks', () => {
         ...c,
         kinds: [{ value: 'container', label: '', group: '' }],
         relationshipKinds: [{ value: 'async', label: '', group: '' }],
-        tags: ['a"b'],
+        tags: ['a"b', 'two\nlines'],
       }),
     ).toEqual([
       '*',
@@ -374,7 +374,9 @@ describe('style blocks', () => {
       'container',
       'relationship async',
       'tag "a\\"b"',
+      'tag "two\\nlines"',
       'relationship tag "a\\"b"',
+      'relationship tag "two\\nlines"',
     ]);
     expect(isColorKey('background')).toBe(true);
     expect(isColorKey('fontFamily')).toBe(false);

@@ -143,6 +143,38 @@ describe('what a view shows', () => {
     expect(contents().shows).toBe('all');
   });
 
+  it('stays as it is while nothing is on a list', () => {
+    // Only these, before anything is on it: the view has no list, whatever its text says.
+    for (const text of [
+      'view v {\n  include **\n}\n',
+      'view v of shop {\n  include * **\n}\n',
+      'view v of login {\n}\n',
+    ]) {
+      open(text);
+      expect(operation('include', ''), text).toBeUndefined();
+      expect(operation('exclude', ''), text).toBeUndefined();
+      expect(() => operation('include', ','), text).toThrow('"," is not an element or a kind');
+    }
+  });
+
+  it('says so when what is typed is there already', () => {
+    open('view v of shop {\n  include tag "old" db\n  exclude web.page\n}\n');
+    const include = contents().include;
+    expect(include).toBe('tag "old"\nshop.db');
+    expect(() => operation('include', `${include}\ndb`)).toThrow('"db" is on the list already');
+    expect(() => operation('include', `${include}\ntag old`)).toThrow(
+      '"tag old" is on the list already',
+    );
+    expect(() => operation('include', `${include}\ntag  "old"`)).toThrow(
+      /^tag {2}"old" is on the list already$/,
+    );
+    expect(() => operation('exclude', 'shop.web.page\nweb.page')).toThrow(
+      '"web.page" is on the list already',
+    );
+    open('view v {\n  include *\n}\n');
+    expect(() => operation('include', '*')).toThrow('"*" is what the view shows already');
+  });
+
   it('refuses a name nothing has', () => {
     open('view v {\n}\n');
     expect(() => operation('include', 'user ghost')).toThrow(

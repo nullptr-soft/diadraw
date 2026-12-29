@@ -225,12 +225,17 @@ export default defineConfig({
     }),
     // Every example's figure is a picture and then its caption (scripts/example-blocks.mjs).
     checkExamples(),
-    // What AI agents read: a Markdown copy of every page, llms.txt and llms-full.txt
-    // (scripts/markdown-copies.mjs). The sidebar's links outside any group need section names.
+    // What AI agents read: a Markdown copy of every page, llms.txt, llms-full.txt and
+    // llms-small.txt (scripts/markdown-copies.mjs). The sidebar's links outside any group need
+    // section names.
     markdownCopies({
       locales: Object.keys(locales).filter((code) => code !== 'root'),
       intro: fileURLToPath(new URL('./src/llms.md', import.meta.url)),
       loose: { first: 'Start here', rest: 'About the project' },
+      // The instructions for agents, the language on one page and documents to start from.
+      small: ['agents/', 'agents/dsl/', 'agents/patterns/'],
+      // A list of the components DiaDraw is built with: nothing an agent draws with.
+      notInFull: ['credits/'],
     }),
     // Last, so the policy covers the pages as Starlight wrote them (scripts/csp.mjs).
     csp(),

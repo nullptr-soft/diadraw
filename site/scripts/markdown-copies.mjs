@@ -5,7 +5,10 @@
 //                     index.md added. src/localizedMetadata.ts links it from the page's <head>.
 //   llms.txt          the index: what DiaDraw is (src/llms.md), then every English page with its
 //                     description, in the sidebar's sections and order.
-//   llms-full.txt     every English page in one file, in the same order.
+//   llms-full.txt     every English page in one file, in the same order, but those it leaves out
+//                     (`notInFull`: the credits, a list of components no agent needs).
+//   llms-small.txt    the few pages an agent needs to draw a diagram (`small`), in one file that
+//                     fits in its context in one fetch.
 //
 // The copies are made from the finished HTML, so they hold what a reader sees, whatever component
 // drew it: a code block is its source, a callout a quote, a card a list item, and a diagram drawn
@@ -265,12 +268,56 @@ const frontmatter = (fields) =>
 
 const words = (text) => text.split(/\s+/).filter(Boolean).length;
 
+/** Pages as one Markdown file: each with the address it came from, between rules. */
+const joined = (pages) =>
+  `${pages
+    .map(({ url, markdown }) => markdown.replace(/^(# .+)$/m, `$1\n\nSource: ${url}`))
+    .join('\n\n---\n\n')}\n`;
+
+/** About how many thousand words `text` holds, for the line that lists its file. */
+const thousands = (text) => `${Math.round(words(text) / 1000)},000`;
+
+/**
+ * The pages of the files that hold several: `inFull` is `ordered` (every English page, in
+ * llms.txt's order) without the pages `notInFull` names, and `small` those `small` names, in its
+ * order. `english` maps a page's address path to the page and `rootPath` is the site's base path;
+ * the options are paths under it, such as `agents/dsl/`. A path that names no English page, or
+ * names one twice, stops the build.
+ */
+export function bundles(ordered, english, rootPath, { small, notInFull }) {
+  const pagesAt = (option, paths) => {
+    if (new Set(paths).size !== paths.length) {
+      throw new Error(`markdown-copies: ${option} names a page twice: ${paths.join(', ')}`);
+    }
+    return paths.map((path) => {
+      const page = english.get(rootPath + path);
+      if (!page) {
+        throw new Error(`markdown-copies: ${option} names ${path}, which is no English page`);
+      }
+      return page;
+    });
+  };
+  const leftOut = pagesAt('notInFull', notInFull);
+  const out = new Set(leftOut.map(({ url }) => url));
+  return {
+    inFull: ordered.filter(({ url }) => !out.has(url)),
+    leftOut,
+    small: pagesAt('small', small),
+  };
+}
+
 /**
  * The Astro integration. `locales` are the folders of the other languages, `intro` the Markdown
  * file llms.txt opens with (its first lines are the `# title` and the `> summary`), and `loose`
- * names the sections of the sidebar's links that are in no group.
+ * names the sections of the sidebar's links that are in no group. `small` lists the English pages
+ * of llms-small.txt, in its order, and `notInFull` the English pages llms-full.txt leaves out,
+ * both as paths under the site's base such as `agents/dsl/` (see `bundles`). `src/llms.md` links
+ * llms-small.txt, so `small` names at least one page.
  */
-export default function markdownCopies({ locales, intro, loose }) {
+export default function markdownCopies({ locales, intro, loose, small, notInFull = [] }) {
+  if (!small?.length) {
+    throw new Error('markdown-copies: `small` names no page for llms-small.txt');
+  }
   let site;
   let base;
   return {
@@ -328,10 +375,15 @@ export default function markdownCopies({ locales, intro, loose }) {
         const ordered = [...new Set([root.pathname, ...inSidebar, ...english.keys()])]
           .map((href) => english.get(href))
           .filter(Boolean);
-        const full = ordered
-          .map(({ url, markdown }) => markdown.replace(/^(# .+)$/m, `$1\n\nSource: ${url}`))
-          .join('\n\n---\n\n');
-        writeFileSync(join(out, 'llms-full.txt'), `${full}\n`);
+        const {
+          inFull,
+          leftOut,
+          small: smallPages,
+        } = bundles(ordered, english, root.pathname, { small, notInFull });
+        const full = joined(inFull);
+        writeFileSync(join(out, 'llms-full.txt'), full);
+        const smallText = joined(smallPages);
+        writeFileSync(join(out, 'llms-small.txt'), smallText);
 
         const [head, ...rest] = readFileSync(intro, 'utf8')
           .trim()
@@ -361,11 +413,16 @@ export default function markdownCopies({ locales, intro, loose }) {
           ...(site ? [`Base URL: ${root.href}`] : []),
           ...rest,
           ...sections.map(list),
-          `## Every page in one file\n\n- [llms-full.txt](llms-full.txt): all ${ordered.length} English pages in one Markdown file, about ${Math.round(words(full) / 1000)},000 words. Fetch single pages when you know which you need.`,
+          [
+            '## Pages in one file',
+            '',
+            `- [llms-small.txt](llms-small.txt): what an agent needs to draw a diagram, in one Markdown file of about ${thousands(smallText)} words: ${smallPages.map(({ title }) => title).join(', ')}.`,
+            `- [llms-full.txt](llms-full.txt): ${inFull.length} English pages in one Markdown file, about ${thousands(full)} words${leftOut.length > 0 ? `; it leaves out ${leftOut.map(({ title }) => title).join(', ')}` : ''}. Fetch single pages when you know which you need.`,
+          ].join('\n'),
         ].join('\n\n');
         writeFileSync(join(out, 'llms.txt'), `${index}\n`);
         logger.info(
-          `${paths.length} Markdown copies, llms.txt (${ordered.length} pages) and llms-full.txt`,
+          `${paths.length} Markdown copies, llms.txt (${ordered.length} pages), llms-full.txt (${inFull.length}) and llms-small.txt (${smallPages.length})`,
         );
       },
     },

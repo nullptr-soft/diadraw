@@ -17,13 +17,14 @@ npm run build --prefix site   # site/dist
 | Path                          | What it is                                                                                                                                                                                                                                                                                                                |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/content/docs/`           | The pages, in Markdown and MDX. The sidebar is in `astro.config.mjs`.                                                                                                                                                                                                                                                     |
-| `scripts/sync-docs.mjs`       | Runs before every build: copies `docs/dsl/`, `docs/diadraw.grammar`, `docs/libraries.md` and `docs/guide/` into `src/content/docs/reference/`, and the plugin's skill (`plugins/diadraw/skills/diadraw/`) into `src/content/docs/agents`, rewriting links. Edit those, not the copies.                                    |
+| `scripts/sync-docs.mjs`       | Runs before every build: copies `docs/dsl/`, `docs/diadraw.grammar`, `docs/libraries.md` and `docs/guide/` into `src/content/docs/reference/`, and the plugin's skill (`plugins/diadraw/skills/diadraw/`) into `src/content/docs/agents`, rewriting links (`scripts/doc-links.mjs`). Edit those, not the copies.          |
 | `src/tutorial/`               | The tutorial's documents, one per step. The page shows each with an Open in DiaDraw link that carries it in the app's share format (`src/share.ts`).                                                                                                                                                                      |
 | `scripts/render-tutorial.mjs` | Checks the tutorial's documents with the core (any diagnostic fails) and renders their views to `public/tutorial/`, where the tutorial shows them. Needs `src/wasm` built; the Pages build runs it.                                                                                                                       |
 | `scripts/check-examples.mjs`  | Checks the examples in the skill's files with the core: every `diadraw` block must parse with no diagnostic and draw. Needs `src/wasm` built; the Pages build runs it.                                                                                                                                                    |
 | `scripts/example-blocks.mjs`  | Draws a ` ```diadraw example ` block's diagram under its text, with a link that opens the text in the app (see [Examples](#examples)), and checks after a build that every such figure is whole.                                                                                                                          |
 | `src/styles/diagrams.css`     | How a diagram the build drew stands in a page: on white in both themes.                                                                                                                                                                                                                                                   |
-| `scripts/markdown-copies.mjs` | Runs after every build, for AI agents: writes a Markdown copy of each page (`<page>/index.md`), `llms.txt` and `llms-full.txt` from the built HTML. `src/localizedMetadata.ts` links each page to its copy.                                                                                                               |
+| `scripts/markdown-copies.mjs` | Runs after every build, for AI agents: writes a Markdown copy of each page (`<page>/index.md`), `llms.txt`, `llms-full.txt` and `llms-small.txt` from the built HTML. `src/localizedMetadata.ts` links each page to its copy.                                                                                             |
+| `scripts/screenshots.mjs`     | Takes the pictures of the app that the guide shows, by driving the built web app in Chromium, into `docs/guide/images/` (see [Pictures of the app](#pictures-of-the-app)). Its scenes are in `scripts/screenshot-scenes.mjs`.                                                                                             |
 | `scripts/readability.mjs`     | Measures the built English pages against the limits under [Readability](#readability): `npm run readability --prefix site`. It reports and never fails.                                                                                                                                                                   |
 | `scripts/*.test.mjs`          | The scripts' tests, on Node's test runner: `npm test --prefix site`. The Pages build runs them.                                                                                                                                                                                                                           |
 | `src/llms.md`                 | What `llms.txt` opens with: the site's name, a summary and where to start. The list of pages under it is generated from the sidebar and the pages' descriptions.                                                                                                                                                          |
@@ -54,12 +55,52 @@ warning: the build stops with the page and the line otherwise.
 - Why it works this way is in
   [An example on the website shows its text and its diagram](../docs/decisions/an-example-on-the-website-shows-its-text-and-its-diagram.md).
 
+## Pictures of the app
+
+A page of the guide shows the app with a picture that a script took, so that it can be taken
+again when the app's look changes:
+
+```md
+![Add shape in the web app with the Flowchart library chosen](images/add-shape.png)
+```
+
+The pictures are in `docs/guide/images/`, committed, so a page shows them on GitHub too.
+`scripts/sync-docs.mjs` copies them to `src/assets/docs/`, where Astro sizes and compresses
+them, and an authored MDX page reaches them there (`../../assets/docs/guide/images/…`). A
+picture that is missing, or kept in another folder, stops the build and names the file that
+shows it. A translation that still shows a picture that is gone goes without it, with a warning,
+until it is translated again.
+
+```bash
+npm run build -w @diadraw/web                    # the app, after the core (or the Pages build)
+npm run screenshots --prefix site                # every picture
+npm run screenshots --prefix site -- add-shape   # the pictures named
+npm run screenshots --prefix site -- --check     # take none; say which differ from the committed ones
+```
+
+- A scene in `scripts/screenshot-scenes.mjs` is a picture: the document the app opens on, what
+  a person does to reach the state, and the element to show. It finds a control by its
+  automation id (`tools/automation/ids.json`), as the end-to-end tests do, and what has no id by
+  an id inside it or an attribute the app's own tests use, not by its text.
+- Show the part the text talks about. A whole window is 1000 pixels wide and the page's column
+  about 600, so its text is too small to read; keep it for an overview.
+- A picture is the same from run to run on one machine, so `--check` and `git status` say what
+  changed. Fonts differ between systems: take the pictures where they were taken before, in a
+  cloud session.
+- It needs Playwright from the repository's own install (`npm ci` at the root, and
+  `npx playwright install chromium` where no browser is installed).
+- The alt text says what the picture shows; it is the picture in a page's Markdown copy.
+- Why it works this way is in
+  [The guide's pictures of the app are taken by a script](../docs/decisions/the-guides-pictures-of-the-app-are-taken-by-a-script.md).
+
 ## What AI agents read
 
 The build follows [llms.txt](https://llmstxt.org/) (version 2.1). Every page has a Markdown copy at
 its address with `index.md` added, in every language, and names it in its `<head>`. `llms.txt`
-lists the English pages by the sidebar's groups, each with its description, and `llms-full.txt`
-holds them all in one file. They exist only in a build, not under `npm run dev`.
+lists the English pages by the sidebar's groups, each with its description. `llms-full.txt`
+holds them all in one file but the credits, and `llms-small.txt` only the three pages under
+`agents/`, small enough for an agent to read in one fetch; the `small` and `notInFull` options in
+`astro.config.mjs` say which pages. They exist only in a build, not under `npm run dev`.
 
 - Under its title each page has **Copy page**, which puts its Markdown copy on the clipboard for
   pasting into an AI assistant, and **View as Markdown**, which opens the copy

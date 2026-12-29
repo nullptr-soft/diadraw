@@ -1676,10 +1676,6 @@ dd-app .zoom-control .zoom-fit svg {
   min-height: 23px;
   background: none;
 }
-/* A box to tick, at the end of its line. */
-.panel-section-body > label.tick {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
 .dd-style-grid {
   grid-template-columns: minmax(72px, 34%) minmax(0, 1fr);
   gap: 10px 6px;

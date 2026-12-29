@@ -1756,6 +1756,30 @@ TEST(Styles, ABlockTakesNumbersWithoutQuotes)
             "name { labelOffset … }`" }));
 }
 
+// A style read from JSON or draw.io may hold a number as neither writes it in a text.
+TEST(Styles, NumbersAreWrittenAsTheTextReadsThem)
+{
+    const auto written = [](std::string_view key, std::string_view value) {
+        const std::string entry = dsl::print_style_entry(key, value);
+        const auto parsed = dsl::parse("model {\n  a = system\n  l = a -> a\n}\n\nstyle "
+            + std::string(key == "labelOffset" ? "l" : "a") + " { " + entry + " }\n");
+        EXPECT_TRUE(parsed.diagnostics.empty())
+            << entry << ": " << parsed.diagnostics.front().message;
+        return entry;
+    };
+    EXPECT_EQ(written("strokeWidth", "1e-7"), "strokeWidth 0.0000001");
+    EXPECT_EQ(written("strokeWidth", "1e+21"), "strokeWidth 1000000000000000000000");
+    EXPECT_EQ(written("opacity", ".5"), "opacity 0.5");
+    EXPECT_EQ(written("strokeWidth", "1.50"), "strokeWidth 1.50"); // read as it is
+    EXPECT_EQ(written("labelOffset", "1e-7,-1e2"), "labelOffset 0.0000001, -100");
+    // What is no number is left for the text to complain about, and a text stays one.
+    EXPECT_EQ(dsl::print_style_entry("strokeWidth", "wide"), "strokeWidth wide");
+    EXPECT_EQ(dsl::print_style_entry("strokeWidth", "Infinity"), "strokeWidth Infinity");
+    EXPECT_EQ(dsl::print_style_entry("strokeWidth", " "), "strokeWidth \" \"");
+    EXPECT_EQ(dsl::print_style_entry("dashed", "1e0"), "dashed \"1e0\"");
+    EXPECT_EQ(dsl::print_style_entry("dashPattern", "1e2"), "dashPattern \"1e2\"");
+}
+
 TEST(DrawioTheme, ALibrarysIconStaysOneWhateverTheBlockThatNamesItSays)
 {
     const std::vector<KindDef> kinds;

@@ -34,3 +34,12 @@
     display: none;
   }
 }
+
+/*
+ * A picture of the app (docs/guide/images/, taken by scripts/screenshots.mjs): its edge is
+ * drawn, because the app is as white as the page.
+ */
+.sl-markdown-content p > img {
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+}

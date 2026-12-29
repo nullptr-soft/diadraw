@@ -1,4 +1,5 @@
 import type { Model, PaletteItem, RelationshipKindItem } from '@diadraw/wasm';
+import { quote } from './element-fields';
 import { BUILT_IN_THEMES } from './style-fields';
 
 // What the inspector's controls need beyond the fields themselves: the choices its pickers offer
@@ -322,14 +323,13 @@ export const selectorTarget = (selector: string): StyleTarget =>
  * after `relationship`, and tag selectors.
  */
 export function selectorChoices(choices: FieldChoices): string[] {
-  const quoted = (tag: string) => `"${tag.replace(/["\\]/g, '\\$&')}"`;
   return [
     '*',
     'relationship',
     ...choices.kinds.map((k) => k.value),
     ...choices.relationshipKinds.map((k) => `relationship ${k.value}`),
-    ...choices.tags.map((t) => `tag ${quoted(t)}`),
-    ...choices.tags.map((t) => `relationship tag ${quoted(t)}`),
+    ...choices.tags.map((t) => `tag ${quote(t)}`),
+    ...choices.tags.map((t) => `relationship tag ${quote(t)}`),
   ];
 }
 

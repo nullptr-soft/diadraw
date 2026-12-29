@@ -208,6 +208,58 @@ TEST(UpdateSource, FallsBackToReprintingWhenAPatchCannotExpressTheChange)
     EXPECT_FALSE(r.minimal);
 }
 
+// The text has no exponents (`1e+21`), so a very big or very small number is written out in digits.
+TEST(UpdateSource, WritesNumbersWithoutAnExponent)
+{
+    const std::string source = "model {\n  a = system\n  b = system\n  l = a -> b\n}\n\n"
+                               "view v {\n  include *  // all\n}\n";
+    for (const double d : { 1e21, -1e300, 1e-7, 5.551115123125783e-17 }) {
+        const RouteHint route { "l", { { d, 1 } }, Point { d, 0 }, std::nullopt };
+        const auto r = test::ok(update_source(source,
+            op::Batch { { op::AddHint { "v", PinAtHint { "a", d, 0, { }, { } }, { } },
+                op::AddHint { "v", route, { } } } }));
+        EXPECT_TRUE(r.minimal) << d;
+        const auto& hints = r.result.model.views.find("v")->hints;
+        ASSERT_EQ(hints.size(), 2u) << r.source;
+        EXPECT_EQ(std::get<PinAtHint>(hints[0]).x, d) << r.source;
+        EXPECT_EQ(std::get<RouteHint>(hints[1]), route) << r.source;
+    }
+}
+
+// A model read from JSON may hold what no text says: an element without an id or in a group that is
+// not there, and groups in a circle or in one that is not there.
+TEST(Print, EndsForAModelNoTextSays)
+{
+    Model model
+        = parse("model {\n  a = system\n  log_in = scenario \"Log in\" {\n    a -> a \"b\"\n"
+                "  }\n}\n")
+              .model;
+    const auto add = [&](const std::string& id, std::optional<std::string> group) {
+        Element e = *model.elements.find("a");
+        e.id = e.name = id;
+        e.group = std::move(group);
+        model.elements.set(id, e);
+    };
+    add("", std::nullopt);
+    add("b", "one");
+    add("c", "two");
+    add("d", "sub");
+    add("e", "ghost");
+    model.groups.set("one", Group { "one", "One", "two" });
+    model.groups.set("two", Group { "two", "Two", "one" });
+    model.groups.set("sub", Group { "sub", "Sub", "lost" });
+    model.groups.set("lost", Group { "lost", "Lost", "nowhere" });
+    const std::string text = print(model);
+    EXPECT_NE(text.find("  e = system\n  group \"Lost\" {\n    group \"Sub\" {\n      d = system\n"
+                        "    }\n  }\n  group \"One\" {\n    b = system\n    group \"Two\" {\n"
+                        "      c = system\n    }\n  }\n"),
+        std::string::npos)
+        << text;
+    const auto scenario = text.find("scenario \"Log in\"");
+    ASSERT_NE(scenario, std::string::npos) << text;
+    EXPECT_EQ(text.find("scenario", scenario + 1), std::string::npos) << text;
+}
+
 TEST(UpdateSource, RejectsInvalidOperations)
 {
     EXPECT_FALSE((update_source(kSource, op::RemoveElement { "nope" }).ok()));

@@ -17,7 +17,8 @@ looking at:
   neighbours**: `include **`, which draws the element's frame and what its lines lead to.
 - **List** is there for **Only these**. Type a name, a kind or a tag and press Enter, or pick one of
   the suggestions: `shop.web`, `container`, `tag "old"`, `container tag "old"`. Several at once have
-  commas between them. A name that nothing has is refused, and stays in the field for you to correct.
+  commas between them. A name that nothing has stays in the field, and a message says why. So does
+  another way to write what is on the list already, such as `db` for `shop.db`.
   The × on an entry takes it off, and so does Backspace in the empty field for the last one. A list
   with nothing on it is not written: picking **Only these** changes the view once you add something,
   and taking the last entry off goes back to the first choice under **Shows**.

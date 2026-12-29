@@ -1,7 +1,7 @@
 # The website has a Markdown copy of every page
 
 - **Every page has a Markdown copy at its address with `index.md` added**, an `llms.txt` lists
-  the English pages with one line on each, and `llms-full.txt` holds them all in one file. An AI
+  the English pages with one line on each, and `llms-full.txt` holds them in one file. An AI
   agent that opens the site gets the text without the page around it: a copy is at least 3 times
   smaller than its HTML, and 9 times at the median. The names, and the
   `<link rel="alternate" type="text/markdown">` and `<link rel="describedby">` elements in each
@@ -24,3 +24,9 @@
   checkout"), because the drawn block no longer holds its text. A block marked `example` shows
   its text with its diagram, and its copy keeps the text
   ([An example on the website shows its text and its diagram](an-example-on-the-website-shows-its-text-and-its-diagram.md)).
+- **`llms-full.txt` leaves out the credits, and `llms-small.txt` holds what an agent draws with.**
+  The full file was about 570 KB, too much for most agents' context in one fetch, and the credits
+  page, a list of components, added 27 KB that no agent needs. `llms-small.txt` holds only the
+  instructions for agents, the DSL cheat sheet and the diagram patterns, so an agent that has only
+  the website can learn the language in one fetch. Both lists are options in
+  `site/astro.config.mjs`, and the build stops when one names a page that is gone.

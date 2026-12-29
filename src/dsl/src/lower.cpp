@@ -236,6 +236,17 @@ namespace {
         return i == v.size();
     }
 
+    /// A number written another way (`1e2`, `.5`: from a model made without a text) as the language
+    /// writes it, without an exponent; none when `value` is no number.
+    std::optional<std::string> number_written(std::string_view value)
+    {
+        if (trim(value).empty()) {
+            return std::nullopt;
+        }
+        std::string written = plain_number(js_to_number(value));
+        return is_number(written) ? std::optional(std::move(written)) : std::nullopt;
+    }
+
     /// `value` (`0,10`) as the language writes it, `0, 10`; none when a part of it is no number.
     std::optional<std::string> number_list(std::string_view value)
     {
@@ -245,14 +256,12 @@ namespace {
             const std::string_view part = trim(value.substr(0, comma));
             if (is_number(part)) {
                 out += part;
-            } else { // `1e2` or `.5`, from a model made without a text
-                const double number = part.empty() ? std::nan("") : js_to_number(part);
-                const std::string written
-                    = js_number_string(std::fabs(number) < kLeastWritten ? 0 : number);
-                if (!is_number(written)) {
+            } else {
+                const auto number = number_written(part);
+                if (!number) {
                     return std::nullopt;
                 }
-                out += written;
+                out += *number;
             }
             if (comma == std::string_view::npos) {
                 return out;
@@ -275,6 +284,10 @@ std::string print_style_entry(std::string_view key, std::string_view value)
         out += written_color(trim(value));
     } else if (auto numbers = is_number_list_key(key) ? number_list(value) : std::nullopt) {
         out += *numbers;
+    } else if (auto number = numeric_style_key(key) && !boolean_style_key(key) && !is_number(value)
+            ? number_written(value)
+            : std::nullopt) {
+        out += *number;
     } else {
         out += print_style_value(value);
     }

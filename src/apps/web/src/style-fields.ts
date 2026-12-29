@@ -1,5 +1,5 @@
 import type { Element, Model, Operation, Relationship, StyleRule, ThemeDef } from '@diadraw/wasm';
-import { parseStyleText, printStyleText } from './element-fields';
+import { parseStyleText, printStyleText, quote, unquote } from './element-fields';
 import { isName } from './relationship-fields';
 
 // `style` blocks and themes as inspector fields, and the operations that write them back. A block
@@ -29,12 +29,6 @@ export const BUILT_IN_THEMES = [
   'terminal',
   'drawio',
 ] as const;
-
-const quote = (text: string): string =>
-  `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
-
-const unquote = (literal: string): string =>
-  literal.slice(1, -1).replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c));
 
 /** What a block applies to, as written after `style`. */
 export function printSelector(rule: StyleRule): string {

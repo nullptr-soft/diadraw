@@ -28,7 +28,7 @@ namespace {
         return out;
     }
 
-    std::string num(double d) { return format_number(d); }
+    std::string num(double d) { return plain_number(d); }
 
     /// ` style "…"` and one ` prop "key" "value"` per property.
     template <class T> std::string extras(const T& item)
@@ -847,15 +847,19 @@ std::string print(const Model& model, const PrintOptions& options)
 std::string Printer::document(const PrintOptions& options)
 {
     const Model& model = *model_;
-    // Children by parent id ("" for top level), in model order.
+    // The top-level elements, and the children by parent id, in model order.
+    std::vector<const Element*> top;
     std::map<std::string, std::vector<const Element*>, std::less<>> children;
     // What an import brought is written in its own file, not here.
     for (const auto& e : model.elements) {
         if (e.imported_from) {
             continue;
         }
-        std::string parent = e.parent && model.elements.contains(*e.parent) ? *e.parent : "";
-        children[parent].push_back(&e);
+        if (e.parent && model.elements.contains(*e.parent)) {
+            children[*e.parent].push_back(&e);
+        } else {
+            top.push_back(&e);
+        }
     }
     auto kids_of = [&](const std::string& id) -> const std::vector<const Element*>& {
         static const std::vector<const Element*> kNone;
@@ -915,36 +919,34 @@ std::string Printer::document(const PrintOptions& options)
 
     std::function<void(const Element&, int)> emit_element;
     std::function<void(const std::vector<const Element*>&, int)> emit_context;
-    // Scenarios by the element they are declared in ("" for the model block).
+    // Scenarios by the element they are declared in, and those of the model block.
     std::map<std::string, std::vector<const Scenario*>, std::less<>> scenarios;
+    std::vector<const Scenario*> top_scenarios;
     for (const auto& s : model.scenarios) {
         if (s.imported_from) {
             continue;
         }
         auto dot = s.id.rfind('.');
-        std::string parent = dot == std::string::npos ? "" : s.id.substr(0, dot);
-        scenarios[model.elements.contains(parent) ? parent : ""].push_back(&s);
+        const std::string parent = dot == std::string::npos ? "" : s.id.substr(0, dot);
+        const bool within = dot != std::string::npos && model.elements.contains(parent);
+        (within ? scenarios[parent] : top_scenarios).push_back(&s);
     }
-    auto emit_scenarios = [&](const std::string& parent, int depth) {
-        auto it = scenarios.find(parent);
-        if (it == scenarios.end()) {
-            return;
-        }
-        for (const Scenario* s : it->second) {
-            out.push_back(scenario(*s, depth));
-        }
-    };
 
     emit_element = [&](const Element& e, int depth) {
         std::string pad = indent(depth);
         const auto& kids = kids_of(e.id);
-        if (kids.empty() && !scenarios.count(e.id)) {
+        const auto own_scenarios = scenarios.find(e.id);
+        if (kids.empty() && own_scenarios == scenarios.end()) {
             out.push_back(pad + element_head(e, pad));
             return;
         }
         out.push_back(pad + element_head(e, pad) + " {");
         emit_context(kids, depth + 1);
-        emit_scenarios(e.id, depth + 1);
+        if (own_scenarios != scenarios.end()) {
+            for (const Scenario* s : own_scenarios->second) {
+                out.push_back(scenario(*s, depth + 1));
+            }
+        }
         out.push_back(pad + "}");
     };
 
@@ -954,7 +956,8 @@ std::string Printer::document(const PrintOptions& options)
         std::vector<const Element*> ungrouped;
         std::set<std::string, std::less<>> used;
         for (const Element* e : items) {
-            if (e->group) {
+            // A model read from JSON may name a group that is not there.
+            if (e->group && model.groups.contains(*e->group)) {
                 by_group[*e->group].push_back(e);
                 used.insert(*e->group);
             } else {
@@ -964,16 +967,22 @@ std::string Printer::document(const PrintOptions& options)
         for (const Element* e : ungrouped) {
             emit_element(*e, depth);
         }
-        // Include ancestors of used groups so nesting prints correctly.
+        const auto parent_of = [&](const Group& group) {
+            return group.parent ? model.groups.find(*group.parent) : nullptr;
+        };
+        // Include ancestors of used groups so nesting prints correctly. One used already has its
+        // own listed, or is one of a circle read from JSON.
         for (const auto& g : std::set<std::string, std::less<>>(used)) {
-            const Group* group = model.groups.find(g);
-            for (auto p = group ? group->parent : std::nullopt; p;) {
-                used.insert(*p);
-                const Group* parent = model.groups.find(*p);
-                p = parent ? parent->parent : std::nullopt;
+            const Group* p = parent_of(*model.groups.find(g));
+            while (p && used.insert(p->id).second) {
+                p = parent_of(*p);
             }
         }
+        std::set<std::string_view> printed;
         std::function<void(const Group&, int)> emit_group = [&](const Group& group, int d) {
+            if (!printed.insert(group.id).second) {
+                return;
+            }
             std::string pad = indent(d);
             out.push_back(pad + "group " + quote(group.name) + " {");
             auto it = by_group.find(group.id);
@@ -990,19 +999,27 @@ std::string Printer::document(const PrintOptions& options)
             out.push_back(pad + "}");
         };
         for (const auto& group : model.groups) {
-            if (!group.parent && used.count(group.id)) {
+            if (!parent_of(group) && used.count(group.id)) {
                 emit_group(group, depth);
+            }
+        }
+        // Left are groups in a circle, and those in them: the first in the model starts a block.
+        if (printed.size() < used.size()) {
+            for (const auto& group : model.groups) {
+                if (used.count(group.id)) {
+                    emit_group(group, depth);
+                }
             }
         }
     };
 
     out.push_back(print_model_head(model) + " {");
-    emit_context(kids_of(""), 1);
+    emit_context(top, 1);
     auto own = [](const auto& items) {
         return std::any_of(
             items.begin(), items.end(), [](const auto& item) { return !item.imported_from; });
     };
-    if (own(model.relationships) && !children.empty()) {
+    if (own(model.relationships) && !top.empty()) {
         out.emplace_back();
     }
     for (const auto& r : model.relationships) {
@@ -1010,10 +1027,12 @@ std::string Printer::document(const PrintOptions& options)
             out.push_back(std::string(kIndent) + relationship(r, kIndent));
         }
     }
-    if (scenarios.count("") && (!children.empty() || own(model.relationships))) {
+    if (!top_scenarios.empty() && (!top.empty() || own(model.relationships))) {
         out.emplace_back();
     }
-    emit_scenarios("", 1);
+    for (const Scenario* s : top_scenarios) {
+        out.push_back(scenario(*s, 1));
+    }
     out.emplace_back("}");
 
     // The lines are counted once, for the first view with a route by its ends.

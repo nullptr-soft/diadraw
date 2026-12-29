@@ -37,7 +37,8 @@ export interface ElementFields {
   readonly facts: string;
 }
 
-const quote = (text: string): string =>
+/** A text in quotes, as the DSL writes it. */
+export const quote = (text: string): string =>
   `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
 
 /** A word or a dotted name: written bare, as the core prints a fact's value. */
@@ -60,7 +61,7 @@ function factLine(line: string): [name: string, value: string] {
 }
 
 /** `"a \"b\""` → `a "b"`, as the core reads a quoted text. */
-const unquote = (literal: string): string =>
+export const unquote = (literal: string): string =>
   literal.slice(1, -1).replace(/\\(.)/g, (_, c: string) => (c === 'n' ? '\n' : c));
 
 /**

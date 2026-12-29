@@ -1,4 +1,5 @@
 import type { Model, Operation, Selector, View } from '@diadraw/wasm';
+import { quote } from './element-fields';
 import type { Choice } from './field-editors';
 
 // What a view is of and what it shows, as the View section of the properties panel (style-panel.ts)
@@ -78,8 +79,8 @@ export function viewContents(model: Model, id: string | undefined): ViewContents
     subjects: subjects(model, view),
     shows: showsOf(view),
     ways: WAYS[view.scenario !== undefined ? 'scenario' : view.scope ? 'element' : 'model'],
-    include: view.include.map((s) => selectorText(model, view, s)).join('\n'),
-    exclude: view.exclude.map((s) => selectorText(model, view, s)).join('\n'),
+    include: selectorLines(model, view, 'include'),
+    exclude: selectorLines(model, view, 'exclude'),
     suggestions: suggestions(model, view),
     ...(numbers && { autonumber: !!view.autonumber }),
   };
@@ -99,7 +100,7 @@ export const CONTENTS_FIELDS: readonly ContentsField[] = [
 /**
  * Sets one part of what a view shows to a field's text, or undefined when that changes nothing.
  * `kinds` are the kinds a list may name. Throws, with what to tell the person, for a name that is
- * neither an element nor a kind.
+ * neither an element nor a kind, and for one that is on the list already.
  */
 export function contentsOperation(
   model: Model,
@@ -129,24 +130,49 @@ export function contentsOperation(
       ? undefined
       : { type: 'setAutonumber', view: view.id, autonumber };
   }
-  let { include, exclude } = view;
-  if (field === 'exclude') {
-    exclude = selectorsIn(model, view, text, kinds);
-  } else if (field === 'include') {
-    include = selectorsIn(model, view, text, kinds);
-  } else if (text === 'list' || text === showsOf(view)) {
-    return undefined; // the list is written once there is something on it
-  } else {
-    include = text === 'neighbours' ? ['**'] : [];
+  if (field === 'shows') {
+    return text === 'list' || text === showsOf(view)
+      ? undefined // the list is written once there is something on it
+      : selecting(view, text === 'neighbours' ? ['**'] : [], view.exclude);
   }
-  // Without `include` a scenario's view shows the participants, and any other everything.
-  if (!include.length && view.scenario === undefined) {
-    include = ['*'];
+  // What the panel shows: a view that shows everything has no list, however its text says that.
+  const shown =
+    field === 'include' && showsOf(view) !== 'list' ? '' : selectorLines(model, view, field);
+  if (text === shown) {
+    return undefined;
   }
-  return same(include, view.include) && same(exclude, view.exclude)
-    ? undefined
-    : { type: 'setSelectors', view: view.id, include, exclude };
+  const selectors = selectorsIn(model, view, text, kinds);
+  const operation =
+    field === 'include'
+      ? selecting(view, selectors, view.exclude)
+      : selecting(view, view.include, selectors);
+  if (!operation) {
+    // What was added finds what is there, written another way: `db` where `shop.db` is listed.
+    const added = text.split('\n').at(-1)!;
+    throw new Error(`${named(added)} is ${shown ? 'on the list' : 'what the view shows'} already`);
+  }
+  return operation;
 }
+
+/** Makes these what a view shows and leaves out, or undefined when they are. */
+function selecting(
+  view: View,
+  include: readonly Selector[],
+  exclude: readonly Selector[],
+): Operation | undefined {
+  // Without `include` a scenario's view shows the participants, and any other everything.
+  const shown = include.length || view.scenario !== undefined ? include : ['*'];
+  return same(shown, view.include) && same(exclude, view.exclude)
+    ? undefined
+    : { type: 'setSelectors', view: view.id, include: [...shown], exclude: [...exclude] };
+}
+
+/** What a view includes or excludes: a selector a line, as the text writes them. */
+const selectorLines = (model: Model, view: View, field: 'include' | 'exclude'): string =>
+  view[field].map((s) => selectorText(model, view, s)).join('\n');
+
+/** What was typed as a message quotes it: `"db"`, and `tag "old"` as it is. */
+const named = (typed: string): string => (typed.includes('"') ? typed : `"${typed}"`);
 
 const viewOf = (model: Model, id: string | undefined): View | undefined =>
   id !== undefined && Object.hasOwn(model.views, id) ? model.views[id] : undefined;
@@ -252,7 +278,7 @@ function suggestions(model: Model, view: View): Choice[] {
   const { kinds, tags, first } = partsOf(model);
   return [
     ...kinds.map((kind) => ({ value: kind, label: 'Every one', group: 'Kinds' })),
-    ...tags.map((tag) => ({ value: `tag ${quoted(tag)}`, label: 'Every one', group: 'Tags' })),
+    ...tags.map((tag) => ({ value: `tag ${quote(tag)}`, label: 'Every one', group: 'Tags' })),
     ...first.map((e) => ({
       value: selectorText(model, view, e.id),
       label: oneLine(e.name),
@@ -261,8 +287,6 @@ function suggestions(model: Model, view: View): Choice[] {
   ];
 }
 
-const quoted = (tag: string): string =>
-  `"${tag.replace(/["\\]/g, '\\$&').replaceAll('\n', '\\n')}"`;
 const unquoted = (text: string): string =>
   text
     .replace(/^"/, '')
@@ -281,7 +305,7 @@ export function selectorText(model: Model, view: View, selector: Selector): stri
   if (kind === undefined && tag === undefined) {
     return selector;
   }
-  return [kind, tag !== undefined ? `tag ${quoted(tag)}` : undefined]
+  return [kind, tag !== undefined ? `tag ${quote(tag)}` : undefined]
     .filter((part) => part !== undefined)
     .join(' ');
 }
@@ -307,6 +331,9 @@ function selectorsIn(model: Model, view: View, text: string, kinds: readonly str
       continue;
     }
     const words = line.match(/"(?:[^"\\]|\\.)*"?|,|[^\s,"]+/g) ?? [];
+    if (words.length && words.every((word) => word === ',')) {
+      throw notFound(model, line);
+    }
     /** The tag written from word `at` on, `tag "old"` (or `tag old`). */
     const tagAt = (at: number) => {
       const name = words[at] === 'tag' ? words[at + 1] : undefined;
@@ -339,17 +366,20 @@ function selectorsIn(model: Model, view: View, text: string, kinds: readonly str
       } else if (kind) {
         add(`kind:${word}`);
       } else {
-        const name = word.startsWith('"') ? word : `"${word}"`;
-        throw new Error(
-          (model.scenarios ?? []).some((s) => s.id === word)
-            ? `${name} is a scenario: pick it in View of`
-            : `${name} is not an element or a kind of this diagram; a tag is written tag "old"`,
-        );
+        throw notFound(model, word);
       }
     }
   }
   return out;
 }
+
+/** What to tell the person about a word that no selector is. */
+const notFound = (model: Model, word: string): Error =>
+  new Error(
+    (model.scenarios ?? []).some((s) => s.id === word)
+      ? `${named(word)} is a scenario: pick it in View of`
+      : `${named(word)} is not an element or a kind of this diagram; a tag is written tag "old"`,
+  );
 
 /** The element a name finds in a view: inside what the view is of first, as the text reads it. */
 function elementNamed(model: Model, view: View, name: string): string | undefined {
