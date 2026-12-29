@@ -41,8 +41,8 @@ W [konsoli Google Cloud](https://console.cloud.google.com/):
 3. **Google Auth Platform › Branding:** nazwa aplikacji, adres pomocy i strona główna (adres witryny). **Audience:** External; dopóki aplikacja jest w trybie „Testing”, zalogować się mogą tylko wymienieni tam użytkownicy testowi, więc opublikuj ją, gdy ma działać dla wszystkich.
 4. **Data Access:** dodaj zakres `https://www.googleapis.com/auth/drive.file`. To zakres niewrażliwy, więc aplikacja nie potrzebuje przeglądu bezpieczeństwa Google.
 5. **Clients › Create client › Web application** (dla aplikacji webowej):
-   - Authorised JavaScript origins: origin witryny, np. `https://mykulyak.github.io`, oraz `http://localhost:5173` dla `npm run dev:web`.
-   - Authorised redirect URIs: plik `oauth.html` aplikacji, np. `https://mykulyak.github.io/diadraw/app/oauth.html`, oraz `http://localhost:5173/oauth.html`.
+   - Authorised JavaScript origins: origin witryny, np. `https://nullptr-soft.github.io`, oraz `http://localhost:5173` dla `npm run dev:web`.
+   - Authorised redirect URIs: plik `oauth.html` aplikacji, np. `https://nullptr-soft.github.io/diadraw/app/oauth.html`, oraz `http://localhost:5173/oauth.html`.
    - Jego **client ID** to `VITE_GOOGLE_CLIENT_ID` poniżej.
 6. **Clients › Create client › Desktop app** (dla aplikacji na macOS, Linuksa i Windows). Jego **client ID** i **client secret** to `DIADRAW_GOOGLE_CLIENT_ID` i `DIADRAW_GOOGLE_CLIENT_SECRET` poniżej. (Google wydaje sekret nawet dla aplikacji desktopowych; trafia on do każdej kopii, więc nie jest tajny, a logowanie chroni zamiast niego PKCE).
 
@@ -51,7 +51,7 @@ W [konsoli Google Cloud](https://console.cloud.google.com/):
 W [centrum administracyjnym Microsoft Entra](https://entra.microsoft.com/), **App registrations › New registration**:
 
 1. Nazwa: „DiaDraw”. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**.
-2. **Authentication › Add a platform › Single-page application** (dla aplikacji webowej), z adresami przekierowania `https://mykulyak.github.io/diadraw/app/oauth.html` i `http://localhost:5173/oauth.html`.
+2. **Authentication › Add a platform › Single-page application** (dla aplikacji webowej), z adresami przekierowania `https://nullptr-soft.github.io/diadraw/app/oauth.html` i `http://localhost:5173/oauth.html`.
 3. **Authentication › Add a platform › Mobile and desktop applications** (dla aplikacji desktopowych), z własnym adresem przekierowania `http://localhost`. (Na `localhost` akceptowany jest dowolny port).
 4. **API permissions › Add a permission › Microsoft Graph › Delegated:** `Files.ReadWrite.AppFolder` i `offline_access`.
 5. **Application (client) ID** ze strony przeglądu to jednocześnie `VITE_ONEDRIVE_CLIENT_ID` i `DIADRAW_ONEDRIVE_CLIENT_ID` poniżej. Sekretu nie ma.

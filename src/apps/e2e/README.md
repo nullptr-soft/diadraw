@@ -76,8 +76,8 @@ share link holding its document, after clearing the window's storage.
   scenarios pass (WebView2 on Windows 11, a 1536 × 864 screen at 125 %).
 - The scenarios expect the properties panel open, which the app does at load when its window is at
   least 1400 CSS pixels wide. The adapter asks for 1600 × 1000, and maximizes the window where the
-  system keeps it narrower (a laptop's screen); a screen under 1400 CSS pixels wide fails the
-  panels' scenarios.
+  system keeps it narrower (a laptop's screen); on a screen under 1400 CSS pixels wide it warns, and
+  the panels' scenarios fail. The CI job widens the Windows runner's screen first.
 - **macOS** has no WebDriver for WKWebView. The web app's runs cover the code there, Safari (the
   same WebKit) covers the engine, and the desktop app's own parts are checked by hand.
 

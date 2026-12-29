@@ -125,11 +125,13 @@ An element relates to the elements around it in three ways. Only the first makes
 The web app and the desktop app write the same text:
 
 - **Move an element into another:** drag its box over the box it should go into and let go. While
-  you drag, that box is outlined and yours says `into Shop`. Drag a box off the container it
-  is drawn in, onto empty canvas, and it moves out (`out of Shop`). Its declaration moves into the
-  new body and every reference follows its new id. An element that can't contain others takes
-  nothing in, and the canvas refuses to change a container's kind to one that can't. Which boxes
-  take a drop is in [Moving a box into a container](../guide/moving.md#moving-a-box-into-a-container).
+  you drag, that box is outlined and yours says `into Shop`. Drag a box off the container it is
+  drawn in, onto empty canvas, and it moves out (`out of Shop`). Its declaration moves into the new
+  body and every reference follows its new id. The layout places it there, and the `pin`, `align`
+  and `order` lines that placed it before are removed or lose its name (a `layout fixed` view pins
+  it instead). An element that can't contain others takes nothing in, and the canvas refuses to
+  change a container's kind to one that can't. Which boxes take a drop is in [Moving a box into a
+  container](../guide/moving.md#moving-a-box-into-a-container).
 - **Add a child:** select the element and choose **Diagram ▸ Open inside**. It shows the
   `view … of` the element, and writes one the first time, so what **Add** makes there is created
   inside it. It is greyed out for an element that can't contain others, unless a view of it

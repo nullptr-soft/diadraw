@@ -17,12 +17,12 @@ together:
 The DiaDraw plugin bundles both, and installs in GitHub Copilot and Claude Code from this
 repository's plugin marketplace (see [plugins/diadraw/README.md](../../plugins/diadraw/README.md)):
 
-| Agent                | Install                                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------------------ |
-| GitHub Copilot CLI   | `copilot plugin marketplace add mykulyak/diadraw`, then `copilot plugin install diadraw@diadraw` |
-| VS Code with Copilot | open `vscode://chat-plugin/install?source=mykulyak%2Fdiadraw&plugin=diadraw`                     |
-| Claude Code          | `/plugin marketplace add mykulyak/diadraw`, then `/plugin install diadraw@diadraw`               |
-| Other agents         | copy `plugins/diadraw/skills/diadraw/` to `~/.agents/skills/diadraw/` and add the MCP server     |
+| Agent                | Install                                                                                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------- |
+| GitHub Copilot CLI   | `copilot plugin marketplace add nullptr-soft/diadraw`, then `copilot plugin install diadraw@diadraw` |
+| VS Code with Copilot | open `vscode://chat-plugin/install?source=nullptr-soft%2Fdiadraw&plugin=diadraw`                     |
+| Claude Code          | `/plugin marketplace add nullptr-soft/diadraw`, then `/plugin install diadraw@diadraw`               |
+| Other agents         | copy `plugins/diadraw/skills/diadraw/` to `~/.agents/skills/diadraw/` and add the MCP server         |
 
 The plugin starts the MCP server as `diadraw mcp`, so put the `diadraw` binary on your `PATH`
 first (below).

@@ -174,6 +174,13 @@ export class TauriAdapter implements Adapter {
     // panel open, as the scenarios expect. Then the whole screen is the widest it gets.
     if (await webdriver.execute<boolean>('return innerWidth < 1400')) {
       await webdriver.maximize().catch(() => undefined);
+      const width = await webdriver.execute<number>('return innerWidth');
+      if (width < 1400) {
+        console.warn(
+          `The app's window is ${width} CSS pixels wide, under the 1400 at which it starts with ` +
+            'the properties panel open: scenarios that use the panel will fail. Use a wider screen.',
+        );
+      }
     }
     await until('the app to load', 30_000, () =>
       webdriver.execute<boolean>("return document.readyState === 'complete'"),

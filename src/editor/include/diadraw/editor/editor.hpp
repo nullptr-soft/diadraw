@@ -126,6 +126,14 @@ public:
     /// and `order a c b` with `c` dropped after `b`, before `d` (`order b c d`), reads `order a b c
     /// d`.
     Result<Operation> place(const ElementId& id, LayoutHint hint) const;
+    /// Removes the hints that place `id` in a view, as one undoable batch, so that the layout
+    /// places it: its pins, the `pin … at` of everything inside it (which would hold it where it
+    /// was), every pin beside another element between it (or what is inside it) and the elements
+    /// outside it, and their names in each `align` and `order` of elements outside it (a list left
+    /// with fewer than two names goes). Hints among what is inside it stay, and so do `size` and
+    /// `rotate`. Nothing when no hint places it, and in a sequence view, whose lifelines are in no
+    /// container. Rewrites come first in the batch, then removals.
+    Result<std::optional<Operation>> unplace(const ElementId& id) const;
     /// Sets a view's `order` to `hint` (an OrderHint), as one undoable batch: its first `order`
     /// line is rewritten where it stands and any others are removed; without one, it is appended. A
     /// lifeline dragged in a sequence view writes it.
@@ -758,17 +766,17 @@ public:
         dsl::SourceUpdate update;
     };
     /// Moves an element into another one, or with no `parent` to the top level (see
-    /// IdRename::move_element), as one change. Where it was `dropped` (diagram units), it is also
-    /// pinned there (`pin … at`), as a plain drop is; not when the drop is not `freeform` (placed
-    /// by its neighbours) and the view is laid out automatically, where only the move is written
-    /// and the view's hints for it stay; nor when the text cannot write the pin in place, where the
-    /// move alone is written and the layout places it. Last layouts follow the new ids. A box a
+    /// IdRename::move_element), as one change. The layout places it in its new container: the hints
+    /// that placed it (see ViewEdit::unplace) go from this view, and from every other view that now
+    /// draws it in another container. A `layout fixed` view keeps its pins, and in this one it is
+    /// pinned where it was `dropped` (diagram units). When the text cannot write those hints in
+    /// place, the move alone is written. Last layouts follow the new ids. A box a
     /// notation draws for a line, an adornment, and an element in `parent` already (a notation can
-    /// draw it elsewhere) are dropped instead (`drop`), and `id` is theirs. An error for an element
-    /// that is not in the model, a port, which stays on its element, a port as the parent, and a
-    /// move the text cannot write in place (a reference the moved name would hide, a scenario
-    /// inside it that a view names), which is refused as such a rename is rather than printing the
-    /// whole file.
+    /// draw it elsewhere) are dropped instead (`drop`, with `freeform`), and `id` is theirs. An
+    /// error for an element that is not in the model, a port, which stays on its element, a port as
+    /// the parent, and a move the text cannot write in place (a reference the moved name would
+    /// hide, a scenario inside it that a view names), which is refused as such a rename is rather
+    /// than printing the whole file.
     Result<std::optional<Reparented>> reparent(std::string_view view_id, const ElementId& id,
         const std::optional<ElementId>& parent, const std::optional<Box>& dropped = { },
         bool freeform = true);

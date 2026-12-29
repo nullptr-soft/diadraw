@@ -581,6 +581,61 @@ Result<Operation> ViewEdit::place(const ElementId& id, LayoutHint hint) const
     return Operation { std::move(batch) };
 }
 
+Result<std::optional<Operation>> ViewEdit::unplace(const ElementId& id) const
+{
+    if (!view_) {
+        return missing();
+    }
+    // The lifelines of a sequence are in no container.
+    if (view_->layout.algorithm == "sequence") {
+        return std::optional<Operation> { };
+    }
+    // Whether a hint is about something that goes with it.
+    auto with_it = [&](const ElementId& e) { return e == id || model_.is_inside(e, id); };
+    std::vector<Operation> steps;
+    std::vector<std::size_t> removed;
+    // An `align` or `order` loses it, and what is inside it when the list names anything outside.
+    auto leave = [&](std::size_t i, auto list) {
+        const bool outside = !std::ranges::all_of(list.elements, with_it);
+        const std::size_t gone = std::erase_if(
+            list.elements, [&](const ElementId& e) { return e == id || (outside && with_it(e)); });
+        if (gone == 0) {
+            return;
+        }
+        if (list.elements.size() < 2) {
+            removed.push_back(i);
+        } else {
+            steps.emplace_back(op::ReplaceHint { view_id_, i, std::move(list) });
+        }
+    };
+    for (std::size_t i = 0; i < view_->hints.size(); ++i) {
+        const LayoutHint& hint = view_->hints[i];
+        if (const auto* at = std::get_if<PinAtHint>(&hint)) {
+            // A point inside it would hold it where it was.
+            if (with_it(at->element)) {
+                removed.push_back(i);
+            }
+        } else if (const auto* pin = std::get_if<PinHint>(&hint)) {
+            // One between it and what stayed behind would tie the two containers together.
+            if (pin->element == id || with_it(pin->element) != with_it(pin->reference)) {
+                removed.push_back(i);
+            }
+        } else if (const auto* align = std::get_if<AlignHint>(&hint)) {
+            leave(i, *align);
+        } else if (const auto* order = std::get_if<OrderHint>(&hint)) {
+            leave(i, *order);
+        }
+    }
+    // Rewritten in place first, then removed last first, so the indices hold.
+    for (auto it = removed.rbegin(); it != removed.rend(); ++it) {
+        steps.emplace_back(op::RemoveHint { view_id_, *it });
+    }
+    if (steps.empty()) {
+        return std::optional<Operation> { };
+    }
+    return std::optional<Operation> { one_or_batch(std::move(steps)) };
+}
+
 Result<Operation> ViewEdit::order(LayoutHint hint) const
 {
     if (!view_) {

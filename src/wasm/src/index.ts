@@ -594,10 +594,10 @@ export interface Session {
 
   /**
    * A node dropped into another container (`parent`), or out of its own (no `parent`: to the top
-   * level), as one change. It is pinned at `box` too (`pin … at`), as a plain drop is; not when
-   * `freeform` is false (placed by its neighbours) outside a `layout fixed` view, where the layout
-   * places it. `id` is its id afterwards (`edge.web` for `shop.web` moved into `edge`). Undefined
-   * when it is in `parent` already.
+   * level), as one change. The layout places it there, without the hints that placed it before; a
+   * `layout fixed` view pins it at `box`. `id` is its id afterwards (`edge.web` for `shop.web` moved
+   * into `edge`). One in `parent` already is dropped at `box` instead, as `drop` does with
+   * `freeform`; undefined when that changes nothing.
    */
   reparent(
     viewId: string,

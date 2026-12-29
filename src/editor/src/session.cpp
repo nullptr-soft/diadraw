@@ -1570,6 +1570,34 @@ void Session::follow_in_layouts(const ElementId& id, const ElementId& to,
     }
 }
 
+namespace {
+
+    /// How a view draws an element: whether it does, and the nearest box it draws round it.
+    struct DrawnPlace {
+        bool shown = false;
+        std::optional<ElementId> container;
+        bool operator==(const DrawnPlace&) const = default;
+    };
+
+    /// Where `view` of `model` draws the element `id`.
+    DrawnPlace drawn_place(
+        const Model& model, const View& view, const ElementId& id, const KindBaseResolver& bases)
+    {
+        const ViewMembers members = ViewResolver(model, view, bases).members();
+        const bool shown = members.shown.contains(id);
+        const Element* e = model.elements.find(id);
+        // No more steps than elements: parents read from JSON may form a cycle.
+        for (std::size_t steps = 0; e && e->parent && steps < model.elements.size(); ++steps) {
+            if (members.shown.contains(*e->parent)) {
+                return { shown, e->parent };
+            }
+            e = model.elements.find(*e->parent);
+        }
+        return { shown, std::nullopt };
+    }
+
+} // namespace
+
 Result<std::optional<Session::Reparented>> Session::reparent(std::string_view view_id,
     const ElementId& id, const std::optional<ElementId>& parent, const std::optional<Box>& dropped,
     bool freeform)
@@ -1617,40 +1645,70 @@ Result<std::optional<Session::Reparented>> Session::reparent(std::string_view vi
     }
     const auto& move = std::get<op::MoveElement>(**op);
     std::vector<Operation> steps { **op };
-    // It lands where it was let go, as a plain drop does (`pin … at`); placed by its neighbours
-    // (Option/Alt), the layout places it, except in a fixed view, which pins it.
-    const View* view = model_.views.find(view_id);
-    if (dropped && view && (freeform || view->layout.algorithm == "fixed")) {
-        auto moved = apply_operation(model_, **op);
-        if (!moved) {
-            return moved.error();
+    std::vector<Operation> removals;
+    // Where it was says nothing about its new container, so the layout places it there. A fixed
+    // view has no such place: it is pinned where it was let go.
+    auto moved = apply_operation(model_, **op);
+    if (!moved) {
+        return moved.error();
+    }
+    const KindBaseResolver bases = kind_bases(art_.kinds);
+    for (const View& view : moved->model.views) {
+        std::optional<Operation> place;
+        if (view.layout.algorithm != "fixed") {
+            auto cleared = ViewEdit(moved->model, view.id).unplace(to);
+            if (!cleared) {
+                return cleared.error();
+            }
+            // Another view may draw it in the same container as before, or in neither. Asked only
+            // where there is something to remove: it resolves the view twice.
+            const View* before = model_.views.find(view.id);
+            if (*cleared && view.id != view_id && before
+                && drawn_place(model_, *before, id, bases)
+                    == drawn_place(moved->model, view, to, bases)) {
+                continue;
+            }
+            place = std::move(*cleared);
+        } else if (dropped && view.id == view_id) {
+            auto pin = ViewEdit(moved->model, view_id)
+                           .place(to,
+                               PinAtHint { to, js_round(dropped->x), js_round(dropped->y),
+                                   std::nullopt, std::nullopt });
+            if (!pin) {
+                return pin.error();
+            }
+            place = std::move(*pin);
         }
-        auto place = ViewEdit(moved->model, view_id)
-                         .place(to,
-                             PinAtHint { to, js_round(dropped->x), js_round(dropped->y),
-                                 std::nullopt, std::nullopt });
         if (!place) {
-            return place.error();
+            continue;
         }
         // One flat batch: the text patches each step in place (a nested batch would be printed).
+        // Every view's removals after every rewrite, so that each sort is one run, and one parse.
+        auto add = [&](Operation&& step) {
+            auto& to_steps = std::holds_alternative<op::RemoveHint>(step) ? removals : steps;
+            to_steps.push_back(std::move(step));
+        };
         if (auto* inner = std::get_if<op::Batch>(&*place)) {
-            steps.insert(steps.end(), std::make_move_iterator(inner->operations.begin()),
-                std::make_move_iterator(inner->operations.end()));
+            for (Operation& step : inner->operations) {
+                add(std::move(step));
+            }
         } else {
-            steps.push_back(std::move(*place));
+            add(std::move(*place));
         }
     }
-    const bool pinned = steps.size() > 1;
+    steps.insert(steps.end(), std::make_move_iterator(removals.begin()),
+        std::make_move_iterator(removals.end()));
+    const bool placed = steps.size() > 1;
     Operation change
-        = pinned ? Operation { op::Batch { std::move(steps) } } : std::move(steps.front());
+        = placed ? Operation { op::Batch { std::move(steps) } } : std::move(steps.front());
     auto prepared = prepare(change);
     if (!prepared) {
         return prepared.error();
     }
     // As a rename does, a move the text cannot write in place is refused rather than printing the
-    // whole file again: a reference the moved name would hide, for one. When only the pin is what
-    // the text cannot patch, the move alone is written and the layout places it.
-    if (!prepared->second.minimal && pinned) {
+    // whole file again: a reference the moved name would hide, for one. When only the views' hints
+    // are what the text cannot patch, the move alone is written.
+    if (!prepared->second.minimal && placed) {
         prepared = prepare(**op);
     }
     if (!prepared) {

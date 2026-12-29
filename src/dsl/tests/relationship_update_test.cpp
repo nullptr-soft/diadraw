@@ -8,6 +8,7 @@
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/model/json.hpp"
+#include "helpers.hpp"
 
 namespace relationship_update_test {
 

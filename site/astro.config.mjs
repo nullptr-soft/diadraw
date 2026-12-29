@@ -4,10 +4,13 @@
 // SITE_URL and SITE_BASE say where the site is served. tools/pages/build.mjs sets them for
 // GitHub Pages (https://<owner>.github.io/<repo>/); without them the site serves from /.
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { satteri } from '@astrojs/markdown-satteri';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
+import { PUBLIC_REPOSITORY } from '../tools/pages/redirect.mjs';
 import csp from './scripts/csp.mjs';
+import markdownCopies from './scripts/markdown-copies.mjs';
 
 const grammar = JSON.parse(
   readFileSync(
@@ -16,7 +19,8 @@ const grammar = JSON.parse(
   ),
 );
 
-const repo = 'https://github.com/mykulyak/diadraw';
+// The public repository: the site's visitors cannot open the private one it is synced from.
+const repo = `https://github.com/${PUBLIC_REPOSITORY}`;
 
 // DiaDraw's version, shown beside the site title (src/components/SiteTitle.astro).
 const version = readFileSync(new URL('../VERSION', import.meta.url), 'utf8').trim();
@@ -34,6 +38,15 @@ if (existsSync(diadrawPlugin)) {
   console.warn('site: @diadraw/markdown is not built; ```diadraw render blocks show as code.');
 }
 
+// English at the root, every other language under its code.
+const locales = {
+  root: { label: 'English', lang: 'en' },
+  pl: { label: 'Polski' },
+  uk: { label: 'Українська' },
+  fr: { label: 'Français' },
+  de: { label: 'Deutsch' },
+};
+
 export default defineConfig({
   site: process.env.SITE_URL || undefined,
   base: process.env.SITE_BASE || '/',
@@ -43,13 +56,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'DiaDraw',
-      locales: {
-        root: { label: 'English', lang: 'en' },
-        pl: { label: 'Polski' },
-        uk: { label: 'Українська' },
-        fr: { label: 'Français' },
-        de: { label: 'Deutsch' },
-      },
+      locales,
       routeMiddleware: './src/localizedMetadata.ts',
       logo: { src: './src/assets/logo.svg', alt: '' },
       favicon: '/favicon.svg',
@@ -150,6 +157,13 @@ export default defineConfig({
           translations: { pl: 'Podziękowania', uk: 'Подяки', fr: 'Crédits', de: 'Danksagungen' },
         },
       ],
+    }),
+    // What AI agents read: a Markdown copy of every page, llms.txt and llms-full.txt
+    // (scripts/markdown-copies.mjs). The sidebar's links outside any group need section names.
+    markdownCopies({
+      locales: Object.keys(locales).filter((code) => code !== 'root'),
+      intro: fileURLToPath(new URL('./src/llms.md', import.meta.url)),
+      loose: { first: 'Start here', rest: 'About the project' },
     }),
     // Last, so the policy covers the pages as Starlight wrote them (scripts/csp.mjs).
     csp(),

@@ -1,7 +1,8 @@
 # Moving boxes
 
-Drag a box to move it. It stays where you let go, in every view, whatever its layout. Letting go
-writes one line into the view:
+Drag a box to move it. It stays where you let go, in every view, whatever its layout, unless it
+goes [into another container](#moving-a-box-into-a-container). Letting go writes one line into the
+view:
 
 ```
 view main {
@@ -110,17 +111,21 @@ model {
 ```
 
 Here `web` was dragged from `shop` into `edge`, so `shop.web` became `edge.web` in the line, in
-every view's `pin` and `route`, and in every other reference; what it holds moves with it. As
-with any drop, it stays where you let go (a `pin … at` line); with Option (Alt) held, no new line
-is written and the layout places it in its new container, by the lines the view already has for
-it (a `layout fixed` view still pins it). A box cannot go into itself or into a box it holds, nor
-into a container that already holds a box of the same name. When its name would hide another
-element from a line written in the new container (a `web` there meant the top-level `web`), that
-line names the other one from the top level instead, `.web`. When the text cannot be changed in
-place, the move is refused rather than printing the whole file: when a view names a scenario
-inside it (move it in the text then). The status line says why. Ports, a table's rows, adornments and boxes drawn on another box's edge stay
-where they are (a drag only moves them), several selected boxes move together without changing
-containers, and sequence views do not move boxes between containers. Undo puts it back.
+every view's `route`, and in every other reference; what it holds moves with it. The layout places
+it in its new container, with or without Option (Alt), so no `pin` is written, and what placed it
+before goes: its own `pin`, a `pin … at` on anything inside it, a `pin` between it and a box it left
+behind, and its name in an `align` or `order`. That is so in every view that drew it where it was,
+except a sequence view, which keeps the order of its lifelines, and a `layout fixed` one, which
+keeps its pins. Its `size` and `rotate` stay. Drag it again inside the container to place it there.
+Dropped in a `layout fixed` view, which has no automatic places, the box is pinned where you let go.
+A box cannot go into itself or into a box it holds, nor into a container that already holds a box of
+the same name. When its name would hide another element from a line written in the new container (a
+`web` there meant the top-level `web`), that line names the other one from the top level instead,
+`.web`. When the text cannot be changed in place, the move is refused rather than printing the whole
+file: when a view names a scenario inside it (move it in the text then). The status line says why.
+Ports, a table's rows, adornments and boxes drawn on another box's edge stay where they are (a drag
+only moves them), several selected boxes move together without changing containers, and sequence
+views do not move boxes between containers. Undo puts it back.
 
 ## Putting a box back
 

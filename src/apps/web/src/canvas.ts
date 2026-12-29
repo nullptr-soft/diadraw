@@ -88,7 +88,8 @@ import {
  *   onto a decoration: each an ArrowTarget)
  *   dd-reconnect-arrow { index, end, onto } (an end of the arrow at `index` dropped on `onto`)
  *   dd-reparent { id, parent, box, freeform } (a node dropped into another container, or out of its own:
- *   `parent` '' is the top level; instead of dd-drop). Not for several nodes dragged together.
+ *   `parent` '' is the top level; instead of dd-drop). Not for several nodes dragged together. The
+ *   layout places it there; only a fixed view uses `box`.
  *   dd-join { dropped, onto } (a ball or a socket dropped on another: join them; instead of dd-drop)
  *   dd-rename { id, name } · dd-relabel { id, label } · dd-delete { selection } · dd-undo · dd-redo ·
  *   dd-rename-element (F2: rename the selected element's id)
@@ -1831,7 +1832,13 @@ export class DiagramCanvas extends HTMLElement {
       }
       if (e.metaKey || e.ctrlKey) {
         next.loose = true;
-      } else if (this.#guides && onto === undefined && next.freeform && !this.#sequence()) {
+      } else if (
+        this.#guides &&
+        // Into or out of a container the layout places it, except in a fixed view.
+        (target === undefined || (!next.join && view?.algorithm === 'fixed')) &&
+        next.freeform &&
+        !this.#sequence()
+      ) {
         if (this.#guideIndex === undefined) {
           this.#guideIndex = this.guideIndex(this.#guideTargets(next)) ?? null;
         }

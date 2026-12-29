@@ -3,7 +3,7 @@
 Діаграми DiaDraw — це звичайний текст, тож агент ШІ пише їх так само легко, як код. Агент записує файл `.draw`, перевіряє його, рендерить, переглядає зображення й виправляє те, що читається погано, — тобто проходить той самий цикл, що й людина в застосунку. Цей цикл спрощують дві складові, які добре працюють разом:
 
 - **Сервер MCP**, `diadraw mcp`: надає будь-якому агентові, що підтримує [Model Context Protocol](https://modelcontextprotocol.io) (Claude Code, Claude Desktop та інші), інструменти для перевірки, рендерингу й імпорту діаграм. Рендеринг повертає зображення, тож агент бачить намальовану діаграму.
-- **Навичка (skill) для Claude Code**: навчає Claude Code мови та циклу «перевір, відрендер, подивися, виправ». Установіть її командами `/plugin marketplace add mykulyak/diadraw` і `/plugin install diadraw@diadraw` (див. [plugins/diadraw/README.md](../../plugins/diadraw/README.md)).
+- **Навичка (skill) для Claude Code**: навчає Claude Code мови та циклу «перевір, відрендер, подивися, виправ». Установіть її командами `/plugin marketplace add nullptr-soft/diadraw` і `/plugin install diadraw@diadraw` (див. [plugins/diadraw/README.md](../../plugins/diadraw/README.md)).
 
 ## Що вміє агент
 

@@ -94,7 +94,7 @@ Utilisez `blocks: 'marked'` quand la plupart des blocs de vos pages enseignent l
 Ajoutez le script à la page, après le rendu du Markdown :
 
 ```html
-<script type="module" src="https://mykulyak.github.io/diadraw/embed/diadraw.js"></script>
+<script type="module" src="https://nullptr-soft.github.io/diadraw/embed/diadraw.js"></script>
 ```
 
 Il trouve chaque `<pre><code class="language-diadraw">` (et `lang-diadraw`, l’autre graphie qu’emploient certains moteurs de rendu), le dessine et met le diagramme à sa place. Le cœur, `diadraw.wasm`, se charge depuis le même emplacement que le script, une fois par page. Pour l’héberger vous-même, copiez les deux fichiers de `src/markdown/dist/embed/` sur votre site.

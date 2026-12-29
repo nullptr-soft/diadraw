@@ -126,6 +126,7 @@ have since been removed, and the C++ core carries the same decisions (see
 
 ## Layout and editing on the canvas
 
+- [A box moved into a container is placed by the layout](a-box-moved-into-a-container-is-placed-by-the-layout.md)
 - [A container can flow its own way](a-container-can-flow-its-own-way.md)
 - [A drag along a layer writes `order`](a-drag-along-a-layer-writes-order.md)
 - [A dragged decoration is pinned at a point](a-dragged-decoration-is-pinned-at-a-point.md)
@@ -155,6 +156,7 @@ have since been removed, and the C++ core carries the same decisions (see
 - [The desktop app is the web app in Tauri](the-desktop-app-is-the-web-app-in-tauri.md)
 - [The Steps panel edits a scenario line by line](the-steps-panel-edits-a-scenario-line-by-line.md)
 - [The web app's elements move to Lit](the-web-apps-elements-move-to-lit.md)
+- [The website has a Markdown copy of every page](the-website-has-a-markdown-copy-of-every-page.md)
 - [UML editor controls](uml-editor-controls.md)
 - [Website and GitHub Pages](website-and-github-pages.md)
 

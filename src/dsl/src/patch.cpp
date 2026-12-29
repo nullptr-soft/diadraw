@@ -778,20 +778,26 @@ namespace patching {
                     [](const Diagnostic& d) { return d.severity == Severity::Error; }));
         }
 
-        /// The end of a run of removals of one view's hints or decorations (`Removal`) from `i`,
-        /// each at a lower index than the one before, so each still names what it named in the
-        /// first parse.
+        /// The end of a run of removals of hints or of decorations (`Removal`) from `i`, view by
+        /// view, each at a lower index than the one before in its view, so each still names what it
+        /// named in the first parse.
         template <class Removal>
         std::size_t falling_removals(
             const std::vector<Operation>& steps, std::size_t i, const Removal& first)
         {
             std::size_t end = i + 1;
-            for (std::size_t last = first.index; end < steps.size(); ++end) {
+            std::set<std::string_view> seen { first.view };
+            const Removal* last = &first;
+            for (; end < steps.size(); ++end) {
                 const auto* next = std::get_if<Removal>(&steps[end]);
-                if (!next || next->view != first.view || next->index >= last) {
+                if (!next) {
                     break;
                 }
-                last = next->index;
+                const bool same_view = next->view == last->view;
+                if (same_view ? next->index >= last->index : !seen.insert(next->view).second) {
+                    break;
+                }
+                last = next;
             }
             return end;
         }
@@ -811,9 +817,30 @@ namespace patching {
             return merge_edits(std::move(edits));
         }
 
+        /// The edits of a run of removals (falling_removals): `items` are the spans, in each view's
+        /// source, of what they remove.
+        template <class Removal>
+        Plan plan_removals(std::string_view src, const ParseResult& parsed,
+            const std::vector<Operation>& steps, std::size_t i, std::size_t end,
+            std::vector<Span> ViewSource::* items)
+        {
+            std::vector<Span> spans;
+            spans.reserve(end - i);
+            for (std::size_t s = i; s < end; ++s) {
+                const auto& removal = std::get<Removal>(steps[s]);
+                auto v = parsed.source_map.views.find(removal.view);
+                if (v == parsed.source_map.views.end()
+                    || removal.index >= (v->second.*items).size()) {
+                    return std::nullopt;
+                }
+                spans.push_back((v->second.*items)[removal.index]);
+            }
+            return delete_spans(src, std::move(spans));
+        }
+
         /// Where the run of steps from `i` that can be planned against one parse ends (a group move
         /// or a delete makes such runs): rewrites of different hints (every hint keeps its place),
-        /// removals of one view's hints, or of its decorations, in falling order (each index still
+        /// removals of hints, or of decorations, in falling order in each view (each index still
         /// names what it named before the run), and hints appended to one view. Any other step is a
         /// run of its own.
         std::size_t run_end(const std::vector<Operation>& steps, std::size_t i)
@@ -845,40 +872,20 @@ namespace patching {
 
         /// The edits of steps [i, end), a run `run_end` found, planned against one parse. A run of
         /// more than one step is all rewrites, all removals (of hints or of decorations) in falling
-        /// order, or all appends without an index.
+        /// order in each view, or all appends without an index.
         Plan plan_run(std::string_view src, const ParseResult& parsed,
             const std::vector<Operation>& steps, std::size_t i, std::size_t end)
         {
             if (end == i + 1) {
                 return plan(src, parsed, steps[i]);
             }
-            if (const auto* removal = std::get_if<op::RemoveHint>(&steps[i])) {
-                auto v = parsed.source_map.views.find(removal->view);
-                if (v == parsed.source_map.views.end()
-                    || removal->index >= v->second.hints.size()) {
-                    return std::nullopt;
-                }
-                std::vector<Span> spans;
-                spans.reserve(end - i);
-                for (std::size_t s = i; s < end; ++s) {
-                    spans.push_back(v->second.hints[std::get<op::RemoveHint>(steps[s]).index]);
-                }
-                return delete_spans(src, std::move(spans));
+            if (std::holds_alternative<op::RemoveHint>(steps[i])) {
+                return plan_removals<op::RemoveHint>(
+                    src, parsed, steps, i, end, &ViewSource::hints);
             }
-            if (const auto* removal = std::get_if<op::RemoveDecoration>(&steps[i])) {
-                // The first removal has the highest index of the run.
-                auto v = parsed.source_map.views.find(removal->view);
-                if (v == parsed.source_map.views.end()
-                    || removal->index >= v->second.decorations.size()) {
-                    return std::nullopt;
-                }
-                std::vector<Span> spans;
-                spans.reserve(end - i);
-                for (std::size_t s = i; s < end; ++s) {
-                    spans.push_back(
-                        v->second.decorations[std::get<op::RemoveDecoration>(steps[s]).index]);
-                }
-                return delete_spans(src, std::move(spans));
+            if (std::holds_alternative<op::RemoveDecoration>(steps[i])) {
+                return plan_removals<op::RemoveDecoration>(
+                    src, parsed, steps, i, end, &ViewSource::decorations);
             }
             if (const auto* add = std::get_if<op::AddHint>(&steps[i])) {
                 auto v = parsed.source_map.views.find(add->view);

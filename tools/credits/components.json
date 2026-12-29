@@ -41,7 +41,7 @@
       "name": "Adobe Helvetica font metrics",
       "version": "Core 14 AFM 4.1",
       "license": "APAFML",
-      "url": "https://github.com/mykulyak/diadraw/blob/main/tools/gen/helvetica_metrics.py",
+      "url": "https://github.com/nullptr-soft/diadraw/blob/main/tools/gen/helvetica_metrics.py",
       "copyright": "Adobe Systems Incorporated",
       "use": "Character widths of Helvetica for PDF export (no font is embedded) and for measuring the labels of imported draw.io diagrams",
       "apps": ["core"]

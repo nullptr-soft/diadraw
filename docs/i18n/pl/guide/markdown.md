@@ -94,7 +94,7 @@ Użyj `blocks: 'marked'`, gdy większość bloków na stronach uczy języka, zam
 Dodaj skrypt do strony, po wyrenderowanym Markdownie:
 
 ```html
-<script type="module" src="https://mykulyak.github.io/diadraw/embed/diadraw.js"></script>
+<script type="module" src="https://nullptr-soft.github.io/diadraw/embed/diadraw.js"></script>
 ```
 
 Skrypt znajduje każdy `<pre><code class="language-diadraw">` (oraz `lang-diadraw`, drugą pisownię używaną przez niektóre renderery), rysuje go i wstawia diagram na jego miejsce. Rdzeń, `diadraw.wasm`, ładuje się z tego samego miejsca co skrypt, raz na stronę. Aby udostępniać go samodzielnie, skopiuj oba pliki z `src/markdown/dist/embed/` do swojej witryny.

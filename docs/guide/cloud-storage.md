@@ -68,10 +68,10 @@ In the [Google Cloud console](https://console.cloud.google.com/):
 4. **Data Access:** add the scope `https://www.googleapis.com/auth/drive.file`. It is a
    non-sensitive scope, so the app does not need Google's security review.
 5. **Clients › Create client › Web application** (for the web app):
-   - Authorised JavaScript origins: the site's origin, e.g. `https://mykulyak.github.io`, and
+   - Authorised JavaScript origins: the site's origin, e.g. `https://nullptr-soft.github.io`, and
      `http://localhost:5173` for `npm run dev:web`.
    - Authorised redirect URIs: the app's `oauth.html`, e.g.
-     `https://mykulyak.github.io/diadraw/app/oauth.html`, and `http://localhost:5173/oauth.html`.
+     `https://nullptr-soft.github.io/diadraw/app/oauth.html`, and `http://localhost:5173/oauth.html`.
    - Its **client ID** is `VITE_GOOGLE_CLIENT_ID` below.
 6. **Clients › Create client › Desktop app** (for the desktop app). Its **client ID** and
    **client secret** are `VITE_DESKTOP_GOOGLE_CLIENT_ID` and `VITE_DESKTOP_GOOGLE_CLIENT_SECRET`
@@ -86,7 +86,7 @@ registration**:
 1. Name: “DiaDraw”. Supported account types: **Accounts in any organizational directory and
    personal Microsoft accounts**.
 2. **Authentication › Add a platform › Single-page application** (for the web app), with the
-   redirect URIs `https://mykulyak.github.io/diadraw/app/oauth.html` and
+   redirect URIs `https://nullptr-soft.github.io/diadraw/app/oauth.html` and
    `http://localhost:5173/oauth.html`.
 3. **Authentication › Add a platform › Mobile and desktop applications** (for the desktop app),
    with the custom redirect URI `http://localhost`. (Any port is accepted on `localhost`.)

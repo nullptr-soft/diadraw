@@ -108,7 +108,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: mykulyak/diadraw/src/apps/confluence@main
+      - uses: nullptr-soft/diadraw/src/apps/confluence@main
         with:
           files: docs/diagrams/**/*.draw
           page-id: '123456'

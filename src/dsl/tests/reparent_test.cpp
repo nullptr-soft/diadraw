@@ -3,6 +3,10 @@
 // cut where it stands and written again in its new parent's body; every reference is written as it
 // resolves from where it stands now, and comments and formatting elsewhere stay.
 
+#include <cstddef>
+#include <string>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 #include "diadraw/dsl/patch.hpp"
@@ -578,8 +582,8 @@ view v {
         EXPECT_NE(session.source().find("pin b.x at 340, 70"), std::string::npos)
             << session.source();
         EXPECT_EQ(session.source().find("a.x"), std::string::npos) << session.source();
-        // A plain drop in a view laid out automatically keeps every comment: the move and the pin
-        // are written in place.
+        // In a view laid out automatically the layout places it: no pin is written, and every
+        // comment stays.
         editor::Session laid(R"(// header
 model {
   shop = system "Shop" {
@@ -602,8 +606,7 @@ view v {
         EXPECT_NE(laid.source().find("// header"), std::string::npos) << laid.source();
         EXPECT_NE(laid.source().find("web = container \"Web\"  // front"), std::string::npos)
             << laid.source();
-        EXPECT_NE(laid.source().find("pin edge.web at 300, 40"), std::string::npos)
-            << laid.source();
+        EXPECT_EQ(laid.source().find("pin"), std::string::npos) << laid.source();
         // A reference the moved name would hide is written from the top level, in place.
         editor::Session hidden(R"(model {
   web = system "Site"
@@ -633,6 +636,194 @@ view v {
         EXPECT_FALSE(ports.reparent("default", "a.p", ElementId("b")));
         // An element that is not there is an error, not a silent drop.
         EXPECT_FALSE(ports.reparent("default", "nope", ElementId("b"), Box { 0, 0, 10, 10 }));
+    }
+
+    TEST(Reparent, ADropIntoAnEmptyElementPinsNothing)
+    {
+        for (const bool freeform : { true, false }) {
+            editor::Session session(R"(model {
+  process1 = process "New process"
+  process2 = process "New process"
+}
+
+view default {
+  include *
+}
+)");
+            ASSERT_TRUE(session.render("default"));
+            auto r = test::ok(session.reparent(
+                "default", "process2", ElementId("process1"), Box { 72, 20, 120, 60 }, freeform));
+            ASSERT_TRUE(r);
+            EXPECT_EQ(r->id, "process1.process2");
+            EXPECT_EQ(session.source(), R"(model {
+  process1 = process "New process" {
+    process2 = process "New process"
+  }
+}
+
+view default {
+  include *
+}
+)");
+        }
+    }
+
+    TEST(Reparent, WhatPlacedItBeforeGoes)
+    {
+        const std::string source = R"(model {
+  a = system "A" {
+    x = container "X" {
+      in = component "In"
+      in2 = component "In 2"
+    }
+    y = container "Y"
+    z = container "Z"
+  }
+  b = system "B" {
+    c = container "C"
+  }
+}
+
+view main {
+  include *
+  pin a.x at 10, 20
+  size a.x 200, 100  // wide
+  pin a.x.in at 30, 40
+  pin a.x.in2 below a.x.in
+  align a.x a.y a.z horizontally
+  order a.x a.y
+  pin a.z right of a.x
+  pin a.y at 5, 6  // stays
+  align a.x.in a.y vertically
+  align a.x.in a.x.in2 vertically
+}
+
+view other {
+  include *
+  pin a.x below a.y
+}
+
+view inner of a {
+  include *
+  pin a.x at 7, 8
+}
+
+view alone {
+  include a.x
+  pin a.x at 7, 8
+}
+
+view hand {
+  include *
+  layout fixed
+  pin a.x at 1, 2
+}
+)";
+        // Into another container, and out to the top level.
+        for (const auto& [parent, id] :
+            { std::pair { std::optional<ElementId>("b"), std::string("b.x") },
+                std::pair { std::optional<ElementId>(), std::string("x") } }) {
+            editor::Session session(source);
+            ASSERT_TRUE(session.render("main"));
+            auto r = test::ok(session.reparent("main", "a.x", parent, Box { 340, 70, 120, 60 }));
+            ASSERT_TRUE(r);
+            EXPECT_EQ(r->id, id);
+            EXPECT_TRUE(r->update.minimal);
+            const std::string text = session.source();
+            const std::string views = text.substr(text.find("view main"));
+            EXPECT_EQ(views,
+                "view main {\n  include *\n  size " + id + " 200, 100  // wide\n  pin " + id
+                    + ".in2 below " + id + ".in\n  align a.y a.z horizontally\n"
+                    + "  pin a.y at 5, 6  // stays\n  align " + id + ".in " + id
+                    + ".in2 vertically\n}\n\nview other {\n  include *\n}\n\n"
+                    + "view inner of a {\n  include *\n}\n\nview alone {\n  include " + id
+                    + "\n  pin " + id + " at 7, 8\n}\n\nview hand {\n  include *\n"
+                    + "  layout fixed\n  pin " + id + " at 1, 2\n}\n");
+        }
+    }
+
+    TEST(Reparent, ASequenceKeepsItsLifelinesInOrder)
+    {
+        editor::Session session(R"(model {
+  a = system "A" {
+    x = container "X"
+  }
+  b = system "B"
+  c = system "C"
+  s = scenario {
+    a.x -> c "asks"
+  }
+}
+
+view v {
+  include *
+  order a.x b
+}
+
+view steps of s {
+  include *
+  layout sequence
+  order c a.x
+}
+)");
+        ASSERT_TRUE(test::ok(session.reparent("v", "a.x", ElementId("b"), std::nullopt, false)));
+        EXPECT_EQ(session.source().find("order b.x b"), std::string::npos) << session.source();
+        EXPECT_NE(session.source().find("order c b.x"), std::string::npos) << session.source();
+    }
+
+    // Each view's hints about the moved box are cleaned up against one parse of the text: a parse
+    // for each view made a file of a few kilobytes take minutes.
+    TEST(Cost, CleaningUpManyViewsAfterAMoveInLinearTime)
+    {
+        auto document = [](int n) {
+            std::string out = "model {\n  a = system {\n    x = container\n    y = container\n  }\n"
+                              "  b = system\n}\n";
+            for (int i = 0; i < n; ++i) {
+                out += "view v" + std::to_string(i)
+                    + " {\n  include *\n  pin a.x at 1, 2\n  align a.x a.y b horizontally\n}\n";
+            }
+            return out;
+        };
+        auto seconds = [](const std::string& source) {
+            std::vector<editor::Session> sessions(3, editor::Session(source));
+            std::size_t run = 0;
+            return test::fastest_seconds([&] {
+                editor::Session& session = sessions[run++];
+                auto r = session.reparent("v0", "a.x", ElementId("b"));
+                EXPECT_TRUE(r.ok() && *r);
+                EXPECT_EQ(session.source().find("pin"), std::string::npos);
+            });
+        };
+        const double small = seconds(document(100)), large = seconds(document(400));
+        EXPECT_LT(large, 8 * small + 0.01) << small << " s for 100, " << large << " s for 400";
+    }
+
+    TEST(Reparent, TheContainerItWentIntoCanBeMoved)
+    {
+        editor::Session session(R"(model {
+  a = process "A"
+  b = process "B"
+}
+
+view v {
+  include *
+  pin b at 40, 300
+}
+)");
+        ASSERT_TRUE(session.render("v"));
+        ASSERT_TRUE(test::ok(session.reparent("v", "b", ElementId("a"), Box { 20, 20, 120, 60 })));
+        ASSERT_TRUE(session.render("v"));
+        ASSERT_TRUE(test::ok(session.drop("v", "a", Box { 500, 400, 200, 120 }, true)));
+        const auto drawn = test::ok(session.render("v"));
+        const Box* outer = drawn.geometry.nodes.find("a");
+        const Box* inner = drawn.geometry.nodes.find("a.b");
+        ASSERT_TRUE(outer && inner);
+        EXPECT_EQ(outer->x, 500);
+        EXPECT_EQ(outer->y, 400);
+        EXPECT_GE(inner->x, outer->x);
+        EXPECT_GE(inner->y, outer->y);
+        EXPECT_LE(inner->x + inner->width, outer->x + outer->width);
+        EXPECT_LE(inner->y + inner->height, outer->y + outer->height);
     }
 
 } // namespace

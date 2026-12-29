@@ -258,6 +258,8 @@ describe('Session', () => {
     expect(into?.id).toBe('edge.web');
     expect(into?.update.source).toContain('  edge = system {\n    web = container\n  }\n');
     expect(into?.update.source).toContain('  me -> edge.web\n');
+    // The layout places it in its new container.
+    expect(into?.update.source).not.toContain('pin');
     expect(s.state().model.elements['edge.web']?.parent).toBe('edge');
     const out = s.reparent('v', 'edge.web', undefined, box);
     expect(out?.id).toBe('web');

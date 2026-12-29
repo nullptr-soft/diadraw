@@ -10,18 +10,22 @@
 // The reference was one page, docs/dsl.md, until it was split into chapters; a link to the old
 // page goes to the chapter that holds its heading.
 //
-// Each page gets Starlight frontmatter (its title from the first heading, which is dropped),
+// Each page gets Starlight frontmatter (its title from the first heading, which is dropped, and
+// its description from its line in the book's chapter list, or from its first paragraph),
 // links between these docs are rewritten to the site's pages, links to anything else in the
 // repository point at it on GitHub, and untagged code blocks are highlighted as DiaDraw.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PUBLIC_REPOSITORY } from '../../tools/pages/redirect.mjs';
 
 const site = fileURLToPath(new URL('..', import.meta.url));
 const root = join(site, '..');
 const content = join(site, 'src/content/docs');
-const blob = 'https://github.com/mykulyak/diadraw/blob/main/';
+// The public repository: the site's visitors cannot open the private one it is synced from.
+const repo = `https://github.com/${PUBLIC_REPOSITORY}`;
+const blob = `${repo}/blob/main/`;
 
 /** Repository path (posix) → site slug under reference/. */
 const pages = new Map([
@@ -106,6 +110,62 @@ function tagFences(text) {
   );
 }
 
+/** Markdown as the plain text a description holds: links, code and emphasis without their marks. */
+function plain(markdown) {
+  return markdown
+    .replace(/\s+/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(?<!`)(`+)(?!`)\s*(.*?)\s*(?<!`)\1(?!`)/g, '$2')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .trim();
+}
+
+/** The sentences a text opens with, as many as fit in about `limit` characters (at least one). */
+function lead(text, limit = 200) {
+  const [first, ...rest] = text.split(/(?<=[.!?])\s+(?=\p{Lu})/u);
+  let out = first;
+  for (const sentence of rest) {
+    if (out.length + 1 + sentence.length > limit) {
+      break;
+    }
+    out += ` ${sentence}`;
+  }
+  return out;
+}
+
+/** A page's first paragraph, skipping headings, lists, tables, code, quotes and HTML. */
+function firstParagraph(body) {
+  const paragraph = body
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .find((block) => block && !/^(#|[-*+] |\d+\. |\||```|~~~|>|<|:::)/.test(block));
+  return paragraph ? plain(paragraph) : '';
+}
+
+/** A book's README (repository path) → each chapter's name → what its line says of it. */
+const chapterLines = new Map();
+/** What the chapter list of the README beside `source` says of that chapter, as a sentence. */
+function chapterLine(source) {
+  const readme = posix.join(posix.dirname(source), 'README.md');
+  if (!chapterLines.has(readme)) {
+    const lines = new Map();
+    const text = existsSync(join(root, readme)) ? readFileSync(join(root, readme), 'utf8') : '';
+    for (const [, name, line] of text.matchAll(
+      /^- \[[^\]]+\]\(([\w-]+)\.md\):\s+([\s\S]*?)(?=\n- |\n\n|\n?(?![\s\S]))/gm,
+    )) {
+      lines.set(name, line);
+    }
+    chapterLines.set(readme, lines);
+  }
+  const line = chapterLines.get(readme).get(posix.basename(source, '.md'));
+  if (!line) {
+    return '';
+  }
+  // A line that opens with code keeps its case.
+  const text = plain(line);
+  return line.startsWith('`') ? text : text[0].toUpperCase() + text.slice(1);
+}
+
 /** YAML frontmatter from plain values and one level of nested objects (JSON is valid YAML). */
 function frontmatter(fields) {
   return Object.entries(fields)
@@ -138,9 +198,13 @@ function markdownPage(out, source, canonical, slug, extra) {
     throw new Error(`${source}: no top-level heading`);
   }
   const body = text.slice(match.index + match[0].length);
+  // A chapter is described by its book's chapter list, in the language of the page itself.
+  const description =
+    (order.has(posix.dirname(slug)) && chapterLine(source)) || lead(firstParagraph(body));
   // Translations use the English tree's relative links, including links to shared repo files.
   write(out, slug, match[1].trim(), tagFences(rewriteLinks(body, canonical, slug)), {
-    editUrl: `https://github.com/mykulyak/diadraw/edit/main/${source}`,
+    ...(description ? { description } : {}),
+    editUrl: `${repo}/edit/main/${source}`,
     ...extra,
   });
 }
@@ -212,7 +276,7 @@ for (const [locale, { introduction, title, description }] of Object.entries(loca
     const edit = untranslated.get(canonical);
     markdownPage(out, source, canonical, slug, {
       ...sidebar,
-      ...(edit ? { editUrl: `https://github.com/mykulyak/diadraw/edit/main/${edit}` } : {}),
+      ...(edit ? { editUrl: `${repo}/edit/main/${edit}` } : {}),
     });
   }
 
@@ -222,7 +286,8 @@ for (const [locale, { introduction, title, description }] of Object.entries(loca
     title,
     `${description}\n\n\`\`\`text title="docs/diadraw.grammar"\n${grammar.trimEnd()}\n\`\`\`\n`,
     {
-      editUrl: 'https://github.com/mykulyak/diadraw/edit/main/docs/diadraw.grammar',
+      description: lead(plain(description)),
+      editUrl: `${repo}/edit/main/docs/diadraw.grammar`,
     },
   );
   console.log(`sync-docs: ${pages.size} pages into ${relative(site, out)}/reference/`);

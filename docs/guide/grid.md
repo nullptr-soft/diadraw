@@ -10,6 +10,8 @@ While the grid shows, what you do on the canvas lands on it:
 - **Moving a box** puts its top-left corner on the nearest grid point, so the `pin … at` line
   it writes has grid numbers (`pin db at 260, 250` with a 10 grid). See [Moving boxes](moving.md).
   Where it lines up with another box, the [alignment guide](alignment-guides.md) wins on that axis.
+  A box moved into another container is placed by the layout instead, except in a `layout fixed`
+  view.
 - **Resizing a box** in a `layout fixed` view puts the corner you drag on a grid point. In the
   other views, where the layout decides where the box goes and only its `size` is written, and
   on a turned box, the width and height become whole grid steps instead. A Shift resize, which

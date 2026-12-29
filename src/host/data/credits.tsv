@@ -21,7 +21,7 @@
 @tauri-apps/plugin-http	2.10.0	MIT OR Apache-2.0	https://www.npmjs.com/package/@tauri-apps/plugin-http	web desktop
 @tauri-apps/plugin-opener	2.7.3	MIT OR Apache-2.0	https://www.npmjs.com/package/@tauri-apps/plugin-opener	web desktop
 @types/trusted-types	2.0.7	MIT	https://www.npmjs.com/package/@types/trusted-types	web desktop
-Adobe Helvetica font metrics	Core 14 AFM 4.1	APAFML	https://github.com/mykulyak/diadraw/blob/main/tools/gen/helvetica_metrics.py	web desktop
+Adobe Helvetica font metrics	Core 14 AFM 4.1	APAFML	https://github.com/nullptr-soft/diadraw/blob/main/tools/gen/helvetica_metrics.py	web desktop
 AWS architecture icons	Icon-package_07312026	AWS's terms for its architecture icons (no licence stated; trademarks of Amazon.com, Inc. or its affiliates)	https://aws.amazon.com/architecture/icons/	web desktop
 C4-PlantUML	f998c46	MIT	https://github.com/plantuml-stdlib/C4-PlantUML	web desktop
 codemirror	6.0.2	MIT	https://www.npmjs.com/package/codemirror	web desktop

@@ -94,7 +94,7 @@ export default { markdown: { config: (md) => md.use(markdownItDiadraw, { diadraw
 Додайте скрипт на сторінку після відрендереного Markdown:
 
 ```html
-<script type="module" src="https://mykulyak.github.io/diadraw/embed/diadraw.js"></script>
+<script type="module" src="https://nullptr-soft.github.io/diadraw/embed/diadraw.js"></script>
 ```
 
 Скрипт знаходить кожен `<pre><code class="language-diadraw">` (і `lang-diadraw`, інше написання, яке використовують деякі рендерери), малює його й ставить діаграму на його місце. Ядро, `diadraw.wasm`, завантажується з того самого місця, що й скрипт, один раз на сторінку. Щоб роздавати його самостійно, скопіюйте обидва файли з `src/markdown/dist/embed/` на свій сайт.

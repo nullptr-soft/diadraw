@@ -577,111 +577,111 @@ Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrO
     };
 
     // `!elements "element.parent==x && element.tag==y"`: the elements an expression selects.
-    std::function<std::vector<IrElement*>(const std::string&)> select =
-        [&](const std::string& expression) {
-            std::vector<std::function<bool(const IrElement&)>> tests;
-            std::size_t start = 0;
-            while (true) {
-                std::size_t amp = expression.find("&&", start);
-                std::string part = expression.substr(
-                    start, amp == std::string::npos ? std::string::npos : amp - start);
-                start = amp == std::string::npos ? std::string::npos : amp + 2;
-                // /^\s*element\.(\w+)\s*==\s*(.*?)\s*$/
-                std::optional<std::pair<std::string, std::string>> m;
-                {
-                    std::string_view s = trim_start(part);
-                    if (starts_with(s, "element.")) {
-                        s.remove_prefix(8);
-                        std::size_t f = 0;
-                        while (f < s.size() && is_word(s[f])) {
-                            ++f;
-                        }
-                        std::string field(s.substr(0, f));
-                        std::string_view rest = trim_start(s.substr(f));
-                        if (!field.empty() && starts_with(rest, "==")) {
-                            std::string_view value = js_trim_end(trim_start(rest.substr(2)));
-                            bool single_line = true;
-                            for (std::size_t i = 0; i < value.size(); ++i) {
-                                single_line = single_line && !line_terminator_at(value, i);
-                            }
-                            if (single_line) {
-                                m = std::make_pair(field, std::string(value));
-                            }
-                        }
-                    }
-                }
-                std::string trimmed(js_trim(part));
-                const std::string* group_alias = alias.get(trimmed);
-                if (!m && group_alias && starts_with(*group_alias, "group:")) {
-                    auto members = select("element.group==" + trimmed);
-                    std::set<const IrElement*> set(members.begin(), members.end());
-                    tests.emplace_back([set](const IrElement& el) { return set.count(&el) > 0; });
-                } else if (!m) {
-                    bool star = trimmed == "*";
-                    tests.emplace_back([star](const IrElement&) { return star; });
-                } else {
-                    const auto& [field, value] = *m;
-                    if (field == "group") {
-                        const std::string* a = alias.get(value);
-                        std::string path
-                            = a ? (starts_with(*a, "group:") ? a->substr(6) : *a) : value;
-                        tests.emplace_back([path, inside = path + "/"](const IrElement& el) {
-                            return el.group
-                                && (*el.group == path || starts_with(*el.group, inside));
-                        });
-                    } else if (field == "parent") {
-                        auto parent = resolve(value);
-                        tests.emplace_back(
-                            [parent](const IrElement& el) { return el.parent == parent; });
-                    } else if (field == "type") {
-                        std::string lv = ascii_lowered(value);
-                        tests.emplace_back([lv](const IrElement& el) {
-                            return ascii_iequals(type_name(el.type), lv);
-                        });
-                    } else if (field == "tag") {
-                        std::vector<std::string> wanted;
-                        std::size_t s0 = 0;
-                        for (std::size_t i = 0; i <= value.size(); ++i) {
-                            if (i == value.size() || value[i] == ',') {
-                                wanted.emplace_back(
-                                    js_trim(std::string_view(value).substr(s0, i - s0)));
-                                s0 = i + 1;
-                            }
-                        }
-                        tests.emplace_back([wanted, &looks, &line](const IrElement& el) {
-                            for (const auto& w : wanted) {
-                                if (!looks.spend(el.tags.size(), line)
-                                    || std::find(el.tags.begin(), el.tags.end(), w)
-                                        == el.tags.end()) {
-                                    return false;
-                                }
-                            }
-                            return true;
-                        });
-                    } else if (field == "technology") {
-                        tests.emplace_back(
-                            [value](const IrElement& el) { return el.technology == value; });
-                    } else {
-                        tests.emplace_back([](const IrElement&) { return false; });
-                    }
-                }
-                if (start == std::string::npos) {
-                    break;
-                }
-            }
-            std::vector<IrElement*> out;
-            for (const auto& k : elements.order) {
-                IrElement* el = elements.get(k)->get();
-                if (std::ranges::all_of(tests,
-                        [&](const auto& test) { return looks.spend(1, line) && test(*el); })) {
-                    out.push_back(el);
-                }
-                if (looks.spent_at) {
-                    break; // nothing is looked at past the limit
-                }
-            }
-            return out;
-        };
+    std::function<std::vector<IrElement*>(const std::string&)> select
+        = [&](const std::string& expression) {
+              std::vector<std::function<bool(const IrElement&)>> tests;
+              std::size_t start = 0;
+              while (true) {
+                  std::size_t amp = expression.find("&&", start);
+                  std::string part = expression.substr(
+                      start, amp == std::string::npos ? std::string::npos : amp - start);
+                  start = amp == std::string::npos ? std::string::npos : amp + 2;
+                  // /^\s*element\.(\w+)\s*==\s*(.*?)\s*$/
+                  std::optional<std::pair<std::string, std::string>> m;
+                  {
+                      std::string_view s = trim_start(part);
+                      if (starts_with(s, "element.")) {
+                          s.remove_prefix(8);
+                          std::size_t f = 0;
+                          while (f < s.size() && is_word(s[f])) {
+                              ++f;
+                          }
+                          std::string field(s.substr(0, f));
+                          std::string_view rest = trim_start(s.substr(f));
+                          if (!field.empty() && starts_with(rest, "==")) {
+                              std::string_view value = js_trim_end(trim_start(rest.substr(2)));
+                              bool single_line = true;
+                              for (std::size_t i = 0; i < value.size(); ++i) {
+                                  single_line = single_line && !line_terminator_at(value, i);
+                              }
+                              if (single_line) {
+                                  m = std::make_pair(field, std::string(value));
+                              }
+                          }
+                      }
+                  }
+                  std::string trimmed(js_trim(part));
+                  const std::string* group_alias = alias.get(trimmed);
+                  if (!m && group_alias && starts_with(*group_alias, "group:")) {
+                      auto members = select("element.group==" + trimmed);
+                      std::set<const IrElement*> set(members.begin(), members.end());
+                      tests.emplace_back([set](const IrElement& el) { return set.count(&el) > 0; });
+                  } else if (!m) {
+                      bool star = trimmed == "*";
+                      tests.emplace_back([star](const IrElement&) { return star; });
+                  } else {
+                      const auto& [field, value] = *m;
+                      if (field == "group") {
+                          const std::string* a = alias.get(value);
+                          std::string path
+                              = a ? (starts_with(*a, "group:") ? a->substr(6) : *a) : value;
+                          tests.emplace_back([path, inside = path + "/"](const IrElement& el) {
+                              return el.group
+                                  && (*el.group == path || starts_with(*el.group, inside));
+                          });
+                      } else if (field == "parent") {
+                          auto parent = resolve(value);
+                          tests.emplace_back(
+                              [parent](const IrElement& el) { return el.parent == parent; });
+                      } else if (field == "type") {
+                          std::string lv = ascii_lowered(value);
+                          tests.emplace_back([lv](const IrElement& el) {
+                              return ascii_iequals(type_name(el.type), lv);
+                          });
+                      } else if (field == "tag") {
+                          std::vector<std::string> wanted;
+                          std::size_t s0 = 0;
+                          for (std::size_t i = 0; i <= value.size(); ++i) {
+                              if (i == value.size() || value[i] == ',') {
+                                  wanted.emplace_back(
+                                      js_trim(std::string_view(value).substr(s0, i - s0)));
+                                  s0 = i + 1;
+                              }
+                          }
+                          tests.emplace_back([wanted, &looks, &line](const IrElement& el) {
+                              for (const auto& w : wanted) {
+                                  if (!looks.spend(el.tags.size(), line)
+                                      || std::find(el.tags.begin(), el.tags.end(), w)
+                                          == el.tags.end()) {
+                                      return false;
+                                  }
+                              }
+                              return true;
+                          });
+                      } else if (field == "technology") {
+                          tests.emplace_back(
+                              [value](const IrElement& el) { return el.technology == value; });
+                      } else {
+                          tests.emplace_back([](const IrElement&) { return false; });
+                      }
+                  }
+                  if (start == std::string::npos) {
+                      break;
+                  }
+              }
+              std::vector<IrElement*> out;
+              for (const auto& k : elements.order) {
+                  IrElement* el = elements.get(k)->get();
+                  if (std::ranges::all_of(tests,
+                          [&](const auto& test) { return looks.spend(1, line) && test(*el); })) {
+                      out.push_back(el);
+                  }
+                  if (looks.spent_at) {
+                      break; // nothing is looked at past the limit
+                  }
+              }
+              return out;
+          };
 
     auto element_frame = [](const IrElement& el) {
         return ElementFrame { el.key, el.type,

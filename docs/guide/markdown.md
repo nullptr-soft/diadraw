@@ -110,7 +110,7 @@ diagram. This website does that.
 Add the script to the page, after the Markdown is rendered:
 
 ```html
-<script type="module" src="https://mykulyak.github.io/diadraw/embed/diadraw.js"></script>
+<script type="module" src="https://nullptr-soft.github.io/diadraw/embed/diadraw.js"></script>
 ```
 
 It finds every `<pre><code class="language-diadraw">` (and `lang-diadraw`, the other spelling

@@ -10,14 +10,15 @@ the one above it lines up on the left, the centre and the right.
 Letting go writes the lined-up position, as any move does (`pin db at 300, 80`). See
 [Moving boxes](moving.md).
 
-Guides work for every plain drag in every view, except a sequence view's lifelines:
+Guides work for every plain drag in every view, except a sequence view's lifelines and a box on its
+way into or out of a container, which the layout places there (a `layout fixed` view shows them):
 
 - **One box** lines up by its own outline (the outline of its turned shape, when it is turned).
 - **Several selected boxes**, or a group, line up by the box around all of them. They never line
   up with each other, since they move together.
 - **A note, a text, a legend or a box `at` a place** lines up with the boxes and the other
   decorations.
-- **A box dragged into or inside a container** can line up with the container's own edges, which
+- **A box dragged inside its container** can line up with the container's own edges, which
   is how you give a child the same margin as its neighbours. A box never lines up with what is
   inside it.
 

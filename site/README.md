@@ -20,10 +20,27 @@ npm run build --prefix site   # site/dist
 | `scripts/sync-docs.mjs`       | Runs before every build: copies `docs/dsl/`, `docs/diadraw.grammar`, `docs/libraries.md` and `docs/guide/` into `src/content/docs/reference/`, rewriting links. Edit those, not the copies.                                                  |
 | `src/tutorial/`               | The tutorial's documents, one per step. The page shows each with an Open in DiaDraw link that carries it in the app's share format (`src/share.ts`).                                                                                         |
 | `scripts/render-tutorial.mjs` | Checks the tutorial's documents with the core (any diagnostic fails) and renders their views to `public/tutorial/`, where the tutorial shows them. Needs `src/wasm` built; the Pages build runs it.                                          |
+| `scripts/markdown-copies.mjs` | Runs after every build, for AI agents: writes a Markdown copy of each page (`<page>/index.md`), `llms.txt` and `llms-full.txt` from the built HTML. `src/localizedMetadata.ts` links each page to its copy.                                  |
+| `src/llms.md`                 | What `llms.txt` opens with: the site's name, a summary and where to start. The list of pages under it is generated from the sidebar and the pages' descriptions.                                                                             |
 | `src/components/`             | `TryIt` (a tutorial step), `AppLink` (a button to the app, under the site's base), `SiteTitle` (the title with the version from `VERSION`) and `SocialIcons` (the header's Give feedback button and GitHub link, replacing Starlight's own). |
 
 DiaDraw code blocks (`diadraw` or `draw`) are highlighted with the VS Code extension's grammar,
 `src/apps/vscode/syntaxes/diadraw.tmLanguage.json`.
+
+## What AI agents read
+
+The build follows [llms.txt](https://llmstxt.org/) (version 2.1). Every page has a Markdown copy at
+its address with `index.md` added, in every language, and names it in its `<head>`. `llms.txt`
+lists the English pages by the sidebar's groups, each with its description, and `llms-full.txt`
+holds them all in one file. They exist only in a build, not under `npm run dev`.
+
+- A new page needs a `description` in its frontmatter: it is the page's line in `llms.txt`. The
+  pages copied from `docs/` take theirs from the chapter list of `docs/guide/README.md` or
+  `docs/dsl/README.md`.
+- A new component needs a look at its Markdown: build the site and read the page's `index.md`.
+  `simplify` in `scripts/markdown-copies.mjs` says how each component is written.
+- Why it works this way is in
+  [The website has a Markdown copy of every page](../docs/decisions/the-website-has-a-markdown-copy-of-every-page.md).
 
 ## Maintaining translations
 

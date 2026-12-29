@@ -3,7 +3,7 @@
 DiaDraw-Diagramme sind reiner Text, also schreibt ein KI-Agent sie so leicht wie Code. Der Agent schreibt eine `.draw`-Datei, prüft sie, rendert sie, sieht sich das Bild an und korrigiert, was schlecht lesbar ist – dieselbe Schleife, die ein Mensch in der App durchläuft. Zwei Bausteine machen diese Schleife einfach und arbeiten gut zusammen:
 
 - **Der MCP-Server**, `diadraw mcp`: gibt jedem Agenten, der das [Model Context Protocol](https://modelcontextprotocol.io) spricht (Claude Code, Claude Desktop und andere), Werkzeuge zum Prüfen, Rendern und Importieren von Diagrammen. Das Rendern liefert ein Bild, sodass der Agent sieht, was er gezeichnet hat.
-- **Der Skill für Claude Code**: bringt Claude Code die Sprache und die Schleife aus Prüfen, Rendern, Ansehen und Korrigieren bei. Installiere ihn mit `/plugin marketplace add mykulyak/diadraw` und danach `/plugin install diadraw@diadraw` (siehe [plugins/diadraw/README.md](../../plugins/diadraw/README.md)).
+- **Der Skill für Claude Code**: bringt Claude Code die Sprache und die Schleife aus Prüfen, Rendern, Ansehen und Korrigieren bei. Installiere ihn mit `/plugin marketplace add nullptr-soft/diadraw` und danach `/plugin install diadraw@diadraw` (siehe [plugins/diadraw/README.md](../../plugins/diadraw/README.md)).
 
 ## Was der Agent kann
 

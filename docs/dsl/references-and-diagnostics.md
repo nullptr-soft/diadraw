@@ -174,10 +174,16 @@ Lines and columns are 1-based; columns count UTF-16 code units, as editors do.
    place this way (a view names a scenario inside it), the move is refused rather than printing
    the whole file (see
    [the guide](../guide/moving.md#moving-a-box-into-a-container)).
+   The layout places the element in its new container, so the hints that placed it before go, in
+   every view that drew it where it was: its `pin`, the `pin … at` of what it holds, each `pin`
+   between them and what stayed behind, and their names in an `align` or `order` that also names
+   something that stayed. Only the lines about it change. Sequence and `layout fixed` views keep theirs, and a fixed view it is
+   dropped in pins it.
    Imported items are not written into the file: an edit that would change one is refused,
    naming the file that declares it (see
    [Models in several files](libraries-and-facts.md#models-in-several-files)).
-3. **Geometric edits become hints, not coordinates.** A drag writes `pin`, `align` or `order`.
+3. **Geometric edits become hints, not coordinates.** A drag writes `pin`, `align` or `order`,
+   except into or out of a container, where the layout places the element.
    A drag along a box's own layer writes `order` with the boxes it passed and the one it now lies
    beside; it keeps the pins along the flow and the alignments along the layer, takes the box out
    of the other `order` lines and of an `align` across the layer, and goes into the last `order`
