@@ -14,6 +14,8 @@
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/model/operations.hpp"
 
+namespace library_update_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
@@ -356,3 +358,5 @@ TEST(ImportUpdate, AnImportIsAnEditOfItsOwn)
         "", op::Batch { { op::AddImport { "p.draw" } } }, nullptr, beside({ { "/p.draw", "" } }));
     EXPECT_FALSE(update);
 }
+
+} // namespace library_update_test

@@ -188,7 +188,8 @@ view containers of app {
         EXPECT_TRUE(is_error(call("strip", args({ { "source", doc }, { "write", true } }))));
 
         const std::string file = path_utf8(dir_ / "strip.draw");
-        std::ofstream(dir_ / "strip.draw") << doc;
+        // Not a text stream: on Windows it would write CRLF line endings, which strip keeps.
+        ASSERT_TRUE(write_file(file, doc));
         EXPECT_FALSE(is_error(call("strip", args({ { "path", file } }))));
         EXPECT_EQ(read_file(file), doc); // only asked for the text
         result = call("strip", args({ { "path", "strip.draw" }, { "write", true } }));
