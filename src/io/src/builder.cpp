@@ -378,21 +378,10 @@ std::string ModelBuilder::use_library(
     if (auto used = library_alias(model_, name)) {
         return *used; // `alias` is the parameter
     }
-    // An alias names the library where an element or scenario name could stand (`fc:data`), so it
-    // takes none of theirs, nor another library's: `fc` taken, the library is `fc2`.
-    // The last name of an element at any depth counts, as lowering reads it (`pool.fc`).
-    auto taken = [&](const std::string& a) {
-        auto named = [&](const auto& item) { return last_name(item.id) == a; };
-        if (std::any_of(model_.elements.begin(), model_.elements.end(), named)
-            || std::any_of(model_.scenarios.begin(), model_.scenarios.end(), named)) {
-            return true;
-        }
-        return model_.libraries
-            && std::any_of(model_.libraries->begin(), model_.libraries->end(),
-                [&](const auto& u) { return u.alias == a; });
-    };
+    // An alias names the library where another name could stand (`fc:data`), so it takes none: `fc`
+    // taken, the library is `fc2`.
     std::string candidate = alias;
-    for (int n = 2; taken(candidate); ++n) {
+    for (int n = 2; library_alias_taken(model_, candidate, name); ++n) {
         candidate = alias + std::to_string(n);
     }
     apply(op::UseLibrary { { name, range, candidate }, std::nullopt });

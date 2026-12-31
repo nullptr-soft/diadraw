@@ -5,6 +5,7 @@ import {
   describeDiagram,
   editDiagram,
   removeTheme,
+  editImport,
   editKind,
   editContents,
   editLayout,
@@ -356,6 +357,36 @@ it('adds, changes, renames and removes the kinds of the document', () => {
   expect(session.source).toBe(source);
   editKind(session, 'main', { name: 'step' });
   expect(session.state().model.kinds ?? []).toEqual([]);
+});
+
+it('adds, changes and removes the imports of the document', () => {
+  const { source } = session;
+  const edit = (value: unknown) => editImport(dd, session, 'main', value);
+  edit({ type: 'add', name: 'flowchart' });
+  const { imports, importChoices } = describeDiagram(dd, session, 'main');
+  expect(imports).toMatchObject([{ id: 'fc', name: 'flowchart', builtin: true }]);
+  expect(importChoices).toContain('uml');
+  expect(importChoices).not.toContain('flowchart');
+  edit({ type: 'alias', id: 'fc', value: 'flow' });
+  edit({ type: 'version', id: 'flow', value: '^1' });
+  expect(session.source).toContain('import "flowchart@^1" as flow');
+  const imported = session.source;
+  for (const value of [
+    undefined,
+    { type: 'add' },
+    { type: 'add', name: 'none.draw' },
+    { type: 'remove', id: 'flow' },
+    { type: 'remove', id: 'gone', file: false },
+    { type: 'alias', id: 'flow', value: 1 },
+    { type: 'alias', id: 'flow', value: 'tag' },
+    { type: 'other', id: 'flow', value: 'x' },
+  ]) {
+    expect(() => edit(value)).toThrow();
+  }
+  expect(() => editImport(dd, session, 'gone', { type: 'add', name: 'uml' })).toThrow(/no longer/);
+  expect(session.source).toBe(imported);
+  edit({ type: 'remove', id: 'flow', file: false });
+  expect(session.source).toBe(source);
 });
 
 it('rejects malformed, stale and redirected diagram changes without touching the source', () => {

@@ -158,7 +158,7 @@ A line for another kind, or for relationships, is refused, and the status line s
 ## Theme and styles of the document
 
 Click an empty part of the canvas. While nothing is selected, the Properties panel shows the
-document, in six sections:
+document, in seven sections:
 
 | Section        | What it holds                                                                                                                                      |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -167,9 +167,11 @@ document, in six sections:
 | **Appearance** | [The look of the canvas](themes.md#the-look-of-the-canvas): its backdrop, **Show kind text** and **Preview export**                                |
 | **Styles**     | Every [style block](#style-blocks) of the document                                                                                                 |
 | **Kinds**      | Every [kind you declared](#your-own-kinds)                                                                                                         |
+| **Imports**    | The [libraries and files](../libraries/importing.md#imports-in-the-diagrams-properties) that the document imports                                  |
 | **Advanced**   | This view's theme and notation, and [the theme you declared](themes.md#a-theme-of-your-own)                                                        |
 
-**Styles**, **Kinds** and **Advanced** start folded, and the app remembers which sections you opened.
+**Styles**, **Kinds**, **Imports** and **Advanced** start folded, and the app remembers which
+sections you opened.
 
 ### Style blocks
 

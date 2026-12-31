@@ -1400,6 +1400,36 @@ std::optional<NamedItem> item_named(const Model& model, std::string_view name)
     return std::nullopt;
 }
 
+std::optional<std::string> library_alias_taken(const Model& model, std::span<const LibraryUse> uses,
+    std::string_view alias, std::string_view library)
+{
+    const auto quoted = [&] { return '"' + std::string(alias) + '"'; };
+    if (alias == kTagKeyword || alias == kRelationshipBase) {
+        return "Library alias " + quoted() + " is a keyword in a selector";
+    }
+    if (std::ranges::any_of(uses, [&](const LibraryUse& use) {
+            return use.alias == alias && !(use.imported_from && use.name == library);
+        })) {
+        return "Library alias " + quoted() + " is already in use";
+    }
+    if (find_kind(model.kinds, alias)) {
+        return quoted() + " is a kind: give the library another alias";
+    }
+    if (const auto item = item_named(model, alias)) {
+        return '"' + *item->id + "\" is " + std::string(item->what)
+            + ": give the library another alias";
+    }
+    return std::nullopt;
+}
+
+std::optional<std::string> library_alias_taken(
+    const Model& model, std::string_view alias, std::string_view library)
+{
+    return library_alias_taken(model,
+        model.libraries ? std::span(*model.libraries) : std::span<const LibraryUse>(), alias,
+        library);
+}
+
 namespace {
 
     /// is_kind_name without the kinds in use, which callers look up in their own way.

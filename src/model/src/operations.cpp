@@ -2506,14 +2506,12 @@ namespace {
         /// Adds an `import`. Its alias must be free, and no keyword of selectors.
         Result<void> operator()(const op::UseLibrary& o)
         {
+            if (auto err = library_alias_problem(o.use.alias, o.use.name)) {
+                return *err;
+            }
             auto uses = m_.libraries.value_or(std::vector<LibraryUse> { });
-            if (std::any_of(uses.begin(), uses.end(),
-                    [&](const LibraryUse& u) { return u.alias == o.use.alias; })) {
-                return fail("Library alias ", quoted(o.use.alias), " is already in use");
-            }
-            if (o.use.alias == kTagKeyword || o.use.alias == kRelationshipBase) {
-                return fail("Library alias ", quoted(o.use.alias), " is a keyword in a selector");
-            }
+            // An imported file's import of the same library gives way to the document's own.
+            std::erase_if(uses, [&](const LibraryUse& u) { return u.alias == o.use.alias; });
             std::size_t at = std::min(o.index.value_or(uses.size()), uses.size());
             uses.insert(uses.begin() + static_cast<std::ptrdiff_t>(at), o.use);
             m_.libraries = std::move(uses);
@@ -2535,6 +2533,64 @@ namespace {
             } else {
                 m_.libraries = std::move(uses);
             }
+            return { };
+        }
+
+        /// Gives a library another alias, wherever the document names something of it.
+        Result<void> operator()(const op::RenameLibrary& o)
+        {
+            LibraryUse* use = own_library(o.alias);
+            if (!use) {
+                return fail("Library alias ", quoted(o.alias), " not found");
+            }
+            if (o.to == o.alias) {
+                return { };
+            }
+            if (auto err = library_alias_problem(o.to, use->name)) {
+                return *err;
+            }
+            // An imported file's import of the same library gives way, as for UseLibrary.
+            std::erase_if(*m_.libraries, [&](const LibraryUse& u) { return u.alias == o.to; });
+            own_library(o.alias)->alias = o.to;
+            replace_library_names(o.alias, o.to);
+            return { };
+        }
+
+        /// Sets which versions of a library will do.
+        Result<void> operator()(const op::SetLibraryRange& o)
+        {
+            LibraryUse* use = own_library(o.alias);
+            if (!use) {
+                return fail("Library alias ", quoted(o.alias), " not found");
+            }
+            if (o.range.empty()) {
+                return fail("The range of a library is empty: any version is \"*\"");
+            }
+            use->range = o.range;
+            return { };
+        }
+
+        /// Adds an `import` of a file, last.
+        Result<void> operator()(const op::AddImport& o)
+        {
+            if (o.path.empty()) {
+                return fail("An import names a file");
+            }
+            if (std::ranges::find(m_.imports, o.path) != m_.imports.end()) {
+                return fail(quoted(o.path), " is already imported");
+            }
+            m_.imports.push_back(o.path);
+            return { };
+        }
+
+        /// Removes the first `import` of a file.
+        Result<void> operator()(const op::RemoveImport& o)
+        {
+            const auto at = std::ranges::find(m_.imports, o.path);
+            if (at == m_.imports.end()) {
+                return fail(quoted(o.path), " is not imported");
+            }
+            m_.imports.erase(at);
             return { };
         }
 
@@ -2976,6 +3032,141 @@ namespace {
             }
             m_.views.set(id, std::move(updated));
             return std::nullopt;
+        }
+
+        /// The document's own `import` of the library with an alias, or nullptr.
+        LibraryUse* own_library(std::string_view alias)
+        {
+            if (!m_.libraries) {
+                return nullptr;
+            }
+            const auto it = std::ranges::find(*m_.libraries, alias, &LibraryUse::alias);
+            return it == m_.libraries->end() || it->imported_from ? nullptr : &*it;
+        }
+
+        /// Why the library `library` cannot take `alias`: it is no name, or something else's.
+        [[nodiscard]] std::optional<Error> library_alias_problem(
+            std::string_view alias, std::string_view library) const
+        {
+            if (!is_name(alias)) {
+                return Error { "Library alias " + quoted(alias) + " is not a name" };
+            }
+            if (auto taken = library_alias_taken(m_, alias, library)) {
+                return Error { std::move(*taken) };
+            }
+            return std::nullopt;
+        }
+
+        /// Puts the alias `to` for `alias` in each name of a library that the document writes
+        /// itself: kinds, shapes, themes and notations.
+        void replace_library_names(std::string_view alias, std::string_view to)
+        {
+            const auto names_it = [&](std::string_view name) {
+                return name.size() > alias.size() && name[alias.size()] == ':'
+                    && name.starts_with(alias);
+            };
+            const auto rename = [&](std::string& name) {
+                if (!names_it(name)) {
+                    return false;
+                }
+                name.replace(0, alias.size(), to);
+                return true;
+            };
+            const auto rename_opt = [&](auto& name) {
+                if (!name || !names_it(*name)) {
+                    return false;
+                }
+                std::string now = *name;
+                rename(now);
+                name = std::move(now);
+                return true;
+            };
+            const auto rename_look = [&](Style& style) {
+                const std::string* shape = style.find("shape");
+                if (!shape || !names_it(*shape)) {
+                    return false;
+                }
+                std::string now = *shape;
+                rename(now);
+                style.set("shape", std::move(now));
+                return true;
+            };
+            const auto rename_rule = [&](StyleRule& rule) {
+                const bool kind = rename_opt(rule.kind);
+                return rename_look(rule.style) || kind;
+            };
+            // Each item is copied, and written back only when a name in it changed.
+            const auto each_own = [&](auto& items, const auto& change) {
+                for (std::size_t i = 0; i < items.size(); ++i) {
+                    if (items[i].imported_from) {
+                        continue;
+                    }
+                    auto now = items[i];
+                    if (change(now)) {
+                        items.edit()[i] = std::move(now);
+                    }
+                }
+            };
+            each_own(m_.styles, rename_rule);
+            each_own(m_.kinds, [&](KindDef& kind) {
+                const bool base = rename_opt(kind.base);
+                const bool shape = rename_opt(kind.shape);
+                return rename_look(kind.style) || base || shape;
+            });
+            each_own(m_.themes, [&](ThemeDef& theme) {
+                bool changed = rename_opt(theme.base);
+                for (StyleRule& rule : theme.rules) {
+                    changed = rename_rule(rule) || changed;
+                }
+                return changed;
+            });
+            rename_opt(m_.theme);
+
+            const auto shaped = [&](const std::optional<Style>& style) {
+                const std::string* shape = style ? style->find("shape") : nullptr;
+                return shape && names_it(*shape);
+            };
+            // An item is copied only when it can have a name to change.
+            const auto each_named = [&](auto& items, const auto& has_one, const auto& change) {
+                for (const std::string& id : items.keys()) {
+                    const auto& item = *std::as_const(items).find(id);
+                    if (!has_one(item)) {
+                        continue;
+                    }
+                    auto now = item;
+                    if (change(now)) {
+                        items.set(id, std::move(now));
+                    }
+                }
+            };
+            const auto has_name = [&](const Element& e) {
+                return !e.imported_from
+                    && (names_it(e.kind) || (e.shape && names_it(*e.shape)) || shaped(e.style));
+            };
+            each_named(m_.elements, has_name, [&](Element& e) {
+                const bool kind = rename(e.kind);
+                const bool shape = rename_opt(e.shape);
+                return (e.style && rename_look(*e.style)) || kind || shape;
+            });
+            const auto line_has_name = [&](const Relationship& r) {
+                return !r.imported_from && ((r.kind && names_it(*r.kind)) || shaped(r.style));
+            };
+            each_named(m_.relationships, line_has_name, [&](Relationship& r) {
+                const bool kind = rename_opt(r.kind);
+                return (r.style && rename_look(*r.style)) || kind;
+            });
+            const auto any_view = [](const View&) { return true; };
+            each_named(m_.views, any_view, [&](View& v) {
+                const bool theme = rename_opt(v.theme);
+                bool changed = rename_opt(v.notation) || theme;
+                for_each_selector(v, [&](Selector& s) {
+                    if (auto by = parse_kind_selector(s); by && rename_opt(by->kind)) {
+                        s = by->text();
+                        changed = true;
+                    }
+                });
+                return changed;
+            });
         }
 
         /// The declared theme of that name, or nullptr.

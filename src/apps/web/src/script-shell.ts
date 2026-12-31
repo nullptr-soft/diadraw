@@ -24,6 +24,7 @@ import { EditorView } from '@codemirror/view';
 import { answers as dialogAnswers } from './files';
 import {
   actionId,
+  importId,
   kindId,
   addId,
   CANVAS_ID,
@@ -382,12 +383,18 @@ class WebScriptShell implements ScriptShell {
   /**
    * A press. The canvas captures the pointer during a drag, so moves and the release go to the
    * drawing. The browser reports a double-click's second press as a `dblclick` after the clicks.
+   * A script presses the drawing, never the toolbar of what is selected. In a small window the
+   * toolbar can cover a whole shape, so the press goes through it and the selection stays.
    */
   press(at: ScriptPoint, clicks: number, modifiers: ScriptModifiers): void {
+    const toolbar = document.querySelector<HTMLElement>('.selection-tools');
+    toolbar?.style.setProperty('pointer-events', 'none');
+    const target = this.#at(at);
+    toolbar?.style.removeProperty('pointer-events');
     if (clicks === 2) {
-      this.#pointer('dblclick', at, modifiers, this.#at(at), 2);
+      this.#pointer('dblclick', at, modifiers, target, 2);
     } else {
-      this.#pointer('pointerdown', at, modifiers, this.#at(at));
+      this.#pointer('pointerdown', at, modifiers, target);
     }
   }
 
@@ -771,6 +778,24 @@ class WebScriptShell implements ScriptShell {
     return this.text() !== before;
   }
 
+  /** Imports a library in the diagram's properties. False when that changed nothing at once. */
+  addImport(name: string): boolean {
+    const before = this.text();
+    // One whose name was refused is still being added.
+    const drafted = this.#field('style', 'new-import-name') !== undefined;
+    if (!drafted && !this.#click(this.#control(actionId('add-import')))) {
+      return false;
+    }
+    return this.setStyleField('new-import-name', name) && this.text() !== before;
+  }
+
+  /** Removes an import in the diagram's properties. False when that changed nothing. */
+  removeImport(name: string): boolean {
+    const before = this.text();
+    this.#click(this.#control(importId(`${name}.remove`)));
+    return this.text() !== before;
+  }
+
   /** Removes the scenario whose view is shown. False when that changed nothing. */
   removeScenario(): boolean {
     const before = this.text();
@@ -1127,8 +1152,9 @@ class WebScriptShell implements ScriptShell {
   }
 
   /**
-   * Sets a field of the diagram's properties, or of a kind there (`kind.<kind>.<field>`). False when
-   * they are not shown or do not take the value.
+   * Sets a field of the diagram's properties, or of a kind or an import there
+   * (`kind.<kind>.<field>`, `import.<alias>.<field>`). False when they are not shown or do not take
+   * the value.
    */
   setStyleField(field: string, value: string): boolean {
     if (!shows(this.#control(STYLES_ID))) {
@@ -1136,6 +1162,10 @@ class WebScriptShell implements ScriptShell {
     }
     if (field.startsWith('kind.')) {
       return this.#setKindField(field.slice(5), value);
+    }
+    if (field.startsWith('import.')) {
+      const control = this.#control(importId(field.slice(7)));
+      return shows(control) && this.#commit(control, value);
     }
     const control = this.#field('style', field);
     return control !== undefined && this.#commit(control, value);

@@ -269,6 +269,11 @@ public:
         return truth(call("addKind", name, base));
     }
     bool remove_kind(const std::string& name) override { return truth(call("removeKind", name)); }
+    bool add_import(const std::string& name) override { return truth(call("addImport", name)); }
+    bool remove_import(const std::string& name) override
+    {
+        return truth(call("removeImport", name));
+    }
     void clear_canvas() override { call("clearCanvas"); }
     void remove_import_properties() override { call("removeImportProperties"); }
     std::optional<std::string> element_at_caret() override

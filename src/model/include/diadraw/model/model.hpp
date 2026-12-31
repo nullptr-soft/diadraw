@@ -1829,6 +1829,15 @@ struct NamedItem {
 /// Points into `model`.
 [[nodiscard]] std::optional<NamedItem> item_named(const Model& model, std::string_view name);
 
+/// Why the library `library` cannot take the name `alias` as its alias in `model`, whose library
+/// imports are `uses`: it is a word of selectors, or the name of another library, of a kind or of
+/// an item. The document can give a library the alias that an imported file gives it.
+[[nodiscard]] std::optional<std::string> library_alias_taken(const Model& model,
+    std::span<const LibraryUse> uses, std::string_view alias, std::string_view library);
+/// The same with the model's own library imports.
+[[nodiscard]] std::optional<std::string> library_alias_taken(
+    const Model& model, std::string_view alias, std::string_view library);
+
 /// The id of element `id` once it is moved into `parent`, or to the top level: its own last part
 /// under the new parent. `shop.web` into `edge` is `edge.web`.
 [[nodiscard]] inline ElementId moved_id(std::string_view id, const std::optional<ElementId>& parent)

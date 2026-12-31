@@ -191,10 +191,9 @@ view v { include *
     auto v = test::ok(resolve_view(r.model, "v"));
     Geometry g = test::ok(layout(v, create_measure()));
     const std::string svg = render_svg(v, g);
+    const std::regex view_box(R"re(viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)")re");
     std::smatch m;
-    ASSERT_TRUE(std::regex_search(
-        svg, m, std::regex(R"re(viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)")re")))
-        << svg;
+    ASSERT_TRUE(std::regex_search(svg, m, view_box)) << svg;
     const double right = std::stod(m[1]) + std::stod(m[3]);
     const Box& out = *g.nodes.find("b.out");
     // The name starts at the port and is about 27 characters wide.

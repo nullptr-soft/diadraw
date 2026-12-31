@@ -117,6 +117,9 @@ printer never writes an imported item into this file. These changes are refused:
 - putting an element into an imported group
 - editing a style block the import brought
 
+The file itself is imported, or no longer imported, in
+[the diagram's properties](../libraries/importing.md#imports-in-the-diagrams-properties).
+
 ## Where imported files are read from
 
 The web app reads the imported files from where the diagram was opened:

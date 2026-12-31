@@ -918,24 +918,9 @@ LibraryUse new_library_use(const Model& model, std::string_view name)
 LibraryUse new_library_use(
     const Model& model, std::string_view name, std::span<const LibraryUse> uses)
 {
-    const auto taken = [&](std::string_view alias) {
-        if (std::ranges::any_of(uses, [&](const auto& u) { return u.alias == alias; })) {
-            return true;
-        }
-        if (find_kind(model.kinds, alias)) {
-            return true;
-        }
-        const auto named = [&](const auto& map) {
-            return std::ranges::any_of(
-                map, [&](const auto& v) { return last_name(v.id) == alias; });
-        };
-        // A named line's id is its name; an id from its ends (`a->b`) names nothing.
-        return named(model.elements) || named(model.scenarios)
-            || model.relationships.contains(alias);
-    };
     const std::string base = preferred_library_alias(name);
     std::string alias = base;
-    for (int n = 2; taken(alias); ++n) {
+    for (int n = 2; library_alias_taken(model, uses, alias, name); ++n) {
         alias = base + std::to_string(n);
     }
     // No range: `import "aws"`. A built-in library comes with the app, so a range would only

@@ -103,6 +103,26 @@ others.
 
 See [Your own kinds in the properties](../guide/styles-and-themes.md#your-own-kinds).
 
+### Imports
+
+An `import` line is written, changed and removed on its own:
+
+- A new library goes on the line after the last library, and a new file on the line after the last
+  file. The first library goes after the last file, and the first file after the last library. The
+  first import of all goes above the first statement and the comments right above that.
+- A new alias changes the `as` of the import and the alias in each name of the library: kinds,
+  shapes, themes and notations. The library's own alias is written without an `as`. An alias that
+  the text gives a library already, though nothing imports it, is refused.
+- New versions change only the import's text in quotes.
+- Removing an import deletes its line, with the comment at its end. Comments above it stay. A
+  library stays while the text names something of it, and a file while the text names something of a
+  library that only this file imports, or while the text without it would have a new error or
+  warning, such as an element that nothing declares.
+- A file is imported only when it can be read, has no error and declares nothing that the document
+  has already.
+
+See [Imports in the diagram's properties](../libraries/importing.md#imports-in-the-diagrams-properties).
+
 ## Editing a scenario's steps
 
 A scenario's steps edited from the **Steps** panel or a sequence view's canvas change only the

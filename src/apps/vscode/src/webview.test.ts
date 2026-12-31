@@ -748,6 +748,16 @@ it('opens diagram settings for the current view and ignores replies for other vi
     action: 'kind',
     value: edit,
   });
+  const added = { type: 'add', name: 'uml' };
+  styles.dispatchEvent(new CustomEvent('dd-import-update', { detail: added }));
+  expect(postMessage).toHaveBeenLastCalledWith({
+    type: 'property',
+    kind: 'document',
+    id: 'Two',
+    revision: 11,
+    action: 'import',
+    value: added,
+  });
   show({ ...state, revision: 12, view: 'One', drawing: { ...state.drawing, view: 'One' } });
   expect(styles.fields).toBeUndefined();
   expect(postMessage).toHaveBeenLastCalledWith({

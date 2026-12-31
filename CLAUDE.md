@@ -46,6 +46,15 @@ turned one conflict into five. A separate translation pull request brings them u
 translating, `node tools/i18n-status.mjs --write` records the commit they now follow in
 `docs/i18n/synced.json`. Until then the website shows the previous translation.
 
+## Syncing with the public repository
+
+`/sync-with-public` ([the command](.claude/commands/sync-with-public.md)) bumps the patch version,
+opens the sync pull request on `nullptr-soft/diadraw`, waits for its CI and fixes what fails, in as
+many rounds as it takes, until every check is green. Each round of fixes bumps the version again.
+`/sync-with-public <N>` continues an open one. Run it only when the owner asks. Every fix goes into
+this repository first, and only `tools/sync-public.mjs` moves it to the public one. It needs `gh`
+signed in to an account that can push there.
+
 ## Reviewing C++ changes
 
 Two review commands live in [.claude/commands/](.claude/commands/), each run by its own reviewer

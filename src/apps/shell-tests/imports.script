@@ -1,0 +1,21 @@
+# Imports in the diagram's properties: a new alias follows everywhere, a library that is needed
+# stays, and comments stay.
+styles
+set import.uml.alias u
+# A word of selectors, and an element's name.
+set import.u.alias tag
+set import.u.alias order
+remove-import u
+add-import er
+# One that is imported already takes another alias, and one that is not a library's name is refused.
+add-import er
+add-import My-Shapes
+add-import team-shapes@^2
+set import.team_shapes.version ^3
+set import.team_shapes.version newest
+set import.team_shapes.alias team
+remove-import team
+remove-import er
+remove-import er2
+undo
+set import.u.alias uml

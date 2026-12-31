@@ -52,6 +52,10 @@
       "what": "A part of a declared kind in the diagram's properties, by the kind and its part: kind.phase.name, kind.phase.compartment.0.title",
       "fields": false
     },
+    "import": {
+      "what": "A part of an import in the diagram's properties, by the library's alias or the file and the part: import.uml.alias, import.people.draw.remove",
+      "fields": false
+    },
     "add": {
       "what": "An entry of the Add panel, by the kind it adds: add.process, add.aws:lambda",
       "fields": false

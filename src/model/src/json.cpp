@@ -1749,6 +1749,20 @@ Json to_json(const Operation& operation)
             [](const op::UnuseLibrary& o) {
                 return Json(Json::Object { { "type", "unuseLibrary" }, { "alias", o.alias } });
             },
+            [](const op::RenameLibrary& o) {
+                return Json(Json::Object {
+                    { "type", "renameLibrary" }, { "alias", o.alias }, { "to", o.to } });
+            },
+            [](const op::SetLibraryRange& o) {
+                return Json(Json::Object {
+                    { "type", "setLibraryRange" }, { "alias", o.alias }, { "range", o.range } });
+            },
+            [](const op::AddImport& o) {
+                return Json(Json::Object { { "type", "addImport" }, { "path", o.path } });
+            },
+            [](const op::RemoveImport& o) {
+                return Json(Json::Object { { "type", "removeImport" }, { "path", o.path } });
+            },
             [](const op::AddStyleRule& o) {
                 Json j(Json::Object { { "type", "addStyleRule" }, { "rule", to_json(o.rule) } });
                 if (o.index) {
@@ -2183,6 +2197,30 @@ Result<Operation> operation_from_json(const Json& j)
             return r.error();
         }
         return Operation { op::UnuseLibrary { std::move(alias) } };
+    }
+    if (type == "renameLibrary") {
+        auto alias = r.str("alias");
+        auto to = r.str("to");
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { op::RenameLibrary { std::move(alias), std::move(to) } };
+    }
+    if (type == "setLibraryRange") {
+        auto alias = r.str("alias");
+        auto range = r.str("range");
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { op::SetLibraryRange { std::move(alias), std::move(range) } };
+    }
+    if (type == "addImport" || type == "removeImport") {
+        auto path = r.str("path");
+        if (!r.ok()) {
+            return r.error();
+        }
+        return type == "addImport" ? Operation { op::AddImport { std::move(path) } }
+                                   : Operation { op::RemoveImport { std::move(path) } };
     }
     if (type == "addStyleRule" || type == "updateStyleRule") {
         auto rule = nested("rule", style_rule_from_json);

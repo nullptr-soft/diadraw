@@ -183,6 +183,12 @@ public:
     /// Clicks the button that removes the kind `name` in the theme and styles panel; false when the
     /// text stays as it is.
     [[nodiscard]] virtual bool remove_kind(const std::string& name) = 0;
+    /// Clicks Add import in the theme and styles panel and types `name`, a library's or a file's;
+    /// false when the text stays as it is.
+    [[nodiscard]] virtual bool add_import(const std::string& name) = 0;
+    /// Clicks the button that removes the import of the library known as `name`, or of the file
+    /// written so, in the theme and styles panel; false when the text stays as it is.
+    [[nodiscard]] virtual bool remove_import(const std::string& name) = 0;
     /// Clear Canvas: the whole text becomes an empty diagram.
     virtual void clear_canvas() = 0;
     /// Remove Import Properties: the text without what an import kept for its own format.

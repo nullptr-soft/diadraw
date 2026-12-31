@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -326,6 +327,41 @@ DD_HIDDEN void clause_edits(std::string_view src, const std::vector<ClauseSource
 /// changed. Nothing when its compartments change places.
 [[nodiscard]] DD_HIDDEN Plan plan_update_kind(
     std::string_view src, const ParseResult& parsed, const KindDef& after);
+
+/// Where the text first names something of the library known as `alias` (`uml:class`): the whole
+/// name.
+[[nodiscard]] DD_HIDDEN std::optional<Span> library_named_at(
+    std::string_view src, const ParseResult& parsed, std::string_view alias);
+
+/// Each alias under which the text names something of a library, with the first such name.
+[[nodiscard]] DD_HIDDEN std::map<std::string, Span, std::less<>> libraries_named(
+    std::string_view src, const ParseResult& parsed);
+
+/// Puts the `import` of a library after the last one, or before one at an index; the first goes
+/// after the imported files, or at the top.
+[[nodiscard]] DD_HIDDEN Plan plan_use_library(
+    std::string_view src, const ParseResult& parsed, const op::UseLibrary& o);
+
+/// Takes the `import` of a library out.
+[[nodiscard]] DD_HIDDEN Plan plan_unuse_library(
+    std::string_view src, const ParseResult& parsed, std::string_view alias);
+
+/// Writes a library's new alias in its `import` and in each of the library's names.
+[[nodiscard]] DD_HIDDEN Plan plan_rename_library(
+    std::string_view src, const ParseResult& parsed, const op::RenameLibrary& o);
+
+/// Writes the versions of a library that will do in its `import`.
+[[nodiscard]] DD_HIDDEN Plan plan_set_library_range(
+    std::string_view src, const ParseResult& parsed, const op::SetLibraryRange& o);
+
+/// The edits of `op`, an AddImport or a RemoveImport, in the text of `file`.
+[[nodiscard]] DD_HIDDEN Result<std::vector<TextEdit>> plan_import(
+    std::string_view src, const ParseResult& parsed, const Operation& op, std::string_view file);
+
+/// The first error in `after`, or the first diagnostic at least as severe as `least`, that was not
+/// where it is in `before`, whose text became `after`'s by `edits` (in order); null when each was.
+[[nodiscard]] DD_HIDDEN const Diagnostic* added_problem(const ParseResult& before,
+    const ParseResult& after, const std::vector<TextEdit>& edits, Severity least);
 
 /// The text of a hint that replaces `before`, written as `src[span]`. When both pin or route the
 /// same thing, the head is kept as written (`pin db` in a scoped view, a route by name or by its

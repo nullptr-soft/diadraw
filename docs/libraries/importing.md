@@ -73,6 +73,32 @@ is still drawn:
 
 Each is a warning in `diadraw check`, in `diadraw render` and in the editor.
 
+## Imports in the diagram's properties
+
+With nothing selected, **Imports** in the properties lists the libraries and files that the
+document imports, so you can change them without writing the lines yourself.
+
+| To                         | Do this                                                                      |
+| -------------------------- | ---------------------------------------------------------------------------- |
+| Import a library           | Click **Add import** and type its name, or pick it from the list             |
+| Import a file              | Click **Add import** and type its path, such as `people.draw`                |
+| Write its names otherwise  | Type another **Alias**. `uml:class` becomes `u:class` everywhere             |
+| Say which versions will do | Type a [range](#version-ranges) in **Versions**, or empty it for any version |
+| Stop importing something   | Click **−**                                                                  |
+
+**Versions** shows for a library that does not come with DiaDraw. A new import of one starts with
+its major version (`team-shapes@^2`), and you can type the range with the name too.
+
+The app says why when a change cannot be made, and leaves the text alone:
+
+- The alias is taken by another library, a kind, an element, a relationship or a scenario, or it is
+  `tag` or `relationship`.
+- The text still needs what the import brings. The message names the first line that does.
+- A file cannot be read, or it has an error.
+- The document is not saved yet, so it has no folder to read a file from.
+
+What an imported file imports is listed too, and is changed in that file.
+
 ## Version ranges
 
 A range says which versions of the library will do. Ranges are semver: `^1`, `~1.2`, `1.x`,

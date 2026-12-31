@@ -129,6 +129,7 @@ describe('<dd-style-panel>', () => {
       'Appearance',
       'Styles',
       'Kinds',
+      'Imports',
       'Advanced',
     ]);
     expect(el.querySelector('.subject')!.textContent).toContain('Checkout');

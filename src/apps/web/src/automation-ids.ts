@@ -70,6 +70,8 @@ export const groupingId = (key: string): string => `grouping.${spelled(key)}`;
 export const styleId = (key: string): string => `style.${spelled(key)}`;
 /** A part of a declared kind in the diagram's properties, by the kind and its part: kind.phase.name, kind.phase.compartment.0.title. */
 export const kindId = (key: string): string => `kind.${key}`;
+/** A part of an import in the diagram's properties, by the library's alias or the file and the part: import.uml.alias, import.people.draw.remove. */
+export const importId = (key: string): string => `import.${key}`;
 /** An entry of the Add panel, by the kind it adds: add.process, add.aws:lambda. */
 export const addId = (key: string): string => `add.${key}`;
 /** An element or line on the canvas, by its id: item.shop.db, item.user->shop. */

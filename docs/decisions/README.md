@@ -63,6 +63,7 @@ have since been removed, and the C++ core carries the same decisions (see
 - [A component lists its interfaces from its lines](a-component-lists-its-interfaces-from-its-lines.md)
 - [An element with children shows its compartments above them](an-element-with-children-shows-its-compartments-above-them.md)
 - [An import brings in another file's model](an-import-brings-in-another-files-model.md)
+- [An import stays while the text needs it](an-import-stays-while-the-text-needs-it.md)
 - [An instance's lines are drawn, not written](an-instances-lines-are-drawn-not-written.md)
 - [An interface is one ball-and-socket symbol](an-interface-is-one-ball-and-socket-symbol.md)
 - [Belonging to a group is `in`, and a swimlane group is a lane](belonging-to-a-group-is-in-and-a-swimlane-group-is-a-lane.md)

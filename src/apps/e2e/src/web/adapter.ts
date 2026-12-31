@@ -111,6 +111,8 @@ const COMMANDS = [
   'remove-theme',
   'add-kind',
   'remove-kind',
+  'add-import',
+  'remove-import',
   'clear-canvas',
   'remove-import-properties',
   'indent',
@@ -820,6 +822,25 @@ class WebSession implements Session {
         }
         await this.#clearSelection();
         return this.#changesText(() => this.#click(byId(`kind.${w[1]}.remove`)));
+      case 'add-import':
+        if (w.length < 2) {
+          return false;
+        }
+        await this.#clearSelection();
+        return this.#changesText(async () => {
+          // One whose name was refused is still being added.
+          const drafted = await this.#page.locator(byId('style.new-import-name')).isVisible();
+          return (
+            (drafted || (await this.#click(byId('action.add-import')))) &&
+            this.#setField('new-import-name', w[1]!, true)
+          );
+        });
+      case 'remove-import':
+        if (w.length < 2) {
+          return false;
+        }
+        await this.#clearSelection();
+        return this.#changesText(() => this.#click(byId(`import.${w[1]}.remove`)));
       case 'clear-canvas':
         return this.#click(byId('action.clear-canvas'), true);
       case 'remove-import-properties':
@@ -1549,7 +1570,12 @@ class WebSession implements Session {
     }
     // kind.<kind>.<field>: a part of a declared kind in the diagram's properties.
     const kinds = /^kind\.[^.]+\.(?:style\.(.+))?/.exec(name);
-    const field = kinds ? await this.#kindField(name.slice(5)) : await this.#field(name);
+    // import.<alias>.<field>: a library's alias or versions there.
+    const field = kinds
+      ? await this.#kindField(name.slice(5))
+      : name.startsWith('import.')
+        ? await this.#reveal(byId(name))
+        : await this.#field(name);
     if (!field) {
       return false;
     }

@@ -275,6 +275,11 @@ TEST(NewLibraryUse, WritesNoRangeAndAFreeAlias)
     Model model;
     EXPECT_EQ(new_library_use(model, "flowchart"), (LibraryUse { "flowchart", "*", "fc" }));
     EXPECT_EQ(new_library_use(model, "uml").alias, "uml");
+    // One that an imported file imports keeps its alias in the document too.
+    Model beside;
+    beside.libraries = { { "uml", "*", "uml", "/p.draw" }, { "er", "*", "fc", "/p.draw" } };
+    EXPECT_EQ(new_library_use(beside, "uml").alias, "uml");
+    EXPECT_EQ(new_library_use(beside, "flowchart").alias, "fc2");
     EXPECT_EQ(
         new_library_use(model, "drawio-aws4").alias, "aws4"); // as the draw.io importer writes it
     EXPECT_EQ(new_library_use(model, "not-built-in"),

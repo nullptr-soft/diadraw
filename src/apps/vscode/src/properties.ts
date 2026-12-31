@@ -10,6 +10,8 @@ import type {
 import { insideView } from '@diadraw/web/add-menu';
 import { applyFields, fieldsOf, factsProblem, localId } from '@diadraw/web/element-fields';
 import { fieldChoices, selectorChoices } from '@diadraw/web/field-editors';
+import { importChoices, importFields, importOperation } from '@diadraw/web/import-fields';
+import type { ImportEdit } from '@diadraw/web/import-fields';
 import { kindChoices, kindFields, kindOperation } from '@diadraw/web/kind-fields';
 import type { KindFields } from '@diadraw/web/kind-fields';
 import {
@@ -48,13 +50,14 @@ export interface Subject {
 export type Inspection = Subject | { kind: 'document'; id: string };
 
 /**
- * What the panel shows for the diagram: its theme, layout, contents and kinds, and the values to
- * choose from.
+ * What the panel shows for the diagram: its theme, layout, contents, kinds and imports, and the
+ * values to choose from.
  */
 export function describeDiagram(dd: DiaDraw, session: Session, view: string) {
   const { model } = session.state();
   const palette = model.libraries?.length ? dd.palette(model) : undefined;
   const choices = fieldChoices(model, palette?.items, palette?.relationshipKinds);
+  const libraries = dd.libraries();
   return {
     fields: documentFields(model, view),
     layout: viewLayout(model, view),
@@ -62,6 +65,8 @@ export function describeDiagram(dd: DiaDraw, session: Session, view: string) {
     selectors: selectorChoices(choices),
     kinds: kindFields(model, choices),
     kindChoices: kindChoices(choices),
+    imports: importFields(model, libraries),
+    importChoices: importChoices(model, libraries),
   };
 }
 
@@ -196,6 +201,41 @@ export function editKind(session: Session, view: string, value: unknown): Canvas
   }
   const fields = typed === undefined ? undefined : kindMessage(typed);
   return applyDiagram(session, kindOperation(before, { name, fields }));
+}
+
+/** The edit of the imports that a message carries. Throws when it is not one. */
+function importMessage(message: unknown): ImportEdit {
+  const { type, name, id, file, value } = (message ?? {}) as Record<string, unknown>;
+  if (type === 'add' && typeof name === 'string') {
+    return { type, name };
+  }
+  if (type === 'remove' && typeof id === 'string' && typeof file === 'boolean') {
+    return { type, id, file };
+  }
+  if (
+    (type === 'alias' || type === 'version') &&
+    typeof id === 'string' &&
+    typeof value === 'string'
+  ) {
+    return { type, id, value };
+  }
+  throw new Error('Invalid import.');
+}
+
+/** Adds, changes or removes an `import` of the document: `value` is the panel's ImportEdit. */
+export function editImport(
+  dd: DiaDraw,
+  session: Session,
+  view: string,
+  value: unknown,
+): CanvasEdit {
+  if (!Object.hasOwn(session.state().model.views, view)) {
+    throw new Error('This view is no longer available.');
+  }
+  return applyDiagram(
+    session,
+    importOperation(importMessage(value), dd.libraries(), (name) => session.newLibraryAlias(name)),
+  );
 }
 
 /** Sets one part of the view's layout: `value` is the panel's field and its text. */

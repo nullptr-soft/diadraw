@@ -107,7 +107,9 @@ import {
 } from './view-removal';
 import type { StorageHost } from './app-storage';
 import { AppStorage, FALLBACK } from './app-storage';
-import { ImportedFiles } from './imports';
+import type { ImportEdit } from './import-fields';
+import { importChoices, importFields, importOperation } from './import-fields';
+import { ImportedFiles, importFile } from './imports';
 import './storage-panel';
 import type { AddDetail, AnnotateDetail, InsertDetail, ShapePalette } from './palette';
 import type { DecorationEditDetail, DecorationInspector } from './decoration-inspector';
@@ -317,6 +319,8 @@ export class DiaDrawApp extends LightElement {
   #files!: AppStorage;
   /** The files the document's `import` lines read, fetched from where it was opened. */
   #imports: ImportedFiles | undefined;
+  /** Counts the imports asked for in the panel: a newer one, or none, takes a waiting one back. */
+  #importAsked = 0;
   /** The next view drawn is fitted to the canvas (`#render`): a diagram opened, a view chosen. */
   #fitPending = false;
   #autoFit = true;
@@ -475,15 +479,20 @@ export class DiaDrawApp extends LightElement {
       this.#resumeTutorial(draft !== undefined);
     }
     // A newcomer is offered the tour, once. The end-to-end build makes no offer: each of its
-    // scenarios starts as a newcomer would.
-    const arrival = newcomer({
-      main,
-      returning: (await left) !== undefined,
-      opened: opened !== undefined,
-      shared: shared !== undefined,
-    });
-    if (arrival && import.meta.env.MODE !== 'e2e') {
-      this.#tutorials.offer(TOUR, arrival);
+    // scenarios starts as a newcomer would. Only the offer waits for the working copy, not the
+    // rest of the start: WebKitGTK can leave the read without an answer after a page change.
+    if (import.meta.env.MODE !== 'e2e') {
+      void left.then((returning) => {
+        const arrival = newcomer({
+          main,
+          returning: returning !== undefined,
+          opened: opened !== undefined,
+          shared: shared !== undefined,
+        });
+        if (arrival) {
+          this.#tutorials.offer(TOUR, arrival);
+        }
+      });
     }
     window.addEventListener('hashchange', async () => {
       const text = await decodeSource(location.hash.slice(1));
@@ -1083,6 +1092,26 @@ export class DiaDrawApp extends LightElement {
       if (op) {
         this.#apply(op);
       }
+    });
+    this.#stylePanel.addEventListener('dd-import-update', (e) => {
+      const { dd } = this;
+      const session = this.#session;
+      const edit = (e as CustomEvent<ImportEdit>).detail;
+      if (edit.type === 'add') {
+        this.#importAsked++;
+      }
+      const op =
+        dd &&
+        session &&
+        importOperation(edit, dd.libraries(), (name) => session.newLibraryAlias(name));
+      if (op?.type === 'addImport') {
+        void this.#importFile(op);
+      } else if (op) {
+        this.#apply(op);
+      }
+    });
+    this.#stylePanel.addEventListener('dd-import-cancel', () => {
+      this.#importAsked++;
     });
     this.#stylePanel.addEventListener('dd-layout-update', (e) => {
       const { field, value } = (e as CustomEvent<{ field: LayoutField; value: string }>).detail;
@@ -1687,6 +1716,9 @@ export class DiaDrawApp extends LightElement {
     this.#stylePanel.selectors = selectorChoices(choices);
     this.#stylePanel.kinds = model ? kindFields(model, choices) : [];
     this.#stylePanel.kindChoices = kindChoices(choices);
+    const libraries = this.dd?.libraries() ?? [];
+    this.#stylePanel.imports = model ? importFields(model, libraries) : [];
+    this.#stylePanel.importChoices = model ? importChoices(model, libraries) : [];
     this.#inspector.flow =
       model && elements.length === 1 && shown !== undefined
         ? containerFlow(model, this.#rendered, shown)
@@ -1947,6 +1979,30 @@ export class DiaDrawApp extends LightElement {
   /** Applies one operation to the session, and shows why when the core refuses it. */
   #apply(operation: Operation): void {
     this.#change(() => this.#session!.apply(operation));
+  }
+
+  /** Imports a file, once it is here to be read, unless another import is asked for meanwhile. */
+  async #importFile(operation: Operation): Promise<void> {
+    const session = this.#session;
+    const asked = ++this.#importAsked;
+    const refused = await importFile({
+      edit: () => {
+        try {
+          session?.apply(operation);
+          return undefined;
+        } catch (error) {
+          if (error instanceof DiaDrawError) {
+            return error.message;
+          }
+          throw error;
+        }
+      },
+      files: () => this.#imports,
+      wanted: () => this.#session === session && this.#importAsked === asked,
+    });
+    if (refused !== undefined) {
+      this.#flash(refused);
+    }
   }
 
   /** Changes how the view is laid out; a refused change puts the panel's pickers back. */

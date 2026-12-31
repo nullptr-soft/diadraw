@@ -506,6 +506,19 @@ bool ScriptRun::Run::perform()
         shell_.clear_selection();
         return shell_.remove_kind(w[1]);
     }
+    if (cmd == "add-import" && n > 1) {
+        // add-import <library or file>: clears the selection and imports it in the panel it shows
+        // then. `set import.<alias>.alias <name>` and `set import.<alias>.version <range>` change
+        // a library's there.
+        shell_.clear_selection();
+        return shell_.add_import(w[1]);
+    }
+    if (cmd == "remove-import" && n > 1) {
+        // remove-import <alias or file>: clears the selection and removes the import in the panel
+        // it shows then.
+        shell_.clear_selection();
+        return shell_.remove_import(w[1]);
+    }
     if (cmd == "grid" && n > 1) {
         // grid <step>: shows the grid with that step in diagram units (0 hides it)
         const auto step = number(w[1]);

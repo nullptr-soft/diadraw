@@ -715,7 +715,16 @@ export type Operation =
     }
   /** Adds an `import` of a library; the alias must be free. */
   | { readonly type: 'useLibrary'; readonly use: LibraryUse; readonly index?: number }
+  /** Removes a library's `import`; refused while the text names something of the library. */
   | { readonly type: 'unuseLibrary'; readonly alias: string }
+  /** Gives a library another alias, which must be free; the library's names follow. */
+  | { readonly type: 'renameLibrary'; readonly alias: string; readonly to: string }
+  /** Sets the versions of a library that will do (`^1.2`), `*` for any. */
+  | { readonly type: 'setLibraryRange'; readonly alias: string; readonly range: string }
+  /** Imports a file (`people.draw`), on its own and not in a batch. */
+  | { readonly type: 'addImport'; readonly path: string }
+  /** Removes a file's `import`, on its own; refused while the text needs what the file declares. */
+  | { readonly type: 'removeImport'; readonly path: string }
   /** Adds a `style` block at `index` in `model.styles`; appends when omitted. */
   | { readonly type: 'addStyleRule'; readonly rule: StyleRule; readonly index?: number }
   | { readonly type: 'removeStyleRule'; readonly index: number }

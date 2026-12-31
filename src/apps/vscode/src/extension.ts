@@ -38,6 +38,7 @@ import {
   describeProperties,
   editDiagram,
   removeTheme,
+  editImport,
   editKind,
   editContents,
   editLayout,
@@ -932,6 +933,8 @@ class Preview {
               void preview.edit((view) => removeTheme(session, view, m.value));
             } else if (m.type === 'property' && m.action === 'kind') {
               void preview.edit((view) => editKind(session, view, m.value));
+            } else if (m.type === 'property' && m.action === 'import') {
+              void preview.edit((view) => editImport(dd, session, view, m.value));
             } else if (m.type === 'property' && m.action === 'layout') {
               void preview.edit((view) => editLayout(session, view, m.value));
             } else if (m.type === 'property' && m.action === 'contents') {

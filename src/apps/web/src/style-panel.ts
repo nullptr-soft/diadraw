@@ -12,6 +12,8 @@ import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { icon } from './menus';
 import { section } from './sections';
 import './selectors-control';
+import type { ImportFields } from './import-fields';
+import './imports-control';
 import './kinds-control';
 import type { KindChoices, KindFields } from './kind-fields';
 import type { ContentsField, Shows, ViewContents } from './view-contents';
@@ -92,6 +94,7 @@ const SECTIONS: readonly {
 }[] = [
   { id: 'document.styles', title: 'Styles', open: false, keys: ['styles'] },
   { id: 'document.kinds', title: 'Kinds', open: false, keys: [] },
+  { id: 'document.imports', title: 'Imports', open: false, keys: [] },
   {
     id: 'document.advanced',
     title: 'Advanced',
@@ -116,7 +119,8 @@ const SECTIONS: readonly {
  * button that fires `dd-theme-remove` with the name.
  *
  * The kinds the document declares are a list (kinds-control.ts), whose changes fire
- * `dd-kind-update`.
+ * `dd-kind-update`, and so are the libraries and files it imports (imports-control.ts), whose
+ * changes fire `dd-import-update`.
  *
  * The themes are fields that suggest the themes there are; the style blocks are a list, each with
  * a selector and the visual style editor, as are a declared theme's rules; its keys are colour
@@ -135,6 +139,8 @@ export class StylePanel extends LightElement {
     kindText: { attribute: false },
     kinds: { attribute: false },
     kindChoices: { attribute: false },
+    imports: { attribute: false },
+    importChoices: { attribute: false },
     layout: { attribute: false },
     contents: { attribute: false },
     listing: { state: true },
@@ -159,6 +165,10 @@ export class StylePanel extends LightElement {
   declare kinds: readonly KindFields[];
   /** What the fields of a kind suggest (kind-fields.ts kindChoices). */
   declare kindChoices: KindChoices;
+  /** The libraries and files the document imports (import-fields.ts importFields). */
+  declare imports: readonly ImportFields[];
+  /** The libraries to suggest for a new import (import-fields.ts importChoices). */
+  declare importChoices: readonly string[];
   /** Whether the document shows a kind's text beside its elements' names (showsKindText); the
    * Show kind text box changes it through the app, as the Appearance dialog's does. */
   declare kindText: boolean;
@@ -181,6 +191,8 @@ export class StylePanel extends LightElement {
     this.selectors = [];
     this.kinds = [];
     this.kindChoices = { bases: [], lineBases: [], shapes: [] };
+    this.imports = [];
+    this.importChoices = [];
     this.externalFile = false;
     this.diagram = 'Untitled';
     this.backdrop = 'Follow editor';
@@ -489,6 +501,9 @@ export class StylePanel extends LightElement {
         : '',
       s.id === 'document.kinds'
         ? html`<dd-kinds .kinds=${this.kinds} .choices=${this.kindChoices}></dd-kinds>`
+        : '',
+      s.id === 'document.imports'
+        ? html`<dd-imports .imports=${this.imports} .choices=${this.importChoices}></dd-imports>`
         : '',
       ...s.keys.map((key) => this.#field(key, fields, typed)),
       s.id === 'document.advanced'

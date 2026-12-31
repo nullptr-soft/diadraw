@@ -668,31 +668,20 @@ namespace patching {
                         return edits;
                     },
                     [&](const op::UseLibrary& o) -> Plan {
-                        // After the last `import`, or at the top of the file.
-                        std::vector<Span> spans;
-                        for (const auto& [_, s] : map.libraries) {
-                            spans.push_back(s);
-                        }
-                        std::stable_sort(spans.begin(), spans.end(),
-                            [](const Span& a, const Span& b) { return a.from < b.from; });
-                        std::size_t index = o.index.value_or(spans.size());
-                        std::string line = print_use(o.use);
-                        if (index < spans.size()) {
-                            auto at = u32(line_start(src, spans[index].from));
-                            return Edits { { at, at, line + "\n" } };
-                        }
-                        if (!spans.empty()) {
-                            return Edits { { spans.back().to, spans.back().to, "\n" + line } };
-                        }
-                        return Edits { { 0, 0, line + "\n\n" } };
+                        return plan_use_library(src, parsed, o);
                     },
                     [&](const op::UnuseLibrary& o) -> Plan {
-                        auto use = map.libraries.find(o.alias);
-                        if (use == map.libraries.end()) {
-                            return std::nullopt;
-                        }
-                        return Edits { deletion(src, use->second) };
+                        return plan_unuse_library(src, parsed, o.alias);
                     },
+                    [&](const op::RenameLibrary& o) -> Plan {
+                        return plan_rename_library(src, parsed, o);
+                    },
+                    [&](const op::SetLibraryRange& o) -> Plan {
+                        return plan_set_library_range(src, parsed, o);
+                    },
+                    // update_source writes these on their own (update_import).
+                    [&](const op::AddImport&) -> Plan { return std::nullopt; },
+                    [&](const op::RemoveImport&) -> Plan { return std::nullopt; },
                     [&](const op::AddStyleRule& o) -> Plan {
                         return plan_add_style(src, parsed, o.rule, o.index);
                     },
@@ -906,6 +895,7 @@ namespace patching {
                             || std::is_same_v<T, op::ChangeElementId>
                             || std::is_same_v<T, op::RenameTheme>
                             || std::is_same_v<T, op::RenameKind>
+                            || std::is_same_v<T, op::RenameLibrary>
                             || std::is_same_v<T, op::GroupElements>
                             || std::is_same_v<T, op::Ungroup>
                         ? ErrorLines::Rewrites::OtherLines
@@ -1110,8 +1100,15 @@ std::vector<TextEdit> diff_edit(std::string_view before, std::string_view after)
 
 namespace {
 
-    /// Why `op` cannot rename a theme or a kind: the text names one by the new name already, which
-    /// nothing declares, so what names it would be drawn another way or show something else.
+    /// The number of the line that `at` is on.
+    std::string line_number(std::string_view source, std::size_t at)
+    {
+        return std::to_string(1 + std::ranges::count(source.substr(0, at), '\n'));
+    }
+
+    /// Why `op` cannot rename a theme, a kind or a library: the text names one by the new name
+    /// already, which nothing declares, so what names it would be drawn another way or show
+    /// something else.
     std::optional<std::string> name_in_use(
         std::string_view source, const ParseResult& parsed, const Operation& op)
     {
@@ -1138,24 +1135,188 @@ namespace {
             if (!find_kind(parsed.model.kinds, to)) {
                 at = patching::kind_named_at(source, parsed, to);
             }
+        } else if (const auto* library = std::get_if<op::RenameLibrary>(&op)) {
+            to = library->to;
+            const bool imported = parsed.model.libraries
+                && std::ranges::find(*parsed.model.libraries, to, &LibraryUse::alias)
+                    != parsed.model.libraries->end();
+            const auto named = imported ? std::nullopt // in an imported file
+                                        : patching::library_named_at(source, parsed, to);
+            if (named && library->alias != to) {
+                return "Line " + line_number(source, named->from)
+                    + " names something of a library \"" + to
+                    + "\" already, which is not imported: give this one another alias";
+            }
         }
         if (!at) {
             return std::nullopt;
         }
-        const auto line = 1 + std::ranges::count(source.substr(0, *at), '\n');
-        return "Line " + std::to_string(line) + " names a " + std::string(what) + " \"" + to
+        return "Line " + line_number(source, *at) + " names a " + std::string(what) + " \"" + to
             + "\" already, which is not declared: give this one another name";
     }
 
-    /// Whether `op` declares a kind, or changes one.
-    bool declares_a_kind(const Operation& op)
+    /// Whether `op` holds one of these operations, in a batch too.
+    template <class... Ops> bool holds(const Operation& op)
     {
         if (const auto* batch = std::get_if<op::Batch>(&op)) {
-            return std::ranges::any_of(batch->operations, declares_a_kind);
+            return std::ranges::any_of(batch->operations, holds<Ops...>);
         }
-        return std::holds_alternative<op::AddKind>(op)
-            || std::holds_alternative<op::UpdateKind>(op);
+        return (std::holds_alternative<Ops>(op) || ...);
     }
+
+    /// Why a library cannot be imported as `op` says: its name or its range is none.
+    std::optional<std::string> library_problem(const Operation& op)
+    {
+        if (const auto* batch = std::get_if<op::Batch>(&op)) {
+            for (const Operation& step : batch->operations) {
+                if (auto why = library_problem(step)) {
+                    return why;
+                }
+            }
+            return std::nullopt;
+        }
+        const std::string* range = nullptr;
+        if (const auto* use = std::get_if<op::UseLibrary>(&op)) {
+            if (names_file(use->use.name) || !library::is_library_name(use->use.name)) {
+                return quote(use->use.name) + " is not a library's name";
+            }
+            range = &use->use.range;
+        } else if (const auto* set = std::get_if<op::SetLibraryRange>(&op)) {
+            range = &set->range;
+        }
+        if (range && *range != "*" && !library::is_valid_range(*range)) {
+            return quote(*range) + " is not a version range, such as ^1.2";
+        }
+        return std::nullopt;
+    }
+
+    /// Calls `f` with the alias of each library that `op`, or a step of it, stops importing.
+    template <class F> void each_unused_library(const Operation& op, const F& f)
+    {
+        if (const auto* batch = std::get_if<op::Batch>(&op)) {
+            for (const Operation& step : batch->operations) {
+                each_unused_library(step, f);
+            }
+        } else if (const auto* unuse = std::get_if<op::UnuseLibrary>(&op)) {
+            f(unuse->alias);
+        }
+    }
+
+    /// Whether what is named under `alias` lost its library between two models: none has the alias
+    /// now, or another library does.
+    bool library_lost(const Model& before, const Model& after, std::string_view alias)
+    {
+        const auto named = [&](const Model& model) -> const LibraryUse* {
+            if (!model.libraries) {
+                return nullptr;
+            }
+            const auto it = std::ranges::find(*model.libraries, alias, &LibraryUse::alias);
+            return it == model.libraries->end() ? nullptr : &*it;
+        };
+        const LibraryUse* was = named(before);
+        const LibraryUse* now = named(after);
+        return !now || (was && was->name != now->name);
+    }
+
+    /// What the text writes at `at`, a library's name (`uml:class`), without its quotes.
+    std::string library_item(std::string_view source, Span at)
+    {
+        const std::string_view written = source.substr(at.from, at.to - at.from);
+        return written.starts_with('"') ? unquote(written) : std::string(written);
+    }
+
+    /// Why the libraries that `op` stopped importing have to stay: the text it left still names
+    /// something of one, which no imported file imports either. A new alias needs no check: each
+    /// name follows it.
+    std::optional<std::string> library_needed(std::string_view source, const ParseResult& before,
+        const Operation& op, std::string_view written, const ParseResult& after)
+    {
+        const auto named = patching::libraries_named(written, after);
+        std::optional<std::string> why;
+        each_unused_library(op, [&](const std::string& alias) {
+            const auto still = named.find(alias);
+            if (why || still == named.end() || !library_lost(before.model, after.model, alias)) {
+                return;
+            }
+            // Its line in the text the person sees, unless other steps changed that text.
+            std::string_view text = written;
+            Span at = still->second;
+            if (std::holds_alternative<op::UnuseLibrary>(op)) {
+                if (const auto was = patching::library_named_at(source, before, alias)) {
+                    text = source;
+                    at = *was;
+                }
+            }
+            why = "Line " + line_number(text, at.from) + " needs this library for "
+                + library_item(text, at) + ": change what names it first";
+        });
+        return why;
+    }
+
+    /// Why the file at `path` has to stay imported in `source`: the text names something of a
+    /// library that only this file imports. Not each such name has a diagnostic without it.
+    std::optional<std::string> file_needed(std::string_view source, const ParseResult& before,
+        const std::string& path, const ParseResult& after)
+    {
+        const auto& uses = before.model.libraries;
+        std::optional<Span> first;
+        for (const auto& [alias, at] : patching::libraries_named(source, before)) {
+            if (uses && std::ranges::find(*uses, alias, &LibraryUse::alias) != uses->end()
+                && library_lost(before.model, after.model, alias)
+                && (!first || at.from < first->from)) {
+                first = at;
+            }
+        }
+        if (!first) {
+            return std::nullopt;
+        }
+        return "Line " + line_number(source, first->from) + " needs " + quote(path) + " for "
+            + library_item(source, *first) + ": change what names it first";
+    }
+
+    /// The update of an AddImport or a RemoveImport. The model it gives is the one read from the
+    /// new text, since only reading the text says what the files bring.
+    Result<SourceUpdate> update_import(std::string_view source, const ParseResult& parsed,
+        const Operation& op, const ParseOptions& options)
+    {
+        const auto* gone = std::get_if<op::RemoveImport>(&op);
+        auto edits = patching::plan_import(source, parsed, op, options.file);
+        if (!edits) {
+            return edits.error();
+        }
+        SourceUpdate out;
+        out.edits = std::move(*edits);
+        out.source = apply_edits(source, out.edits);
+        out.result = parse(out.source, options);
+        // What the text says about something that a removed file brought is a warning at times (a
+        // kind, a theme), and it would be drawn another way.
+        if (const Diagnostic* problem = patching::added_problem(
+                parsed, out.result, out.edits, gone ? Severity::Warning : Severity::Error)) {
+            // The edit adds or takes out whole lines, so what follows them was at another line.
+            const TextEdit& edit = out.edits.front();
+            const auto lines = [](std::string_view text) { return std::ranges::count(text, '\n'); };
+            const auto below
+                = problem->span.from >= edit.from ? lines(source) - lines(out.source) : 0;
+            const std::string line = "Line " + std::to_string(problem->line + below);
+            if (gone) {
+                return Error { line + " needs " + quote(gone->path) + ": " + problem->message };
+            }
+            const bool in_import = problem->span.from >= edit.from
+                && problem->span.from < edit.from + edit.insert.size();
+            return Error { in_import ? problem->message : line + ": " + problem->message };
+        }
+        if (gone) {
+            if (auto why = file_needed(source, parsed, gone->path, out.result)) {
+                return Error { std::move(*why) };
+            }
+        }
+        out.model = out.result.model;
+        out.minimal = true;
+        return out;
+    }
+
+    /// Whether `op` declares a kind, or changes one.
+    bool declares_a_kind(const Operation& op) { return holds<op::AddKind, op::UpdateKind>(op); }
 
     /// line_kind_problem with the kinds of the built-in libraries that the document uses, which the
     /// model does not know.
@@ -1303,7 +1464,9 @@ namespace {
                 } else if constexpr (std::is_same_v<T, op::RemoveGroup>
                     || std::is_same_v<T, op::RenameGroup>) {
                     return group(o.id);
-                } else if constexpr (std::is_same_v<T, op::UnuseLibrary>) {
+                } else if constexpr (std::is_same_v<T, op::UnuseLibrary>
+                    || std::is_same_v<T, op::RenameLibrary>
+                    || std::is_same_v<T, op::SetLibraryRange>) {
                     if (!model.libraries) {
                         return std::nullopt;
                     }
@@ -1311,7 +1474,8 @@ namespace {
                     if (u == model.libraries->end() || !u->imported_from) {
                         return std::nullopt;
                     }
-                    return refuse("Library", o.alias, *u->imported_from);
+                    return open_imported_file(
+                        "Library \"" + o.alias + "\" is imported", file, *u->imported_from);
                 } else if constexpr (std::is_same_v<T, op::RemoveStyleRule>
                     || std::is_same_v<T, op::UpdateStyleRule>) {
                     return rule(o.index);
@@ -1353,9 +1517,22 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
         return Error { std::move(*why) };
     }
 
+    if (std::holds_alternative<op::AddImport>(op) || std::holds_alternative<op::RemoveImport>(op)) {
+        return update_import(source, parsed, op, options);
+    }
+    if (holds<op::AddImport, op::RemoveImport>(op)) {
+        return Error { "A file is imported, or no longer, by an edit of its own" };
+    }
+    if (std::holds_alternative<op::Batch>(op) && holds<op::RenameLibrary>(op)) {
+        return Error { "A library gets another alias by an edit of its own" };
+    }
+
     auto applied = apply_operation(parsed.model, op);
     if (!applied) {
         return applied.error();
+    }
+    if (auto why = library_problem(op)) {
+        return Error { std::move(*why) };
     }
     if (auto why = name_in_use(source, parsed, op)) {
         return Error { std::move(*why) };
@@ -1568,6 +1745,17 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
                 + patching::first_other_line(current, back) + "\" would not read the same" };
         }
         edits = diff_edit(source, current);
+    }
+    if (holds<op::UseLibrary, op::UnuseLibrary, op::RenameLibrary, op::SetLibraryRange>(op)) {
+        const ParseResult& last = current_parse ? *current_parse : parsed;
+        if (auto why = library_needed(source, parsed, op, current, last)) {
+            return Error { std::move(*why) };
+        }
+        // An imported file can import the same library, which the model only shows once the text
+        // is read.
+        if (!last.model.imports.empty()) {
+            expected = last.model;
+        }
     }
     SourceUpdate out;
     out.source = std::move(current);

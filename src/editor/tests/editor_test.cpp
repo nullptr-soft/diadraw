@@ -9,6 +9,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <map>
 
 #include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/parse.hpp"
@@ -2973,6 +2974,27 @@ TEST(Scenarios, OfAnotherFileStayAsTheyAre)
         session.set_scenario_title("hi", "New").error().message.find("b.draw"), std::string::npos);
     EXPECT_NE(session.remove_scenario("hi").error().message.find("b.draw"), std::string::npos);
     EXPECT_EQ(session.source(), before);
+}
+
+TEST(Session, ImportsAFileFromWhereTheTextIsNow)
+{
+    // The files fetched so far, by path: the web app gets them one at a time.
+    std::map<std::string, std::string> files;
+    const auto read = [&](const std::string& path) -> std::optional<std::string> {
+        const auto at = files.find(path);
+        return at == files.end() ? std::nullopt : std::optional(at->second);
+    };
+    Session session("model {\n}\n");
+    session.set_imports("/old/people.draw", read);
+    session.set_imports("/new/main.draw", read);
+    const op::AddImport import { "people.draw" };
+    EXPECT_FALSE(session.apply(import).ok());
+    files["/new/people.draw"] = "import \"base.draw\"\nmodel {\n  ann = person\n  ann -> base\n}\n";
+    EXPECT_FALSE(session.apply(import).ok());
+    files["/new/base.draw"] = "model {\n  base = system\n}\n";
+    EXPECT_TRUE(dd::test::ok(session.apply(import)).minimal);
+    EXPECT_EQ(session.source(), "import \"people.draw\"\n\nmodel {\n}\n");
+    EXPECT_TRUE(session.model().elements.contains("base"));
 }
 
 TEST(Views, RefuseBadNamesTakenNamesAndTheLastView)

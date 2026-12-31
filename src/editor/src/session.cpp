@@ -163,7 +163,12 @@ void Session::set_imports(std::string file, dsl::ImportReader reader)
     // A text without `import` lines reads the same: no second parse (parse_count).
     if (!parsed_.model.imports.empty()) {
         reload_imports();
+        return;
     }
+    // An edit that imports a file reads it as the parse before says.
+    parsed_.options.file = base_.file;
+    parsed_.options.imports = base_.imports;
+    parsed_.options.import_cache = base_.import_cache;
 }
 
 void Session::reload_imports()

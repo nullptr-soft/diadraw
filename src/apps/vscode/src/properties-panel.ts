@@ -201,6 +201,11 @@ export function mountProperties(
       commit('kind', (event as CustomEvent).detail);
     }
   });
+  styles.addEventListener('dd-import-update', (event) => {
+    if (subject?.kind === 'document') {
+      commit('import', (event as CustomEvent).detail);
+    }
+  });
   styles.addEventListener('dd-contents-update', (event) => {
     if (subject?.kind === 'document') {
       commit('contents', (event as CustomEvent).detail);

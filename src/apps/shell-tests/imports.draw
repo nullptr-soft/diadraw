@@ -1,0 +1,15 @@
+// A shop's classes.
+import "uml" // the classes
+
+style uml:class { fill "#eef4ff" }
+
+model {
+  // Written by hand.
+  order = uml:class "Order"
+  item = uml:class "Item"
+  order -[uml:associates]-> item
+}
+
+view main {
+  include order uml:class
+}

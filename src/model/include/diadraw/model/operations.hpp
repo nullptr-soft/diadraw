@@ -297,16 +297,47 @@ namespace op {
         Decoration decoration;
         bool operator==(const ReplaceDecoration&) const = default;
     };
-    /// Adds an `import` of a library; the alias must be free.
+    /// Adds an `import` of a library. The alias must be a name that no library, kind, element, line
+    /// or scenario has, but for the same library's in an imported file.
     struct UseLibrary {
         LibraryUse use;
         std::optional<std::size_t> index;
         bool operator==(const UseLibrary&) const = default;
     };
-    /// Removes the `import` of the library known as `alias`.
+    /// Removes the `import` of the library known as `alias`. An edit of a text is refused while the
+    /// text names something of the library.
     struct UnuseLibrary {
         std::string alias;
         bool operator==(const UnuseLibrary&) const = default;
+    };
+    /// Gives the library known as `alias` the alias `to`, which must be free as for UseLibrary. The
+    /// library's names follow (`uml:class` becomes `u:class`).
+    struct RenameLibrary {
+        std::string alias;
+        std::string to;
+        bool operator==(const RenameLibrary&) const = default;
+    };
+    /// Sets the versions of the library known as `alias` that will do: a semver range, `*` for any.
+    /// A library that comes with the app takes one too, as the text does.
+    struct SetLibraryRange {
+        std::string alias;
+        std::string range;
+        bool operator==(const SetLibraryRange&) const = default;
+    };
+    /// Adds an `import` of a file, after the other files. `path` is as the text writes it
+    /// (`people.draw`). What the file declares is not in the model until the text is read again, so
+    /// an edit of a text gives the model that was read; it is refused when the file cannot be read
+    /// or has an error.
+    struct AddImport {
+        std::string path;
+        bool operator==(const AddImport&) const = default;
+    };
+    /// Removes the first `import` of the file written as `path`. What the file declares stays in
+    /// the model until the text is read again; an edit of a text is refused while the text needs
+    /// it.
+    struct RemoveImport {
+        std::string path;
+        bool operator==(const RemoveImport&) const = default;
     };
     /// Adds a `style` block at `index` in `model.styles`; appends when absent.
     struct AddStyleRule {
@@ -428,7 +459,8 @@ struct Operation
           op::RenameGroup, op::AddView, op::RemoveView, op::RenameView, op::MoveView,
           op::ReplaceView, op::SetLayout, op::SetSelectors, op::SetViewOf, op::SetAutonumber,
           op::AddHint, op::RemoveHint, op::ReplaceHint, op::AddDecoration, op::RemoveDecoration,
-          op::ReplaceDecoration, op::UseLibrary, op::UnuseLibrary, op::AddStyleRule,
+          op::ReplaceDecoration, op::UseLibrary, op::UnuseLibrary, op::RenameLibrary,
+          op::SetLibraryRange, op::AddImport, op::RemoveImport, op::AddStyleRule,
           op::RemoveStyleRule, op::UpdateStyleRule, op::SetTheme, op::DescribeModel,
           op::SetNotation, op::AddTheme, op::RemoveTheme, op::RenameTheme, op::UpdateTheme,
           op::AddKind, op::RemoveKind, op::RenameKind, op::UpdateKind, op::AddScenario,

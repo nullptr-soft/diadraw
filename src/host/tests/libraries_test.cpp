@@ -51,7 +51,8 @@ namespace {
         {
             const std::string name
                 = ::testing::UnitTest::GetInstance()->current_test_info()->name();
-            root_ = fs::temp_directory_path()
+            // Its own path, without links: the commands print it, and macOS's leads through one.
+            root_ = fs::canonical(fs::temp_directory_path())
                 / ("diadraw-library-" + name + "-" + std::to_string(std::random_device { }()));
             fs::remove_all(root_);
         }

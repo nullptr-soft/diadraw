@@ -1601,6 +1601,10 @@ export interface ScriptShell {
 
   removeKind(name: string): boolean;
 
+  addImport(name: string): boolean;
+
+  removeImport(name: string): boolean;
+
   clearCanvas(): void;
 
   removeImportProperties(): void;

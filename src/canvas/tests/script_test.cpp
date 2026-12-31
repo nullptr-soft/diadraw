@@ -249,6 +249,16 @@ view main {
             calls.push_back("remove-kind " + name);
             return false;
         }
+        bool add_import(const std::string& name) override
+        {
+            calls.push_back("add-import " + name);
+            return true;
+        }
+        bool remove_import(const std::string& name) override
+        {
+            calls.push_back("remove-import " + name);
+            return false;
+        }
         void clear_canvas() override { }
         void remove_import_properties() override { }
         std::optional<std::string> element_at_caret() override { return std::nullopt; }
@@ -612,6 +622,17 @@ TEST(Script, KindsAreAddedAndRemovedInThePanelOfAnEmptySelection)
     EXPECT_EQ(shell.calls,
         (std::vector<std::string> { "clear-selection", "add-kind phase []", "clear-selection",
             "add-kind step [system]", "clear-selection", "remove-kind phase" }));
+}
+
+TEST(Script, ImportsAreAddedAndRemovedInThePanelOfAnEmptySelection)
+{
+    RecordingShell shell;
+    const std::string log = run_script(shell, "add-import uml\nremove-import people.draw\n");
+    EXPECT_EQ(log.substr(0, log.find("--- text")),
+        "ok   add-import uml\nFAIL remove-import people.draw\n");
+    EXPECT_EQ(shell.calls,
+        (std::vector<std::string> {
+            "clear-selection", "add-import uml", "clear-selection", "remove-import people.draw" }));
 }
 
 TEST(Script, AScenarioTakesATitleOfSeveralWordsAndGoes)

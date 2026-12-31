@@ -788,7 +788,9 @@ TEST(UpdateSource, RetitlesAScenarioAndLeavesTheRestOfItAsWritten)
         std::string out = source;
         return out.replace(out.find(was), was.size(), now);
     };
-    EXPECT_EQ(titled("hi", "Say \"hi\"\nagain"), with("\"Hi\"", R"("Say \"hi\"\nagain")"));
+    // Outside the macro: MSVC does not compile a raw string with `\"` in a macro's argument.
+    const std::string retitled = with("\"Hi\"", R"("Say \"hi\"\nagain")");
+    EXPECT_EQ(titled("hi", "Say \"hi\"\nagain"), retitled);
     // Its own name is the title of one that writes none.
     EXPECT_EQ(titled("hi", "hi"), with(" \"Hi\"", ""));
     EXPECT_EQ(titled("bare", "Bare one"), with("scenario{", "scenario \"Bare one\"{"));
