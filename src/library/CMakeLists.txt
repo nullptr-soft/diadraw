@@ -5,6 +5,7 @@ target_sources(diadraw PRIVATE
   src/manifest.cpp
   src/bundle.cpp
   src/kind_facts.cpp
+  src/line_rows.cpp
   src/references.cpp
   src/sources.cpp
   src/svg_sanitize.cpp

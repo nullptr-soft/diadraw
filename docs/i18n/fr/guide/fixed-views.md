@@ -1,8 +1,16 @@
 # Dessiner à la main dans les vues fixes
 
-La plupart des vues sont agencées pour vous : vous indiquez leur contenu et, si vous le souhaitez, ajustez la disposition avec des indications comme `pin db below web`. Parfois, vous voulez l’inverse : que chaque bloc reste exactement là où vous le placez, à la taille choisie, et que les lignes s’infléchissent là où vous le décidez. C’est le rôle de `layout fixed`. Les diagrammes importés de draw.io l’utilisent, et vous pouvez aussi l’utiliser dans toute vue que vous écrivez :
+La plupart des vues sont disposées pour vous : vous dites ce qu’elles contiennent, et pouvez orienter la disposition avec des indications comme `pin db below web`. Une vue avec `layout fixed` est l’inverse. Chaque bloc reste où vous le mettez, à la taille que vous avez choisie, et les lignes se plient où vous le dites.
 
-```
+Les diagrammes importés de draw.io l’utilisent, et toute vue que vous écrivez le peut aussi :
+
+```diadraw example
+model {
+  web = container "Web app"
+  db = database "Orders"
+  writes = web -> db "writes"
+}
+
 view checkout {
   include *
   layout fixed
@@ -12,61 +20,170 @@ view checkout {
 }
 ```
 
-`pin … at X, Y` place le coin supérieur gauche d’un bloc à un point précis. `size W, H` lui donne une largeur et une hauteur (sinon le bloc garde la taille nécessaire à son libellé). `route writes via X, Y …` énumère les points où une ligne change de direction ; la ligne est désignée par son nom, ou par ses extrémités, `route web -> db` (voir [Router par nom](relationships.md#router-par-nom)). Les éléments sans `pin` s’alignent en rangée sous les éléments épinglés.
+| La ligne                   | Rôle                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------- |
+| `pin web at 40, 40`        | Met le coin supérieur gauche du bloc à ce point                                                 |
+| `size 160, 70` à la suite  | Donne au bloc une largeur et une hauteur. Sans cela, il garde la taille que demande son libellé |
+| `route writes via 380, 90` | Énumère les points où la ligne se plie                                                          |
 
-Vous pouvez tout écrire dans le texte, ou simplement dessiner sur le canevas.
+Un `route` désigne sa ligne par son nom, ou par ses extrémités, comme `route web -> db` (voir [Les tracés par nom](relationship-ids.md#les-tracés-par-nom)). Les éléments sans `pin` se mettent en rangée sous les éléments épinglés.
+
+## Les blocs dans un conteneur
+
+Le point d’un bloc dans un conteneur se compte à partir du coin supérieur gauche du conteneur :
+
+```
+view checkout {
+  include *
+  layout fixed
+  pin shop at 200, 100
+  pin shop.web at 40, 60
+}
+```
+
+Ici, `web` se trouve à 240, 160 sur la page.
+
+- Un conteneur sans taille est aussi grand que le demande ce qu’il contient.
+- Ce qui n’a pas de `pin` se range sous les blocs épinglés de son propre conteneur. Un conteneur qui n’en a pas se range comme tout autre bloc, avec ce qu’il contient.
+- Les points de pli d’un `route` se comptent toujours à partir de la page.
+
+## Dessiner sur le canevas
+
+Sur le canevas, vous pouvez dessiner tout cela :
+
+| Pour                                | Faites ceci                                                    | Ce qui change dans le texte |
+| ----------------------------------- | -------------------------------------------------------------- | --------------------------- |
+| Déplacer un bloc                    | Faites-le glisser                                              | Son `pin … at`              |
+| Redimensionner un bloc              | Faites glisser l’une des poignées de ses coins                 | Son `pin … at … size`       |
+| Plier une ligne                     | Faites glisser une poignée sur la ligne                        | Son `route … via`           |
+| Choisir où une ligne touche un bloc | Faites glisser l’extrémité de la ligne le long du bord du bloc | Son `route … from` ou `to`  |
+
+Les poignées apparaissent quand un seul bloc ou une seule ligne est sélectionné, dans l’application web et dans l’application de bureau.
+
+Elles fonctionnent aussi dans un [conteneur pivoté](resize-and-rotate.md#faire-pivoter-un-conteneur). Les lignes `pin` et `route` de ce qu’il contient [disent où cela se trouve avant la rotation](resize-and-rotate.md#les-indications-dans-un-conteneur-pivoté).
 
 ## Déplacer
 
-Faites glisser un bloc pour le déplacer. Dans une vue fixe, avec ou sans Option, il se place exactement où vous le déposez ; sa ligne `pin … at` indique sa nouvelle position. Sa taille éventuelle est conservée.
+Faites glisser un bloc et il arrive là où vous le relâchez, avec ou sans Option (Alt). Sa ligne `pin … at` prend la nouvelle position, et la taille qu’il avait reste. Un conteneur emmène tout ce qu’il contient, et les plis des lignes entre ces éléments.
+
+Quand la [grille](grid.md) est affichée, le bloc arrive sur un de ses points. [Déplacer des blocs](moving.md) dit ce que fait un glissement dans les autres dispositions.
 
 ## Redimensionner
 
-Sélectionnez un seul bloc : quatre petites poignées carrées apparaissent aux coins. Faites-en glisser une pour redimensionner le bloc. Le coin opposé reste fixe et la nouvelle taille s’affiche au-dessus du bloc pendant le geste. La taille minimale est de 10 × 10.
+Faites glisser la poignée d’un coin du bloc sélectionné, [comme dans toutes les vues](resize-and-rotate.md#redimensionner). Quand vous relâchez, le `pin` du bloc prend la nouvelle position et la nouvelle taille :
 
-Au relâchement, le `pin` du bloc reçoit la nouvelle position et la nouvelle taille :
+| Avant                               | Après                                            |
+| ----------------------------------- | ------------------------------------------------ |
+| `pin web at 40, 40   // storefront` | `pin web at 40, 40 size 180, 80   // storefront` |
 
-```
-  pin web at 40, 40   // storefront
-```
+Un bloc sans `pin` en reçoit un, à la place qu’il avait. Pour retirer une taille, voir [Ajuster un bloc à son contenu](resize-and-rotate.md#ajuster-un-bloc-à-son-contenu).
 
-devient
+Ce qui est épinglé dans un conteneur reste où il est sur la page : quand le côté gauche ou le haut du conteneur se déplace, les lignes `pin` à l’intérieur sont réécrites. Le reste se range à partir du nouveau coin.
 
-```
-  pin web at 40, 40 size 180, 82   // storefront
-```
+Un conteneur pivoté tourne autour de son milieu. Déplacer un côté, le sien ou celui d’un conteneur qu’il contient, peut donc réécrire les plis des lignes à l’intérieur et y changer les positions épinglées d’une fraction.
 
-## Infléchir les lignes
+## Plier des lignes
 
-Sélectionnez une seule ligne pour afficher ses poignées :
+Sélectionnez une ligne et des poignées y apparaissent :
 
-- une poignée ronde sur chaque **point de passage** : faites-la glisser pour déplacer ce point ;
-- une poignée plus petite et plus claire **au milieu de chaque segment** : faites-la glisser pour ajouter un point de passage ;
-- déplacez un point sur la droite reliant ses voisins pour le **supprimer**.
+| Ce que vous faites glisser                                   | Rôle            |
+| ------------------------------------------------------------ | --------------- |
+| La poignée ronde sur un point de pli                         | Déplace ce pli  |
+| La poignée plus petite et plus claire au milieu d’un segment | Y ajoute un pli |
+| Un pli, jusque sur la droite entre ses voisins               | Retire ce pli   |
 
-Au relâchement, la `route` de la ligne énumère tous ses points de passage dans l’ordre :
+Quand vous relâchez, le `route` de la ligne énumère tous ses points de pli, dans l’ordre :
 
 ```
   route writes via 380, 90 380, 150
 ```
 
-Une ligne à angles droits rejoint à angle droit le côté où son `from` ou son `to` la fixe : si son dernier coude la faisait arriver le long de ce côté (après le déplacement du bloc, par exemple), elle tourne à 20 pixels du côté et entre tout droit. Sur un bloc pivoté, les extrémités restent où la route les met.
+### Ce qui reste dans un tracé
 
-Tout `from` ou `to` déjà présent sur la route (les points où la ligne quitte un bloc et entre dans l’autre) est conservé. Une route sans point de passage, ni `from`, ni `to` est supprimée, et la ligne redevient droite.
+- Un `from` ou un `to` déjà présent dans le tracé, qui dit [où la ligne touche ses blocs](#où-une-ligne-touche-ses-blocs), est gardé.
+- Un tracé sans points de pli et sans `from` ni `to` est retiré, et la ligne est de nouveau droite.
 
-Le tracé d’une relation sans nom la désigne par ses extrémités, par exemple `route web -> db`, avec `#2` pour la seconde de deux lignes entre elles. Reconnecter ou supprimer une ligne sur le canevas, ou la rendre unidirectionnelle ou bidirectionnelle, réécrit les routes dont le numéro change, mais si vous changez les extrémités à la main ou réordonnez des lignes parallèles, la route peut cesser de s’appliquer ou passer sur une autre ligne : [nommez la relation](relationships.md#quand-nommer-une-relation) si vous tracez sa ligne à la main : `writes = web -> db`.
+Là où des lignes se superposeraient, DiaDraw les dessine à quelques pixels l’une de l’autre. Les poignées restent sur les plis tels qu’ils sont écrits, et eux seuls sont réécrits.
 
-## Effet sur le texte
+### Les lignes qui gardent leur forme
 
-Comme toute modification sur le canevas, le changement se traduit par une petite retouche du fichier et une seule étape dans l’historique commun avec l’éditeur de texte (⌘Z l’annule de chaque côté) :
+La forme d’une ligne est son [style de connexion](line-styles.md). Deux d’entre eux la gardent pendant que vous la pliez :
 
-- un `pin` ou une `route` existants sont réécrits **sur place** ; un commentaire à leur suite reste intact et, dans une vue d’un système, le nom reste tel que vous l’avez écrit (`pin web` et non `pin shop.web`) ;
-- un nouveau `pin` ou une nouvelle `route` s’ajoutent après les autres lignes de la vue ;
-- les coordonnées sont arrondies à l’entier.
+| La forme                                                 | Ce qu’elle garde                                                                                                      |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Angles droits (`orthogonalEdgeStyle`)                    | Ses angles droits : après le déplacement d’un pli, elle reçoit les coins qu’il lui faut                               |
+| Straight+, extrémités perpendiculaires (`perpendicular`) | Ses courts segments aux extrémités : les poignées sont sur les plis entre eux, et ces segments suivent les extrémités |
 
-## À savoir
+### Quel nom utilise le tracé
 
-- **Points de passage uniquement dans les vues fixes.** Les vues automatiques n’affichent pas de poignées de tracé : les lignes sont calculées par l’algorithme. Les blocs peuvent être redimensionnés et pivotés dans toutes les vues ; voir [Redimensionner et faire pivoter](resize-and-rotate.md). Ajoutez `layout fixed` pour dessiner une vue à la main, ou continuez à guider la disposition avec des indications.
-- **Un objet à la fois.** Les poignées apparaissent quand un seul bloc ou une seule ligne est sélectionné.
-- **Les lignes orthogonales** (`edgeStyle=orthogonalEdgeStyle`) conservent leurs angles droits : après le déplacement d’un point de passage, les angles nécessaires sont ajoutés au tracé.
-- **Disponibilité :** applications web, macOS, Linux (GTK) et Windows.
+| La ligne                                                             | Ce qu’écrit le pli                       |
+| -------------------------------------------------------------------- | ---------------------------------------- |
+| A un nom                                                             | `route writes via …`                     |
+| N’a pas de nom, et est la seule ligne entre ses extrémités           | `route web -> db via …`                  |
+| N’a pas de nom, et est l’une de plusieurs entre les mêmes extrémités | D’abord un nom pour elle, puis son tracé |
+
+Le canevas prend le nom dans le libellé de la ligne, ou dans ses extrémités : `web -> cache "reads"` devient `reads = web -> cache "reads"`, avec `route reads via …`.
+
+Rebrancher une ligne, ou la rendre à sens unique ou à double sens, peut la mettre à côté d’une ligne tracée entre les mêmes extrémités. Le canevas nomme alors cette dernière de la même façon.
+
+Si vous changez les extrémités d’une ligne dans le texte, un tracé désigné par ses extrémités peut cesser de s’appliquer. [Nommez donc la relation](relationship-ids.md#quand-nommer-une-relation) quand vous façonnez sa ligne à la main : `writes = web -> db`.
+
+## Où une ligne touche ses blocs
+
+Une ligne quitte ses blocs et y entre là où elle pointe vers eux. Pour choisir l’endroit vous-même, sélectionnez la ligne et faites glisser la poignée ronde de son extrémité le long du bord du bloc où elle se trouve.
+
+Une ligne en tirets et la position de l’endroit montrent où elle va. Relâchez, et l’extrémité y est **fixée** :
+
+```
+  route writes from 1, 0.25 to 0, 0.5
+```
+
+`from` est l’endroit où la ligne quitte sa source et `to` celui où elle entre dans sa cible, en fractions du bloc. `0, 0` est son coin supérieur gauche et `1, 1` son coin inférieur droit : `1, 0.25` est donc au quart de la hauteur sur le côté droit, en partant du haut.
+
+L’extrémité garde sa place sur le bloc quand le bloc est déplacé, redimensionné ou pivoté, et les points de pli de la ligne restent tels quels.
+
+| Où vous relâchez l’extrémité                               | Ce qui se passe                                                                                                     |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Près du bord de son bloc                                   | Elle y est fixée                                                                                                    |
+| Bien à l’intérieur de son bloc                             | Elle est libérée : la ligne pointe vers le bloc comme avant                                                         |
+| Là où vous l’avez prise                                    | Rien                                                                                                                |
+| Sur un autre élément, un port ou une ligne, comme ailleurs | La ligne est [rebranchée](reconnecting-lines.md#rebrancher-une-ligne), et une extrémité qui était fixée est libérée |
+
+L’extrémité s’aligne sur le milieu d’un côté, et sur la [grille](grid.md) quand elle est affichée. Sur un losange, une ellipse ou un cercle, elle suit la forme et s’aligne sur ses quatre points extrêmes.
+
+### Les extrémités qui gardent leur place
+
+| L’extrémité                                                                                              | Où elle reste                         |
+| -------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Sur un port                                                                                              | Au port                               |
+| D’une ligne qui part d’une ligne de tableau ou y arrive                                                  | Sur le côté de cette ligne de tableau |
+| Celle que partagent les lignes d’un [ensemble de catégories](../dsl/category-sets-and-exclusive-arcs.md) | Au cercle de l’ensemble               |
+| D’une ligne qui se termine sur une autre ligne                                                           | Là où la disposition la dessine       |
+
+### Les lignes à angles droits dont une extrémité est fixée
+
+Une ligne sans points de pli contourne les autres blocs depuis le côté où son extrémité est fixée. Une ligne qui a des points de pli rejoint ce côté à angle droit : quand son dernier pli la ferait arriver le long du côté, par exemple après le déplacement du bloc, elle tourne à 20 pixels du côté et entre tout droit.
+
+Certaines restent telles que les met le tracé et peuvent croiser un bloc : donnez-leur donc des points de pli :
+
+- une ligne dont une extrémité est fixée sur un bloc pivoté ;
+- une ligne dont une extrémité est fixée à un coin d’un conteneur, ou à l’intérieur, et dont l’autre extrémité est dans ce conteneur ;
+- avec le thème `drawio`, une ligne qui a sa propre apparence draw.io, comme les lignes importées, et qui se plie comme draw.io la plie.
+
+## Ce qui arrive à votre texte
+
+Chaque modification est une petite édition de votre fichier et une étape d’annulation, partagée avec l’éditeur de texte.
+
+| La modification                          | Ce qui est écrit                                                                                      |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Un `pin` ou un `route` déjà présent      | Réécrit sur place. Le commentaire qui le suit reste                                                   |
+| La même chose, dans une vue d’un système | Le nom reste tel que vous l’avez écrit : `pin web`, et non `pin shop.web`                             |
+| Un nouveau `pin` ou `route`              | Ajouté après les autres lignes de la vue                                                              |
+| Coordonnées                              | Arrondies à des nombres entiers, sauf pour garder en place ce que contient un conteneur redimensionné |
+| Les fractions d’un `from` ou d’un `to`   | Arrondies à quatre chiffres                                                                           |
+
+## Dans les autres dispositions
+
+Les poignées de pli n’apparaissent que dans les vues fixes, et faire glisser l’extrémité d’une ligne ailleurs ne fait que la rebrancher. Dans les autres vues, les lignes viennent de la disposition : ajoutez `layout fixed` pour dessiner une vue à la main, ou orientez la disposition avec des indications ([Dispositions](layouts.md)).
+
+Le redimensionnement fonctionne dans toutes les vues, et la rotation dans toutes sauf un diagramme de séquence : voir [Redimensionner et faire pivoter](resize-and-rotate.md).

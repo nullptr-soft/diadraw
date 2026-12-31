@@ -14,7 +14,8 @@ kinds, so both parse as one node and lowering decides with the kind's manifest.
   not turn a library's compartment lines into facts. A line has no compartments, so there it is a fact, unless the word is a
   compartment's and no fact of the line, which says it belongs on an element.
 - **The manifest makes it one or the other**: `lib build` refuses a kind that declares a fact and
-  a compartment of one name, with the kinds it is built on; a document's `kind` that declares a
+  a compartment of one name, with the kinds it is built on, and a shape that declares a fact
+  named as a compartment of the kind it draws; a document's `kind` that declares a
   compartment named as a fact of its base is warned about, as `name "…"` would state the fact.
 - **Hosts parse with their libraries**: `ParseOptions` carries the manifests a host resolved
   (`library::parse_options`), and the CLI, the editors' sessions, the language server, MCP and

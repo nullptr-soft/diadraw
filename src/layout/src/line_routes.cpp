@@ -13,7 +13,6 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -210,6 +209,10 @@ void LayoutFinish::route_lines_on_lines()
             hints[route->relationship] = route;
         }
     }
+    auto turn = [&](const std::string& id) {
+        const double* degrees = g.rotations.find(id);
+        return degrees ? *degrees : 0.0;
+    };
     // The view lists a line on a line after the line it ends on (resolve_view).
     for (const auto& r : view.relationships) {
         if (!r.source.relationship && !r.target.relationship) {
@@ -253,9 +256,13 @@ void LayoutFinish::route_lines_on_lines()
             : source_at                                ? *source_at
                                                        : source_box->center();
         EdgeRoute route;
-        route.points.push_back(source_at ? *source_at : source_box->boundary_point(toward_source));
+        route.points.push_back(source_at
+                ? *source_at
+                : source_box->boundary_point(toward_source, turn(r.source.element)));
         route.points.insert(route.points.end(), waypoints.begin(), waypoints.end());
-        route.points.push_back(target_at ? *target_at : target_box->boundary_point(toward_target));
+        route.points.push_back(target_at
+                ? *target_at
+                : target_box->boundary_point(toward_target, turn(r.target.element)));
         if (measure.edge_label) {
             if (auto size = measure.edge_label(
                     r, relationship_classifier_line(r, view.kinds, view.libraries))) {
@@ -281,8 +288,22 @@ void LayoutFinish::route_lines_on_lines()
             continue;
         }
         const Point to = midpoint(on->points);
-        g.attachments.set(e.id, std::vector<Point> { box->boundary_point(to), to });
+        g.attachments.set(e.id, std::vector<Point> { box->boundary_point(to, turn(e.id)), to });
     }
+}
+
+std::vector<Box> leaf_boxes(const Geometry& g, const LayoutGraph& graph)
+{
+    const NodeIndex index(graph.nodes);
+    std::vector<Box> out;
+    for (int v = 0; v < index.size(); ++v) {
+        if (index.is_leaf(v)) {
+            if (const Box* b = g.nodes.find(graph.nodes[v].id)) {
+                out.push_back(*b);
+            }
+        }
+    }
+    return out;
 }
 
 /// In an automatic layout a straight or `perpendicular` line is drawn from where the engine put
@@ -303,20 +324,7 @@ void LayoutFinish::route_by_edge_style()
     };
     // A label keeps clear of the boxes, its ends' too, as the engines place it: the leaves, worked
     // out once.
-    std::unordered_set<std::string_view> parents;
-    for (const auto& n : graph.nodes) {
-        if (n.parent) {
-            parents.insert(*n.parent);
-        }
-    }
-    std::vector<Box> leaves;
-    for (const auto& n : graph.nodes) {
-        if (!parents.contains(n.id)) {
-            if (const Box* b = g.nodes.find(n.id)) {
-                leaves.push_back(*b);
-            }
-        }
-    }
+    const std::vector<Box> leaves = leaf_boxes(g, graph);
     for (const auto& e : graph.edges) {
         if (!drawn_by_style(e)) {
             continue;

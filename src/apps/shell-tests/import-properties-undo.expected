@@ -1,0 +1,19 @@
+ok   remove-import-properties
+ok   undo
+--- text
+// Imported from draw.io 😀
+theme drawio
+
+model {
+  api = process "API" prop "drawio.id" "2" prop "drawio.style" "rounded=1;" prop "owner" "ops"
+  db = process "DB"
+       prop "drawio.id" "3" // the cell
+       prop "structurizr.style" "{}"
+  api -> db "reads" prop "drawio.id" "4"
+}
+
+view main {
+  include *
+}
+--- status
+

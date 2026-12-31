@@ -90,6 +90,7 @@ namespace mermaid {
             TypeWord { "wardley-beta", Type::Unsupported },
         };
 
+        /// The diagram type of a header's first word, or nullptr for a word that is none.
         const TypeWord* find_type(std::string_view word)
         {
             for (const auto& t : kTypes) {
@@ -155,7 +156,6 @@ namespace mermaid {
                     if (directive) {
                         auto end = line.find("}%%", i);
                         if (end == std::string::npos) {
-                            i = line.size();
                             break;
                         }
                         directive = false;

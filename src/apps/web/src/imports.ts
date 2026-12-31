@@ -14,6 +14,7 @@ export interface ImportSource {
   read(path: string): Promise<string | undefined>;
 }
 
+/** The files that a diagram imports, kept so that the session can read them without waiting. */
 export class ImportedFiles {
   readonly #source: ImportSource | undefined;
   readonly #files = new Map<string, string | undefined>();

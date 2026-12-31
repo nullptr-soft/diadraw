@@ -43,6 +43,8 @@ namespace structurizr {
         }
         /// Whether it gave the element a gcp kind.
         bool write(const IrElement& e, ElementInit& init);
+        /// Imports the gcp library when a kind of it was used, and renames the kinds when its alias
+        /// had to be another.
         void finish();
 
     private:

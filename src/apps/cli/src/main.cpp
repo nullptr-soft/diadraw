@@ -1,6 +1,6 @@
 // The native `diadraw` command line, a port of packages/cli: render (SVG, draw.io, BPMN), check,
-// format, import and the `lib` commands. Libraries resolve offline from the lockfile, the cache,
-// the built-in libraries (and draw.io's stencil sets from a copy $DIADRAW_DRAWIO points at).
+// format, strip, import and the `lib` commands. Libraries resolve offline from the lockfile, the
+// cache, the built-in libraries (and draw.io's stencil sets from a copy $DIADRAW_DRAWIO points at).
 
 #include <exception>
 #include <iostream>
@@ -10,6 +10,7 @@
 #include <variant>
 
 #include "diadraw/diadraw.h"
+#include "diadraw/dsl/import_properties.hpp"
 #include "diadraw/dsl/notation_check.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
@@ -34,6 +35,11 @@ Commands:
                                    elements, lines and shapes that are not of the notation
                                    their view is drawn in
   format <file.draw> [--write]     Print the file in canonical form
+  strip <file.draw> [-o out.draw] [--write]
+                                   Print the file without the properties an import wrote for its
+                                   own format (drawio.*, structurizr.style), for a diagram that
+                                   will not go back to it; the rest of the text stays as written;
+                                   --write changes the file, -o writes a copy instead
   import <file> [-o out.draw] [--from mermaid|plantuml|structurizr|drawio|bpmn|dmn|cmmn]
          [--geometry keep|drop] [--drawio-properties keep|drop]
                                    Convert a Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN or
@@ -64,6 +70,7 @@ struct Args {
     std::map<std::string, std::string, std::less<>> values;
     std::set<std::string, std::less<>> flags;
     std::vector<std::string> positionals;
+    /// The value of an option, or nothing when it was not given.
     std::optional<std::string> get(std::string_view name) const
     {
         auto it = values.find(name);
@@ -71,6 +78,8 @@ struct Args {
     }
 };
 
+/// Reads the command line. Nothing, with a message in `error`, for an option it does not know or
+/// one without its value.
 std::optional<Args> parse_args(int argc, char** argv, std::string& error)
 {
     static const std::set<std::string, std::less<>> kBooleans { "help", "version", "write",
@@ -129,11 +138,14 @@ std::optional<Args> parse_args(int argc, char** argv, std::string& error)
     return args;
 }
 
+/// A diagnostic as the command line prints it, with its file in front.
 std::string format_diagnostic(const std::string& file, const dd::dsl::Diagnostic& d)
 {
     return file + ":" + dd::host::format_diagnostic(d) + "\n";
 }
 
+/// The `import` command: reads a file of another format and writes it as DiaDraw text. Gives the
+/// exit code.
 int import_command(const std::string& file, const std::string& source, const Args& args)
 {
     std::optional<dd::io::Format> format;
@@ -173,8 +185,33 @@ int import_command(const std::string& file, const std::string& source, const Arg
     return 0;
 }
 
+/// The `strip` command: takes the import properties out of a DiaDraw file's text. Gives the exit
+/// code.
+int strip_command(const std::string& file, const std::string& source, const Args& args)
+{
+    const auto removal = dd::dsl::remove_import_properties(source);
+    const std::string text = dd::dsl::apply_edits(source, removal.edits);
+    const auto output = args.get("output");
+    const bool write = args.flags.count("write") > 0;
+    if (!output && !write) {
+        std::cout << text;
+        return 0;
+    }
+    const std::string& target = output ? *output : file;
+    // --write leaves the file alone when nothing changes.
+    if ((output || removal.removed > 0) && !write_file(target, text)) {
+        std::cerr << "strip: cannot write " << target << "\n";
+        return 1;
+    }
+    std::cout << target << ": " << dd::host::removed_properties_text(removal.removed) << "\n";
+    return 0;
+}
+
 } // namespace
 
+/// The `diadraw` command.
+// What escapes here (out of memory) should end the program.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 int main(int argc, char** argv)
 {
     std::string error;
@@ -211,8 +248,8 @@ int main(int argc, char** argv)
         std::cout << kHelp;
         return 0;
     }
-    if (*command != "render" && *command != "check" && *command != "format"
-        && *command != "import") {
+    if (*command != "render" && *command != "check" && *command != "format" && *command != "import"
+        && *command != "strip") {
         std::cerr << "Unknown command \"" << *command << "\"\n\n" << kHelp;
         return 2;
     }
@@ -228,6 +265,9 @@ int main(int argc, char** argv)
     }
     if (*command == "import") {
         return import_command(file, *source, args);
+    }
+    if (*command == "strip") {
+        return strip_command(file, *source, args);
     }
 
     dd::host::Analysis analysis = dd::host::analyze(*source, file);

@@ -1,7 +1,7 @@
 // Canvas edits of `style` blocks and themes (op::AddStyleRule, UpdateStyleRule, RemoveStyleRule,
-// SetTheme, AddTheme, UpdateTheme, RemoveTheme): the model operations and the text they write.
-// Each becomes the smallest edit of the statement or entry it touches, so comments, alignment
-// and the order entries were written in stay as they were.
+// SetTheme, AddTheme, UpdateTheme, RemoveTheme, RenameTheme): the model operations and the text
+// they write. Each becomes the smallest edit of the statement or entry it touches, so comments,
+// alignment and the order entries were written in stay as they were.
 
 #include <gtest/gtest.h>
 
@@ -16,6 +16,7 @@
 #include "diadraw/dsl/patch.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/model/json.hpp"
+#include "helpers.hpp"
 
 namespace style_update_test {
 
@@ -243,19 +244,18 @@ TEST(StyleBlocks, RemovingABlockTakesItsLinesAndOneBlankLine)
     EXPECT_NE(u.source.find("  stroke \"#3c7fc0\"\n}\n\nmodel {"), std::string::npos) << u.source;
 }
 
-TEST(StyleBlocks, InversesUndoTheEdits)
+TEST(StyleBlocks, TheOperationsEditThem)
 {
     Model model = parse(kSource).model;
     StyleRule r = rule(kSource, 0);
     r.style.set("fill", "#000000");
-    for (const Operation& op : std::vector<Operation> {
-             op::UpdateStyleRule { 0, r }, op::RemoveStyleRule { 1 }, op::AddStyleRule { r, 1 } }) {
-        auto applied = apply_operation(model, op);
-        ASSERT_TRUE(applied.ok());
-        auto undone = apply_operation(applied->model, applied->inverse);
-        ASSERT_TRUE(undone.ok());
-        EXPECT_EQ(undone->model, model);
-    }
+    const auto& was = model.styles;
+    ASSERT_EQ(was.size(), 2u);
+    using Rules = std::vector<StyleRule>;
+    EXPECT_EQ(test::apply_ok(model, op::UpdateStyleRule { 0, r }).styles, (Rules { r, was[1] }));
+    EXPECT_EQ(test::apply_ok(model, op::RemoveStyleRule { 1 }).styles, (Rules { was[0] }));
+    EXPECT_EQ(
+        test::apply_ok(model, op::AddStyleRule { r, 1 }).styles, (Rules { was[0], r, was[1] }));
 }
 
 TEST(StyleBlocks, RefusesWhatCannotBeWritten)
@@ -351,7 +351,172 @@ TEST(Themes, DeclaringAndRemovingAThemeMovesWholeStatements)
     EXPECT_EQ(u.source.substr(0, u.source.find("model")),
         "theme print extends mono {\n  background \"#ffffff\"\n}\n\ntheme print\n\n// Shop\n");
     auto removed = update(op::RemoveTheme { "brand" });
-    EXPECT_EQ(removed.source.substr(0, 40), "// Shop, container level\n\ntheme brand\n\ns");
+    EXPECT_EQ(removed.source.substr(0, 39), "// Shop, container level\n\ntheme dark\n\ns");
+}
+
+namespace {
+
+    /// A theme that everything can name: the document, two views and another theme.
+    const std::string kUsed = R"(// The house style
+theme brand extends dark { // for print too
+  background "#101418"
+  style person { fill "#08427b" } // blue
+}
+
+theme night extends brand /* darker */ {
+  background "#000000"
+}
+
+theme   brand // the document's
+
+model {
+  a = person
+}
+
+view one {
+  theme brand // the same
+  include *
+}
+
+view two {
+  theme night
+}
+)";
+
+    /// `text` with every `from` in it replaced by `to`.
+    std::string replaced(std::string text, std::string_view from, std::string_view to)
+    {
+        for (auto at = text.find(from); at != std::string::npos;
+            at = text.find(from, at + to.size())) {
+            text.replace(at, from.size(), to);
+        }
+        return text;
+    }
+
+} // namespace
+
+TEST(Themes, RenamingAThemeChangesOnlyItsNameWhereverItStands)
+{
+    auto u = update(op::RenameTheme { "brand", "house" }, kUsed);
+    EXPECT_TRUE(u.minimal);
+    EXPECT_EQ(u.source, replaced(kUsed, "brand", "house"));
+    // One that an error elsewhere in the text stands beside, and one that a later statement
+    // overrides.
+    const std::string twice
+        = "theme brand {}\ntheme brand\ntheme dark\nmodel {\n  a = = person\n}\n";
+    auto again = update_source(twice, op::RenameTheme { "brand", "house" });
+    ASSERT_TRUE(again);
+    EXPECT_EQ(again->source, replaced(twice, "brand", "house"));
+    // A tag, an id and a library's theme with the same word are something else.
+    const std::string others = "theme brand {}\nmodel {\n  brand = person tag \"brand\"\n}\n"
+                               "view v {\n  theme brand\n  include brand\n}\n";
+    EXPECT_EQ(update(op::RenameTheme { "brand", "house" }, others).source,
+        "theme house {}\nmodel {\n  brand = person tag \"brand\"\n}\n"
+        "view v {\n  theme house\n  include brand\n}\n");
+}
+
+TEST(Themes, RenamingAThemeNeedsAFreeName)
+{
+    for (const std::string to : { "night", "two words", "acme:brand", "", "dark" }) {
+        EXPECT_FALSE(update_source(kUsed, op::RenameTheme { "brand", to })) << to;
+    }
+    EXPECT_FALSE(update_source(kUsed, op::RenameTheme { "nope", "house" }));
+    EXPECT_EQ(update(op::RenameTheme { "brand", "brand" }, kUsed).source, kUsed);
+    // One that a statement names already, though nothing declares it.
+    const std::string named = kUsed + "\nview three {\n  theme dark // keep\n  theme house\n}\n";
+    const auto taken = update_source(named, op::RenameTheme { "brand", "house" });
+    ASSERT_FALSE(taken);
+    EXPECT_EQ(taken.error().message,
+        "Line 28 names a theme \"house\" already, which is not declared: give this one another "
+        "name");
+    EXPECT_FALSE(update_source(named, op::Batch { { op::RenameTheme { "brand", "house" } } }));
+    // A built-in one is refused as such, and one that a step before frees is free.
+    const auto built_in = update_source(kUsed, op::RenameTheme { "brand", "dark" });
+    ASSERT_FALSE(built_in);
+    EXPECT_NE(built_in.error().message.find("\"dark\" is a built-in theme"), std::string::npos)
+        << built_in.error().message;
+    const auto freed = update_source(kUsed,
+        op::Batch { { op::RenameTheme { "night", "old" }, op::RenameTheme { "brand", "night" } } });
+    ASSERT_TRUE(freed) << freed.error().message;
+    EXPECT_EQ(freed->source, replaced(replaced(kUsed, "night", "old"), "brand", "night"));
+}
+
+TEST(Themes, RemovingAThemePutsTheOneItExtendsInItsPlace)
+{
+    auto u = update(op::RemoveTheme { "brand" }, kUsed);
+    EXPECT_TRUE(u.minimal);
+    EXPECT_EQ(u.source, R"(// The house style
+
+theme night extends dark /* darker */ {
+  background "#000000"
+}
+
+theme   dark // the document's
+
+model {
+  a = person
+}
+
+view one {
+  theme dark // the same
+  include *
+}
+
+view two {
+  theme night
+}
+)");
+}
+
+TEST(Themes, RemovingAThemeThatExtendsNoneGoesBackToTheDefault)
+{
+    // Nothing names the default theme, but a view that would take the document's then.
+    const std::string plain = "theme brand {}\n\ntheme night extends brand {}\n\ntheme brand\n\n"
+                              "model {\n  a = person\n}\n\nview v {\n  theme brand\n}\n";
+    EXPECT_EQ(update(op::RemoveTheme { "brand" }, plain).source,
+        "theme night {}\n\nmodel {\n  a = person\n}\n\nview v {\n}\n");
+    const std::string other = replaced(plain, "\n\ntheme brand\n", "\n\ntheme night\n");
+    EXPECT_EQ(update(op::RemoveTheme { "brand" }, other).source,
+        "theme night {}\n\ntheme night\n\nmodel {\n  a = person\n}\n\n"
+        "view v {\n  theme default\n}\n");
+}
+
+TEST(Themes, RemovingAThemeTakesTheStatementsItOverrodeWhenNoThemeIsLeft)
+{
+    const std::string model = "// the shop\nmodel {\n  a   = person // buyer\n}\n";
+    const auto removed = [&](const std::string& source) {
+        auto u = update_source(source, op::RemoveTheme { "brand" });
+        EXPECT_TRUE(u && u->minimal) << source;
+        return u ? u->source : std::string();
+    };
+    // The earlier statement, or a later one that nothing declares, would count otherwise.
+    EXPECT_EQ(
+        removed("theme brand {}\n\ntheme dark // old\ntheme brand\ntheme nope\n\n" + model), model);
+    EXPECT_EQ(removed("theme brand {}\n\n" + model
+                  + "\nview v {\n  theme dark // old\n  theme brand\n  include * // all\n}\n"),
+        model + "\nview v {\n  include * // all\n}\n");
+    // A theme that extends one there is none of leaves its name, alone.
+    EXPECT_EQ(removed("theme brand extends nope {}\n\ntheme dark\ntheme brand // now\n\n" + model),
+        "theme nope // now\n\n" + model);
+    // One with a known theme in its place stays as it is.
+    EXPECT_EQ(removed("theme brand extends mono {}\n\ntheme dark // old\ntheme brand\n\n" + model),
+        "theme dark // old\ntheme mono\n\n" + model);
+    // One that another statement overrides goes alone.
+    EXPECT_EQ(removed("theme brand {}\n\ntheme brand\ntheme dark // now\n\n" + model),
+        "theme dark // now\n\n" + model);
+    // The document's `theme default` is no theme that a view would take.
+    EXPECT_EQ(removed("theme brand {}\n\ntheme default\n\n" + model
+                  + "\nview v {\n  theme brand\n  include *\n}\n"),
+        "theme default\n\n" + model + "\nview v {\n  include *\n}\n");
+}
+
+TEST(Themes, RefusesToRemoveAThemeWithAnErrorInTheWay)
+{
+    const std::string open = "theme brand {\n  background \"#101418\"\n\nfoo bar\nqux = 1\n";
+    EXPECT_FALSE(update_source(open, op::RemoveTheme { "brand" }));
+    // Two that extend each other are an error to mend first.
+    EXPECT_FALSE(
+        update_source("theme a extends b {}\ntheme b extends a {}\n", op::RemoveTheme { "a" }));
 }
 
 TEST(Themes, RefusesBadNamesAndDuplicates)
@@ -375,7 +540,8 @@ TEST(Themes, OperationsRoundTripThroughJson)
     for (const Operation& op : std::vector<Operation> { op::AddStyleRule { r, 2 },
              op::RemoveStyleRule { 1 }, op::UpdateStyleRule { 0, r },
              op::SetTheme { "checkout", "dark" }, op::SetTheme { std::nullopt, std::nullopt },
-             op::AddTheme { t, 0 }, op::RemoveTheme { "brand" }, op::UpdateTheme { t } }) {
+             op::AddTheme { t, 0 }, op::RemoveTheme { "brand" },
+             op::RenameTheme { "brand", "house" }, op::UpdateTheme { t } }) {
         auto back = operation_from_json(Json::parse(to_json(op).dump()).value());
         ASSERT_TRUE(back.ok()) << to_json(op).dump();
         EXPECT_EQ(*back, op) << to_json(op).dump();
@@ -468,7 +634,10 @@ namespace {
             return op::UpdateStyleRule { i, r };
         }
         case 3: {
-            static const std::vector<std::string> themes { "dark", "mono", "default" };
+            std::vector<std::string> themes { "dark", "mono", "default" };
+            for (const ThemeDef& t : model.themes) {
+                themes.push_back(t.name);
+            }
             std::optional<std::string> theme;
             if (!chance(25)) {
                 theme = themes[pick(themes.size())];
@@ -483,7 +652,9 @@ namespace {
             ThemeDef t;
             t.name = "theme" + tag + "x" + std::to_string(model.themes.size());
             if (chance(60)) {
-                t.base = chance(50) ? "dark" : "mono";
+                t.base = !model.themes.empty() && chance(50)
+                    ? model.themes[pick(model.themes.size())].name
+                    : std::string("dark");
             }
             if (chance(70)) {
                 t.values.set("background", "#10" + tag + "418");
@@ -498,6 +669,10 @@ namespace {
         case 5:
             if (model.themes.empty()) {
                 return std::nullopt;
+            }
+            if (chance(50)) {
+                return op::RenameTheme { model.themes[pick(model.themes.size())].name,
+                    "renamed" + tag };
             }
             return op::RemoveTheme { model.themes[pick(model.themes.size())].name };
         default: {

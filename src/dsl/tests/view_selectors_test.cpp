@@ -52,10 +52,10 @@ namespace {
             EXPECT_GE(r->edits[i].from, r->edits[i - 1].to) << view;
             EXPECT_GT(r->edits[i].from, r->edits[i - 1].from) << view;
         }
-        // Undo in an editor takes the edits back; the operation's inverse gives the same lists.
-        auto inverse
-            = dd::test::ok(apply_operation(before, op::SetSelectors { id, include, exclude }));
-        auto back = dd::test::ok(update_source(r->source, inverse.inverse));
+        // The lists as they were give the same view again.
+        const View& was = *before.views.find(id);
+        auto back = dd::test::ok(
+            update_source(r->source, op::SetSelectors { id, was.include, was.exclude }));
         EXPECT_EQ(back.result.model.views, before.views);
         EXPECT_EQ(r->source.substr(0, kModel.size()), kModel);
         return r->source.substr(std::min(kModel.size(), r->source.size()));

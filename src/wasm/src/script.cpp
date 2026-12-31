@@ -32,6 +32,7 @@ using dd::canvas::FoldMarker;
 using dd::canvas::Modifiers;
 using emscripten::val;
 
+/// Whether a JavaScript value is `null` or `undefined`.
 [[nodiscard]] bool absent(const val& v) { return v.isNull() || v.isUndefined(); }
 
 /// A number the shell returned; 0 for anything that is not a finite number.
@@ -62,13 +63,16 @@ constexpr std::size_t kMaxItems = std::size_t { 1 } << 16;
 /// How deep a step row may be: the log indents it by twice this.
 constexpr int kMaxDepth = 64;
 
+/// A JavaScript string, or empty text for anything else.
 [[nodiscard]] std::string string_of(const val& v)
 {
     return v.isString() ? v.as<std::string>() : std::string();
 }
 
+/// Whether a JavaScript value is `true` itself.
 [[nodiscard]] bool truth(const val& v) { return v.isTrue(); }
 
+/// A point from a JavaScript object with `x` and `y`, or nothing for none.
 [[nodiscard]] std::optional<Point> point(const val& v)
 {
     if (absent(v)) {
@@ -77,6 +81,7 @@ constexpr int kMaxDepth = 64;
     return Point { number(v["x"]), number(v["y"]) };
 }
 
+/// A point for JavaScript.
 [[nodiscard]] val js(Point p)
 {
     val out = val::object();
@@ -85,6 +90,7 @@ constexpr int kMaxDepth = 64;
     return out;
 }
 
+/// The modifier keys for JavaScript.
 [[nodiscard]] val js(Modifiers m)
 {
     val out = val::object();
@@ -114,11 +120,13 @@ template <typename Read> [[nodiscard]] auto items(const val& array, Read read)
     return out;
 }
 
+/// A JavaScript array of strings.
 [[nodiscard]] std::vector<std::string> strings(const val& array) { return items(array, string_of); }
 
 /// A ScriptShell whose every call goes to a JavaScript object.
 class JsScriptShell final : public dd::canvas::ScriptShell {
 public:
+    /// `shell` is the app's object with a method for each of ScriptShell's.
     explicit JsScriptShell(val shell)
         : js_(std::move(shell))
     {
@@ -136,6 +144,10 @@ public:
     {
         return point(call("decorationPoint", static_cast<double>(index)));
     }
+    std::optional<Point> group_point(const std::string& group) override
+    {
+        return point(call("groupPoint", group));
+    }
     std::optional<Point> handle_point() override { return point(call("handlePoint")); }
     std::optional<Point> end_point(dd::editor::End end) override
     {
@@ -147,6 +159,7 @@ public:
         return items(
             call("resizePoints"), [](const val& p) { return point(p).value_or(Point { }); });
     }
+    std::optional<Point> rotate_point() override { return point(call("rotatePoint")); }
     Point to_view(double x, double y) override
     {
         return point(call("toView", x, y)).value_or(Point { });
@@ -212,6 +225,16 @@ public:
     {
         return truth(call("removeFromView", element));
     }
+    bool group_selection() override { return truth(call("groupSelection")); }
+    bool ungroup_selection() override { return truth(call("ungroupSelection")); }
+    bool layer(const std::string& command, const std::string& tag) override
+    {
+        return truth(call("layer", command, tag));
+    }
+    bool reorder_selection(const std::string& way) override
+    {
+        return truth(call("reorderSelection", way));
+    }
     bool add_interface(const std::string& element, bool provided) override
     {
         return truth(call("addInterface", element, provided));
@@ -234,7 +257,20 @@ public:
     void new_scenario(const std::string& name) override { call("newScenario", name); }
     void rename_view(const std::string& name) override { call("renameView", name); }
     void remove_view() override { call("removeView"); }
+    bool move_view(const std::string& way) override { return truth(call("moveView", way)); }
+    bool set_scenario_title(const std::string& title) override
+    {
+        return truth(call("setScenarioTitle", title));
+    }
+    bool remove_scenario() override { return truth(call("removeScenario")); }
+    bool remove_theme() override { return truth(call("removeTheme")); }
+    bool add_kind(const std::string& name, const std::string& base) override
+    {
+        return truth(call("addKind", name, base));
+    }
+    bool remove_kind(const std::string& name) override { return truth(call("removeKind", name)); }
     void clear_canvas() override { call("clearCanvas"); }
+    void remove_import_properties() override { call("removeImportProperties"); }
     std::optional<std::string> element_at_caret() override
     {
         return optional_text(call("elementAtCaret"));
@@ -342,11 +378,13 @@ public:
     std::string status() override { return string_of(call("status")); }
 
 private:
+    /// Calls a method of the app's object.
     template <typename... Args> val call(const char* method, Args&&... args)
     {
         return js_.call<val>(method, std::forward<Args>(args)...);
     }
 
+    /// A JavaScript string, or nothing for anything else.
     [[nodiscard]] static std::optional<std::string> optional_text(const val& v)
     {
         if (!v.isString()) {
@@ -363,12 +401,15 @@ class Script {
 public:
     Script(const Script&) = delete;
     Script& operator=(const Script&) = delete;
+    /// A run in the app's `shell`.
     explicit Script(val shell)
         : shell_(std::move(shell))
         , run_(shell_)
     {
     }
+    /// Runs one line of the script.
     void step(const std::string& line) { run_.step(line); }
+    /// The log of the whole run.
     std::string finish() { return run_.finish(); }
 
 private:

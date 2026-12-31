@@ -93,6 +93,7 @@ namespace {
         Element s;
         s.kind = e.kind;
         s.declared_kinds = e.declared_kinds;
+        s.kind_compartments = e.kind_compartments;
         if (tag && std::ranges::find(e.tags, *tag) != e.tags.end()) {
             s.tags.push_back(*tag);
         }
@@ -129,6 +130,8 @@ namespace {
         return s;
     }
 
+    /// What the legend explains: the kinds of elements in the view, the tags with a look of their
+    /// own, and the lines, each once. A plain line is listed only beside lines that look different.
     std::vector<Entry> entries(const ResolvedView& view, const Theme& theme,
         const ShapeResolver& shapes, const KindResolver& kinds)
     {
@@ -243,7 +246,7 @@ namespace {
                 }
                 apply_rule_shape(shaping, written, 1);
                 apply_declared_kind(view.kinds, written);
-                return std::move(written.shape);
+                return written.shape.take();
             };
             // The shape its kind's blocks (with `tag`, where the kind's element has it) and
             // declared kind give it, as resolve_view does.
@@ -257,7 +260,7 @@ namespace {
                 }
                 apply_rule_shape(shaping, as_kind);
                 apply_declared_kind(view.kinds, as_kind);
-                return std::move(as_kind.shape);
+                return as_kind.shape.take();
             };
             // Its shape as the view gives it; an instance's own first.
             auto shaped = [&](Element sample, const std::optional<std::string>& tag) {
@@ -387,6 +390,7 @@ namespace {
         return js_number_string(theme.small_font_size);
     }
 
+    /// The font size of the legend's labels, as a number.
     double label_size(const Decoration& legend, const Theme& theme)
     {
         return js_to_number(label_size_value(legend, theme));
@@ -406,6 +410,7 @@ namespace {
             std::max(kRow, std::ceil(font * 1.25 + 12)) };
     }
 
+    /// The size of the box that holds the heading and all entries.
     Size size_of(const Decoration& legend, const std::vector<Entry>& listed, const Theme& theme)
     {
         const double font = label_size(legend, theme);

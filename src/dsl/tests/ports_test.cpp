@@ -348,9 +348,10 @@ view v { include *
   pin b at 10, 20 size 300, 200 }
 )");
     // Fitting the owner keeps its place and drops only its size.
+    const Geometry drawn = test::layout_with_libraries(r.model, "v");
     auto op = test::ok(editor::ViewEdit(r.model, "v").fit({ "b" }));
     ASSERT_TRUE(op.has_value());
-    Model fitted = test::ok(apply_operation(r.model, *op)).model;
+    Model fitted = test::ok(apply_operation(r.model, *op));
     const auto& hints = fitted.views.find("v")->hints;
     ASSERT_EQ(hints.size(), 1u);
     const auto* pin = std::get_if<PinAtHint>(&hints[0]);
@@ -378,7 +379,7 @@ view v { include *
     // The owner is a leaf: its pin says where, not how big.
     auto op = test::ok(editor::ViewEdit(r.model, "v").move(g, { "b" }, { 10, 0 }));
     ASSERT_TRUE(op.has_value());
-    Model moved = test::ok(apply_operation(r.model, *op)).model;
+    Model moved = test::ok(apply_operation(r.model, *op));
     const auto& hints = moved.views.find("v")->hints;
     ASSERT_EQ(hints.size(), 1u);
     const auto* pin = std::get_if<PinAtHint>(&hints[0]);

@@ -1,0 +1,9 @@
+model {
+  api = container "API"
+  db = database "Orders"
+}
+
+view main {
+  include **
+  order db api
+}

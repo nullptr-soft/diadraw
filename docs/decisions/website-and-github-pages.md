@@ -2,10 +2,9 @@
 
 - **Starlight on Astro** for the website (`site/`): documentation navigation, search (Pagefind),
   dark mode and code highlighting come with it, and pages are Markdown, like `docs/`.
-- **`docs/` stays the one source.** The reference pages are copied from `docs/dsl.md`,
-  `docs/diadraw.grammar`, `docs/libraries.md` and `docs/guide/` before every build, with links
-  rewritten to the site's pages or to the repository on GitHub; only the getting started,
-  tutorial, feedback and contact pages are written for the site.
+- **`docs/` stays the one source.** The language, the libraries and the guide are copied from `docs/`
+  before every build, with links rewritten to the site's pages or to the repository on GitHub; only
+  the home page, Getting started, Concepts, the Tutorial and Contact are written for the site.
 - **The tutorial is checked by the engine.** Its documents are `.draw` files that the Pages build
   parses (any diagnostic fails it) and renders with the WebAssembly core, and each step opens in
   the app through a share link built at build time, so the tutorial cannot drift from the DSL.

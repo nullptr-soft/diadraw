@@ -1,51 +1,144 @@
 # Zmiana rozmiaru i obracanie
 
-Każdy element na płótnie możesz powiększyć, zmniejszyć lub obrócić w dowolnym widoku, niezależnie od układu. Zmiana zapisuje się jako wiersz tekstu w tym widoku i dotyczy tylko jego. Ten sam element może więc być duży w widoku szczegółowym, a mały w widoku ogólnym.
+Prostokąt na płótnie możesz powiększyć lub zmniejszyć w każdym widoku, a obrócić w każdym oprócz diagramu sekwencji. Każda zmiana to jeden wiersz w widoku, więc dotyczy tylko jego: ten sam element może być duży w widoku szczegółów i mały w przeglądzie.
 
-```
-view checkout of shop {
+```diadraw example
+model {
+  web = container "Web app"
+  db = database "Orders"
+  web -> db "writes"
+}
+
+view checkout {
   include *
   size web 220, 90
   rotate db -15
 }
 ```
 
+| Aby                                         | Zrób to                                                       | Co dostaje widok      |
+| ------------------------------------------- | ------------------------------------------------------------- | --------------------- |
+| Zmienić rozmiar prostokąta                  | Przeciągnij jeden z uchwytów w jego rogach                    | `size web 220, 90`    |
+| Przywrócić prostokątowi jego własny rozmiar | Kliknij dwukrotnie uchwyt w rogu albo wybierz **Size to fit** | brak `size` dla niego |
+| Obrócić prostokąt                           | Przeciągnij okrągły uchwyt przy jego prawym górnym rogu       | `rotate db -15`       |
+
+Uchwyty widać, gdy zaznaczony jest dokładnie jeden prostokąt, w aplikacji internetowej i w aplikacji na komputer.
+
 ## Zmiana rozmiaru
 
-Zaznacz jeden element. W jego narożnikach pojawią się małe kwadratowe uchwyty. Przeciągnij jeden z nich: przeciwległy narożnik pozostanie na miejscu, a podczas przeciągania nad elementem będzie widać nowy rozmiar. Minimalny rozmiar to 10 × 10.
+Zaznacz jeden prostokąt, a w każdym rogu pojawi się mały kwadratowy uchwyt. Przeciągnij jeden z nich: przeciwległy róg zostaje na miejscu, a nad prostokątem widać nowy rozmiar.
 
-Przytrzymaj **Shift** podczas przeciągania, aby zachować proporcje elementu: szerokość i wysokość rosną lub maleją razem, zgodnie z tym wymiarem, dla którego ruch wskaźnika oznacza większą zmianę. Wymiary są zaokrąglane do liczb całkowitych, więc proporcje są zachowane z dokładnością do jednej jednostki. Zmiana rozmiaru z klawiszem Shift nie przyciąga elementu nawet do widocznej siatki, ponieważ jej krok rzadko pozwala zachować proporcje.
+| Podczas przeciągania    | Co się dzieje                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------- |
+| Bez żadnego klawisza    | Róg podąża za wskaźnikiem. Gdy widać [siatkę](grid.md), trafia na nią                  |
+| Z klawiszem **Shift**   | Prostokąt zachowuje proporcje: szerokość i wysokość zmieniają się razem, poza siatką   |
+| Prostokąt robi się mały | Zatrzymuje się na 10 × 10 albo na całym kroku siatki, gdy ją widać i krok jest większy |
 
-- W widoku **z układem automatycznym** (`layered`, `tree`, `grid`, `radial`, `force`) po zwolnieniu przycisku myszy zapisuje się `size web 220, 90`. Algorytm zachowuje ten rozmiar i odpowiednio rozmieszcza pozostałe elementy. Sam element może się przesunąć, gdy algorytm robi dla niego miejsce.
-- W widoku **sekwencji** zmiana rozmiaru dotyczy nagłówka uczestnika.
-- W widoku **o stałym układzie** rozmiar, tak jak dotąd, trafia do wiersza `pin … at … size` danego elementu (zobacz [Rysowanie ręczne w widokach o stałym układzie](fixed-views.md)).
-- Algorytm dobiera rozmiar kontenera (elementu zawierającego inne elementy) do jego zawartości, dlatego ręczna zmiana rozmiaru kontenera jest możliwa tylko w widoku o stałym układzie.
+Zmiana rozmiaru z Shift idzie za tym z dwóch wymiarów, w którym wskaźnik żąda większej zmiany. Rozmiary to liczby całkowite, więc proporcja jest zachowana z dokładnością do jednostki.
 
-## Dopasowanie rozmiaru elementu do zawartości
+### Gdzie zapisywany jest rozmiar
 
-Aby cofnąć zmianę rozmiaru i przywrócić wymiary wynikające z etykiety i kształtu elementu, **kliknij dwukrotnie jeden z uchwytów narożnych** albo wybierz **Size to Fit Content**. Na Macu (⌥⌘=) i na Windows polecenie znajduje się w menu Edit, a w aplikacji na Linux — w menu głównym (Ctrl+Alt+=). W aplikacji webowej to polecenie **Fit** na karcie **Edit** wstążki (⌥⌘= na Macu, Ctrl+Alt+= w innych systemach). Polecenie działa na wszystkie zaznaczone elementy naraz i można je cofnąć w jednym kroku.
+| Widok                                                                      | Co zapisuje puszczenie                                                                      |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Rozmieszczany automatycznie (`layered`, `tree`, `grid`, `radial`, `force`) | `size web 220, 90`. Układ rozmieszcza resztę wokół niego, więc prostokąt może się przesunąć |
+| Diagram sekwencji                                                          | `size web 220, 90`, rozmiar nagłówka uczestnika                                             |
+| [Widok o stałym układzie](fixed-views.md)                                  | Rozmiar trafia do własnego wiersza prostokąta: `pin web at 40, 60 size 220, 90`             |
 
-Dopasowanie usuwa rozmiar z tekstu, zamiast zapisywać nową wartość. Od tej chwili wymiary elementu zależą od jego zawartości: jeśli zmienisz nazwę, element odpowiednio się powiększy lub zmniejszy.
+### Zmiana rozmiaru kontenera
 
-- W widoku z układem automatycznym i w widoku sekwencji znika wiersz `size web …`.
-- W widoku o stałym układzie element pozostaje na miejscu: `pin web at 40, 60 size 220, 90` zmienia się w `pin web at 40, 60`.
-- W przypadku kontenera w widoku o stałym układzie znika cały wiersz `pin`, nawet jeśli nie określał rozmiaru. Dzięki temu kontener znów otacza swoje elementy.
-- Element bez własnego ustawienia rozmiaru jest już dopasowany, więc polecenie niczego nie zmienia.
+Rozmiar kontenera, czyli prostokąta, w którym są inne, możesz zmienić w każdym widoku. Jego `size` to najmniejszy rozmiar, jaki zajmuje:
+
+- Nigdy nie jest mniejszy niż jego dzieci i odstępy wokół nich.
+- Miejsce, które zyskuje, przybywa z prawej i u dołu, więc dzieci zostają na swoich miejscach pod nazwą.
+- Rozmiar nie większy niż dzieci w żadnym z wymiarów niczego nie zmienia.
+
+Płótno nie zostawia takiego rozmiaru. Zmniejszenie kontenera poniżej jego dzieci niczego nie zapisuje i usuwa rozmiar, który miał.
+
+Zmiana może też sprawić, że dzieci potrzebują w obu wymiarach więcej miejsca, niż daje `size`, na przykład gdy dodasz lub powiększysz prostokąt. Usuwa ona wtedy `size` z widoku, w którym jesteś, a jedno cofnięcie go przywraca.
+
+Wpisany przez Ciebie rozmiar, który niczego nie zmienia, jest wymieniony nad płótnem, wśród wskazówek układu, których nie dało się spełnić. Kliknij go tam, aby przejść do jego wiersza.
+
+Wyjątkiem jest kontener z `pin` w widoku o stałym układzie: przyjmuje dokładnie podany rozmiar, nawet mniejszy niż jego dzieci.
+
+## Dopasowanie prostokąta do zawartości
+
+Aby cofnąć zmianę rozmiaru i wrócić do rozmiaru, którego wymagają etykieta i kształt prostokąta, dopasuj go:
+
+| Gdzie                                              | Co zrobić                                                         |
+| -------------------------------------------------- | ----------------------------------------------------------------- |
+| Na prostokącie                                     | Kliknij dwukrotnie jeden z uchwytów w jego rogach                 |
+| Pasek menu                                         | **Diagram ▸ Size to fit** (⌥⌘= na Macu, Ctrl+Alt+= gdzie indziej) |
+| Menu prawego przycisku albo **⋯** obok zaznaczenia | **Size to fit**                                                   |
+| Pasek obok kilku zaznaczonych prostokątów          | **Size to fit**                                                   |
+
+Polecenie działa na wszystkie zaznaczone prostokąty naraz i cofa się w jednym kroku.
+
+Dopasowanie usuwa rozmiar z tekstu i nie zapisuje nowego, więc prostokąt odtąd podąża za zawartością: zmień jego nazwę, a urośnie lub zmaleje.
+
+| Prostokąt                                                       | Co zmienia się w tekście                                                          |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| W widoku rozmieszczanym automatycznie lub w diagramie sekwencji | Jego wiersz `size` znika                                                          |
+| W widoku o stałym układzie                                      | Zachowuje miejsce: `pin web at 40, 60 size 220, 90` staje się `pin web at 40, 60` |
+| Kontener w widoku o stałym układzie                             | Tak samo zachowuje miejsce i jest tak duży, jak wymaga tego jego zawartość        |
+| Kontener w innym widoku                                         | Jego wiersz `size` znika i kontener znów obejmuje swoje dzieci                    |
+| Prostokąt bez własnego rozmiaru                                 | Nic: już jest dopasowany                                                          |
 
 ## Obracanie
 
-Tuż za prawym górnym narożnikiem zaznaczonego elementu znajduje się też okrągły uchwyt. Aby obrócić element, przeciągnij uchwyt wokół niego: kąt obrotu odpowiada ruchowi wskaźnika wokół środka elementu. Jeśli kąt różni się od wielokrotności 15° o nie więcej niż 5°, zostaje do niej przyciągnięty; w przeciwnym razie jest zaokrąglany do pełnych stopni. Podczas przeciągania kąt widać nad elementem. Zwolnienie przycisku myszy zapisuje `rotate db -15` (w stopniach, zgodnie z ruchem wskazówek zegara; wartość ujemna oznacza obrót w przeciwną stronę). Obrócenie elementu z powrotem do pozycji wyjściowej usuwa ten wiersz.
+Zaznaczony prostokąt ma tuż przy prawym górnym rogu okrągły uchwyt. Przeciągnij go wokół prostokąta: prostokąt obraca się o tyle, o ile wskaźnik obejdzie jego środek, a kąt widać nad nim podczas przeciągania.
 
-Etykieta obraca się wraz z kształtem. Linie dochodzą do obróconego obrysu, a układy automatyczne zostawiają miejsce na obrócony kształt. Długi element ustawiony pionowo zajmuje więc tyle miejsca co wysoki.
+| Co              | Jak działa                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------------ |
+| Kąt             | Przyciąga się do wielokrotności 15°, gdy jest bliżej niż 5° od niej, a poza tym do pełnych stopni            |
+| Puszczenie      | Zapisuje `rotate db -15`: stopnie zgodnie z ruchem wskazówek zegara, więc ujemne obracają w przeciwną stronę |
+| Powrót do pionu | Obrócenie prostokąta z powrotem do 0° usuwa wiersz                                                           |
 
-Nie można obracać kontenerów ani uczestników sekwencji. Wiersz `rotate` dotyczący takiego elementu jest oznaczany jako wskazówka dla algorytmu układu, której nie udało się spełnić.
+Etykieta obraca się razem z kształtem. Linie dochodzą do obróconego obrysu, a układy automatyczne zostawiają miejsce na obrócony kształt, więc długi prostokąt postawiony na sztorc zajmuje tyle miejsca co wysoki.
 
-## Co się dzieje z tekstem
+### Obracanie kontenera
 
-- Istniejący wiersz `size` lub `rotate` jest aktualizowany **w tym samym miejscu**, z zachowaniem komentarza na końcu oraz nazwy w zapisanej przez Ciebie postaci. Nowy wiersz jest dopisywany po pozostałych wierszach widoku.
-- Przesunięcie elementu nigdy nie zmienia jego `size` ani `rotate`.
-- Wymiary są zaokrąglane do liczb całkowitych, a kąty obrotu — do jednej dziesiątej stopnia, w zakresie od -180 do 180.
+Kontener ma ten sam uchwyt i obraca się w całości wokół środka swojego prostokąta. Oto co robi z nim `rotate shop 30`:
 
-## Dostępność
+| Część                                                | Co się z nią dzieje                                                               |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------- |
+| Jego tytuł, dzieci, ich porty i linie między nimi    | Obracają się razem z nim. Rozmieszczenie w środku zostaje takie jak przed obrotem |
+| Linia do czegoś na zewnątrz                          | Jest rysowana tam, gdzie wypada dziecko                                           |
+| Tekst na liniach oraz notatki, teksty i ramki widoku | Zostają w pionie                                                                  |
+| Dziecko z własnym `rotate`                           | Jego obrót dodaje się do obrotu kontenera                                         |
 
-W aplikacjach na macOS, Linux (GTK) i Windows oraz w aplikacji internetowej uchwyty zmiany rozmiaru i obrotu są dostępne w każdym widoku.
+Dziecko obrócone o 30° w kontenerze obróconym o 45° jest rysowane pod kątem 75° i taki kąt pokazuje jego uchwyt.
+
+Zawartość możesz dalej układać. Prostokąt podąża za wskaźnikiem, gdy go przeciągasz lub zmieniasz jego rozmiar, także do kontenera i z niego, i tak samo zachowują się zgięcia linii.
+
+Tekst podaje, gdzie wszystko jest przed obrotem, więc jego liczby mogą się zmieniać w innym kierunku, niż idzie wskaźnik. Z klawiszem Option (Alt) prostokąt ustawia się względem boków samego kontenera: w kontenerze obróconym o 90° prostokąt upuszczony na prawo od innego jest `above` niego.
+
+### Wskazówki w obróconym kontenerze
+
+| Wskazówka                                                                      | Co się z nią dzieje                       |
+| ------------------------------------------------------------------------------ | ----------------------------------------- |
+| `pin … at` dziecka                                                             | Mówi, gdzie dziecko jest przed obrotem    |
+| `via` linii, której oba końce są w środku                                      | Mówi, gdzie linia zgina się przed obrotem |
+| `via` linii do czegoś na zewnątrz                                              | Mówi, gdzie linia zgina się na rysunku    |
+| `align`, `order` lub `pin … below …` między czymś w środku a czymś na zewnątrz | Nie jest spełniana                        |
+
+Wskazówka, której nie da się spełnić, jest wymieniona nad płótnem, tak jak rozmiar kontenera, który niczego nie zmienia.
+
+### Czego nie można obrócić
+
+Te elementy nie mają okrągłego uchwytu, a `rotate` dla nich jest tak samo wymieniony nad płótnem:
+
+- uczestnik diagramu sekwencji;
+- tor, inna grupa narysowana wokół tego, co ma w `in`, albo łuk narysowany w poprzek linii;
+- port lub wiersz tabeli osobno;
+- element zawierający inne, leżący wewnątrz ośmiu obróconych.
+
+Eksport do draw.io i BPMN rysuje każdy element w pionie.
+
+## Co dzieje się z tekstem
+
+| Zmiana                                  | Co zostaje zapisane                                                                      |
+| --------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `size` lub `rotate`, który już tam jest | Zmieniany w miejscu, z zachowaniem komentarza za nim i nazwy tak, jak ją wpisano         |
+| Nowy `size` lub `rotate`                | Dodawany za innymi wierszami widoku, z pełną nazwą elementu, na przykład `shop.web`      |
+| Przesunięcie prostokąta                 | Nigdy nie zmienia jego `size` ani `rotate`                                               |
+| Liczby                                  | Rozmiary to liczby całkowite. Kąty mają najwyżej jedną dziesiątą stopnia, od -180 do 180 |

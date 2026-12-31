@@ -56,6 +56,8 @@ namespace {
         std::vector<BuiltinKindInfo> kind_infos;
     };
 
+    /// What has been read of each built-in library, by its place in the table. Each is filled at
+    /// its first use.
     std::array<Parsed, std::size(kBuiltinInfos)>& parsed_libraries()
     {
         static std::array<Parsed, std::size(kBuiltinInfos)> parsed;
@@ -162,12 +164,15 @@ namespace {
         return &p;
     }
 
+    /// An empty set of ids.
     const Ids& no_ids()
     {
         static const Ids none;
         return none;
     }
 
+    /// The kind each shape of a built-in library stands for, and the kind each of its kinds is
+    /// built on. None for no such library.
     const ShapeKinds& builtin_shape_kinds(std::string_view name)
     {
         static const ShapeKinds none;
@@ -357,7 +362,10 @@ std::optional<MemberCompartments> builtin_member_compartments(
         const Json* placement = entry.is_object() ? entry.get("placement") : nullptr;
         const bool corner
             = placement && placement->is_string() && placement->as_string() == "corner";
-        if (!out && !corner) {
+        // A title says what the lines are (extension points, provided interfaces): no members.
+        const Json* title = entry.is_object() ? entry.get("title") : nullptr;
+        const bool titled = title && title->is_string() && !title->as_string().empty();
+        if (!out && !corner && !titled) {
             out = MemberCompartments { *name, *name };
         }
     }
@@ -446,6 +454,7 @@ namespace {
         { "includes", "include" },
     } };
 
+    /// The text with its ASCII letters in lower case.
     std::string lower(std::string_view s)
     {
         std::string out(s);
@@ -651,6 +660,7 @@ namespace {
               { "globalBusinessRuleTask", "businessruletask" } };
 
     using Pairs = std::span<const std::pair<std::string_view, std::string_view>>;
+    /// What a table pairs with `first`.
     std::optional<std::string_view> second_of(Pairs table, std::string_view first)
     {
         for (const auto& [a, b] : table) {
@@ -660,6 +670,7 @@ namespace {
         }
         return std::nullopt;
     }
+    /// What a table pairs with `second`, the other way round.
     std::optional<std::string_view> first_of(Pairs table, std::string_view second)
     {
         for (const auto& [a, b] : table) {
@@ -673,6 +684,7 @@ namespace {
     // The attributes that name another BPMN item, which the export reads on some types only.
     constexpr std::string_view kBpmnRefs[] = { "processRef", "calledElement", "dataObjectRef",
         "messageRef", "categoryValueRef", "sourceRef", "targetRef" };
+    /// Whether the attribute is one of kBpmnRefs.
     bool is_bpmn_ref(std::string_view name)
     {
         return std::ranges::find(kBpmnRefs, name) != std::ranges::end(kBpmnRefs);

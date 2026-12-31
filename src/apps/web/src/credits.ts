@@ -61,4 +61,5 @@ export function creditsFor(app: string, credits: readonly Credit[] = builtIn()):
 }
 
 let cached: Credit[] | undefined;
+/** The credits built into the app, read once. */
 const builtIn = (): Credit[] => (cached ??= parseCredits(text));

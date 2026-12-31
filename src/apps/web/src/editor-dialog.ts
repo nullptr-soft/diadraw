@@ -5,11 +5,12 @@ import { closeOnBackdrop } from './help';
 import { i } from './menu-bar';
 import { kindTextField, workspaceField } from './workspace-field';
 import { examples } from './examples';
-import { bindings, chord, saveShortcuts } from './shortcuts';
+import { bindings, chord, saveShortcuts, shownKeys } from './shortcuts';
 import { exampleGroups, exampleTitle } from './example-catalog';
 
 export { exampleTitle } from './example-catalog';
 
+/** The examples as buttons, by group. The value of each is its name. */
 export const exampleList = () =>
   html`<div class="example-list" data-role="examples">
     ${Object.entries(exampleGroups).map(
@@ -21,18 +22,21 @@ export const exampleList = () =>
     )}
   </div>`;
 
+/** A field for a name that can't be blank. */
 export const nameField = (name: string, label = 'Diagram name') =>
   html`<label
     >${label}<input name="name" .value=${live(name)} required pattern=".*\\S.*" autofocus
   /></label>`;
+/** A picture of the drawing to export. */
 export const preview = (svg: string) =>
   html`<img
     class="preview"
     alt="Export preview"
     src=${'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)}
   />`;
-export const exportOptions = (svg: string) =>
-  html`${preview(svg)}
+/** The form of the Export dialog: a preview, the file's name, the format and the views. */
+export const exportOptions = (svg: string, name: string) =>
+  html`${preview(svg)} ${nameField(name, 'File name')}
     <div class="export-fields">
       <label
         >Format<select name="format">
@@ -102,6 +106,11 @@ export class EditorDialog extends LightElement {
 
   #run: (choice: string, fields: FormData) => void = () => {};
 
+  /**
+   * Opens the dialog with this form. `run` gets the value of the button pressed and the form's
+   * fields, after the dialog closes. Cancel, the close button, Escape and a click outside do not
+   * call it. An empty `accept` leaves the buttons to `body`.
+   */
   show(
     title: string,
     body: TemplateResult,
@@ -174,6 +183,7 @@ export class EditorDialog extends LightElement {
     version = this.#version;
   }
 
+  /** Closes the dialog and passes on what was filled in. */
   #submit(e: SubmitEvent): void {
     e.preventDefault();
     const form = e.target as HTMLFormElement;
@@ -182,6 +192,7 @@ export class EditorDialog extends LightElement {
     this.#run(value, new FormData(form));
   }
 
+  /** Draws the dialog around its current form. */
   protected override render() {
     const close = () => this.querySelector('dialog')!.close();
     return html`<dialog
@@ -202,13 +213,20 @@ export class EditorDialog extends LightElement {
     </dialog>`;
   }
 
+  /**
+   * Opens the Keyboard shortcuts dialog over `keys`, the shortcut of each command. Apply sets the
+   * chosen command's shortcut in `keys` itself, saves them all and calls `changed`. A shortcut that
+   * another command has can't be applied.
+   */
   editKeys(keys: Record<string, string>, changed: () => void): void {
     const choices = Object.keys(keys);
     let action = choices[0]!;
+    let chosen = keys[action]!;
     const keyField = () => this.querySelector<HTMLInputElement>('[name=key]')!;
     const set = (value: string) => {
+      chosen = value;
       const input = keyField();
-      input.value = value;
+      input.value = shownKeys(value);
       const used = value && choices.find((id) => id !== action && keys[id] === value);
       input.setCustomValidity(used ? 'Already assigned to ' + used : '');
       input.reportValidity();
@@ -223,14 +241,14 @@ export class EditorDialog extends LightElement {
               keyField().focus();
             }}
           >
-            ${choices.map((id) => html`<option value=${id}>${id.replaceAll('-', ' ')} · ${keys[id]}</option>`)}
+            ${choices.map((id) => html`<option value=${id}>${id.replaceAll('-', ' ')} · ${shownKeys(keys[id]!)}</option>`)}
           </select></label
         >
         <label
           >Press a key combination<input
             name="key"
             placeholder="Unassigned"
-            .value=${keys[action]}
+            .value=${shownKeys(chosen)}
             @keydown=${(e: KeyboardEvent) => {
               if (e.key === 'Escape' || e.key === 'Tab') {
                 return;
@@ -247,8 +265,8 @@ export class EditorDialog extends LightElement {
           Restore default
         </button>`,
       'Apply',
-      (_, data) => {
-        keys[action] = String(data.get('key'));
+      () => {
+        keys[action] = chosen;
         saveShortcuts(keys);
         changed();
       },

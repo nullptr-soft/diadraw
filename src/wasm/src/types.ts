@@ -4,8 +4,11 @@
  */
 
 export type ElementId = string;
+/** The id of a relationship: its name, or one made from what it connects. */
 export type RelationshipId = string;
+/** The id of a group. */
 export type GroupId = string;
+/** The id of a view: its name in the source. */
 export type ViewId = string;
 
 /** Free-form key/value properties attached to model items. */
@@ -37,6 +40,7 @@ export type BuiltinElementKind =
   | 'group'
   | 'port';
 
+/** The kind of an element: a built-in one, one the document declares, or one of a library. */
 export type ElementKind = BuiltinElementKind | (string & {});
 
 /**
@@ -50,6 +54,10 @@ export interface Fact {
   readonly valueKind?: 'text' | 'element';
 }
 
+/**
+ * Something the model declares, such as a system, a class or a step of a process. Views draw it as
+ * a shape.
+ */
 export interface Element {
   readonly id: ElementId;
   readonly kind: ElementKind;
@@ -122,6 +130,7 @@ export interface RelationshipEnd {
   readonly qualifiers?: readonly string[];
 }
 
+/** A line between two elements, or between an element and another line. */
 export interface Relationship {
   readonly id: RelationshipId;
   readonly source: Endpoint;
@@ -156,8 +165,10 @@ export interface Group {
   readonly importedFrom?: string;
 }
 
+/** The way a layout flows. */
 export type Direction = 'right' | 'left' | 'down' | 'up';
 
+/** How a view is laid out. */
 export interface LayoutOptions {
   /** Layout algorithm, e.g. `layered`. Engines map names they know and reject the rest. */
   readonly algorithm: string;
@@ -166,6 +177,7 @@ export interface LayoutOptions {
   readonly spacing?: number;
 }
 
+/** The side of an element that another thing is placed on. */
 export type Placement = 'below' | 'above' | 'left-of' | 'right-of';
 
 /**
@@ -200,8 +212,10 @@ export type LayoutHint =
     }
   | {
       readonly kind: 'align';
-      readonly elements: readonly ElementId[];
-      readonly axis: 'horizontal' | 'vertical';
+      /** Element ids, or what picks elements by kind and tag, as in a view's `include`. */
+      readonly elements: readonly string[];
+      /** `across`: no axis written, across the flow (one layer in a layered view). */
+      readonly axis: 'horizontal' | 'vertical' | 'across';
     }
   | { readonly kind: 'order'; readonly elements: readonly ElementId[] }
   /** `size a W, H`: the element's box in this view, which every layout keeps. */
@@ -219,9 +233,23 @@ export type LayoutHint =
    */
   | { readonly kind: 'connector'; readonly relationship: RelationshipId; readonly label: string }
   /** `layout of a direction D`: the container's children flow this way in a layered view. */
-  | { readonly kind: 'direction'; readonly element: ElementId; readonly direction: Direction };
+  | { readonly kind: 'direction'; readonly element: ElementId; readonly direction: Direction }
+  /** `pin a b first` or `pin a b last`: the elements in the first or the last layer of their level. */
+  | {
+      readonly kind: 'pinEnd';
+      /** Element ids, or what picks elements by kind and tag, as in a view's `include`. */
+      readonly elements: readonly string[];
+      readonly end: 'first' | 'last';
+    };
 
+/**
+ * How a message of a sequence diagram is drawn: a call, a call that is not waited for, or a reply.
+ */
 export type MessageStyle = 'sync' | 'async' | 'reply';
+/**
+ * The kind of a frame around steps of a sequence diagram: UML's interaction operators, and `group`
+ * for a frame that is only a label.
+ */
 export type FrameKind =
   | 'alt'
   | 'opt'
@@ -301,8 +329,12 @@ export interface Decoration {
   readonly reference?: ElementId;
   /** A box around these elements. */
   readonly around?: readonly ElementId[];
-  /** Absolute position (and size). */
+  /** Absolute position. */
   readonly at?: Point;
+  /**
+   * Its size wherever it is placed, both or neither. A box `at` a point has one, a box `around`
+   * elements and an arrow none.
+   */
   readonly width?: number;
   readonly height?: number;
   readonly style?: Style;
@@ -325,6 +357,7 @@ export interface DecorationEnd {
  */
 export type Selector = '*' | `kind:${string}` | `tag:${string}` | ElementId;
 
+/** One diagram of the model: what it shows, how it is laid out, and how it looks. */
 export interface View {
   readonly id: ViewId;
   /** Diagram type, e.g. `flowchart` or `component`. Picks shapes and default layout. */
@@ -397,6 +430,7 @@ export interface LibraryUse {
   readonly importedFrom?: string;
 }
 
+/** Everything a document says, whatever view shows it. */
 export interface Model {
   /** `model "Order system"`: what the model is called, as a document title. */
   readonly title?: string;
@@ -422,6 +456,16 @@ export interface Model {
   readonly kinds?: readonly KindDef[];
 }
 
+/** A compartment a document's kind declares with options (`compartment risk "risks" { … }`). */
+export interface CompartmentDef {
+  readonly name: string;
+  /** Its heading; `''` takes the one it inherits away. */
+  readonly title?: string;
+  /** Drawn even with no lines. */
+  readonly keepEmpty?: boolean;
+  readonly placement?: 'corner';
+}
+
 /** `kind state = process { shape rounded fill "#fff" }`: an element kind a document declares. */
 export interface KindDef {
   readonly name: string;
@@ -431,8 +475,12 @@ export interface KindDef {
   readonly shape?: string;
   /** Style keys, drawn over the theme and under the style blocks. */
   readonly style?: Style;
-  /** The compartments its elements draw (`compartment risk`), after its base's. */
-  readonly compartments?: readonly string[];
+  /**
+   * The compartments its elements draw (`compartment risk`), after its base's; one its base has
+   * keeps its place there and changes the options it gives. One that is only named is its name, one
+   * with options a `CompartmentDef`.
+   */
+  readonly compartments?: readonly (string | CompartmentDef)[];
   /** The file an `import` brought it from; absent for one the document declares itself. */
   readonly importedFrom?: string;
 }
@@ -457,8 +505,18 @@ export interface ThemeDef {
 }
 
 /**
+ * The order of a model's items after an operation, by the ids they have then. A list that is absent
+ * leaves that order as it is; another names every item once.
+ */
+export interface ModelOrder {
+  readonly elements?: readonly ElementId[];
+  readonly lines?: readonly RelationshipId[];
+  readonly groups?: readonly GroupId[];
+}
+
+/**
  * Every change to a model, from the text editor or the canvas, is one of these typed operations.
- * Applying an operation returns the new model and the inverse operation that undoes it.
+ * Applying an operation checks it and returns the new model.
  */
 export type Operation =
   | { readonly type: 'addElement'; readonly element: Element }
@@ -484,16 +542,19 @@ export type Operation =
   /**
    * Moves element `id` into `parent` (none: to the top level), keeping the last part of its id
    * (`shop.web` into `edge` is `edge.web`). Its descendants and every reference follow, as for
-   * `changeElementId`; it goes in front of `before` when given, else last in its new parent, and
-   * sits in `group` afterwards (none: in no group). The lines declared inside it (`lines`, by
-   * their ids before the move) move in the relationships' order too: after `afterLine`, else
-   * first. Build it with `Session.reparent`.
+   * `changeElementId`; it goes in front of `before` when given, else after `after` and what is
+   * in it, else after the elements of `afterGroup` (a group it was in, by its id before the
+   * move), else last in its new place, and sits in `group` afterwards (none: in no group). The
+   * lines declared inside it (`lines`, by their ids before the move) move in the relationships'
+   * order too: after `afterLine`, else first. Build it with `Session.reparent`,
+   * `Session.regroup` or `Session.reorder`.
    */
   | {
       readonly type: 'moveElement';
       readonly id: ElementId;
       readonly parent?: ElementId;
       readonly before?: ElementId;
+      readonly after?: ElementId;
       readonly group?: GroupId;
       readonly relationships?: readonly {
         readonly from: RelationshipId;
@@ -502,6 +563,7 @@ export type Operation =
       readonly groups?: readonly { readonly from: GroupId; readonly to: GroupId }[];
       readonly lines?: readonly RelationshipId[];
       readonly afterLine?: RelationshipId;
+      readonly afterGroup?: GroupId;
     }
   /**
    * Sets an element's kind, name, classifiers, shape, tags, description, style and properties
@@ -539,11 +601,57 @@ export type Operation =
     }
   | { readonly type: 'addGroup'; readonly group: Group }
   | { readonly type: 'removeGroup'; readonly id: GroupId }
+  /**
+   * Puts `elements`, and the groups `nested`, in a new group. They are all in one group before, or
+   * in none, which is the new group's `parent`. `relationships` and `groups` change the ids the
+   * text derives from the order (`Backend#2`) at the same time, old id to new; `order` is the
+   * model's order afterwards. Build it with `Session.group`, which works these out.
+   */
+  | {
+      readonly type: 'groupElements';
+      readonly group: Group;
+      readonly elements: readonly ElementId[];
+      readonly nested?: readonly GroupId[];
+      readonly relationships?: readonly {
+        readonly from: RelationshipId;
+        readonly to: RelationshipId;
+      }[];
+      readonly groups?: readonly { readonly from: GroupId; readonly to: GroupId }[];
+      readonly order?: ModelOrder;
+    }
+  /**
+   * Dissolves groups: what is in one goes to the group round it that stays, or to none. The renames
+   * are as for `groupElements`. Build it with `Session.ungroup`. A move
+   * that leaves groups empty sets `emptied`: the text then keeps a blank line after a comment that
+   * ends what they leave.
+   */
+  | {
+      readonly type: 'ungroup';
+      readonly ids: readonly GroupId[];
+      readonly emptied?: boolean;
+      readonly relationships?: readonly {
+        readonly from: RelationshipId;
+        readonly to: RelationshipId;
+      }[];
+      readonly groups?: readonly { readonly from: GroupId; readonly to: GroupId }[];
+    }
+  /** Changes a group's name, and the ids that say it. Build it with `Session.renameGroup`. */
+  | {
+      readonly type: 'renameGroup';
+      readonly id: GroupId;
+      readonly name: string;
+      readonly groups?: readonly { readonly from: GroupId; readonly to: GroupId }[];
+    }
   | { readonly type: 'addView'; readonly view: View }
   | { readonly type: 'removeView'; readonly id: ViewId }
   /** Gives a view a new id; it keeps its place among the views and everything it holds. */
   | { readonly type: 'renameView'; readonly id: ViewId; readonly to: ViewId }
-  /** Replaces a view wholesale; mostly the inverse of edits that touch several parts of it. */
+  /**
+   * Moves a view past another in the order of the views: right after `past` when `id` comes first
+   * of the two, else right in front of it.
+   */
+  | { readonly type: 'moveView'; readonly id: ViewId; readonly past: ViewId }
+  /** Replaces everything a view says. */
   | { readonly type: 'replaceView'; readonly view: View }
   | { readonly type: 'addScenario'; readonly scenario: Scenario }
   /** Removes a scenario and the views that draw it. */
@@ -598,7 +706,7 @@ export type Operation =
       readonly index?: number;
     }
   | { readonly type: 'removeDecoration'; readonly view: ViewId; readonly index: number }
-  /** Rewrites one decoration where it stands. */
+  /** Rewrites one decoration where it stands; the arrows that end at it follow a new name. */
   | {
       readonly type: 'replaceDecoration';
       readonly view: ViewId;
@@ -624,21 +732,38 @@ export type Operation =
   | { readonly type: 'setNotation'; readonly view: ViewId; readonly notation?: string }
   /** Declares a theme at `index` in `model.themes` (appends when omitted); the name must be free. */
   | { readonly type: 'addTheme'; readonly theme: ThemeDef; readonly index?: number }
+  /** Removes a declared theme; what names it takes the theme it extends in its place. */
   | { readonly type: 'removeTheme'; readonly name: string }
+  /** Gives a declared theme another name, which must be free; what names it follows. */
+  | { readonly type: 'renameTheme'; readonly name: string; readonly to: string }
   /** Replaces a declared theme's `extends`, keys and rules; its name stays. */
   | { readonly type: 'updateTheme'; readonly theme: ThemeDef }
+  /** Declares a kind at `index` in `model.kinds` (appends when omitted); the name must be free. */
+  | { readonly type: 'addKind'; readonly kind: KindDef; readonly index?: number }
+  /**
+   * Removes a declared kind and the style rules for it; what has it, or is built on it, takes the
+   * kind it is built on.
+   */
+  | { readonly type: 'removeKind'; readonly name: string }
+  /** Gives a declared kind another name, which must be free; what names it follows. */
+  | { readonly type: 'renameKind'; readonly name: string; readonly to: string }
+  /** Replaces a declared kind's base, shape, look and compartments; its name stays. */
+  | { readonly type: 'updateKind'; readonly kind: KindDef }
   | { readonly type: 'batch'; readonly operations: readonly Operation[] };
 
+/** A point, in the drawing's own units. */
 export interface Point {
   readonly x: number;
   readonly y: number;
 }
 
+/** A width and a height, in the drawing's own units. */
 export interface Size {
   readonly width: number;
   readonly height: number;
 }
 
+/** A rectangle: its top left corner and its size. */
 export interface Box extends Point, Size {}
 
 /**
@@ -661,6 +786,7 @@ export interface GuideSnap {
   readonly guides: readonly Guide[];
 }
 
+/** The path a line takes in a drawing. */
 export interface EdgeRoute {
   /** Start point, bend points and end point, in absolute coordinates. */
   readonly points: readonly Point[];
@@ -676,4 +802,21 @@ export interface EdgeRoute {
    * bends the line was given, not where it is drawn.
    */
   readonly routed?: readonly Point[];
+}
+
+/**
+ * Where the layout is told to put elements: the first or the last layer, one layer for all of
+ * them, or (`release`) wherever it finds best.
+ */
+export type LayerCommand = 'first' | 'last' | 'same' | 'release';
+
+/** A layer command as a menu offers it for the selected elements. */
+export interface LayerChoice {
+  readonly command: LayerCommand;
+  /** For every element of the view with this tag, not only the selected ones. */
+  readonly tag?: string;
+  /** The view says so already; the command takes that back. */
+  readonly on: boolean;
+  /** Why it cannot be chosen; missing when it can. */
+  readonly problem?: string;
 }

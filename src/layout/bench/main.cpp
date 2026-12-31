@@ -55,6 +55,7 @@ std::optional<int> to_int(std::string_view s)
 
 } // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape): an exception should end the benchmark
 int main(int argc, char** argv)
 {
     std::string corpus = DIADRAW_CORPUS_DIR;

@@ -1,0 +1,7 @@
+# A container has a round handle too and turns with what is in it. A box inside is then dragged and
+# resized as it is seen: turned by 90 degrees, right on the page is up in the container's text.
+rotate shop 90
+drag shop.web 40 0
+resize shop.db 0 40
+rotate shop.web 45
+rotate shop -90

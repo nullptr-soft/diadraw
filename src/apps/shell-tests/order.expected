@@ -1,0 +1,48 @@
+ok   select db
+ok   reorder up
+selected: db
+ok   selection
+ok   reorder up
+FAIL reorder up
+ok   reorder down
+ok   select customer.id
+ok   reorder up
+ok   reorder up
+ok   select customer.street
+ok   reorder down
+FAIL reorder out
+ok   reorder in
+selected: customer.address.street
+ok   selection
+ok   reorder out
+selected: customer.street
+ok   selection
+ok   undo
+ok   select api
+ok   add-select db
+FAIL reorder up
+--- text
+import "er"
+
+model {
+  shop = system "Shop"
+  db = database "Orders"
+  // Takes the orders.
+  api = container "API"     // beside it
+  customer = er:entity "Customer" {
+    id = er:attribute "id" key true
+    // Where they live.
+    address = er:attribute "address" {
+      street = er:attribute "street"
+    }
+  }
+  shop -> api
+  shop -> db
+}
+
+view main {
+  include **
+  layout grid
+}
+--- status
+

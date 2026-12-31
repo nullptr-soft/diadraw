@@ -1,16 +1,17 @@
 // The in-house layered layout engine (milestone C4), replacing ELK.
 //
 // A Sugiyama-style pipeline, run per container from the innermost out:
-//   1. cycle breaking (greedy feedback arc set),
+//   1. cycle breaking by depth-first search (break_cycles),
 //   2. layering by network simplex (edges with labels span two layers, so the label gets a layer
 //      of its own; `pin` hints along the flow become layering constraints),
 //   3. dummy nodes for long edges and labels,
 //   4. crossing minimisation by layer sweeps with barycenters and transposition, honouring
 //      `order` hints and `pin` hints across the flow,
-//   5. coordinates across the flow by the priority method (long edges stay straight),
+//   5. coordinates across the flow by Brandes and Köpf's method (long edges stay straight),
 //   6. layers placed along the flow with room for one routing track per overlapping edge, after
 //      bend points and nodes are moved in line with where their lines attach, where there is room,
 //   7. orthogonal routing in the channels between layers.
+// src/docs/layered.md explains each step.
 // Everything runs in an internal orientation where the flow goes down; the result is rotated or
 // mirrored into the view's direction at the end. Edges that cross container boundaries, or whose
 // ports sit on a side the flow cannot reach, are routed afterwards around the nodes. Hints the
@@ -19,7 +20,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numeric>
@@ -31,6 +35,7 @@
 #include "diadraw/layout/layout.hpp"
 
 #include "constants.hpp"
+#include "layout_steps.hpp"
 
 namespace dd {
 
@@ -49,15 +54,18 @@ namespace {
 
     struct Orientation {
         Direction dir = Direction::Down;
+        /// Whether the flow goes left or right in the final picture.
         [[nodiscard]] bool horizontal() const
         {
             return dir == Direction::Right || dir == Direction::Left;
         }
+        /// Whether the flow goes up or left, against the axis it runs along.
         [[nodiscard]] bool mirrored() const
         {
             return dir == Direction::Up || dir == Direction::Left;
         }
 
+        /// The internal side that a side of the final picture becomes.
         [[nodiscard]] ISide side(PortSide s) const
         {
             switch (dir) {
@@ -99,6 +107,7 @@ namespace {
             }
             return { b.x, along, b.width, b.height };
         }
+        /// Final position of an internal point, given the total extent along the flow.
         [[nodiscard]] Point to_final(const Point& p, double along_total) const
         {
             double along = mirrored() ? along_total - p.y : p.y;
@@ -113,8 +122,8 @@ namespace {
 
     struct RankEdge {
         int tail, head;
-        /// may be negative: a helper node's edge to its anchor (Level::anchor_previous_layers)
-        int minlen;
+        int minlen; ///< may be negative: a helper node's edge to its anchor
+                    ///< (Level::anchor_previous_layers)
         int weight = 1;
     };
 
@@ -399,6 +408,8 @@ namespace {
         std::optional<double> prior;
         /// Its layer in the previous layout, when it was laid out in this container then.
         std::optional<int> prior_layer = std::nullopt;
+        /// Its place in the text among the nodes of the level then (NodeLayer::place).
+        std::optional<int> prior_place = std::nullopt;
         /// How much of the node's sides across the flow, about its middle, lines attach to; 0 for
         /// all of it. A loop's lines attach to its limits, narrower than the loop.
         double attach = 0;
@@ -451,6 +462,7 @@ namespace {
         /// Where a lane across the flow has its name: at the end of the flow rather than its start,
         /// so that it is at the top or the left of the final picture.
         bool header_at_end = false;
+        /// Whether any node is in a lane.
         [[nodiscard]] bool any() const
         {
             return std::any_of(across.begin(), across.end(), [](int l) { return l >= 0; })
@@ -514,6 +526,8 @@ namespace {
 
     class Level {
     public:
+        /// A level of `nodes` and `edges`. Each pair in `before` puts its first node before its
+        /// second across the flow when they share a layer.
         Level(std::vector<FNode> nodes, std::vector<FEdge> edges,
             std::vector<std::pair<int, int>> before, Spacing sp, LevelLanes lanes = { })
             : nodes_(std::move(nodes))
@@ -564,6 +578,33 @@ namespace {
             }
         }
 
+        /// The nodes a `pin … first` or `last` puts in the first or the last layer: per node, -1
+        /// for first, 1 for last, 0 for neither, and where among the view's hints that was said.
+        /// Nodes that share a layer (set_same_layer, called before) go together, where the latest
+        /// hint says.
+        void set_flow_ends(std::vector<int> ends, const std::vector<std::size_t>& said)
+        {
+            end_ = std::move(ends);
+            if (layer_class_.empty()) {
+                return;
+            }
+            std::vector<std::size_t> latest(nodes_.size(), 0);
+            std::vector<int> of_class(nodes_.size(), 0);
+            for (std::size_t v = 0; v < nodes_.size(); ++v) {
+                const auto c = static_cast<std::size_t>(layer_class(static_cast<int>(v)));
+                if (end_[v] != 0 && (of_class[c] == 0 || said[v] >= latest[c])) {
+                    of_class[c] = end_[v];
+                    latest[c] = said[v];
+                }
+            }
+            for (std::size_t v = 0; v < nodes_.size(); ++v) {
+                end_[v] = of_class[static_cast<std::size_t>(layer_class(static_cast<int>(v)))];
+            }
+        }
+
+        /// Lays out the level by the steps this file's head lists. Lines it does not route in the
+        /// channels are named in `unrouted`: those not `local`, those whose port is on a side the
+        /// flow does not reach, and those between two nodes of one layer.
         FResult run()
         {
             const int n = static_cast<int>(nodes_.size());
@@ -573,6 +614,7 @@ namespace {
                 return out;
             }
             break_cycles();
+            order_ends();
             order_rows();
             rank_nodes();
             out.layers = rank_;
@@ -641,6 +683,8 @@ namespace {
             int upper_port = 0, lower_port = 0; ///< FEdge::s_port or t_port at each end
         };
 
+        /// Whether the edge points against the flow: its source comes after its target in the order
+        /// that break_cycles and order_rows found.
         bool reversed(const FEdge& e) const { return pos_[e.s] > pos_[e.t]; }
         /// The node that stands for `v`'s class of nodes sharing a layer (set_same_layer); `v`
         /// itself when it shares one with none.
@@ -649,12 +693,12 @@ namespace {
             return layer_class_.empty() ? v : layer_class_[v];
         }
 
-        // 1. Cycle breaking by depth-first search from the sources, in input order: the edges that
-        // close a cycle are the ones a reader sees as going back (a loop back to the queue), so
-        // they are the ones reversed. Nodes get reverse post-order positions; an edge is reversed
-        // exactly when its source comes after its target. Nodes that share a layer (set_same_layer)
-        // are searched as one, and take consecutive positions, so the edges between classes point
-        // one way.
+        /// Step 1: breaks cycles by depth-first search from the sources, in input order: the edges
+        /// that close a cycle are the ones a reader sees as going back (a loop back to the queue),
+        /// so they are the ones reversed. Nodes get reverse post-order positions; an edge is
+        /// reversed exactly when its source comes after its target. Nodes that share a layer
+        /// (set_same_layer) are searched as one, and take consecutive positions, so the edges
+        /// between classes point one way.
         void break_cycles()
         {
             const int n = static_cast<int>(nodes_.size());
@@ -713,9 +757,30 @@ namespace {
             }
         }
 
-        // Lanes along the flow (the rows of a grid) come one after the other: each node's row
-        // decides which way its edges point before the order the depth-first search found, so an
-        // edge back to an earlier row is a reversed one. Nodes in no row come after the rows.
+        // The nodes a `pin … first` puts in the first layer come before the others, and those it
+        // puts last after them, so that a line into a first node (or out of a last one) is a
+        // reversed one. Stable: each part keeps the order the search found, and a class's nodes
+        // stay together.
+        void order_ends()
+        {
+            if (end_.empty()) {
+                return;
+            }
+            const int n = static_cast<int>(nodes_.size());
+            std::vector<int> by_pos(static_cast<std::size_t>(n));
+            for (int v = 0; v < n; ++v) {
+                by_pos[pos_[v]] = v;
+            }
+            std::stable_sort(
+                by_pos.begin(), by_pos.end(), [&](int a, int b) { return end_[a] < end_[b]; });
+            for (int i = 0; i < n; ++i) {
+                pos_[by_pos[i]] = i;
+            }
+        }
+
+        /// Lanes along the flow (the rows of a grid) come one after the other: each node's row
+        /// decides which way its edges point before the order the depth-first search found, so an
+        /// edge back to an earlier row is a reversed one. Nodes in no row come after the rows.
         void order_rows()
         {
             const int n = static_cast<int>(nodes_.size());
@@ -752,7 +817,10 @@ namespace {
             }
         }
 
-        // 2. Layering.
+        /// Step 2: gives each node its layer (`rank_`), by network simplex unless the previous
+        /// layers still do. A grid's rows are kept one below the other by a separator node between
+        /// each two, and nodes of a previous layout are held near their layers
+        /// (anchor_previous_layers).
         void rank_nodes()
         {
             if (try_keep_previous_layers()) {
@@ -789,6 +857,26 @@ namespace {
                     re.push_back({ n + row_[v] - 1, v, 0 });
                 }
             }
+            // A first node is at or above every other node of its row, a last one at or below:
+            // edges of no weight, so that they bound the layering without pulling the others
+            // towards it.
+            if (!end_.empty()) {
+                for (int f = 0; f < n; ++f) {
+                    if (end_[f] == 0 || layer_class(f) != f) {
+                        continue;
+                    }
+                    for (int v = 0; v < n; ++v) {
+                        if (v == f || layer_class(v) != v || end_[v] == end_[f]) {
+                            continue;
+                        }
+                        if (!row_.empty() && row_[v] != row_[f]) {
+                            continue;
+                        }
+                        re.push_back(
+                            end_[f] < 0 ? RankEdge { f, v, 0, 0 } : RankEdge { v, f, 0, 0 });
+                    }
+                }
+            }
             const int helpers_from = n + separators;
             const std::size_t own_edges = re.size();
             std::vector<int> floors;
@@ -806,10 +894,10 @@ namespace {
             rank_.resize(static_cast<std::size_t>(n));
         }
 
-        // An unchanged level keeps its previous layers outright, when every edge still fits them (a
-        // line given other ends, or a label that needs another layer, may not): nothing to solve,
-        // and a layout the hold made stays as it is. A grid's rows are left to the hold, which
-        // places their separators. Fills rank_ and returns true when it keeps them.
+        /// An unchanged level keeps its previous layers outright, when every edge still fits them
+        /// (a line given other ends, or a label that needs another layer, may not): nothing to
+        /// solve, and a layout the hold made stays as it is. A grid's rows are left to the hold,
+        /// which places their separators. Fills rank_ and returns true when it keeps them.
         bool try_keep_previous_layers()
         {
             if (!unchanged_ || rows_ > 1) {
@@ -821,6 +909,21 @@ namespace {
                 if (*nodes_[v].prior_layer
                     != *nodes_[layer_class(static_cast<int>(v))].prior_layer) {
                     return false;
+                }
+            }
+            // A `pin … first` or `last` added since then may want a node at an end it was not at.
+            if (!end_.empty()) {
+                int lowest = std::numeric_limits<int>::max(),
+                    highest = std::numeric_limits<int>::min();
+                for (const auto& f : nodes_) {
+                    lowest = std::min(lowest, *f.prior_layer);
+                    highest = std::max(highest, *f.prior_layer);
+                }
+                for (std::size_t v = 0; v < nodes_.size(); ++v) {
+                    if ((end_[v] < 0 && *nodes_[v].prior_layer != lowest)
+                        || (end_[v] > 0 && *nodes_[v].prior_layer != highest)) {
+                        return false;
+                    }
                 }
             }
             for (const auto& e : edges_) {
@@ -839,12 +942,12 @@ namespace {
             return true;
         }
 
-        // A layer that the hold leaves empty (its node deleted, or moved by an edit) is closed
-        // where every edge across it is longer than it needs to be, so that edits do not leave gaps
-        // that a fresh layout would not have. Only the first `own` edges are the level's own (the
-        // rest hold nodes in place), and only the first `ranked` nodes have layers (the rest are
-        // helpers). A grid row's separator node is not drawn, so a layer it alone sits in is empty
-        // too.
+        /// A layer that the hold leaves empty (its node deleted, or moved by an edit) is closed
+        /// where every edge across it is longer than it needs to be, so that edits do not leave
+        /// gaps that a fresh layout would not have. Only the first `own` edges are the level's own
+        /// (the rest hold nodes in place), and only the first `ranked` nodes have layers (the rest
+        /// are helpers). A grid row's separator node is not drawn, so a layer it alone sits in is
+        /// empty too.
         void close_empty_layers(const std::vector<RankEdge>& re, std::size_t own, int ranked)
         {
             const int n = static_cast<int>(nodes_.size());
@@ -879,19 +982,19 @@ namespace {
             }
         }
 
-        // Incremental layering: each node that had a layer in the previous layout is held there, so
-        // that a small edit does not move the nodes it does not touch to other layers. The hold is
-        // soft: a node leaves its layer when the edges force it to (a new edge that would point
-        // upwards otherwise), or when that shortens its edges by more than it costs: kStay per
-        // layer it moves, as much as one edge made one layer shorter. Network simplex minimises Σ
-        // weight × length, so the hold, kStay × |rank(v) − rank(anchor) − prior|, is written as
-        // edges: a helper h at or above both v and the anchor shifted by prior (h → v with minlen
-        // 0, and h → anchor with minlen −prior), each of weight kStay, costs that once h sinks as
-        // low as it can. Measuring from one anchor per connected part, rather than from the top of
-        // the drawing, lets the solver move the few nodes above an insertion up instead of the many
-        // below it down. `floors` gets each node's starting rank, its previous layer: where several
-        // layerings are as good, the solver then tends to stay with the previous one. Returns the
-        // number of nodes added after `first`.
+        /// Incremental layering: each node that had a layer in the previous layout is held there,
+        /// so that a small edit does not move the nodes it does not touch to other layers. The hold
+        /// is soft: a node leaves its layer when the edges force it to (a new edge that would point
+        /// upwards otherwise), or when that shortens its edges by more than it costs: kStay per
+        /// layer it moves, as much as one edge made one layer shorter. Network simplex minimises Σ
+        /// weight × length, so the hold, kStay × |rank(v) − rank(anchor) − prior|, is written as
+        /// edges: a helper h at or above both v and the anchor shifted by prior (h → v with minlen
+        /// 0, and h → anchor with minlen −prior), each of weight kStay, costs that once h sinks as
+        /// low as it can. Measuring from one anchor per connected part, rather than from the top of
+        /// the drawing, lets the solver move the few nodes above an insertion up instead of the
+        /// many below it down. `floors` gets each node's starting rank, its previous layer: where
+        /// several layerings are as good, the solver then tends to stay with the previous one.
+        /// Returns the number of nodes added after `first`.
         int anchor_previous_layers(
             std::vector<RankEdge>& re, std::size_t lines, int first, std::vector<int>& floors) const
         {
@@ -953,7 +1056,11 @@ namespace {
             return next - first;
         }
 
-        // 3. Dummy nodes.
+        /// Step 3: builds the graph the next steps work on, in which each segment of a line joins
+        /// two neighbouring layers. A line that spans more has a dummy node in every layer between
+        /// its ends, one of which holds its label. The dummies of a line that is not `local` are
+        /// ghosts, which only take part in the ordering. Each layer starts in the order of the
+        /// input.
         void build_proper_graph()
         {
             for (std::size_t v = 0; v < nodes_.size(); ++v) {
@@ -1024,8 +1131,8 @@ namespace {
 
         /// The neighbours of each node in the layers above and below, from the segments, with
         /// where each segment meets the node and the neighbour across their slots (Seg's ports).
-        /// Without a line at a port the port lists stay empty (weighs_ports), and ordering runs
-        /// the port-free arithmetic.
+        /// Without a line at a port off the middle the port lists stay empty (weighs_ports), and
+        /// ordering runs the port-free arithmetic.
         void link_layers()
         {
             up_.assign(pnodes_.size(), { });
@@ -1044,6 +1151,8 @@ namespace {
             count_fixed_crossings();
         }
 
+        /// Whether some line ends at a port off the middle of its node's ports, so that the
+        /// ordering has to look at where on a node's side lines meet it.
         [[nodiscard]] bool weighs_ports() const { return port_span_ > 1; }
 
         /// Two lines between the same two nodes whose ports' orders disagree at the two ends cross
@@ -1086,7 +1195,7 @@ namespace {
             }
         }
 
-        // 4. Crossing minimisation.
+        /// Each node's place in its layer, from 0.
         std::vector<int> index_in_layer() const
         {
             std::vector<int> idx(pnodes_.size(), 0);
@@ -1098,11 +1207,15 @@ namespace {
             return idx;
         }
 
+        /// How often the segments between `layer` and the one below it cross. Sorted by their upper
+        /// ends, two segments cross when their lower ends are the other way round, so it counts
+        /// inversions with a merge sort, in O(e log e) for e segments. `idx` is index_in_layer().
         long crossings_between(std::size_t layer, const std::vector<int>& idx) const
         {
             // Where each segment leaves the upper layer and meets the lower one: a node's slot, and
             // within it the order of the port it ends at (port_span_ places a slot holds).
-            std::vector<std::pair<int, int>> pairs;
+            auto& pairs = segments_;
+            pairs.clear();
             for (int v : layers_[layer]) {
                 if (!weighs_ports()) {
                     for (int w : down_[v]) {
@@ -1117,41 +1230,43 @@ namespace {
                 }
             }
             std::sort(pairs.begin(), pairs.end());
-            // Inversions in the lower positions, by merge sort.
-            std::vector<int> a;
+            // Inversions in the lower positions, by merge sort, bottom up.
+            auto& a = lower_;
+            auto& tmp = merged_;
+            a.clear();
             for (const auto& p : pairs) {
                 a.push_back(p.second);
             }
-            std::vector<int> tmp(a.size());
-            std::function<long(int, int)> count = [&](int lo, int hi) -> long {
-                if (hi - lo < 2) {
-                    return 0;
-                }
-                int mid = (lo + hi) / 2;
-                long c = count(lo, mid) + count(mid, hi);
-                int i = lo, j = mid, k = lo;
-                while (i < mid && j < hi) {
-                    if (a[j] < a[i]) {
-                        c += mid - i;
-                        tmp[k++] = a[j++];
-                    } else {
+            const std::size_t n = a.size();
+            tmp.resize(n);
+            long c = 0;
+            for (std::size_t width = 1; width < n; width *= 2) {
+                for (std::size_t lo = 0; lo < n; lo += 2 * width) {
+                    const std::size_t mid = std::min(lo + width, n),
+                                      hi = std::min(lo + 2 * width, n);
+                    std::size_t i = lo, j = mid, k = lo;
+                    while (i < mid && j < hi) {
+                        if (a[j] < a[i]) {
+                            c += static_cast<long>(mid - i);
+                            tmp[k++] = a[j++];
+                        } else {
+                            tmp[k++] = a[i++];
+                        }
+                    }
+                    while (i < mid) {
                         tmp[k++] = a[i++];
                     }
+                    while (j < hi) {
+                        tmp[k++] = a[j++];
+                    }
                 }
-                while (i < mid) {
-                    tmp[k++] = a[i++];
-                }
-                while (j < hi) {
-                    tmp[k++] = a[j++];
-                }
-                for (int x = lo; x < hi; ++x) {
-                    a[x] = tmp[x];
-                }
-                return c;
-            };
-            return count(0, static_cast<int>(a.size()));
+                a.swap(tmp);
+            }
+            return c;
         }
 
+        /// The crossings between all layers, without those that no order removes
+        /// (fixed_crossings_).
         long total_crossings() const
         {
             auto idx = index_in_layer();
@@ -1162,8 +1277,12 @@ namespace {
             return c - fixed_crossings_;
         }
 
+        /// The order constraints of which both nodes are in `layer`.
         std::vector<std::pair<int, int>> pairs_in(const std::vector<int>& layer) const
         {
+            if (order_pairs_.empty()) {
+                return { };
+            }
             std::set<int> members(layer.begin(), layer.end());
             std::vector<std::pair<int, int>> out;
             for (const auto& [b, a] : order_pairs_) {
@@ -1174,6 +1293,7 @@ namespace {
             return out;
         }
 
+        /// Whether `pairs` puts `a` before `b`.
         bool must_precede(int a, int b, const std::vector<std::pair<int, int>>& pairs) const
         {
             for (const auto& [x, y] : pairs) {
@@ -1215,6 +1335,25 @@ namespace {
             return c;
         }
 
+        /// pair_crossings(v, u) - pair_crossings(u, v): below 0 when swapping removes crossings.
+        long swap_gain(int u, int v, bool up, const std::vector<int>& idx) const
+        {
+            if (weighs_ports()) {
+                return pair_crossings(v, u, up, idx) - pair_crossings(u, v, up, idx);
+            }
+            long c = 0;
+            for (int a : up ? up_[u] : down_[u]) {
+                for (int b : up ? up_[v] : down_[v]) {
+                    c += (idx[b] > idx[a]) - (idx[a] > idx[b]);
+                }
+            }
+            return c;
+        }
+
+        /// Sorts layer `i` by barycenters: each node by the average place of its neighbours in the
+        /// layer above (`use_up`) or below, scaled to this layer's length. A node without such
+        /// neighbours is sorted by the place it has. The order constraints win over the
+        /// barycenters. Keeps `idx` up to date.
         void sort_layer(std::size_t i, bool use_up, std::vector<int>& idx)
         {
             auto& layer = layers_[i];
@@ -1257,6 +1396,9 @@ namespace {
             }
         }
 
+        /// Swaps neighbours in layer `i` where that removes crossings with the layers on both
+        /// sides, in at most four rounds and never against an order constraint. Keeps `idx` up to
+        /// date.
         void transpose(std::size_t i, std::vector<int>& idx)
         {
             auto& layer = layers_[i];
@@ -1269,10 +1411,7 @@ namespace {
                     if (must_precede(u, v, pairs)) {
                         continue;
                     }
-                    long before
-                        = pair_crossings(u, v, true, idx) + pair_crossings(u, v, false, idx);
-                    long after = pair_crossings(v, u, true, idx) + pair_crossings(v, u, false, idx);
-                    if (after < before) {
+                    if (swap_gain(u, v, true, idx) + swap_gain(u, v, false, idx) < 0) {
                         std::swap(layer[k], layer[k + 1]);
                         idx[u] = static_cast<int>(k + 1);
                         idx[v] = static_cast<int>(k);
@@ -1318,9 +1457,10 @@ namespace {
             return best_c;
         }
 
-        /// Crossing minimisation from several starting orders: input order, depth-first order from
-        /// the sources, and seeded shuffles. The best result wins; ties keep the earlier start.
-        /// With a previous layout, its order (still_order) wins unless it crosses clearly more.
+        /// Step 4: crossing minimisation from several starting orders: input order, depth-first
+        /// order from the sources, and seeded shuffles. The best result wins; ties keep the earlier
+        /// start. With a previous layout, its order (still_order) wins unless it crosses clearly
+        /// more.
         void order_layers()
         {
             const auto initial = layers_;
@@ -1465,8 +1605,124 @@ namespace {
             return StillOrder { std::move(*start), layers_, c };
         }
 
-        /// The layers in the previous layout's order, nothing without one: see still_order. In an
-        /// unchanged level a long edge's dummies take the position of the node at its upper end, as
+        /// Marks the nodes that have been moved in the text since the previous layout: as few as
+        /// leave the others in the order they had then. Empty when that is so for all of them.
+        std::vector<bool> moved_in_text() const
+        {
+            auto prior = [&](std::size_t v) { return *nodes_[v].prior_place; };
+            bool rises = true;
+            std::optional<int> previous;
+            for (const FNode& f : nodes_) {
+                if (f.prior_place) {
+                    rises = rises && (!previous || *previous < *f.prior_place);
+                    previous = f.prior_place;
+                }
+            }
+            if (rises) {
+                return { };
+            }
+            // The longest run of them whose places then rise: `last[k]` ends the one of k + 1 nodes
+            // that ends lowest, and `before` leads back through each.
+            std::vector<bool> moved(nodes_.size(), false);
+            std::vector<std::size_t> last;
+            std::vector<std::optional<std::size_t>> before(nodes_.size());
+            for (std::size_t v = 0; v < nodes_.size(); ++v) {
+                if (!nodes_[v].prior_place) {
+                    continue;
+                }
+                moved[v] = true;
+                const auto at
+                    = std::ranges::lower_bound(last, prior(v), std::ranges::less { }, prior);
+                if (at != last.begin()) {
+                    before[v] = *std::prev(at);
+                }
+                if (at == last.end()) {
+                    last.push_back(v);
+                } else {
+                    *at = v;
+                }
+            }
+            for (std::optional<std::size_t> v = last.back(); v; v = before[*v]) {
+                moved[*v] = false;
+            }
+            return moved;
+        }
+
+        /// Puts each node of `layer` that is `moved` on the side of the others that the text now
+        /// says, of those it has changed places with there, and on the side it was on of the rest.
+        /// Where both cannot be, the first counts. The others keep their order. `moved` no longer
+        /// marks the nodes of the layer afterwards.
+        void follow_the_text(std::vector<int>& layer, std::vector<bool>& moved) const
+        {
+            auto is_moved = [&](int v) {
+                const int real = pnodes_[v].real;
+                return real >= 0 && moved[static_cast<std::size_t>(real)];
+            };
+            std::vector<int> movers;
+            std::ranges::copy_if(layer, std::back_inserter(movers), is_moved);
+            if (movers.empty()) {
+                return;
+            }
+            // In the order of the text, each among those that have their places by then.
+            std::ranges::sort(movers, { }, [&](int v) { return pnodes_[v].real; });
+            struct Slot {
+                int node;
+                std::size_t was; // its place in the layer before any of them moves
+            };
+            std::vector<Slot> slots;
+            slots.reserve(layer.size());
+            for (const int v : layer) {
+                slots.push_back({ v, slots.size() });
+            }
+            for (const int mover : movers) {
+                const auto own = std::ranges::find(slots, mover, &Slot::node);
+                const Slot moving = *own;
+                const auto here = std::distance(slots.begin(), own);
+                slots.erase(own);
+                const int m = pnodes_[mover].real;
+                // How many would be on the wrong side of it in the place looked at: of those it has
+                // changed places with in the text, and of the rest. In the first place all are
+                // after it.
+                int changed = 0, kept = 0;
+                auto count = [&](const Slot& s, bool before) {
+                    const int n = pnodes_[s.node].real;
+                    if (n < 0 || !nodes_[n].prior_place || is_moved(s.node)) {
+                        return;
+                    }
+                    const bool passed
+                        = (n < m) != (*nodes_[n].prior_place < *nodes_[m].prior_place);
+                    const bool belongs_before = passed ? n < m : s.was < moving.was;
+                    if (before) {
+                        (passed ? changed : kept) += belongs_before ? -1 : 1;
+                    } else {
+                        (passed ? changed : kept) += belongs_before ? 1 : 0;
+                    }
+                };
+                for (const Slot& s : slots) {
+                    count(s, false);
+                }
+                // The best place, and of several as good the nearest to where it is.
+                auto cost_at = [&](std::ptrdiff_t place) {
+                    return std::tuple(changed, kept, std::abs(place - here));
+                };
+                std::ptrdiff_t best = 0;
+                auto lowest = cost_at(0);
+                for (std::ptrdiff_t place = 1; place <= std::ssize(slots); ++place) {
+                    count(slots[static_cast<std::size_t>(place - 1)], true);
+                    if (const auto cost = cost_at(place); cost < lowest) {
+                        lowest = cost;
+                        best = place;
+                    }
+                }
+                slots.insert(slots.begin() + best, moving);
+                moved[static_cast<std::size_t>(m)] = false;
+            }
+            std::ranges::transform(slots, layer.begin(), &Slot::node);
+        }
+
+        /// The layers in the previous layout's order, nothing without one: see still_order. Nodes
+        /// that changed places in the text since do so here (follow_the_text). In an unchanged
+        /// level a long edge's dummies take the position of the node at its upper end, as
         /// the previous layout's start did, so that the same sweeps find the same order.
         std::optional<std::vector<std::vector<int>>> previous_start(
             const std::vector<std::vector<int>>& initial) const
@@ -1527,14 +1783,20 @@ namespace {
                     }
                 }
             }
+            std::vector<bool> moved = moved_in_text();
             auto prior_layers = initial;
             for (auto& layer : prior_layers) {
                 std::stable_sort(
                     layer.begin(), layer.end(), [&](int a, int b) { return key[a] < key[b]; });
+                if (!moved.empty()) {
+                    follow_the_text(layer, moved);
+                }
             }
             return prior_layers;
         }
 
+        /// Takes the ghosts out of the layers, and with them the segments of the lines that are
+        /// routed after the level.
         void drop_ghosts()
         {
             for (auto& layer : layers_) {
@@ -1552,7 +1814,8 @@ namespace {
             link_layers();
         }
 
-        // 5. Coordinates across the flow (priority method).
+        /// How far apart two neighbours of a layer are kept: more between nodes and labels than
+        /// between the dummies of long edges.
         double gap(int a, int b) const
         {
             bool ra = pnodes_[a].real >= 0 || pnodes_[a].label;
@@ -1565,6 +1828,7 @@ namespace {
             }
             return sp_.edge_edge;
         }
+        /// The least distance between the middles of two neighbours of a layer.
         double sep(int a, int b) const { return pnodes_[a].w / 2 + pnodes_[b].w / 2 + gap(a, b); }
 
         /// One of the four Brandes–Köpf passes: vertical alignment to median neighbours (above when
@@ -1670,7 +1934,11 @@ namespace {
             return out;
         }
 
-        // 5. Coordinates across the flow (Brandes and Köpf 2001).
+        /// Step 5: finds each node's middle across the flow (`x_`) by Brandes and Köpf's method
+        /// (2001). Four passes each align nodes with their median neighbours from one corner of the
+        /// drawing, and a node gets the average of the two middle results. Then neighbours that
+        /// came too close are pushed apart, long edges are straightened, and everything moves so
+        /// that the leftmost side is at 0.
         void place_across()
         {
             // Type 1 conflicts: a segment between two dummies wins over a segment it crosses.
@@ -1816,11 +2084,11 @@ namespace {
             }
         }
 
-        // Lanes across the flow: the nodes of each lane are moved, together, into a band of their
-        // own, the lanes side by side in the order of their ids and the nodes in no lane after
-        // them. Within a band the nodes keep their order and their places relative to each other,
-        // with wide gaps closed up, so nothing in a layer changes order and nothing overlaps. A
-        // dummy (a long edge's bend, or its label) goes with its edge's source.
+        /// Lanes across the flow: the nodes of each lane are moved, together, into a band of their
+        /// own, the lanes side by side in the order of their ids and the nodes in no lane after
+        /// them. Within a band the nodes keep their order and their places relative to each other,
+        /// with wide gaps closed up, so nothing in a layer changes order and nothing overlaps. A
+        /// dummy (a long edge's bend, or its label) goes with its edge's source.
         void band_lanes()
         {
             if (std::none_of(
@@ -2011,6 +2279,8 @@ namespace {
             return true;
         }
 
+        /// Makes the bent segment `k` straight by moving its upper end over its lower one, or else
+        /// its lower end under its upper one, where the lines beside it leave room.
         void slide(std::size_t k, Attach& a) const
         {
             if (std::fabs(a.ax[k] - a.bx[k]) > 0.5 && !try_slide(k, true, a)) {
@@ -2305,7 +2575,12 @@ namespace {
             }
         }
 
-        // 6 and 7. Layers along the flow, then routes in the channels between them.
+        /// Steps 6 and 7: moves bend points and nodes in line with their lines where there is room
+        /// (straighten_segments), places the layers along the flow, and routes the lines in the
+        /// channels between them. Of two bent segments of a channel that overlap, the one that
+        /// crosses fewer of the other's pieces gets the track above, and a channel is as wide as
+        /// its tracks need. Fills in the boxes, `across`, the routes (loops included) with their
+        /// labels, and the size.
         void place_along_and_route(FResult& out)
         {
             const std::size_t L = layers_.size();
@@ -2346,7 +2621,7 @@ namespace {
                 auto overlap = [&](std::size_t a, std::size_t b) {
                     return lo(a) < hi(b) + sp_.edge_edge && lo(b) < hi(a) + sp_.edge_edge;
                 };
-                // above[p][q]: q should go below p.
+                // prefer[p] holds q when q should go below p.
                 std::vector<std::vector<int>> prefer(m);
                 std::vector<int> indegree(m, 0);
                 for (std::size_t p = 0; p < m; ++p) {
@@ -2494,10 +2769,10 @@ namespace {
             out.size = { width, height };
         }
 
-        // The lanes' boxes, around their members' bands: a lane across the flow runs the whole
-        // length of the lanes along it, with its name at the top; a row runs the whole width of the
-        // lanes, with its name at its start. Then everything moves so that the lanes start at the
-        // origin.
+        /// The lanes' boxes, around their members' bands: a lane across the flow runs the whole
+        /// length of the lanes along it, with its name at the top; a row runs the whole width of
+        /// the lanes, with its name at its start. Then everything moves so that the lanes start at
+        /// the origin.
         void finish_lanes(FResult& out)
         {
             if (!lanes_.any()) {
@@ -2608,6 +2883,9 @@ namespace {
         Spacing sp_;
         std::vector<int> pos_, rank_;
         std::vector<int> layer_class_; ///< set_same_layer: each node's class, empty when none share
+        /// set_flow_ends: per node, -1 for the first layer, 1 for the last, 0 for either; empty for
+        /// none.
+        std::vector<int> end_;
         std::vector<PNode> pnodes_;
         std::vector<Seg> segs_;
         std::vector<std::vector<int>> chains_;
@@ -2620,9 +2898,12 @@ namespace {
         /// out.
         long fixed_crossings_ = 0;
         /// How many places across a node's slot the ports' orders take: odd, above twice the
-        /// largest order either way; 1 when no line ends at a port.
+        /// largest order either way; 1 when no line ends at a port off the middle.
         int port_span_ = 1;
         std::vector<std::pair<int, int>> order_pairs_;
+        /// What crossings_between works in, kept from one count to the next.
+        mutable std::vector<std::pair<int, int>> segments_;
+        mutable std::vector<int> lower_, merged_;
         std::vector<double> x_;
         LevelLanes lanes_;
         /// Each node's row (its lane along the flow, by order; nodes in none after the rows), and
@@ -2637,12 +2918,15 @@ namespace {
     // ── The whole graph: containers from the innermost out
     // ────────────────────────────────────────
 
+    /// Whether the placement puts a node before or after its reference along a flow in direction
+    /// `d`, rather than beside it.
     bool along_flow(Placement p, Direction d)
     {
         bool vertical = p == Placement::Below || p == Placement::Above;
         return vertical == (d == Direction::Down || d == Direction::Up);
     }
 
+    /// Whether the placement puts a node after its reference along a flow in direction `d`.
     bool comes_after(Placement p, Direction d)
     {
         switch (d) {
@@ -2659,41 +2943,32 @@ namespace {
 
     class Engine {
     public:
+        /// Numbers the nodes and the ends of the lines, finds the lanes, and turns the hints into
+        /// pins and alignments between node numbers. An `order` hint becomes a pin without a
+        /// placement for each two neighbours in it.
         Engine(const LayoutGraph& graph, const std::vector<LayoutHint>& hints,
             const Geometry* previous, LayeredRouting routing)
             : g_(graph)
             , hints_(hints)
             , previous_(previous)
             , routing_(routing)
+            , index_(graph.nodes, NodeIndex::Groups::LeftOut)
             , flow_(graph, hints)
         {
             if (graph.options.spacing) {
                 sp_.node = *graph.options.spacing;
                 sp_.layer = *graph.options.spacing;
             }
-            const int n = static_cast<int>(g_.nodes.size());
-            for (int i = 0; i < n; ++i) {
-                index_[g_.nodes[i].id] = i;
+            const int n = index_.size();
+            ends_.reserve(g_.edges.size());
+            for (const auto& e : g_.edges) {
+                ends_.push_back(index_.ends(e));
             }
-            parent_.assign(static_cast<std::size_t>(n), -1);
-            kids_.assign(static_cast<std::size_t>(n), { });
             // A group of other nodes is not laid out in a level: it is placed round its members
             // after.
             group_.assign(static_cast<std::size_t>(n), false);
             for (int i = 0; i < n; ++i) {
                 group_[i] = g_.nodes[i].grouping != Grouping::None;
-            }
-            for (int i = 0; i < n; ++i) {
-                if (group_[i]) {
-                    continue;
-                }
-                const auto& p = g_.nodes[i].parent;
-                if (p && index_.count(*p)) {
-                    parent_[i] = index_.at(*p);
-                    kids_[parent_[i]].push_back(i);
-                } else {
-                    roots_.push_back(i);
-                }
             }
             size_.resize(static_cast<std::size_t>(n));
             for (int i = 0; i < n; ++i) {
@@ -2704,28 +2979,42 @@ namespace {
             // Nodes a hint places against others keep the place the layout gives them across the
             // flow.
             auto hint_on = [&](const std::string& id) {
-                if (auto it = index_.find(id); it != index_.end()) {
-                    hinted_.push_back(it->second);
+                if (const int v = index_.find(id); v >= 0) {
+                    hinted_.push_back(v);
                 }
             };
             for (const auto& h : hints_) {
                 if (const auto* pin = std::get_if<PinHint>(&h)) {
                     hint_on(pin->element);
                     hint_on(pin->reference);
-                    if (!index_.count(pin->element) || !index_.count(pin->reference)) {
-                        continue;
+                    const int element = index_.find(pin->element),
+                              reference = index_.find(pin->reference);
+                    if (element >= 0 && reference >= 0) {
+                        pins_.push_back({ element, pin->placement, reference });
                     }
-                    pins_.push_back(
-                        { index_.at(pin->element), pin->placement, index_.at(pin->reference) });
                 } else if (const auto* order = std::get_if<OrderHint>(&h)) {
                     for (const auto& id : order->elements) {
                         hint_on(id);
                     }
                     for (std::size_t k = 1; k < order->elements.size(); ++k) {
-                        if (index_.count(order->elements[k - 1])
-                            && index_.count(order->elements[k])) {
-                            pins_.push_back({ index_.at(order->elements[k - 1]), std::nullopt,
-                                index_.at(order->elements[k]) });
+                        const int before = index_.find(order->elements[k - 1]),
+                                  after = index_.find(order->elements[k]);
+                        if (before >= 0 && after >= 0) {
+                            pins_.push_back({ before, std::nullopt, after });
+                        }
+                    }
+                } else if (const auto* end = std::get_if<PinEndHint>(&h)) {
+                    // The last `pin … first` or `last` to name a node decides (lowering warns about
+                    // the others).
+                    const auto said = static_cast<std::size_t>(&h - hints_.data());
+                    for (const auto& id : end->elements) {
+                        hint_on(id);
+                        if (const int v = index_.find(id); v >= 0) {
+                            if (flow_ends_.empty()) {
+                                flow_ends_.assign(g_.nodes.size(), { 0, 0 });
+                            }
+                            flow_ends_[static_cast<std::size_t>(v)]
+                                = { end->end == FlowEnd::First ? -1 : 1, said };
                         }
                     }
                 } else if (const auto* align = std::get_if<AlignHint>(&h)) {
@@ -2734,8 +3023,8 @@ namespace {
                     }
                     Align a { { }, align->axis };
                     for (const auto& id : align->elements) {
-                        if (auto it = index_.find(id); it != index_.end()) {
-                            a.nodes.push_back(it->second);
+                        if (const int v = index_.find(id); v >= 0) {
+                            a.nodes.push_back(v);
                         }
                     }
                     if (a.nodes.size() > 1) {
@@ -2769,11 +3058,10 @@ namespace {
                     continue;
                 }
                 for (const auto& g : g_.nodes[v].in) {
-                    auto it = index_.find(g);
-                    if (it == index_.end() || g_.nodes[it->second].grouping != Grouping::Lane) {
-                        continue;
+                    const int lane = index_.find(g);
+                    if (lane >= 0 && g_.nodes[lane].grouping == Grouping::Lane) {
+                        lanes_of[v].push_back(lane);
                     }
-                    lanes_of[v].push_back(it->second);
                 }
                 for (int a : lanes_of[v]) {
                     for (int b : lanes_of[v]) {
@@ -2833,6 +3121,10 @@ namespace {
             lane_side_ = std::move(side);
         }
 
+        /// Lays out the containers from the innermost out, each as large as its content needs, and
+        /// then puts them in place from the outside in. Lanes and groups are drawn round their
+        /// members. The lines that no level routed, or all of them unless `routing_` is Channels,
+        /// are routed round the nodes.
         Geometry run()
         {
             Size root;
@@ -2861,15 +3153,15 @@ namespace {
             std::function<void(int, Point)> place = [&](int v, Point origin) {
                 abs[v] = Box { origin.x + rel_[v].x, origin.y + rel_[v].y, rel_[v].width,
                     rel_[v].height };
-                if (kids_[v].empty()) {
+                if (index_.is_leaf(v)) {
                     return;
                 }
                 const Point inner = content_origin(v);
-                for (int k : kids_[v]) {
+                for (int k : index_.children(v)) {
                     place(k, inner);
                 }
             };
-            for (int r : roots_) {
+            for (int r : index_.children(-1)) {
                 place(r, content_origin(-1));
             }
             // Lanes sit where their level put them, relative to its container's content as its
@@ -2924,9 +3216,9 @@ namespace {
             // Edges no level could route (every edge, routed round the nodes): around the leaves,
             // from and to the sides their ports name.
             std::vector<int> leaves;
-            for (std::size_t v = 0; v < g_.nodes.size(); ++v) {
-                if (kids_[v].empty() && !group_[v]) {
-                    leaves.push_back(static_cast<int>(v));
+            for (int v = 0; v < index_.size(); ++v) {
+                if (index_.is_leaf(v) && !group_[v]) {
+                    leaves.push_back(v);
                 }
             }
             for (std::size_t ei = 0; ei < g_.edges.size(); ++ei) {
@@ -2934,32 +3226,26 @@ namespace {
                     continue;
                 }
                 const auto& e = g_.edges[ei];
-                if (!index_.count(e.source) || !index_.count(e.target)) {
+                const auto [s, t] = ends_[ei];
+                if (s < 0 || t < 0) {
                     continue;
                 }
-                int s = index_.at(e.source), t = index_.at(e.target);
                 if (!g.nodes.contains(e.source) || !g.nodes.contains(e.target)) {
                     continue; // a group with no box
                 }
-                std::set<int> skip { s, t };
-                for (int p = parent_[s]; p >= 0; p = parent_[p]) {
-                    skip.insert(p);
-                }
-                for (int p = parent_[t]; p >= 0; p = parent_[p]) {
-                    skip.insert(p);
-                }
                 std::vector<Box> obstacles;
                 for (int v : leaves) {
-                    if (!skip.count(v)) {
+                    if (v != s && v != t) {
                         obstacles.push_back(*g.nodes.find(g_.nodes[v].id));
                     }
                 }
                 const Box& sb = *g.nodes.find(e.source);
                 const Box& tb = *g.nodes.find(e.target);
                 EdgeRoute r;
-                r.points = s == t ? self_loop(sb)
-                                  : route_line(e, sb, tb, obstacles, port_side(s, e.source_port),
-                                        port_side(t, e.target_port));
+                r.points = s == t
+                    ? self_loop(sb)
+                    : route_line(e, sb, tb, obstacles, side_of_port(g_.nodes[s], e.source_port),
+                          side_of_port(g_.nodes[t], e.target_port));
                 if (e.label) {
                     auto around = obstacles;
                     around.push_back(sb);
@@ -2995,25 +3281,6 @@ namespace {
         }
 
     private:
-        static std::vector<Point> self_loop(const Box& b)
-        {
-            double x = b.x + b.width, q = b.height / 4, cy = b.y + b.height / 2;
-            return { { x, cy - q }, { x + 20, cy - q }, { x + 20, cy + q }, { x, cy + q } };
-        }
-
-        std::optional<PortSide> port_side(int v, const std::optional<std::string>& port) const
-        {
-            if (!port) {
-                return std::nullopt;
-            }
-            for (const auto& p : g_.nodes[v].ports) {
-                if (p.id == *port) {
-                    return p.side;
-                }
-            }
-            return std::nullopt;
-        }
-
         /// Where a line to `port` of node `v` meets the node across the flow, around the middle
         /// of its slot: of n ports, the k-th declared (from 1) at 2k - (n + 1), from 1 - n to
         /// n - 1; 0 for no port. Across the flow is left to right, or top to bottom, as a side's
@@ -3033,10 +3300,12 @@ namespace {
             return 2 * k - static_cast<int>(ports.size() + 1);
         }
 
+        /// The internal side of node `v` that `port` is on; nothing when the line names no port, or
+        /// one the node does not have or that has no side.
         std::optional<ISide> internal_side(
             const Orientation& o, int v, const std::optional<std::string>& port) const
         {
-            auto s = port_side(v, port);
+            auto s = side_of_port(g_.nodes[v], port);
             if (!s) {
                 return std::nullopt;
             }
@@ -3104,20 +3373,6 @@ namespace {
             return *lines_kept_;
         }
 
-        /// The direct child of `container` that holds `v`, or -1 when `v` is outside it.
-        int child_of(int container, int v) const
-        {
-            if (group_[v]) {
-                return -1;
-            }
-            for (int cur = v; cur >= 0; cur = parent_[cur]) {
-                if (parent_[cur] == container) {
-                    return cur;
-                }
-            }
-            return -1;
-        }
-
         /// Every container that has children, and the root (-1), each after the containers in it.
         std::vector<int> containers_inside_out() const
         {
@@ -3127,8 +3382,8 @@ namespace {
                 const int container = open.back();
                 open.pop_back();
                 out.push_back(container);
-                for (int v : container < 0 ? roots_ : kids_[container]) {
-                    if (!kids_[v].empty()) {
+                for (int v : index_.children(container)) {
+                    if (!index_.is_leaf(v)) {
                         open.push_back(v);
                     }
                 }
@@ -3143,15 +3398,13 @@ namespace {
         /// content.
         Size layout_level(int container)
         {
-            const std::vector<int>& members = container < 0 ? roots_ : kids_[container];
+            const std::vector<int>& members = index_.children(container);
             const std::string level_id = container_id(container);
             const Orientation o { level_direction(container) };
-            std::map<int, int> local;
             std::vector<FNode> nodes;
             std::vector<std::optional<double>> previous_across(
                 members.size()); ///< NodeLayer::across
             for (std::size_t k = 0; k < members.size(); ++k) {
-                local[members[k]] = static_cast<int>(k);
                 const Size inner = o.internal(size_[members[k]].width, size_[members[k]].height);
                 FNode f { inner.width, inner.height, members[k], std::nullopt };
                 // A loop's lines attach to its limits, at least kLoopLimitWidth wide about its
@@ -3167,6 +3420,7 @@ namespace {
                     if (auto it = previous_->layers.find(id);
                         it != previous_->layers.end() && it->second.container == level_id) {
                         f.prior_layer = it->second.layer;
+                        f.prior_place = it->second.place;
                         previous_across[k] = it->second.across;
                     }
                 }
@@ -3176,10 +3430,11 @@ namespace {
             // lines, when it says so for every node it had: the order that placement gave is the
             // one to find again. When it does not for some (one moved in from another container),
             // the whole level keeps the boxes' centres, since the two are in different frames.
-            if (std::all_of(members.begin(), members.end(), [&](int m) {
-                    const std::size_t k = static_cast<std::size_t>(local[m]);
-                    return !nodes[k].prior || previous_across[k];
-                })) {
+            bool all_across = true;
+            for (std::size_t k = 0; k < members.size(); ++k) {
+                all_across = all_across && (!nodes[k].prior || previous_across[k]);
+            }
+            if (all_across) {
                 for (std::size_t k = 0; k < members.size(); ++k) {
                     if (nodes[k].prior) {
                         nodes[k].prior = previous_across[k];
@@ -3187,28 +3442,28 @@ namespace {
                 }
             }
             for (int h : hinted_) {
-                const int a = child_of(container, h);
+                const int a = index_.child_holding(container, h);
                 if (a >= 0) {
-                    nodes[local[a]].hinted = true;
+                    nodes[index_.place(a)].hinted = true;
                 }
             }
             std::vector<FEdge> edges;
             for (std::size_t ei = 0; ei < g_.edges.size(); ++ei) {
                 const auto& e = g_.edges[ei];
-                if (!index_.count(e.source) || !index_.count(e.target)) {
+                const auto [s, t] = ends_[ei];
+                if (s < 0 || t < 0) {
                     continue;
                 }
-                int s = index_.at(e.source), t = index_.at(e.target);
-                int a = child_of(container, s), b = child_of(container, t);
+                int a = index_.child_holding(container, s), b = index_.child_holding(container, t);
                 // A line out of the container, or between nodes inside two of its children, is
                 // routed after this level; one inside a single child was routed with that child.
                 const bool elsewhere
                     = (a < 0) != (b < 0) || (a >= 0 && a != b && (a != s || b != t));
                 if (elsewhere && a >= 0) {
-                    nodes[local[a]].elsewhere = true;
+                    nodes[index_.place(a)].elsewhere = true;
                 }
                 if (elsewhere && b >= 0) {
-                    nodes[local[b]].elsewhere = true;
+                    nodes[index_.place(b)].elsewhere = true;
                 }
                 if (a < 0 || b < 0) {
                     continue;
@@ -3217,8 +3472,8 @@ namespace {
                     continue;
                 }
                 FEdge fe;
-                fe.s = local[a];
-                fe.t = local[b];
+                fe.s = index_.place(a);
+                fe.t = index_.place(b);
                 fe.id = static_cast<int>(ei);
                 fe.local = a == s && b == t;
                 if (fe.local) {
@@ -3250,13 +3505,14 @@ namespace {
                 }
             }
             for (const auto& [from, to] : along) {
-                int a = child_of(container, from), b = child_of(container, to);
+                int a = index_.child_holding(container, from),
+                    b = index_.child_holding(container, to);
                 if (a < 0 || b < 0 || a == b) {
                     continue;
                 }
                 FEdge fe;
-                fe.s = local[a];
-                fe.t = local[b];
+                fe.s = index_.place(a);
+                fe.t = index_.place(b);
                 fe.id = -1;
                 fe.local = false;
                 edges.push_back(fe);
@@ -3282,11 +3538,11 @@ namespace {
                     [](const FNode& f) { return f.prior_layer.has_value(); });
             std::vector<std::pair<int, int>> level_before;
             for (const auto& [x, y] : before) {
-                int a = child_of(container, x), b = child_of(container, y);
+                int a = index_.child_holding(container, x), b = index_.child_holding(container, y);
                 if (a < 0 || b < 0 || a == b) {
                     continue;
                 }
-                level_before.push_back({ local[a], local[b] });
+                level_before.push_back({ index_.place(a), index_.place(b) });
             }
             LevelLanes lanes;
             lanes.header_at_end = o.mirrored();
@@ -3301,25 +3557,54 @@ namespace {
             // apply_constraints.
             std::vector<std::pair<int, int>> same_layer;
             for (const auto& a : aligns_) {
-                if ((a.axis == Axis::Horizontal) == o.horizontal()) {
+                if (a.axis != Axis::Across && (a.axis == Axis::Horizontal) == o.horizontal()) {
                     continue;
                 }
                 int first = -1;
                 for (int v : a.nodes) {
-                    if (group_[v] || parent_[v] != container) {
+                    if (group_[v] || index_.parent(v) != container) {
                         continue; // only this level's own children
                     }
                     if (first < 0) {
                         first = v;
                     } else {
-                        same_layer.push_back({ local[first], local[v] });
+                        same_layer.push_back({ index_.place(first), index_.place(v) });
                     }
                 }
             }
             Level level(
                 std::move(nodes), std::move(edges), std::move(level_before), sp_, std::move(lanes));
+            // `pin … first` and `last`: this level's own children only, as for `align`. The nodes
+            // at one end share its layer, so a line between two of them runs within it. In a grid,
+            // each row has its own first and last layers (Level::rank_nodes).
+            std::vector<int> ends;
+            std::vector<std::size_t> said;
+            if (!flow_ends_.empty()) {
+                std::map<std::pair<int, int>, int>
+                    at_end; // (row, end) → the first node found there
+                for (std::size_t k = 0; k < members.size(); ++k) {
+                    const auto& [end, hint] = flow_ends_[static_cast<std::size_t>(members[k])];
+                    if (end == 0 || group_[members[k]]) {
+                        continue;
+                    }
+                    if (ends.empty()) {
+                        ends.assign(members.size(), 0);
+                        said.assign(members.size(), 0);
+                    }
+                    ends[k] = end;
+                    said[k] = hint;
+                    auto [at, fresh]
+                        = at_end.try_emplace({ along_lane_[members[k]], end }, static_cast<int>(k));
+                    if (!fresh) {
+                        same_layer.push_back({ at->second, static_cast<int>(k) });
+                    }
+                }
+            }
             if (!same_layer.empty()) {
                 level.set_same_layer(same_layer);
+            }
+            if (!ends.empty()) {
+                level.set_flow_ends(std::move(ends), said);
             }
             if (unchanged) {
                 level.set_unchanged();
@@ -3330,7 +3615,7 @@ namespace {
             for (std::size_t k = 0; k < members.size(); ++k) {
                 rel_[members[k]] = o.to_final(r.boxes[k], along_total);
                 node_layers_[g_.nodes[members[k]].id]
-                    = NodeLayer { level_id, r.layers[k], r.across.at(k) };
+                    = NodeLayer { level_id, r.layers[k], r.across.at(k), static_cast<int>(k) };
             }
             for (const auto& [lane, box] : r.lanes) {
                 lane_level_[lane].emplace_back(container, o.to_final(box, along_total));
@@ -3357,10 +3642,8 @@ namespace {
         std::map<std::string, NodeLayer, std::less<>>
             node_layers_; ///< Geometry::layers, as the levels are laid out
         Spacing sp_;
-        std::map<std::string, int, std::less<>> index_;
-        std::vector<int> parent_;
-        std::vector<std::vector<int>> kids_;
-        std::vector<int> roots_;
+        const NodeIndex index_; ///< without the groups, which no level lays out
+        std::vector<std::pair<int, int>> ends_; ///< each line's ends by number
         std::vector<Size> size_; ///< each node's size in the final picture
         std::vector<Box> rel_; ///< each node's box, relative to its level's content origin
         /// `pin a below b` (element, placement, reference), or a pair of an `order` hint (before,
@@ -3377,6 +3660,10 @@ namespace {
             Axis axis;
         };
         std::vector<Align> aligns_;
+        /// Per node, -1 when a `pin … first` puts it at the start of its level's flow, 1 when a
+        /// `pin … last` puts it at the end, 0 for neither, and the index of the hint that says so;
+        /// empty when no hint does.
+        std::vector<std::pair<int, std::size_t>> flow_ends_;
         FlowDirections flow_; ///< the way each container's children flow
         /// Nodes named in a `pin`, `align` or `order` hint.
         std::vector<int> hinted_;
@@ -3400,8 +3687,9 @@ Geometry layered_layout(const LayoutGraph& graph, const std::vector<LayoutHint>&
 {
     Geometry g = Engine(graph, hints, previous, routing).run();
     const FlowDirections flow(graph, hints);
+    // A `pin … first` or `last` is judged by the elements no later one names (decides_end).
     for (const auto& h : hints) {
-        if (!hint_satisfied(h, g.nodes, flow)) {
+        if (!hint_satisfied(h, g.nodes, flow, graph.pin_frames)) {
             g.ignored_hints.push_back(h);
         }
     }

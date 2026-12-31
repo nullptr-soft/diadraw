@@ -1,0 +1,10 @@
+# A label can have several lines, and an edit of anything else keeps them.
+select web->db
+set arrow <->
+select web
+set tags shop
+select db
+set name Orders\nand carts
+select db->web
+set label tells,\nthen waits
+set label tells\nand waits

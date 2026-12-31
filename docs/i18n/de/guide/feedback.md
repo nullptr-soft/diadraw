@@ -1,14 +1,32 @@
 # Fehler melden und Feedback geben
 
-Jede DiaDraw-App hat eine stets sichtbare Schaltfläche **Give Feedback** in der Symbolleiste. Ein Klick öffnet das Feedbackformular für Ideen, Wünsche oder Dinge, die einfacher sein könnten. **Report a Bug…** ist für Fälle gedacht, in denen etwas nicht wie erwartet funktioniert.
+Zwei Formulare führen zu den Leuten, die DiaDraw machen: eines für Fehler, eines für alles andere.
 
-| App                     | Give Feedback                            | Report a Bug                             |
-| ----------------------- | ---------------------------------------- | ---------------------------------------- |
-| macOS                   | rechts in der Symbolleiste               | im Hilfemenü                             |
-| Linux (GTK)             | in der Kopfleiste neben dem Hauptmenü    | im Hauptmenü (☰) oben rechts            |
-| Windows                 | rechts in der Symbolleiste               | im Hilfemenü                             |
-| Web und Desktop (Tauri) | rechts in der oberen Zeile des Menübands | auf der Registerkarte Help des Menübands |
+| Du hast                                                       | Wähle                     |
+| ------------------------------------------------------------- | ------------------------- |
+| Etwas, das nicht so funktioniert, wie es sollte               | **Help ▸ Report a bug…**  |
+| Eine Idee, einen Wunsch oder etwas, das einfacher sein könnte | **Help ▸ Give feedback…** |
 
-Auch auf der Website findest du oben auf jeder Seite einen Link, um Feedback zu geben.
+Beide stehen im Menü Help der Web-App und der Desktop-App. In VS Code führst du **DiaDraw: Report a Bug…** oder **DiaDraw: Give Feedback…** aus der Befehlspalette aus.
 
-Beide Schaltflächen öffnen im Browser ein neues Issue im GitHub-Tracker von DiaDraw. App, DiaDraw-Version und Betriebssystem sind bereits eingetragen. Zum Absenden brauchst du ein GitHub-Konto. Erst wenn du auf GitHub auf **Create** klickst, werden Daten übermittelt. Dein Diagramm wird nie angehängt. Hängt der Fehler vom Diagramm ab, füge den kürzesten `.draw`-Text, mit dem er auftritt, ins Formular ein. Lass alles weg, was du nicht teilen möchtest.
+Ohne die App öffnest du das [Fehlerformular](https://github.com/nullptr-soft/diadraw/issues/new?template=bug_report.yml) oder das [Feedbackformular](https://github.com/nullptr-soft/diadraw/issues/new?template=feedback.yml) selbst. Auf der Website steht außerdem oben auf jeder Seite **Feedback geben**.
+
+## Was sich öffnet
+
+Jedes öffnet in deinem Browser ein neues Issue bei DiaDraw auf GitHub. Zum Absenden brauchst du ein GitHub-Konto.
+
+Das Fehlerformular fragt, was passiert ist, wie man es nachstellt und nach dem Diagramm. Das Feedbackformular fragt nach deinem Feedback. Beide enden mit drei Feldern, die die App für dich ausfüllt:
+
+| Feld             | Ausgefüllt mit                                          |
+| ---------------- | ------------------------------------------------------- |
+| App              | Die Web-App, die Desktop-App oder VS Code               |
+| DiaDraw version  | Deine Version, etwa `0.0.32`                            |
+| Operating system | Dein System und dein Browser, etwa `Linux · Chrome 159` |
+
+Die Website und die beiden Links oben füllen nichts aus, weil sie nicht wissen, welche App du verwendest.
+
+## Was gesendet wird
+
+Nichts verlässt die App, bevor du das Formular auf GitHub absendest, und dein Diagramm wird nie angehängt.
+
+Hängt das Problem vom Diagramm ab, füge den kleinsten `.draw`-Text ein, der es zeigt, und lass alles weg, was du nicht teilen möchtest.

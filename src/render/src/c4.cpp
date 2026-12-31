@@ -97,7 +97,7 @@ void add_c4_type(Element& element, const KindArt* kind)
             *type += element.classifiers[i];
         }
     }
-    element.classifiers.assign(1, std::move(*type));
+    element.classifiers.assign(1, *type);
 }
 
 std::string c4_extras(

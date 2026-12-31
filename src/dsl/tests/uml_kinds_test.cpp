@@ -192,11 +192,10 @@ style big { fontSize 28 }
         EXPECT_NEAR(gap_under_tab(model + "view v {\n  include **\n}\n", "v", pkg, kid), 20, 0.01)
             << pkg;
     }
-    // A fixed layout wraps the package round its pinned member the same way.
-    EXPECT_NEAR(gap_under_tab(model
-                        + "view v {\n  include **\n  layout fixed\n  pin shop.c at 100, 100 size "
-                          "120, 60\n}\n",
-                    "v", "shop", "shop.c"),
+    // A fixed layout puts a member without a pin there too.
+    EXPECT_NEAR(
+        gap_under_tab(model + "view v {\n  include **\n  layout fixed\n  pin shop at 100, 100\n}\n",
+            "v", "shop", "shop.c"),
         20, 0.01);
 }
 

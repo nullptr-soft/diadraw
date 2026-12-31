@@ -1,48 +1,99 @@
-# Odwołania, diagnostyka i ponowny zapis
+# Odwołania
 
-## Odwołania
+Linię wskazują jej końce albo jej własna nazwa. Element wskazuje ścieżka nazw z kropkami, której szuka się od miejsca zapisu na zewnątrz, a z `.` na początku od najwyższego poziomu:
 
-Identyfikator relacji pochodzi od jej punktów końcowych, chyba że nadano jej nazwę. Identyfikatory wyprowadzone z końców relacji zależą od krawędzi: zmiana punktu końcowego zmienia identyfikator, a usunięcie pierwszej z dwóch równoległych krawędzi zmienia `a->b#2` w `a->b`. Trasa wskazuje linię przez jej końce, `route a -> b #2`, nigdy przez wyprowadzony identyfikator: zmiana nazwy elementu zmienia końce także w trasie, a przepięcie linii na płótnie zapisuje na nowo końce jej trasy. Nadanie krawędzi nazwy, `pay = a -> b`, przypisuje jej identyfikator `pay` na stałe: zmiana punktów końcowych ani kolejności go nie zmienia, więc `route pay …` nadal obowiązuje (o tym, kiedy nazywać krawędzie, przeczytasz w sekcji [Identyfikatory relacji](../guide/relationships.md#identyfikatory-relacji) w podręczniku użytkownika). Nazwa jest używana bez zmian niezależnie od miejsca deklaracji relacji (nie jest poprzedzana ścieżką elementu nadrzędnego). Musi być unikatowa wśród relacji, ale może się pokrywać z nazwą elementu. Nadanie nazwy jednej krawędzi nie przesuwa wyprowadzonych identyfikatorów pozostałych. Funkcja `print` zapisuje identyfikator będący nazwą jako `name = …`; identyfikatorów, które nie są nazwami (np. pochodzących z JSON), nie da się zapisać i po ponownym odczycie zostaną wyprowadzone z punktów końcowych.
+```
+model {
+  db = database "Top DB"
+  shop = system "Shop" {
+    web = container "Web"
+    db = database "Shop DB"
+    web -> db "inner"          // shop.db, the nearest db
+    web -> .db "top"           // the top-level db
+    pay = web -> .shop.db      // a named relationship
+  }
+}
+```
 
-Odwołanie z kropkami jest rozwiązywane od najbardziej wewnętrznego zakresu ku zewnętrznym: wewnątrz `shop { … }` zapis `web` oznacza `shop.web`, a `shop.web` działa wszędzie. Selektory i wskazówki w widoku są rozwiązywane w taki sam sposób względem zakresu widoku, więc `view checkout of shop { pin db below web }` i `view checkout of shop { route web -> db … }` są poprawne. Port jest dzieckiem, więc `api.http` wskazuje port `http` elementu `api` tak jak każde dziecko.
+Co zgłasza narzędzie, mówią [Komunikaty](diagnostics.md) i [Ostrzeżenia](warnings.md), a jak zmiana na płótnie zmienia tekst, [Zasady ponownego zapisu](round-trip-rules.md).
 
-## Diagnostyka
+## Identyfikator relacji
 
-Parsowanie nigdy nie zgłasza wyjątków. Parser sam wznawia pracę po błędzie składni: oznacza instrukcję, której nie udało się rozpoznać, i pomija tekst do końca jej bloku lub do następnego wiersza rozpoczynającego poprawną w tym miejscu instrukcję. Dzięki temu pozostała część pliku nadal jest przekształcana w model. Wiersz rozpoczynający wewnątrz bloku instrukcję najwyższego poziomu (`view v {`, `style …`) kończy ten blok, więc brakujący `}` kosztuje jeden komunikat, a następny blok nadal jest parsowany.
+Identyfikator relacji pochodzi od jej końców, chyba że ma ona nazwę. Wyprowadzony identyfikator idzie za relacją: przeniesienie końca go zmienia, a usunięcie pierwszej z dwóch równoległych zamienia `a->b#2` w `a->b`.
 
-Każdy błąd składni mówi, czego parser oczekiwał i co znalazł (`Expected an element kind after =, such as container, found "}"`), a pominięty tekst cytuje raz i w całości (`Unexpected text "Handles orders"`). Wiersz dostaje jeden błąd składni, dla pierwszej pomyłki. Nawyki z innych języków dostają podpowiedź: dwukropek przed etykietą, komentarze `#`, `fill #fff` i `fill:` w blokach stylów, przecinki w listach, `person a "A"` zamiast `a = person "A"`, `technology` zamiast `classifier`, łącznik w nazwie, strzałki `<-` i `--`, `a -> b -> c`, `a -> b` poza `model`, tytuł widoku, `layout layered right` oraz ramki zakończone `end`.
+### Linia wskazywana przez końce
 
-Błędy modelu pochodzą z operacji rdzenia i z rozwiązywania odwołań. Wskazują fragment tekstu, którego dotyczy problem: nieznane elementy (z elementem, z którym nazwę prawdopodobnie pomylono, albo ze sposobem jego zadeklarowania), nieznane relacje w `route` i `connector`, powtórzone identyfikatory, port poza elementem lub z własnymi dziećmi, usunięta klauzula `port http north` (błąd pokazuje dziecko do zapisania i jego blok stylu), niepoprawne nazwy w `use`, powtórzone aliasy lub alias `tag` albo `relationship`.
+Trasa wskazuje linię bez nazwy przez jej końce, `route a -> b`, nigdy przez wyprowadzony identyfikator, i tylko wtedy, gdy tych końców nie łączy żadna inna linia. Końce idą za elementami:
 
-Ostrzeżenia dotyczą wierszy, które w przeciwnym razie nic by nie zrobiły albo zrobiłyby coś innego, niż mówią:
+- Zmiana nazwy elementu zmienia także nazwy tych końców.
+- Przeniesienie elementu do innego kontenera zmienia je tak, jak zmienia się jego identyfikator.
+- Przełączenie linii na płótnie zapisuje na nowo końce jej trasy.
 
-- nieznany rodzaj elementu (z rodzajem, o który prawdopodobnie chodzi, albo z rodzajem rysującym kształt użyty jako rodzaj), rodzaj biblioteczny bez aliasu zadeklarowanego w `use` oraz `shape` sprzeczny z rodzajem;
-- klucz stylu bliski znanemu, słowo tam, gdzie klucz stylu przyjmuje liczbę, blok stylu dla rodzaju, którego nie ma żaden element, `side` portu inne niż `north`, `south`, `east` lub `west` oraz `side` w bloku dla elementu lub rodzaju, który nie jest portem;
-- `classifier`, `description`, `shape` lub `style` zapisane dwa razy w jednej deklaracji oraz `layout`, `theme` lub `notation` dwa razy w jednym widoku (obowiązuje ostatnie);
-- `notation` widoku z aliasem, którego nie deklaruje żadne `use`, lub notacja, której jej biblioteka nie ma;
-- uczestnik wykluczony przez widok sekwencji, `autonumber` w widoku, który nie rysuje scenariusza, a w widoku, który rysuje scenariusz na elementach, `autonumber` (tam numeracja jest zawsze), `connector` lub `route` oraz każdy komunikat z końcem, którego widok nie rysuje;
-- widok z zakresem, który nie może nic pokazać;
-- zamknięty element z elementami podrzędnymi (proces predefiniowany), którego wnętrza nie rysuje żaden widok (ani `view … of` niego, ani widok wymieniający krok w nim), oraz linia między `fc:loop` a krokiem wewnątrz niej;
-- drugi `connector` dla jednej linii w widoku (wygrywa ostatni), `route` dla linii, którą widok rysuje jako łączniki, łącznik z pustym opisem lub z opisem, który mają już linie do innych elementów, łącznik, którego widok nie może narysować, oraz łącznik na linii kończącej się na linii (zob. [Łączniki](decorations-and-connectors.md#łączniki));
-- `shape` lub `description` w relacji (ignorowane).
+Do jednej z kilku linii między tymi samymi końcami odwołuje się jej nazwa i nic innego. Dzięki temu usunięcie lub zmiana kolejności pozostałych nigdy nie przenosi trasy ani łącznika na inną linię.
 
-Wiersze i kolumny są numerowane od 1. Kolumny liczy się w jednostkach kodowych UTF-16, tak jak w edytorach. Polecenie `diadraw check file.draw` wypisuje komunikaty w postaci `file:line:column: error|warning: message`.
+`route` podana przez końce takiej linii to błąd, który prosi o nazwę linii, podobnie jak liczba po końcach (`route a -> b #2`). Wyprowadzony identyfikator w cudzysłowie (`route "a->b#2"`) to błąd, który pokazuje trasę do zapisania.
 
-## Zasady edycji i ponownego zapisu
+### Relacja z nazwą
 
-1. **Bezstratne parsowanie.** Drzewo zachowuje komentarze i białe znaki.
-2. **Zmiany semantyczne stają się poprawkami w tekście.** Dodanie obiektu, zmiana nazwy lub przepięcie krawędzi na płótnie zmienia najmniejszy możliwy fragment tekstu we właściwym miejscu. Przepięcie aktualizuje tylko przeniesiony punkt końcowy, zapisując go jako najkrótsze odwołanie wskazujące nowy element z miejsca deklaracji relacji. Aktualizuje też każdą trasę `route` tej linii, zapisując jej nowe końce (nazwana relacja zachowuje identyfikator i swoje `route nazwa`; identyfikatory wyprowadzone są ustalane od nowa, więc numeracja równoległych krawędzi może się zmienić; zob. [podręcznik użytkownika](../guide/relationships.md#przepinanie-linii)). Edycja właściwości elementu w inspektorze (rodzaju, nazwy, `classifier`, `shape`, `tag`, `description`, `style`, `prop`) aktualizuje tylko zmienione klauzule: zmieniona wartość jest zastępowana na miejscu, wyczyszczona — usuwana, a nowa — dopisywana po ostatniej klauzuli deklaracji. Komentarze, kolejność klauzul i treść bloku elementu pozostają bez zmian (zob. [podręcznik użytkownika](../guide/element-properties.md)). W taki sam sposób edytowane są etykieta relacji, `classifier`, strzałka, `tag`, `style` i `prop`. Nowa nazwa jest dopisywana na początku wiersza jako `name = ` (lub usuwana wraz z tym zapisem). Każda trasa `route` tej linii podąża za zmianą: nowa nazwa trafia do trasy, a trasa wskazująca usuniętą nazwę jest zapisywana przez końce linii. Edycja bloków stylów i motywów z płótna działa podobnie, wpis po wpisie: zmieniona wartość jest zastępowana na miejscu, wpis usuniętego klucza znika, nowy klucz jest dopisywany na końcu bloku, a nowe bloki i instrukcje motywów trafiają obok innych wpisów tego samego rodzaju (zob. [podręcznik](../guide/styles-and-themes.md)). Kroki scenariusza edytowane w panelu Kroki zmieniają tylko wiersze kroków, których dotyczy zmiana: zmieniony krok jest zapisywany w swoim wierszu z zachowaniem wcięcia i komentarza na końcu wiersza, nowy krok trafia do osobnego wiersza, a przeniesiony krok zabiera ze sobą komentarze nad nim. Jeśli blok nie zapisuje każdego kroku w osobnym wierszu (na przykład ramka w jednym wierszu lub komentarz blokowy), jest zapisywany od nowa, bez komentarzy w jego wnętrzu, a aplikacja o tym informuje (zob. [podręcznik](../guide/scenario-steps.md)).
-3. **Zmiany geometrii stają się wskazówkami, nie współrzędnymi.** Przeciągnięcie zapisuje `pin`, `align` lub `order`.
-4. **Swobodne obiekty również mają zapis tekstowy.** Notatki, tekst, ramki i legendy należą do widoku (`note`, `text`, `box`, `legend`; zob. [Notatki i dekoracje](decorations-and-connectors.md#notatki-i-dekoracje)).
-5. **Import zamiast zgodności składniowej.** Diagramy PlantUML, Mermaid, Structurizr i draw.io są importowane do modelu; ich składnia nie jest natywnie analizowana przez parser.
+Nadanie relacji nazwy, `pay = a -> b`, daje jej na stałe identyfikator `pay`: przetrwa on zmiany końców i kolejności, a `route pay …` nadal działa. Kiedy nazwać relację, mówią [Identyfikatory relacji](../guide/relationships.md#identyfikatory-relacji) w przewodniku po edytorze.
 
-## Pułapki dla użytkowników Structurizr
+- Nazwa jest używana tak, jak ją napisano, gdziekolwiek zadeklarowano relację. Nie poprzedza jej ścieżka elementu, w którym stoi.
+- Musi być niepowtarzalna wśród relacji.
+- Nie może powtarzać identyfikatora elementu ani nazwy rodzaju, bo blok stylu wskazuje nią linię.
+- Nadanie nazwy jednej relacji nie przesuwa wyprowadzonych identyfikatorów pozostałych.
+- `print` zapisuje identyfikator, który jest nazwą, jako `name = …`. Identyfikatorów, które nie są nazwami (na przykład z JSON), nie da się zapisać i wracają jako wyprowadzone.
 
-- **`*` i `**`.** W `view … of shop` `include *` obejmuje tylko elementy podrzędne sklepu. `include **` dodaje sklep jako obrys wokół nich oraz elementy spoza niego, które mają linię do czegokolwiek w nim lub od czegokolwiek w nim. Druga gwiazdka oznacza sąsiadów, a nie głębszy poziom.
-- **Sąsiedni system nie jest jednym prostokątem.** Structurizr rysuje system obok widoku kontenerów jako jeden prostokąt. DiaDraw rysuje sąsiada, do którego sięga linia, na przykład kontener, w obrysie jego systemu.
-- **`softwareSystem` to `system`.** Wbudowane rodzaje to `person`, `system`, `container` i `component`, a obok nich `database` i `queue`; [biblioteka c4](../libraries.md) dodaje kolejne.
-- **`technology` to klasyfikator.** `container "API" classifier "Go"` zapisuje to, co Structurizr nazywa technologią, zarówno przy elementach, jak i przy liniach, a element może mieć kilka klasyfikatorów.
-- **Kształty to rodzaje.** Style `cylinder` i `pipe` ze Structurizr to rodzaje `database` i `queue`: `db = database "Orders"` zamiast stylu na kontenerze ze znacznikiem.
-- **Instancje dziedziczą linie w widoku.** `c4:instance` przejmuje linie tego, czego jest `of`, rysowane między instancjami w jednym `c4:environment`; nie ma czego kopiować, a linia zapisana między dwiema instancjami jest rysowana zamiast przejętych.
+### Linia nazwana za Ciebie
 
-Import ze Structurizr (zob. [Architektura](../architecture.md#integrations)) zapisuje to wszystko za Ciebie, z `include *` i sąsiadami wymienionymi po kolei.
+Gdy trasa lub łącznik potrzebowałyby linii, która nie ma nazwy, nadają ją `print` (a więc i import) oraz zmiany na płótnie. Tak samo panel Properties nazywa linię bez nazwy, gdy nadaje jej styl.
+
+| Nazwa                                                                                                                                                 | Na przykład                           |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Powstaje najwyżej z czterech słów etykiety linii, bez znaków diakrytycznych                                                                           | `authenticate`, `Prufen` dla „Prüfen” |
+| Powstaje z końców linii, gdy jej etykieta nie daje nazwy                                                                                              | `a_b`                                 |
+| Dostaje na końcu `_`, gdy jest słowem kluczowym                                                                                                       | `via_`                                |
+| Dostaje `2`, `3`, …, gdy tę nazwę ma już linia, element, rodzaj lub blok stylu albo gdy czytający wziąłby ją za słowo instrukcji lub wartość (`true`) | `true2`                               |
+
+Usunięcie nazwy takiej linii w panelu Properties jest odrzucane.
+
+## Wskazywanie elementu
+
+Odwołanie z kropkami rozwiązuje się od najbardziej wewnętrznego zakresu na zewnątrz: wewnątrz `shop { … }` nazwa `web` oznacza `shop.web`, a `shop.web` działa wszędzie tam, gdzie tej ścieżki nie zajmuje bliższy element.
+
+Port jest dzieckiem, więc `api.http` wskazuje port `http` elementu `api` tak jak każde inne dziecko.
+
+### Od najwyższego poziomu
+
+Odwołanie, które zaczyna się od `.`, to cały identyfikator elementu czytany od najwyższego poziomu, gdziekolwiek stoi. Wewnątrz `shop { … }`, gdzie `db` oznacza `shop.db`, `.db` to `db` z najwyższego poziomu, a `.shop.db` to `shop.db` z każdego miejsca.
+
+- `.` przylega do nazwy, a tuż przed nią nie stoi żadna inna: `g.db` to jedna nazwa, a `g .db` dwie, jak w `in g .db`.
+- Instrukcja zaczyna się od takiego odwołania tylko na początku wiersza albo zaraz po `{` bloku: `web -> g .db` to błąd, który pokazuje `g.db`.
+
+Działa wszędzie tam, gdzie podaje się nazwę elementu: w końcach linii, `on`, `in`, elemencie faktu, krokach scenariusza oraz w selektorach, wskazówkach, trasach i dekoracjach widoku.
+
+### Co zapisują narzędzia
+
+`print`, importy i zmiany na płótnie zapisują odwołanie od najwyższego poziomu tylko wtedy, gdy żadna krótsza nazwa nie sięga do elementu.
+
+Zmiana na płótnie, po której odwołanie wskazywałoby inny element, zapisuje je w ten sposób w miejscu, zamiast wypisywać plik od nowa. Dotyczy to przełączenia linii, zmiany nazwy, przeniesienia do kontenera i nowego elementu, który zajmuje tę nazwę.
+
+### W widoku
+
+Selektory i wskazówki widoku rozwiązują się tak samo względem zakresu widoku, więc oba te zapisy są poprawne:
+
+```
+model {
+  shop = system "Shop" {
+    web = container "Web"
+    db = database "DB"
+    web -> db
+  }
+}
+view checkout of shop {
+  pin db below web
+}
+view routed of shop {
+  layout fixed
+  route web -> db via 10, 10
+}
+```

@@ -1,9 +1,14 @@
+/** A share link to show, and the number that identifies it to the extension. */
 interface ShareRequest {
   id: number;
   file: string;
   link: string;
 }
 
+/**
+ * Connects the share dialog. `show` opens it with a link, and `result` closes it once the link is
+ * copied or says that copying failed.
+ */
 export function mountShareDialog(send: (type: string, data: object) => void) {
   const dialog = document.querySelector<HTMLDialogElement>('#share-dialog')!;
   const field = dialog.querySelector('input')!;

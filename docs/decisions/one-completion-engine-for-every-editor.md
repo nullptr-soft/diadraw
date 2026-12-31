@@ -52,9 +52,19 @@ editor to filter and sort.
   keeps it for an empty word and, once one is typed, ranks by its own matching and breaks ties by
   it.
 - **Each item says what it replaces**: the whole word around the cursor (`uml:cl|ass`), or a
-  string's text after `use "` and `tag "`. The language server sends it as a `textEdit`.
-- **In a string**, the engine offers the installable libraries after `use` and the document's tags
-  after `tag`, and nothing in a label or a comment.
+  string's text after `import "` and `tag "`. The language server sends it as a `textEdit`.
+- **In a string**, the engine offers the installable libraries after `import` and the document's
+  tags after `tag`, with the theme's predefined styles (`blue`) where a tag is given, and nothing
+  in a label or a comment. The tags are those of the other items. An editor writes both quotes at
+  the first, and the model then holds the tag between them on the element or the line the string
+  is a clause of: that use is not counted, and what the item has already is not offered again.
+  A string with no closing quote is no clause yet, so there every use counts.
+- **Right after a string's closing quote it offers nothing**, at Ctrl+Space and in the language
+  server too. The language reads a clause written against the quote (`"Shop"description`), but the
+  printer puts a space there and nobody writes one. A list at the end of `shop = system "Shop"`
+  had its first item selected and took the Enter that ends the line. The rule is the engine's, not
+  the controller's list of characters that open the list, so every editor has it. If a list at the
+  quote is ever wanted, its items can write the space themselves.
 
 A completion parses the text before the cursor once and visits each element once
 (`Cost.CompletionTakesTimeInTheDocumentsLength`, and

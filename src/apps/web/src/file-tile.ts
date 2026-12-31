@@ -22,6 +22,7 @@ const icons = {
 /** What kind of device this is, from the browser's own report or its user agent. */
 export type DeviceKind = 'computer' | 'tablet' | 'phone';
 
+/** What kind of device the page is on, from what the browser says of itself. */
 export function deviceKind(
   nav: Pick<Navigator, 'userAgent' | 'maxTouchPoints'> & {
     userAgentData?: { mobile?: boolean };
@@ -45,6 +46,7 @@ export function deviceKind(
 export const deviceLabel = (kind: DeviceKind = deviceKind()) =>
   (({ computer: 'This computer', tablet: 'This tablet', phone: 'This phone' }) as const)[kind];
 
+/** One of the tiles that the Open, Save and Import dialogs choose from. */
 export const fileTile = (
   value: string,
   label: keyof typeof icons,

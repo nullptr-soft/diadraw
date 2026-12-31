@@ -167,20 +167,14 @@ TEST(Membership, OperationsCheckAndKeepTheGroups)
     bad.member_of = { "nowhere" };
     EXPECT_FALSE(apply_operation(model, op::UpdateElement { bad }).ok());
 
-    // Removing a group takes it off its members, and undo puts it back.
-    auto [removed, inverse] = test::apply_ok(model, op::RemoveElement { "cancellable" });
+    // Removing a group takes it off its members.
+    auto removed = test::apply_ok(model, op::RemoveElement { "cancellable" });
     EXPECT_EQ(removed.elements.find("bill")->member_of, ids({ "finance" }));
     EXPECT_TRUE(std::next(removed.relationships.begin())->member_of.empty());
-    Model restored = test::apply_ok(removed, inverse).model;
-    for (const char* id : { "bill", "pay", "pack", "cancellable" }) {
-        EXPECT_EQ(*restored.elements.find(id), *model.elements.find(id)) << id;
-    }
-    EXPECT_EQ(restored.relationships.size(), model.relationships.size());
-    EXPECT_EQ(std::next(restored.relationships.begin())->member_of, ids({ "cancellable" }));
 
     // Renaming a group renames it where members name it.
     Model renamed
-        = test::apply_ok(model, op::ChangeElementId { "finance", "money", { }, { }, { } }).model;
+        = test::apply_ok(model, op::ChangeElementId { "finance", "money", { }, { }, { } });
     EXPECT_EQ(renamed.elements.find("bill")->member_of, ids({ "money", "cancellable" }));
 }
 
@@ -334,7 +328,7 @@ TEST(ScenarioSteps, ReportMisplacedEndsAndUnknownMessages)
 TEST(ScenarioSteps, RemovingAParticipantDropsItsStepsAndConstraints)
 {
     Model model = parse(kSteps).model;
-    Model removed = test::apply_ok(model, op::RemoveElement { "user" }).model;
+    Model removed = test::apply_ok(model, op::RemoveElement { "user" });
     const auto& steps = removed.scenarios.find("login")->steps;
     for (const auto& s : steps) {
         if (const auto* t = std::get_if<SequenceTime>(&s)) {
@@ -348,8 +342,7 @@ TEST(ScenarioSteps, RemovingAParticipantDropsItsStepsAndConstraints)
         }
     }
     // Renaming a lifeline renames the steps on it.
-    Model renamed
-        = test::apply_ok(model, op::ChangeElementId { "session", "sess", { }, { }, { } }).model;
+    Model renamed = test::apply_ok(model, op::ChangeElementId { "session", "sess", { }, { }, { } });
     bool destroyed = false;
     for (const auto& s : renamed.scenarios.find("login")->steps) {
         if (const auto* d = std::get_if<SequenceDestroy>(&s)) {
@@ -381,17 +374,6 @@ TEST(ScenarioSteps, LayOutCreateDestroyAndConstraints)
     std::string svg = render_svg(test::ok(resolve_view(parsed.model, "login")), g);
     EXPECT_NE(svg.find(">neg<"), std::string::npos);
     EXPECT_NE(svg.find("Logged in"), std::string::npos);
-}
-
-TEST(Membership, UndoingARemoveKeepsAnAttachmentBesideTheGroups)
-{
-    // `b` is attached to an element declared after it and is in a group: both come back.
-    Model model = parse("model {\n  p = system {\n    lane = group \"L\"\n    b = process on t in "
-                        "lane\n    t = process\n  }\n}\n")
-                      .model;
-    auto [removed, inverse] = test::apply_ok(model, op::RemoveElement { "p" });
-    Model restored = test::apply_ok(removed, inverse).model;
-    EXPECT_EQ(*restored.elements.find("p.b"), *model.elements.find("p.b"));
 }
 
 TEST(Membership, ALaneThatCannotBeColouredIsABoxAndEveryMemberStaysIn)
@@ -570,8 +552,7 @@ TEST(ScenarioSteps, OperationsRefuseWhatTheLanguageCannotWrite)
     // Nor can an element or a scenario take a message's name.
     const Model with_message = test::apply_ok(model,
         op::AddScenario {
-            Scenario { "s", "S", { SequenceMessage { .from = "a", .to = "b", .name = "m" } } } })
-                                   .model;
+            Scenario { "s", "S", { SequenceMessage { .from = "a", .to = "b", .name = "m" } } } });
     Element m;
     m.id = "m";
     m.kind = "person";
@@ -710,7 +691,7 @@ view v {
   layout fixed
   pin ext at 0, 0
   pin shop at 200, 0 size 300, 200
-  pin shop.a at 260, 80
+  pin shop.a at 60, 80
   route ext -> shop.team via 100, 300
 }
 )dd");
@@ -897,7 +878,7 @@ TEST(Membership, APortIsNeitherAGroupNorInOne)
     auto refused = apply_operation(m, op::UpdateElement { h });
     ASSERT_FALSE(refused.ok());
     EXPECT_EQ(refused.error().message, "Port \"api.h\" holds nothing, and \"db\" is in it");
-    Model without = test::apply_ok(m, op::RemoveElement { "db" }).model;
+    Model without = test::apply_ok(m, op::RemoveElement { "db" });
     auto line = apply_operation(without, op::UpdateElement { h });
     ASSERT_FALSE(line.ok());
     EXPECT_EQ(line.error().message, "Port \"api.h\" holds nothing, and \"l\" is in it");
@@ -910,7 +891,7 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
                       .model;
     Element a = *model.elements.find("p.a");
     a.member_of = { "p.g", "p.source" };
-    Model grouped = test::apply_ok(model, op::UpdateElement { a }).model;
+    Model grouped = test::apply_ok(model, op::UpdateElement { a });
     std::string printed = print(grouped);
     // After the first group it is written by its full id, which no clause starts with.
     EXPECT_NE(printed.find("a = process \"A\" in g p.source\n"), std::string::npos) << printed;
@@ -926,13 +907,13 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     const Model& top = declared.model;
     Element b = *top.elements.find("a");
     b.member_of = { "p.on", "source" };
-    std::string both = print(test::apply_ok(top, op::UpdateElement { b }).model);
+    std::string both = print(test::apply_ok(top, op::UpdateElement { b }));
     EXPECT_NE(both.find("a = process \"A\" in p.on .source\n"), std::string::npos) << both;
     ParseResult reread_both = parse(both);
     ASSERT_TRUE(errors(reread_both).empty()) << both;
     EXPECT_EQ(reread_both.model.elements.find("a")->member_of, ids({ "p.on", "source" }));
     b.member_of = { "source", "shared" };
-    std::string two = print(test::apply_ok(top, op::UpdateElement { b }).model);
+    std::string two = print(test::apply_ok(top, op::UpdateElement { b }));
     EXPECT_NE(two.find("a = process \"A\" in source .shared\n"), std::string::npos) << two;
     ParseResult reread_two = parse(two);
     ASSERT_TRUE(errors(reread_two).empty()) << two;
@@ -1009,7 +990,7 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
                          .model;
     Element top_a = *with_top.elements.find("p.s.a");
     top_a.member_of = { "p.target", "source" };
-    std::string top_text = print(test::apply_ok(with_top, op::UpdateElement { top_a }).model);
+    std::string top_text = print(test::apply_ok(with_top, op::UpdateElement { top_a }));
     EXPECT_NE(top_text.find("a = process in target .source\n"), std::string::npos) << top_text;
     EXPECT_EQ(
         parse(top_text).model.elements.find("p.s.a")->member_of, ids({ "p.target", "source" }));
@@ -1085,7 +1066,7 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     for (const auto& order : { std::vector<ElementId> { "g", "p.source" },
              std::vector<ElementId> { "p.source", "g" } }) {
         none_a.member_of = order;
-        std::string none_text = print(test::apply_ok(none, op::UpdateElement { none_a }).model);
+        std::string none_text = print(test::apply_ok(none, op::UpdateElement { none_a }));
         EXPECT_NE(none_text.find(".p.source"), std::string::npos) << none_text;
         EXPECT_EQ(parse(none_text).model.elements.find("p.s.a")->member_of, order) << none_text;
     }
@@ -1126,22 +1107,23 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
                        "process\n  l = m -> n in g x\n}\n")
                      .model;
     std::string line_text
-        = print(test::apply_ok(line, op::ChangeElementId { "x", "shared", { }, { }, { } }).model);
+        = print(test::apply_ok(line, op::ChangeElementId { "x", "shared", { }, { }, { } }));
     EXPECT_NE(line_text.find("l = m -> n in g .shared\n"), std::string::npos) << line_text;
 
     // The model keeps the groups in the order given, which the text writes as it is: a later group
-    // named like a clause from the top level. Renames and their undo agree with the text.
+    // named like a clause from the top level. Renames there and back agree with the text.
     Model stored
-        = test::apply_ok(named.model, op::ChangeElementId { "y", "source", { }, { }, { } }).model;
+        = test::apply_ok(named.model, op::ChangeElementId { "y", "source", { }, { }, { } });
     EXPECT_EQ(stored.elements.find("b")->member_of, ids({ "source", "g" }));
     Element c = *stored.elements.find("a");
     c.member_of = { "g", "source" };
-    EXPECT_EQ(test::apply_ok(stored, op::UpdateElement { c }).model.elements.find("a")->member_of,
+    EXPECT_EQ(test::apply_ok(stored, op::UpdateElement { c }).elements.find("a")->member_of,
         ids({ "g", "source" }));
     EXPECT_TRUE(apply_operation(stored, op::ChangeElementId { "g", "shared", { }, { }, { } }).ok());
-    auto [renamed_back, back]
+    auto renamed_back
         = test::apply_ok(stored, op::ChangeElementId { "source", "z", { }, { }, { } });
-    EXPECT_TRUE(apply_operation(renamed_back, back).ok());
+    EXPECT_TRUE(
+        apply_operation(renamed_back, op::ChangeElementId { "z", "source", { }, { }, { } }).ok());
 
     // Nested: a later one is written by its full id, so it keeps its place and reads back.
     Model inner = parse("model {\n  p = system {\n    g = group \"G\"\n    source = group \"S\"\n  "
@@ -1149,13 +1131,15 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
                       .model;
     Element pa = *inner.elements.find("p.a");
     pa.member_of = { "p.g", "p.source" };
-    Model inner_kept = test::apply_ok(inner, op::UpdateElement { pa }).model;
+    Model inner_kept = test::apply_ok(inner, op::UpdateElement { pa });
     EXPECT_EQ(inner_kept.elements.find("p.a")->member_of, ids({ "p.g", "p.source" }));
     EXPECT_EQ(
         parse(print(inner_kept)).model.elements.find("p.a")->member_of, ids({ "p.g", "p.source" }));
-    auto [inner_renamed, inner_back]
+    auto inner_renamed
         = test::apply_ok(inner_kept, op::ChangeElementId { "p.source", "p.x", { }, { }, { } });
-    EXPECT_TRUE(apply_operation(inner_renamed, inner_back).ok());
+    EXPECT_TRUE(
+        apply_operation(inner_renamed, op::ChangeElementId { "p.x", "p.source", { }, { }, { } })
+            .ok());
     EXPECT_TRUE(
         apply_operation(inner_kept, op::ChangeElementId { "p.g", "p.shared", { }, { }, { } }).ok());
 
@@ -1169,8 +1153,9 @@ TEST(Membership, AGroupNamedLikeAClauseIsWrittenSoItReadsBack)
     EXPECT_EQ(nested_a.member_of, ids({ "p.source", "p.target" }));
     nested_a.name = "B";
     EXPECT_TRUE(apply_operation(clauses, op::UpdateElement { nested_a }).ok());
-    auto [nested_removed, nested_back] = test::apply_ok(clauses, op::RemoveElement { "p.a" });
-    EXPECT_TRUE(apply_operation(nested_removed, nested_back).ok());
+    auto nested_removed = test::apply_ok(clauses, op::RemoveElement { "p.a" });
+    EXPECT_TRUE(
+        apply_operation(nested_removed, op::AddElement { *clauses.elements.find("p.a") }).ok());
 
     // Written by its full id outside the group's scope, such a name stays a group.
     const char* outside_source
@@ -1227,12 +1212,10 @@ TEST(Membership, RemovingALineAndAGroupAtOnceDetachesAndUngroupsWhatStays)
 }
 )dd")
                       .model;
-    auto [removed, inverse] = test::apply_ok(model, op::RemoveElement { "holder" });
+    auto removed = test::apply_ok(model, op::RemoveElement { "holder" });
     const Element& c = *removed.elements.find("c");
     EXPECT_FALSE(c.on_relationship.has_value());
     EXPECT_TRUE(c.member_of.empty());
-    Model restored = test::apply_ok(removed, inverse).model;
-    EXPECT_EQ(*restored.elements.find("c"), *model.elements.find("c"));
 }
 
 TEST(Membership, AFixedLayoutPlacesPortsOnGroupedElements)
@@ -1301,7 +1284,7 @@ TEST(Membership, EveryWordThatEndsTheListReadsBackAsAGroup)
         const Model& model = declared.model;
         Element a = *model.elements.find("p.a");
         a.member_of = { "p.g", "p." + w, "p.h" };
-        std::string printed = print(test::apply_ok(model, op::UpdateElement { a }).model);
+        std::string printed = print(test::apply_ok(model, op::UpdateElement { a }));
         ParseResult again = parse(printed);
         ASSERT_TRUE(errors(again).empty()) << printed << errors(again)[0];
         auto groups = again.model.elements.find("p.a")->member_of;

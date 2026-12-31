@@ -300,13 +300,12 @@ TEST(ViewNotations, SettingOneEditsOnlyItsLine)
     std::string removed = set(kDoc, "drawn", std::nullopt);
     EXPECT_NE(removed.find("view drawn {\n  include *\n}\n"), std::string::npos) << removed;
     EXPECT_EQ(set(kDoc, "own", std::nullopt), kDoc);
-    // The operation checks its value and its view, and undoes to the old notation.
+    // The operation checks its value and its view.
     Model model = dsl::parse(kDoc).model;
     EXPECT_FALSE(apply_operation(model, op::SetNotation { "nope", "acme:chen" }).ok());
     EXPECT_FALSE(apply_operation(model, op::SetNotation { "own", "chen" }).ok());
     auto applied = test::ok(apply_operation(model, op::SetNotation { "drawn", std::nullopt }));
-    EXPECT_FALSE(applied.model.views.find("drawn")->notation);
-    EXPECT_EQ(applied.inverse, Operation(op::SetNotation { "drawn", "acme:chen" }));
+    EXPECT_FALSE(applied.views.find("drawn")->notation);
     // In JSON.
     Operation op = op::SetNotation { "own", "acme:chen" };
     EXPECT_EQ(to_json(op).dump(), R"({"type":"setNotation","view":"own","notation":"acme:chen"})");
@@ -359,6 +358,13 @@ TEST(ViewNotations, TheEditorDrawsAndEditsThem)
     EXPECT_NE(test::item_svg(test::ok(session.render("own")).scene.content, "dd-node", "d")
                   .find("<ellipse"),
         std::string::npos);
+    // In a fixed view a line's end is dragged along what the notation draws, not along the box.
+    session.set_source(std::string(kDoc)
+        + "\nview pinned {\n  include *\n  notation acme:chen\n"
+          "  layout fixed\n}\n");
+    const auto outlines = test::ok(session.render("pinned")).outlines;
+    EXPECT_NE(std::ranges::find(outlines, std::pair { ElementId("d"), NodeOutline::Ellipse }),
+        outlines.end());
 }
 
 TEST(ViewNotations, HighlightAndComplete)

@@ -12,12 +12,14 @@ namespace dd::io::drawio_er {
 
 namespace {
 
+    /// Whether a style's key has this value.
     bool is(const Values& style, std::string_view key, std::string_view value)
     {
         const std::string* v = value_of(style, key);
         return v && *v == value;
     }
 
+    /// Whether the name is in the list.
     bool has_name(const std::vector<std::string>& names, std::string_view name)
     {
         return std::find(names.begin(), names.end(), name) != names.end();
@@ -25,17 +27,21 @@ namespace {
 
     using drawio::font_bits;
 
+    /// A style's value read as JavaScript's `Number` reads it: 0 when it is missing or empty, NaN
+    /// when it is not a number, and an infinity for `Infinity`.
     double number(const Values& style, std::string_view key)
     {
         const std::string* v = value_of(style, key);
         return v ? js_to_number(*v) : 0;
     }
 
+    /// The lines of the texts, or none for nullptr.
     std::vector<std::string> lines_of(const std::vector<std::string>* texts)
     {
         return texts ? drawio_er::lines_of(*texts) : std::vector<std::string> { };
     }
 
+    /// Adds a fact, unless there is one of that name.
     void add_fact(Facts& facts, std::string name, std::string value = "true",
         FactValueKind kind = FactValueKind::Word)
     {
@@ -66,6 +72,7 @@ namespace {
         }
     }
 
+    /// A shape of this kind, with nothing else known of it.
     Shape shape(std::string kind)
     {
         Shape s;
@@ -104,6 +111,7 @@ namespace {
             || is(*v.style, "strokeColor", "none");
     }
 
+    /// Whether a vertex is drawn as an ellipse, single or double.
     bool is_ellipse(const std::vector<std::string>& names, const Values& style)
     {
         const std::string* shape = value_of(style, "shape");
@@ -112,8 +120,10 @@ namespace {
         }
         return has_name(names, "ellipse") || has_name(names, "doubleEllipse");
     }
+    /// The same for a vertex.
     bool is_ellipse(const Vertex& v) { return is_ellipse(*v.names, *v.style); }
 
+    /// Whether a vertex is drawn as a rhombus.
     bool is_rhombus(const std::vector<std::string>& names, const Values& style)
     {
         const std::string* shape = value_of(style, "shape");
@@ -157,6 +167,7 @@ namespace {
         std::map<std::string_view, const Vertex*, std::less<>> by_id;
         std::map<std::string_view, std::vector<const Vertex*>, std::less<>> children;
 
+        /// Notes the vertices and their children. `vertices` must outlive this.
         explicit Tree(const std::vector<Vertex>& vertices)
         {
             for (const auto& v : vertices) {
@@ -168,6 +179,7 @@ namespace {
                 }
             }
         }
+        /// The vertices whose parent is `id`, in the order of the page.
         [[nodiscard]] const std::vector<const Vertex*>& kids(std::string_view id) const
         {
             static const std::vector<const Vertex*> kNone;
@@ -232,6 +244,8 @@ namespace {
         bool pair = false;
     };
 
+    /// Reads a label that is only a multiplicity, such as `0..1`, `*` or `n`. With `chen`, it also
+    /// takes `N` and `M` and Chen's `(min,max)` pair, such as `(1,N)`.
     std::optional<Bounds> bounds_of(std::string_view text, bool chen)
     {
         std::size_t i = 0;
@@ -306,6 +320,7 @@ namespace {
         return out;
     }
 
+    /// Whether the end of a multiplicity means any number.
     bool is_many(std::string_view bound)
     {
         return bound == "*" || bound == "n" || bound == "N" || bound == "M";
@@ -322,7 +337,7 @@ std::string range_of(std::string_view text)
     if (!b || (!b->pair && b->upper.empty())) {
         return std::string(js_trim(text));
     }
-    const std::string upper = is_many(b->upper) ? "*" : std::string(b->upper);
+    std::string upper = is_many(b->upper) ? "*" : std::string(b->upper);
     if (b->lower == upper) {
         return upper;
     }
@@ -502,6 +517,7 @@ namespace {
         }
         return std::nullopt;
     }
+    /// The same for a vertex.
     std::optional<char> circle_mark(const Vertex& v)
     {
         return circle_mark(*v.names, *v.style, v.label);
@@ -521,6 +537,7 @@ namespace {
         const std::vector<Line>& lines;
         const Tree tree;
 
+        /// Reads a page of these vertices and lines, which must outlive this.
         PageReader(const std::vector<Vertex>& vertices_in, const std::vector<Line>& lines_in)
             : vertices(vertices_in)
             , lines(lines_in)
@@ -1270,7 +1287,7 @@ namespace {
                 if (v == by_id.end() || !v->second->parent || !by_id.count(*v->second->parent)) {
                     return std::nullopt;
                 }
-                return *v->second->parent;
+                return v->second->parent;
             };
             for (const auto& [id, _] : by_id) {
                 std::vector<std::string_view> path;

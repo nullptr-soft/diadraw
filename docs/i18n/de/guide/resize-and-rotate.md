@@ -1,51 +1,144 @@
 # Größe ändern und drehen
 
-Auf der Zeichenfläche kannst du Kästen in jeder Ansicht unabhängig vom Layout vergrößern, verkleinern und drehen. Die Änderung wird als Textzeile in die Ansicht geschrieben und gilt nur dort: Dasselbe Element kann in einer Detailansicht groß und in einer Übersicht klein sein.
+Ein Kasten auf der Zeichenfläche lässt sich in jeder Ansicht größer oder kleiner machen und in jeder außer einem Sequenzdiagramm drehen. Jede Änderung ist eine Zeile in der Ansicht und gilt deshalb nur für sie: Dasselbe Element kann in einer Detailansicht groß und in einer Übersicht klein sein.
 
-```
-view checkout of shop {
+```diadraw example
+model {
+  web = container "Web app"
+  db = database "Orders"
+  web -> db "writes"
+}
+
+view checkout {
   include *
   size web 220, 90
   rotate db -15
 }
 ```
 
-## Größe ändern
+| Ziel                                        | So geht es                                                 | Die Ansicht bekommt |
+| ------------------------------------------- | ---------------------------------------------------------- | ------------------- |
+| Die Größe eines Kastens ändern              | Zieh an einem seiner Eckgriffe                             | `size web 220, 90`  |
+| Einem Kasten seine eigene Größe zurückgeben | Doppelklicke auf einen Eckgriff oder wähle **Size to fit** | kein `size` für ihn |
+| Einen Kasten drehen                         | Zieh an dem runden Griff bei seiner rechten oberen Ecke    | `rotate db -15`     |
 
-Wähle einen einzelnen Kasten aus. An seinen Ecken erscheinen kleine quadratische Griffe. Ziehe an einem: Die gegenüberliegende Ecke bleibt stehen und über dem Kasten erscheint die neue Größe. Kästen werden nicht kleiner als 10 × 10.
+Die Griffe erscheinen, wenn genau ein Kasten ausgewählt ist, in der Web-App und in der Desktop-App.
 
-Halte beim Ziehen die **Umschalttaste** gedrückt, um die Proportionen beizubehalten: Breite und Höhe wachsen oder schrumpfen gemeinsam, entsprechend der stärkeren Bewegung des Zeigers. Da Größen auf ganze Zahlen gerundet werden, bleibt das Seitenverhältnis bis auf eine Einheit erhalten. Bei eingeblendetem Raster rastet der Kasten mit Umschalttaste nicht ein, da Rasterschritte das Seitenverhältnis selten wahren.
+## Die Größe ändern
 
-- In einer **automatisch angeordneten** Ansicht (`layered`, `tree`, `grid`, `radial`, `force`) entsteht beim Loslassen `size web 220, 90`. Das Layout behält die Größe bei und ordnet alles andere darum herum an. Der Kasten kann sich also verschieben, wenn das Layout Platz schafft.
-- In einer **Sequenzansicht** gilt die Größe für den Kopf des Teilnehmers.
-- In einer **festen** Ansicht steht die Größe wie bisher in der `pin … at … size`-Zeile des Kastens (siehe [Von Hand in festen Ansichten zeichnen](fixed-views.md)).
-- Container (Kästen mit weiteren Kästen darin) werden vom Layout an ihre Kindelemente angepasst. Nur in festen Ansichten lässt sich ihre Größe ändern.
+Wähle einen Kasten aus, und an jeder Ecke erscheint ein kleiner quadratischer Griff. Zieh an einem: Die gegenüberliegende Ecke bleibt, wo sie ist, und die neue Größe steht beim Ziehen über dem Kasten.
+
+| Während du ziehst          | Was geschieht                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Keine Taste gedrückt       | Die Ecke folgt dem Zeiger. Ist das [Raster](grid.md) eingeblendet, landet sie darauf                                |
+| **Umschalttaste** gedrückt | Der Kasten behält seine Proportionen: Breite und Höhe ändern sich zusammen, unabhängig vom Raster                   |
+| Der Kasten wird klein      | Er hält bei 10 × 10 an oder bei einem ganzen Rasterschritt, wenn das Raster eingeblendet und der Schritt größer ist |
+
+Mit der Umschalttaste folgt die Größe derjenigen der beiden Richtungen, in der der Zeiger mehr verlangt. Größen sind ganze Zahlen, das Verhältnis bleibt also auf eine Einheit genau erhalten.
+
+### Wo die Größe steht
+
+| Die Ansicht                                                           | Was das Loslassen schreibt                                                                           |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Automatisch angeordnet (`layered`, `tree`, `grid`, `radial`, `force`) | `size web 220, 90`. Das Layout ordnet den Rest darum herum an, der Kasten kann sich also verschieben |
+| Ein Sequenzdiagramm                                                   | `size web 220, 90`, die Größe des Kopfes des Teilnehmers                                             |
+| Eine [feste Ansicht](fixed-views.md)                                  | Die Größe kommt in die eigene Zeile des Kastens: `pin web at 40, 60 size 220, 90`                    |
+
+### Die Größe eines Containers ändern
+
+Ein Container, also ein Kasten mit anderen Kästen darin, lässt sich in jeder Ansicht in der Größe ändern. Sein `size` ist das Mindeste, was er einnimmt:
+
+- Er wird nie kleiner als seine Kinder samt deren Abstand zum Rand.
+- Der Platz, den er gewinnt, kommt rechts und unten hinzu. Die Kinder behalten also ihren Platz unter seinem Namen.
+- Eine Größe, die in keiner Richtung über die Kinder hinausgeht, bewirkt nichts.
+
+Die Zeichenfläche hinterlässt keine solche Größe. Machst du einen Container kleiner als seine Kinder, schreibt das keine und entfernt die, die er hatte.
+
+Eine Bearbeitung kann auch dazu führen, dass die Kinder in beiden Richtungen mehr Platz brauchen, als `size` gibt, etwa wenn du einen Kasten hinzufügst oder vergrößerst. Sie nimmt dann das `size` aus der Ansicht, in der du bist, und einmal Rückgängig bringt es zurück.
+
+Eine von dir eingetippte Größe, die nichts bewirkt, wird über der Zeichenfläche genannt, unter den Layouthinweisen, die sich nicht erfüllen ließen. Klicke dort darauf, um zu ihrer Zeile zu kommen.
+
+Ein Container mit einem `pin` in einer festen Ansicht ist die Ausnahme: Er nimmt genau die Größe an, die er bekommt, auch eine kleinere als seine Kinder.
 
 ## Einen Kasten an seinen Inhalt anpassen
 
-Um eine Größenänderung zurückzunehmen und dem Kasten wieder die für seine Beschriftung und seine Form nötige Größe zu geben, **doppelklicke auf einen seiner Eckgriffe** oder wähle **Size to Fit Content**: auf dem Mac (⌥⌘=) und unter Windows im Menü Edit, in der Linux-App im Hauptmenü (Strg+Alt+=). In der Web-App ist es **Fit** auf der Registerkarte **Edit** des Menübands (⌥⌘= auf dem Mac, sonst Strg+Alt+=). Der Befehl wirkt auf alle ausgewählten Kästen zugleich und lässt sich in einem Schritt rückgängig machen.
+Um eine Größenänderung zurückzunehmen und einem Kasten die Größe zu geben, die seine Beschriftung und seine Form brauchen, passe ihn an:
 
-Beim Anpassen wird die Größe aus dem Text entfernt, statt eine neue zu schreiben. Der Kasten folgt fortan seinem Inhalt: Benennst du ihn um, wächst oder schrumpft er mit.
+| Wo                                               | Was zu tun ist                                                |
+| ------------------------------------------------ | ------------------------------------------------------------- |
+| Am Kasten                                        | Doppelklicke auf einen seiner Eckgriffe                       |
+| Die Menüleiste                                   | **Diagram ▸ Size to fit** (⌥⌘= auf dem Mac, Ctrl+Alt+= sonst) |
+| Das Rechtsklickmenü oder **⋯** neben der Auswahl | **Size to fit**                                               |
+| Die Leiste neben mehreren ausgewählten Kästen    | **Size to fit**                                               |
 
-- In einer automatisch angeordneten Ansicht und in einer Sequenzansicht entfällt die Zeile `size web …`.
-- In einer festen Ansicht bleibt der Kasten an seinem Platz: Aus `pin web at 40, 60 size 220, 90` wird `pin web at 40, 60`.
-- Bei einem Container in einer festen Ansicht entfällt die gesamte `pin`-Zeile, selbst wenn sie keine Größe enthält. Der Container umschließt wieder seine Kindelemente.
-- Hat ein Kasten keine eigene Größenangabe, passt er bereits und bleibt unverändert.
+Der Befehl wirkt auf alle ausgewählten Kästen zugleich und lässt sich in einem Schritt rückgängig machen.
+
+Das Anpassen nimmt die Größe aus dem Text und schreibt keine neue. Der Kasten folgt von da an seinem Inhalt: Benenne ihn um, und er wächst oder schrumpft mit.
+
+| Der Kasten                                                              | Was sich im Text ändert                                                               |
+| ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| In einer automatisch angeordneten Ansicht oder in einem Sequenzdiagramm | Seine `size`-Zeile verschwindet                                                       |
+| In einer festen Ansicht                                                 | Er behält seinen Platz: Aus `pin web at 40, 60 size 220, 90` wird `pin web at 40, 60` |
+| Ein Container in einer festen Ansicht                                   | Er behält seinen Platz ebenso und wird so groß, wie sein Inhalt es verlangt           |
+| Ein Container in einer anderen Ansicht                                  | Seine `size`-Zeile verschwindet, und er umschließt wieder seine Kinder                |
+| Ein Kasten ohne eigene Größe                                            | Nichts: Er passt schon                                                                |
 
 ## Drehen
 
-Ein ausgewählter Kasten hat knapp außerhalb der rechten oberen Ecke auch einen runden Griff. Ziehe ihn um den Kasten: Dieser dreht sich so weit, wie der Zeiger um seinen Mittelpunkt wandert. Liegt der Winkel höchstens 5° neben einem Vielfachen von 15°, rastet er dort ein, andernfalls bei ganzen Grad. Der Winkel erscheint beim Ziehen über dem Kasten. Beim Loslassen entsteht `rotate db -15` (Grad im Uhrzeigersinn; negative Werte gegen den Uhrzeigersinn). Drehst du den Kasten wieder aufrecht, entfällt die Zeile.
+Ein ausgewählter Kasten hat knapp neben seiner rechten oberen Ecke einen runden Griff. Zieh ihn um den Kasten herum: Der Kasten dreht sich so weit, wie der Zeiger um seinen Mittelpunkt wandert, und der Winkel steht beim Ziehen über dem Kasten.
 
-Die Beschriftung dreht sich mit. Linien schließen an den gedrehten Umriss an, und automatische Layouts schaffen Platz für die gedrehte Form. Ein hochkant gedrehter langer Kasten beansprucht also den Platz eines hohen Kastens.
+| Was             | Wie er funktioniert                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| Der Winkel      | Rastet bei einem Vielfachen von 15° ein, wenn er weniger als 5° davon entfernt ist, sonst bei ganzen Grad |
+| Das Loslassen   | Schreibt `rotate db -15`: Grad im Uhrzeigersinn, ein negativer Winkel dreht also gegen den Uhrzeigersinn  |
+| Wieder aufrecht | Drehst du den Kasten auf 0° zurück, wird die Zeile entfernt                                               |
 
-Container und Sequenzteilnehmer werden nicht gedreht. Ein `rotate` für einen solchen Kasten erscheint als nicht erfüllbarer Layout-Hinweis.
+Die Beschriftung dreht sich mit der Form. Linien setzen am gedrehten Umriss an, und automatische Layouts lassen Platz für die gedrehte Form: Ein langer Kasten, der hochkant steht, nimmt also den Platz eines hohen ein.
 
-## Was sich im Text ändert
+### Einen Container drehen
 
-- Ein vorhandenes `size` oder `rotate` wird **an Ort und Stelle** überschrieben. Nachgestellte Kommentare und die Schreibweise des Namens bleiben erhalten. Neue Zeilen folgen auf die übrigen Zeilen der Ansicht.
-- Beim Verschieben eines Kastens ändern sich `size` und `rotate` nie.
-- Größen werden auf ganze Zahlen gerundet, Drehwinkel auf ein Zehntelgrad zwischen -180 und 180.
+Ein Container hat denselben Griff und dreht sich als Ganzes um die Mitte seines Kastens. Das macht `rotate shop 30` mit ihm:
 
-## Verfügbarkeit
+| Teil                                                                | Was damit passiert                                                       |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Sein Titel, seine Kinder, deren Ports und die Linien zwischen ihnen | Drehen sich mit ihm. Die Anordnung darin bleibt so, wie sie aufrecht ist |
+| Eine Linie zu etwas außerhalb                                       | Führt dorthin, wo das Kind nach der Drehung liegt                        |
+| Der Text an Linien sowie Notizen, Texte und Rahmen der Ansicht      | Bleiben aufrecht                                                         |
+| Ein Kind mit eigenem `rotate`                                       | Seine Drehung kommt zu der des Containers hinzu                          |
 
-Die Apps für macOS, Linux (GTK) und Windows sowie die Web-App bieten die Griffe zum Skalieren und Drehen in jeder Ansicht.
+Ein um 30° gedrehtes Kind in einem um 45° gedrehten Container wird mit 75° gezeichnet, und diesen Winkel zeigt sein Griff.
+
+Du kannst den Inhalt weiter anordnen. Ein Kasten folgt dem Zeiger, wenn du ihn ziehst oder seine Größe änderst, auch in den Container hinein und aus ihm heraus, und ebenso die Knicke einer Linie.
+
+Der Text hält fest, wo alles vor der Drehung liegt. Seine Zahlen können sich also in einer anderen Richtung ändern, als der Zeiger geht. Mit gedrückter Option-Taste (Alt) wird ein Kasten nach den Seiten des Containers platziert: In einem um 90° gedrehten Container liegt ein Kasten, den du rechts von einem anderen ablegst, `above` diesem.
+
+### Hinweise in einem gedrehten Container
+
+| Der Hinweis                                                                                | Was damit passiert                                    |
+| ------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| Das `pin … at` eines Kindes                                                                | Sagt, wo das Kind vor der Drehung liegt               |
+| Das `via` einer Linie, deren beide Enden darin liegen                                      | Sagt, wo die Linie vor der Drehung knickt             |
+| Das `via` einer Linie zu etwas außerhalb                                                   | Sagt, wo die Linie so knickt, wie sie gezeichnet wird |
+| Ein `align`, ein `order` oder ein `pin … below …` zwischen etwas darin und etwas außerhalb | Wird nicht erfüllt                                    |
+
+Ein Hinweis, der nicht erfüllt wird, steht über der Zeichenfläche, wie die Größe eines Containers, die nichts bewirkt.
+
+### Was sich nicht drehen lässt
+
+Diese Elemente haben keinen runden Griff, und ein `rotate` an einem davon wird ebenso über der Zeichenfläche genannt:
+
+- ein Teilnehmer eines Sequenzdiagramms;
+- eine Lane, eine andere Gruppe, die um das gezeichnet ist, was darin (`in`) liegt, oder ein Bogen quer über Linien;
+- ein Port oder eine Tabellenzeile für sich allein;
+- ein Element mit anderen darin, das in acht gedrehten steckt.
+
+Exporte nach draw.io und BPMN zeichnen jedes Element aufrecht.
+
+## Was mit deinem Text passiert
+
+| Die Bearbeitung                            | Was geschrieben wird                                                                                            |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Ein `size` oder `rotate`, das schon da ist | Wird an Ort und Stelle umgeschrieben; ein Kommentar dahinter und der Name, wie du ihn geschrieben hast, bleiben |
+| Ein neues `size` oder `rotate`             | Kommt hinter die anderen Zeilen der Ansicht, mit dem vollen Namen des Elements, etwa `shop.web`                 |
+| Das Verschieben eines Kastens              | Ändert nie sein `size` oder `rotate`                                                                            |
+| Die Zahlen                                 | Größen sind ganze Zahlen. Drehungen haben höchstens ein Zehntelgrad, von -180 bis 180                           |

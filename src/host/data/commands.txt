@@ -9,17 +9,18 @@
 //
 // - id: the command's name, and its control's automation id (`action.<id>`).
 // - kind: `do` runs it; `switch` turns something on or off and shows a tick while on; `menu` is a
-//   submenu whose entries the app fills from the host's list for it (the examples, the export
-//   formats, the indent sizes); `items` puts that list's entries in the menu itself.
+//   submenu whose entries the app fills from the host's list for it (the examples, the tutorials,
+//   the export formats, the indent sizes); `items` puts that list's entries in the menu itself.
 // - label: in Title Case, as the native apps show it; the web app shows it in sentence case.
 // - shortcut: `-` for none, else the keys joined by `+` with the modifiers first: Primary (⌘ on a
 //   Mac, Ctrl elsewhere), Shift, Alt (⌥ on a Mac) and Ctrl (the Control key on a Mac too), then
-//   one key: a letter, a digit, F1 to F12, or `=`, `'`, `Plus`, `Minus`, `?`. A Mac or Windows
+//   one key: a letter, a digit, F1 to F12, or `=`, `'`, `Plus`, `Minus`, `?`, `Up`, `Down`. A Mac or Windows
 //   shortcut that differs follows after ` | mac ` or ` | windows `, or `-` there for none where the
 //   others have one. Windows has no Ctrl+Alt shortcuts: it reports AltGr as Ctrl+Alt, and AltGr
 //   types characters on many layouts (`}` with = on a French keyboard).
 // - when: `always`; `one-element` (one element selected, or the text cursor on its name); `elements`
-//   (at least one element selected); `one-line` (one line selected); `views` (more than one view).
+//   (at least one element selected); `shapes` (at least one element or group selected); `groups`
+//   (at least one group selected); `one-line` (one line selected); `views` (more than one view).
 // - apps: `all`, or the apps that have it today among `mac`, `gtk`, `windows` and `web`. A command
 //   missing from an app is a gap to close (the platform parity rule), written down here so it is
 //   not missed.
@@ -52,10 +53,19 @@ add-provided-interface	do	Add Provided Interface	-	one-element	all	Add an interf
 add-required-interface	do	Add Required Interface	-	one-element	all	Add an interface the selected element or port requires, drawn as a socket
 switch-interface	do	Provided ⇄ Required	-	one-line	all	Switch the selected line between providing and requiring its interface
 fit	do	Size to Fit Content	Primary+Alt+= | windows -	elements	all	Size the selected elements to fit their content
-remove-from-view	do	Remove from This View	-	elements	all	Leave the selected elements out of this view only
+layer	menu	Layer	-	elements	all	Put the selected elements, or all with a tag, in the first, the last or one layer
+place-by-layout	do	Let the Layout Place It	-	elements	all	Take the selected elements out of the pins, aligns and orders that place them
+remove-from-view	do	Remove from This View	-	shapes	all	Leave what is selected out of this view only
+group	do	Group Selection	Primary+G	shapes	all	Put the selected elements in a new group, drawn as a dashed box with a title
+ungroup	do	Ungroup	Primary+Shift+G	groups	all	Dissolve the selected groups and keep what is in them
+move-up	do	Move Up	Alt+Up	one-element	all	Write the selected element before the previous one in the text
+move-down	do	Move Down	Alt+Down	one-element	all	Write the selected element after the next one in the text
+move-in	do	Move into the Row Above	-	one-element	all	Put the selected table row inside the row above it
+move-out	do	Move out of Its Row	-	one-element	all	Put the selected table row after the row it is in
 draw-connectors	do	Draw as Connectors…	-	one-line	all	Draw the selected line as a pair of labelled connectors
 draw-line	do	Draw as Line	-	one-line	mac,gtk,windows	Draw the selected connectors as a line again
 ---
+remove-import-properties	do	Remove Import Properties	-	always	web	Remove the properties an import kept for draw.io or Structurizr
 clear-canvas	do	Clear Canvas	-	always	all	Start again from an empty diagram (Undo brings it back)
 ---
 format	do	Format Document	Shift+Alt+F	always	mac,gtk,windows	Lay the text out the one way the printer writes it
@@ -87,6 +97,8 @@ open-inside	do	Open Inside	-	one-element	all	Open the view that shows what the s
 present	do	Presentation Mode	Primary+Alt+P | windows Primary+Shift+P	always	all	Present the diagram full screen; the arrows step through the views
 
 # Help
+tutorials	menu	Tutorials	-	always	all	Learn DiaDraw by doing, one feature at a time: a few steps in a small practice diagram
+---
 help-pages	items	Help Pages	-	always	all	The guides on the DiaDraw website
 help	do	Mouse and Keyboard	F1 | mac Primary+?	always	all	What the canvas does with the mouse and the keyboard
 ---

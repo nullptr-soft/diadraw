@@ -1,0 +1,21 @@
+model {
+  customer = person "Customer"
+  shop = system "Shop" {
+    web = container "Web app"
+    db = database "Orders"
+    web -> db "saves"
+  }
+  payments = system "Payments"
+
+  customer -> shop.web "orders"
+}
+
+view overview {
+  include customer shop payments
+  layout direction right
+}
+
+view inside of shop {
+  include **
+  layout direction right
+}

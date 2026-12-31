@@ -453,15 +453,16 @@ TEST(ClosedKinds, AParentCycleEndsTheWalk)
 // on a line (which must not apply) and a block that names the item with a tag.
 TEST(RuleIndexParity, PicksWhatEveryRuleWouldForTags)
 {
-    auto rule = [](StyleTarget target, std::optional<std::string> kind,
-                    std::optional<std::string> tag, std::string key, std::string value) {
-        StyleRule r;
-        r.target = target;
-        r.kind = std::move(kind);
-        r.tag = std::move(tag);
-        r.style.set(key, value);
-        return r;
-    };
+    auto rule
+        = [](StyleTarget target, std::optional<std::string> kind, std::optional<std::string> tag,
+              const std::string& key, const std::string& value) {
+              StyleRule r;
+              r.target = target;
+              r.kind = std::move(kind);
+              r.tag = std::move(tag);
+              r.style.set(key, value);
+              return r;
+          };
     const std::vector<StyleRule> rules {
         rule(StyleTarget::Elements, std::nullopt, std::string(), "fill", "#ff0000"),
         rule(StyleTarget::Relationships, std::nullopt, std::string(), "stroke", "#00ff00"),
@@ -487,6 +488,64 @@ TEST(RuleIndexParity, PicksWhatEveryRuleWouldForTags)
     }
     a.tags = { "" };
     EXPECT_NE(rule_style(index, a, Style { }).find("fill"), nullptr);
+}
+
+TEST(ResolveView, SharesWhatItDrawsAsWrittenWithTheModel)
+{
+    Model model = test::parsed_model(R"(kind gate = system { shape hexagon }
+style system { fill "#ff0000" }
+model {
+  a = system "A"
+  b = gate "B"
+  outer = system "Outer" { inner = container "Inner" }
+  a -> b
+  a -> outer.inner
+}
+view v {
+  include *
+  exclude outer.inner
+}
+)");
+    const ResolvedView view = test::ok(resolve_view(model, "v"));
+    auto at = [](const auto& items, std::string_view id) {
+        return std::ranges::find(items, id, [](const auto& item) { return item.id; });
+    };
+    EXPECT_EQ(&*at(view.elements, "a"), model.elements.find("a"));
+    EXPECT_EQ(&*at(view.relationships, "a->b"), model.relationships.find("a->b"));
+    EXPECT_TRUE(view.styles.shares_with(model.styles));
+    EXPECT_TRUE(view.kinds.shares_with(model.kinds));
+    // One of a declared kind, and a line lifted to what its end is in, are the view's own.
+    EXPECT_NE(&*at(view.elements, "b"), model.elements.find("b"));
+    EXPECT_EQ(at(view.elements, "b")->kind, "system");
+    EXPECT_EQ(model.elements.find("b")->kind, "gate");
+    const auto lifted = at(view.relationships, "a->outer.inner");
+    ASSERT_NE(lifted, view.relationships.end());
+    EXPECT_EQ(lifted->target.element, "outer");
+    EXPECT_EQ(model.relationships.find("a->outer.inner")->target.element, "outer.inner");
+
+    // The view keeps what it draws when the model changes or goes.
+    model = Model { };
+    EXPECT_EQ(at(view.elements, "a")->name, "A");
+    EXPECT_EQ(view.styles.size(), 1u);
+}
+
+TEST(ResolveView, CopiesOnlyWhatADrawioDocumentRestyles)
+{
+    const Model model = test::parsed_model(R"(theme drawio
+style tag "red" { fill "#ff0000" }
+model {
+  a = system "A" tag "red"
+  b = system "B"
+}
+view v { include * }
+)");
+    const ResolvedView view = test::ok(resolve_view(model, "v"));
+    ASSERT_EQ(view.elements.size(), 2u);
+    EXPECT_NE(&view.elements[0], model.elements.find("a"));
+    ASSERT_TRUE(view.elements[0].style);
+    EXPECT_NE(view.elements[0].style->find("fill"), nullptr);
+    EXPECT_FALSE(model.elements.find("a")->style);
+    EXPECT_EQ(&view.elements[1], model.elements.find("b"));
 }
 
 } // namespace views_test

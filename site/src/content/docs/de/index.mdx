@@ -3,39 +3,99 @@ title: DiaDraw
 description: Diagramme als Text und auf einer Zeichenfläche, mit einem gemeinsamen Modell.
 template: splash
 hero:
-  tagline: Schreibe Diagramme als Text oder zeichne sie auf der Zeichenfläche. Beides bleibt synchron. Ein Modell, viele Ansichten und ein Layout, das du steuern kannst.
-  image:
-    file: ../../../assets/logo.svg
+  title: Diagramme als Text und auf der Zeichenfläche
+  tagline: 'Schreibe ein Diagramm oder zeichne es. Text und Zeichenfläche zeigen dasselbe Modell, also siehst du jede Änderung auch auf der anderen Seite.'
   actions:
-    - text: Erste Schritte
-      link: getting-started/
-      icon: right-arrow
     - text: App öffnen
       link: ../app/
       icon: external
+    - text: Erste Schritte
+      link: start/first-diagram/
+      icon: right-arrow
       variant: minimal
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Card } from '@astrojs/starlight/components';
 
-<CardGrid stagger>
-  <Card title="Ein Modell, zwei Editoren" icon="pencil">
-    Definiere Elemente und Beziehungen einmal und bearbeite sie dann im Text oder auf der
-    Zeichenfläche. Jede Änderung auf der Zeichenfläche wird als kleine Änderung in den Text
-    zurückgeschrieben. So bleibt der Text maßgeblich und Änderungen sind in Git leicht
-    nachzuvollziehen.
+<div class="dd-beside">
+
+```diadraw example
+model {
+  customer = person "Customer"
+  shop = container "Web shop"
+  orders = database "Orders"
+  mail = queue "E-mails"
+  bank = system "Payment provider"
+
+  customer -> shop "places orders"
+  shop -> orders "stores orders"
+  shop -> bank "charges cards"
+  shop ->> mail "sends receipts"
+}
+
+view overview {
+  include *
+}
+```
+
+</div>
+
+## Wo du anfängst
+
+<div class="dd-cards">
+  <Card title="Lernen" icon="open-book">
+    Neu bei DiaDraw? Beginne mit einem kleinen Diagramm.
+
+    - [Was ist DiaDraw?](start/what-is-diadraw/)
+    - [Erste Schritte](start/first-diagram/)
+    - [Das Tutorial: ein Onlineshop in sechs Schritten](learn/tutorial/)
+    - [DiaDraw in neun Konzepten](learn/concepts/)
+
   </Card>
-  <Card title="Viele Ansichten eines Modells" icon="seti:folder">
-    Ein Systemkontext, die zugehörigen Container, eine Folge von Aufrufen: Jedes Diagramm ist eine
-    Ansicht, die Teile desselben Modells auswählt und anordnet.
+  <Card title="Zeichnen" icon="pencil">
+    Beginne mit einem Beispiel oder mit der Diagrammart, die du brauchst.
+
+    - [Beispiele](learn/examples/)
+    - [Flussdiagramme](diagrams/flowcharts/)
+    - [UML-Diagramme](diagrams/uml/)
+    - [ER-Diagramme](diagrams/er-diagrams/)
+
   </Card>
-  <Card title="Ein Layout, das du steuern kannst" icon="setting">
-    Schichten-, Baum-, Raster-, Radial-, kräftebasierte, feste und Sequenzlayouts. Wenn du einen
-    Kasten ziehst, entsteht ein Hinweis wie `pin db below api` statt einer Koordinatenangabe. So
-    bleibt das Layout übersichtlich, auch wenn das Modell wächst.
+  <Card title="Nachschlagen" icon="magnifier">
+    Wie eine Funktion arbeitet oder was eine Textzeile bedeutet.
+
+    - [Das Editor-Handbuch](guide/)
+    - [Die Sprache (DSL)](language/)
+    - [Schlüsselwörter](language/keywords/)
+    - [Formenbibliotheken](libraries/)
+
   </Card>
-  <Card title="Eigene Diagramme mitbringen" icon="document">
+</div>
+
+## Was DiaDraw kann
+
+<div class="dd-cards">
+  <Card title="Ein Modell, viele Ansichten" icon="document">
+    Du beschreibst jedes Element einmal. Ein Systemkontext, seine Container und eine Folge von
+    Aufrufen sind Ansichten desselben Modells.
+  </Card>
+  <Card title="Ein Layout, das du steuerst" icon="setting">
+    DiaDraw ordnet die Kästen an und führt die Linien. Zieh einen Kasten: Er bleibt dort, und die
+    anderen machen Platz.
+  </Card>
+  <Card title="Änderungen, die du prüfen kannst" icon="pencil">
+    Eine Änderung auf der Zeichenfläche ändert nur die betroffenen Textzeilen. So bleibt ein Diff in
+    Git lesbar.
+  </Card>
+  <Card title="Die Notation, die du brauchst" icon="puzzle">
+    C4, Flussdiagramme, UML, BPMN, ER in vier Notationen sowie die Symbole von AWS und Google Cloud.
+  </Card>
+  <Card title="Auch deine alten Diagramme" icon="random">
     Importiere PlantUML, Mermaid, Structurizr, draw.io und BPMN. Exportiere SVG, PNG, PDF, draw.io
     und BPMN.
   </Card>
-</CardGrid>
+  <Card title="In deinen Werkzeugen" icon="rocket">
+    Zeichne in [Markdown](integrations/markdown/), [Confluence](integrations/confluence/) und [VS
+    Code](integrations/vscode/), oder lass einen [KI-Agenten](integrations/agents/) zeichnen.
+  </Card>
+</div>

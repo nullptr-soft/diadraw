@@ -7,8 +7,10 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include "diadraw/base/overloaded.hpp"
 
@@ -18,6 +20,7 @@ namespace {
 
     using IdSet = std::unordered_set<std::string, StringHash, std::equal_to<>>;
 
+    /// `s` in quotes, for messages.
     std::string quoted(std::string_view s) { return "\"" + std::string(s) + "\""; }
 
     /// Keys are written as `key value`, so they must be names.
@@ -31,13 +34,16 @@ namespace {
         return std::nullopt;
     }
 
+    /// Whether `set` has `id`.
     bool has(const IdSet& set, std::string_view id) { return set.find(id) != set.end(); }
 
+    /// Whether any of `ids` is in `set`.
     bool any_in(const std::vector<ElementId>& ids, const IdSet& set)
     {
         return std::any_of(ids.begin(), ids.end(), [&](const auto& id) { return has(set, id); });
     }
 
+    /// Whether the hint says something about one of these elements or lines.
     bool mentions(const LayoutHint& hint, const IdSet& ids, const IdSet& relationships)
     {
         return std::visit(
@@ -48,6 +54,7 @@ namespace {
                 [&](const PinAtHint& h) { return has(ids, h.element); },
                 [&](const AlignHint& h) { return any_in(h.elements, ids); },
                 [&](const OrderHint& h) { return any_in(h.elements, ids); },
+                [&](const PinEndHint& h) { return any_in(h.elements, ids); },
                 [&](const SizeHint& h) { return has(ids, h.element); },
                 [&](const RotateHint& h) { return has(ids, h.element); },
                 [&](const DirectionHint& h) { return has(ids, h.element); },
@@ -68,8 +75,7 @@ namespace {
     {
         const Decoration& d = view.decorations[index];
         if (!d.name || d.kind == DecorationKind::Arrow
-            || (replacing && replacing->name == d.name
-                && replacing->kind != DecorationKind::Arrow)) {
+            || (replacing && replacing->name && replacing->kind != DecorationKind::Arrow)) {
             return std::nullopt;
         }
         const DecorationEnd end { *d.name, true };
@@ -77,7 +83,8 @@ namespace {
                 return other.kind == DecorationKind::Arrow
                     && (other.from == end || other.to == end);
             })) {
-            return "An arrow ends at " + quoted(*d.name) + ": remove the arrow first";
+            return "An arrow ends at " + quoted(*d.name)
+                + (replacing ? ", so it keeps a name" : ": remove the arrow first");
         }
         return std::nullopt;
     }
@@ -142,8 +149,14 @@ namespace {
         if (!d.around.empty() && d.kind != DecorationKind::Box) {
             return "Only a box is drawn around elements";
         }
-        if (d.width.has_value() != d.height.has_value() || (d.width && !d.at)) {
-            return "A " + word + "'s size goes with its point: at X, Y size W, H";
+        if (d.width.has_value() != d.height.has_value()) {
+            return "A " + word + "'s size needs both a width and a height: size W, H";
+        }
+        if (d.width && (*d.width <= 0 || *d.height <= 0)) {
+            return "A " + word + "'s size must be wider and taller than 0";
+        }
+        if (d.width && !d.around.empty()) {
+            return "A box around elements is as large as they need: it takes no size";
         }
         if (d.kind == DecorationKind::Box && d.around.empty() && !(d.at && d.width)) {
             return "A box is drawn around elements, or at a point with a size";
@@ -167,6 +180,9 @@ namespace {
             }
         }
         if (d.name) {
+            if (!is_name(*d.name)) {
+                return quoted(*d.name) + " is not a name for a " + word;
+            }
             for (std::size_t i = 0; i < view.decorations.size(); ++i) {
                 if (i != replacing && view.decorations[i].name == d.name) {
                     return "The view already has a decoration named " + quoted(*d.name);
@@ -365,14 +381,7 @@ namespace {
         }
     }
 
-    Operation one_or_batch(std::vector<Operation> ops)
-    {
-        if (ops.size() == 1) {
-            return std::move(ops.front());
-        }
-        return op::Batch { std::move(ops) };
-    }
-
+    /// The view `id`, or nullptr.
     const View* find_view(const Model& m, std::string_view id) { return m.views.find(id); }
 
     /// Whether `kind` is a port, or may be one for all the model knows: it does not have the
@@ -386,9 +395,9 @@ namespace {
 
     class Applier {
     public:
-        Applier(Model& m, Inverse inverse)
+        /// Changes `m` in place.
+        explicit Applier(Model& m)
             : m_(m)
-            , inverse_(inverse)
         {
         }
 
@@ -663,7 +672,9 @@ namespace {
             return std::nullopt;
         }
 
-        Result<Operation> operator()(const op::AddElement& o)
+        /// Adds an element at the end of the model, after checking everything it says: its id is
+        /// free, and what it refers to exists.
+        Result<void> operator()(const op::AddElement& o)
         {
             const auto& e = o.element;
             if (e.id.empty() || e.id.ends_with('.')) {
@@ -705,17 +716,13 @@ namespace {
             if (auto why = containment_problem(e, e.parent, false)) {
                 return fail(*why);
             }
-            // Removing the element takes the blocks that name it, so undo puts back those that were
-            // already there.
             m_.elements.set(e.id, e);
-            if (inverse_ == Inverse::Discarded) {
-                return Operation { op::RemoveElement { e.id } };
-            }
-            return with_rules(op::RemoveElement { e.id },
-                restoring(rules_naming_one(e.id, false))); // what it will take
+            return { };
         }
 
-        Result<Operation> operator()(const op::RemoveElement& o)
+        /// Removes an element with everything in it and on it, the lines that touch any of that,
+        /// and what hints, views and `style` blocks say about them.
+        Result<void> operator()(const op::RemoveElement& o)
         {
             if (!m_.elements.contains(o.id)) {
                 return fail("Element ", quoted(o.id), " not found");
@@ -735,108 +742,15 @@ namespace {
                 touching_ids.insert(std::move(id));
             }
             IdSet rel_ids(touching_ids.begin(), touching_ids.end());
-            std::vector<OrderedMap<Relationship>::Ptr> touching;
-            for (const Relationship* r : ends_first(rel_ids)) {
-                touching.push_back(m_.relationships.get(r->id));
-            }
             // What is attached to one of those relationships and stays is no longer attached.
             std::vector<const Element*> detached = attached_to(rel_ids, id_set);
 
-            // Restore parents before children, then relationships once their endpoints exist, then
-            // what is attached to them, then views.
-            std::vector<Operation> restore;
-            std::vector<Operation> after_relationships;
-            bool any_on = false;
-            for (const auto& id : ids) {
-                const Element* e = m_.elements.find(id);
-                any_on = any_on || e->on.has_value()
-                    || (e->on_relationship && has(rel_ids, *e->on_relationship));
-            }
-            if (!any_on) {
-                for (const auto& id : ids) {
-                    restore.emplace_back(op::AddElement { *m_.elements.find(id) });
-                }
-            } else {
-                // Back in the model's order, so undo keeps it, each after its parent (a model from
-                // JSON may list a child first). An element declared before what it is attached to
-                // comes back without its `on`, which is set once that element is back.
-                std::vector<const Element*> waiting;
-                for (const auto& e : m_.elements) {
-                    if (has(id_set, e.id)) {
-                        waiting.push_back(&e);
-                    }
-                }
-                IdSet back;
-                std::vector<Operation> ons;
-                while (!waiting.empty()) {
-                    std::vector<const Element*> later;
-                    for (const Element* e : waiting) {
-                        if (e->parent && has(id_set, *e->parent) && !has(back, *e->parent)) {
-                            later.push_back(e);
-                            continue;
-                        }
-                        if (e->on_relationship && has(rel_ids, *e->on_relationship)) {
-                            // Attached to a line that comes back after the elements.
-                            Element bare = *e;
-                            bare.on_relationship.reset();
-                            restore.emplace_back(op::AddElement { std::move(bare) });
-                            after_relationships.emplace_back(op::UpdateElement { *e });
-                        } else if (e->on && has(id_set, *e->on) && !has(back, *e->on)) {
-                            Element bare = *e;
-                            bare.on.reset();
-                            restore.emplace_back(op::AddElement { std::move(bare) });
-                            ons.emplace_back(op::UpdateElement { *e });
-                        } else {
-                            restore.emplace_back(op::AddElement { *e });
-                        }
-                        back.insert(e->id);
-                    }
-                    if (later.size() == waiting.size()) {
-                        // A parent loop, which no operation makes: these go back as they are, and
-                        // undo reports it.
-                        for (const Element* e : later) {
-                            restore.emplace_back(op::AddElement { *e });
-                        }
-                        break;
-                    }
-                    waiting = std::move(later);
-                }
-                for (auto& update : ons) {
-                    restore.push_back(std::move(update));
-                }
-            }
-            for (const auto& r : touching) {
-                restore.emplace_back(op::AddRelationship { *r });
-            }
-            for (auto& update : after_relationships) {
-                restore.push_back(std::move(update));
-            }
-            for (const Element* e : detached) {
-                restore.emplace_back(op::UpdateElement { *e });
-            }
-            // What is `in` a removed element leaves it. What comes back is in it again once every
-            // removed element is back: it comes back without those groups, which are set after.
-            std::vector<Operation> memberships;
             auto outside = [&](std::vector<ElementId> groups) {
                 std::erase_if(groups, [&](const ElementId& g) { return has(id_set, g); });
                 return groups;
             };
-            for (auto& back : restore) {
-                if (auto* add = std::get_if<op::AddElement>(&back);
-                    add && any_in(add->element.member_of, id_set)) {
-                    // The whole element: this AddElement may be the copy without its `on` (above).
-                    memberships.emplace_back(
-                        op::UpdateElement { *m_.elements.find(add->element.id) });
-                    add->element.member_of = outside(std::move(add->element.member_of));
-                } else if (auto* line = std::get_if<op::AddRelationship>(&back);
-                    line && any_in(line->relationship.member_of, id_set)) {
-                    memberships.emplace_back(op::UpdateRelationship { line->relationship });
-                    line->relationship.member_of = outside(std::move(line->relationship.member_of));
-                }
-            }
             // An element or a line that stays leaves the removed groups, and drops a fact's values
-            // that name a removed element (the fact when none is left); undo puts them back once
-            // the elements are. One pass over each, one update each.
+            // that name a removed element (the fact when none is left).
             auto strip_facts = [&](const Facts& facts) -> std::optional<Facts> {
                 bool names = false;
                 for (const auto& f : facts) {
@@ -877,7 +791,6 @@ namespace {
                 if (!leaves && !facts) {
                     continue;
                 }
-                memberships.emplace_back(op::UpdateElement { e });
                 left_elements.push_back(
                     { e.id, leaves ? std::optional(outside(e.member_of)) : std::nullopt,
                         std::move(facts) });
@@ -892,13 +805,9 @@ namespace {
                 if (!leaves && !facts) {
                     continue;
                 }
-                memberships.emplace_back(op::UpdateRelationship { r });
                 left_lines.push_back(
                     { r.id, leaves ? std::optional(outside(r.member_of)) : std::nullopt,
                         std::move(facts) });
-            }
-            for (auto& update : memberships) {
-                restore.push_back(std::move(update));
             }
 
             // A scenario declared in a removed element goes with it, and the others drop the steps
@@ -908,10 +817,8 @@ namespace {
             for (const auto& s : m_.scenarios) {
                 if (auto dot = s.id.rfind('.'); dot != std::string::npos
                     && has(id_set, std::string_view(s.id).substr(0, dot))) {
-                    restore.emplace_back(op::AddScenario { s });
                     gone_scenarios.insert(s.id);
                 } else if (auto steps = strip_sequence(s.steps, id_set)) {
-                    restore.emplace_back(op::ReplaceScenario { s });
                     stripped_scenarios.push_back({ s.id, s.name, std::move(*steps) });
                 }
             }
@@ -921,12 +828,10 @@ namespace {
             for (const auto& view : m_.views) {
                 if ((view.scope && has(id_set, *view.scope))
                     || (view.scenario && has(gone_scenarios, *view.scenario))) {
-                    restore.emplace_back(op::AddView { view });
                     view_changes.emplace_back(view.id, std::nullopt);
                     continue;
                 }
                 if (auto stripped = strip_references(view, id_set, rel_ids)) {
-                    restore.emplace_back(op::ReplaceView { view });
                     view_changes.emplace_back(view.id, std::move(stripped));
                 }
             }
@@ -934,17 +839,12 @@ namespace {
             // A style block that names a removed element or line goes with it (a name that is a
             // kind in use stays: the block styles the kind).
             std::vector<std::size_t> gone_rules = rules_naming(id_set, rel_ids);
-            for (auto& add : restoring(gone_rules)) {
-                restore.push_back(std::move(add));
-            }
 
             detach(detached);
-            for (const auto& id : ids) {
-                m_.elements.erase(id);
-            }
-            for (const auto& r : touching) {
-                m_.relationships.erase(r->id);
-            }
+            m_.elements.erase_if(
+                [&](const std::string& id, const Element&) { return has(id_set, id); });
+            m_.relationships.erase_if(
+                [&](const std::string& id, const Relationship&) { return has(rel_ids, id); });
             // Only the groups and the facts change: the element may have been detached from a
             // removed line above.
             for (auto& left : left_elements) {
@@ -982,23 +882,24 @@ namespace {
                     m_.views.erase(id);
                 }
             }
-            return one_or_batch(std::move(restore));
+            return { };
         }
 
-        Result<Operation> operator()(const op::RenameElement& o)
+        /// Changes the name shown, not the id.
+        Result<void> operator()(const op::RenameElement& o)
         {
             const Element* existing = m_.elements.find(o.id);
             if (!existing) {
                 return fail("Element ", quoted(o.id), " not found");
             }
             Element updated = *existing;
-            Operation inverse = op::RenameElement { o.id, existing->name };
             updated.name = o.name;
             m_.elements.set(o.id, std::move(updated));
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::ChangeElementId& o)
+        /// Checks the new id, then changes it wherever it is used (change_id).
+        Result<void> operator()(const op::ChangeElementId& o)
         {
             if (!m_.elements.contains(o.id)) {
                 return fail("Element ", quoted(o.id), " not found");
@@ -1020,7 +921,9 @@ namespace {
             return change_id(o);
         }
 
-        Result<Operation> operator()(const op::MoveElement& o)
+        /// Moves an element with all it holds into another parent, group or place in the order. Ids
+        /// say where an element is, so they change, and so does everything that refers to them.
+        Result<void> operator()(const op::MoveElement& o)
         {
             const Element* element = m_.elements.find(o.id);
             if (!element) {
@@ -1054,7 +957,7 @@ namespace {
                 return fail(
                     quoted(o.id), " is not named by its place in the model: it cannot move");
             }
-            ElementId to = o.parent ? *o.parent + "." + local : local;
+            ElementId to = moved_id(o.id, o.parent);
             for (const auto& line : o.lines) {
                 if (!m_.relationships.contains(line)) {
                     return fail("Relationship ", quoted(line), " not found");
@@ -1066,64 +969,27 @@ namespace {
                 return fail(
                     "Relationship ", quoted(*o.after_line), " is not one to put the lines after");
             }
-            // Where its lines were, for the inverse: after the line before the first of them.
-            const std::set<std::string_view> own_lines(o.lines.begin(), o.lines.end());
-            std::optional<RelationshipId> line_before;
-            if (!o.lines.empty()) {
-                for (const auto& r : m_.relationships) {
-                    if (own_lines.contains(r.id)) {
-                        break;
-                    }
-                    line_before = r.id;
+            for (const auto& beside : { o.before, o.after }) {
+                if (beside && (!m_.elements.contains(*beside) || is_within(*beside, o.id))) {
+                    return fail("Element ", quoted(*beside), " is not one to move ", quoted(o.id),
+                        " beside");
                 }
             }
-            if (o.before && (!m_.elements.contains(*o.before) || is_within(*o.before, o.id))) {
-                return fail("Element ", quoted(*o.before), " is not one to move ", quoted(o.id),
-                    " in front of");
+            if (o.after_group && !m_.groups.contains(*o.after_group)) {
+                return fail("Group ", quoted(*o.after_group), " not found");
             }
-            // Where it was, for the inverse: in front of its next sibling in the same body (parent
-            // and group), past its descendants and other groups' elements; none, as for its
-            // parent's last child, and it goes back last.
-            std::optional<ElementId> next;
-            {
-                bool past = false;
-                for (const auto& e : m_.elements) {
-                    if (e.id == o.id) {
-                        past = true;
-                        continue;
-                    }
-                    if (!past || is_within(e.id, o.id) || m_.is_inside(e.id, o.id)) {
-                        continue;
-                    }
-                    if (element->parent && e.id != *element->parent
-                        && !is_within(e.id, *element->parent)
-                        && !m_.is_inside(e.id, *element->parent)) {
-                        break; // out of its parent's subtree
-                    }
-                    if (e.parent == element->parent && e.group == element->group) {
-                        next = e.id;
-                        break;
-                    }
-                }
-            }
-            op::MoveElement inverse { to, element->parent, std::nullopt, element->group, { }, { } };
             auto moved = m_.renamed_ids(o.id, to);
-            inverse.before = next; // never inside the element, so its id stays
             // The renames first (they check every new id), then the parent, group and place change.
-            std::optional<ElementId> before = o.before;
-            if (to != o.id) {
+            std::optional<ElementId> before = o.before, after = o.after;
+            if (to != o.id || !o.relationships.empty() || !o.groups.empty()) {
                 auto changed = change_id(
                     op::ChangeElementId { o.id, to, o.relationships, o.groups, std::nullopt });
                 if (!changed) {
                     return changed.error();
                 }
-                const auto& back = std::get<op::ChangeElementId>(*changed);
-                inverse.relationships = back.relationships;
-                inverse.groups = back.groups;
-                if (before) {
-                    auto it = moved.find(*before);
-                    if (it != moved.end()) {
-                        before = it->second;
+                for (auto* beside : { &before, &after }) {
+                    if (auto it = *beside ? moved.find(**beside) : moved.end(); it != moved.end()) {
+                        *beside = it->second;
                     }
                 }
             }
@@ -1131,22 +997,30 @@ namespace {
             now.parent = o.parent;
             now.group = o.group;
             m_.elements.set(to, std::move(now));
-            // The subtree goes in front of `before`, else after the new parent's last descendant.
+            // The subtree goes in front of `before`, else after `after` or the new parent's last
+            // descendant.
             std::vector<ElementId> subtree;
             std::vector<ElementId> rest;
+            std::size_t was_at = 0; // how many of the rest it came after
             for (const auto& e : m_.elements) {
-                (e.id == to || is_within(e.id, to) || m_.is_inside(e.id, to) ? subtree : rest)
-                    .push_back(e.id);
+                if (e.id == to || is_within(e.id, to) || m_.is_inside(e.id, to)) {
+                    was_at = subtree.empty() ? rest.size() : was_at;
+                    subtree.push_back(e.id);
+                } else {
+                    rest.push_back(e.id);
+                }
             }
             std::size_t at = rest.size();
-            // The last element of its group in the new body, and what that element holds: in a
-            // group block it goes last in the block, as the text writes it.
+            // The last element in the block of the group it goes into or after, in a group inside
+            // that too, and what that element holds: it goes after them, as the text writes it.
             std::optional<std::size_t> group_end;
-            if (!before && o.group) {
+            if (!before && !after && (o.group || o.after_group)) {
+                const IdSet block
+                    = with_inner(o.after_group ? renamed(o.groups, *o.after_group) : *o.group);
                 const ElementId* last = nullptr;
                 for (std::size_t i = 0; i < rest.size(); ++i) {
                     const Element* e = m_.elements.find(rest[i]);
-                    if (e->parent == o.parent && e->group == o.group) {
+                    if (e->group && has(block, *e->group)) {
                         last = &rest[i];
                     }
                     if (last
@@ -1161,10 +1035,12 @@ namespace {
                     std::find(rest.begin(), rest.end(), *before) - rest.begin());
             } else if (group_end) {
                 at = *group_end;
-            } else if (o.parent) {
+            } else if (o.after_group && !after) {
+                at = was_at; // it was alone in that group
+            } else if (const auto& last_of = after ? after : o.parent) {
                 for (std::size_t i = 0; i < rest.size(); ++i) {
-                    if (rest[i] == *o.parent || is_within(rest[i], *o.parent)
-                        || m_.is_inside(rest[i], *o.parent)) {
+                    if (rest[i] == *last_of || is_within(rest[i], *last_of)
+                        || m_.is_inside(rest[i], *last_of)) {
                         at = i + 1;
                     }
                 }
@@ -1183,22 +1059,13 @@ namespace {
             m_.elements = std::move(ordered);
             // Its lines go where its declaration now is, in the relationships' order too.
             if (!o.lines.empty()) {
-                // Through the renames change_id applied: none when the id stays.
-                const auto* renames = to != o.id ? &o.relationships : nullptr;
-                auto renamed_line = [&](const RelationshipId& id) -> const RelationshipId& {
-                    if (!renames) {
-                        return id;
-                    }
-                    auto it = renames->find(id);
-                    return it == renames->end() ? id : it->second;
-                };
                 std::vector<RelationshipId> lines;
                 for (const auto& line : o.lines) {
-                    lines.push_back(renamed_line(line));
+                    lines.push_back(renamed(o.relationships, line));
                 }
-                std::optional<RelationshipId> after;
+                std::optional<RelationshipId> behind;
                 if (o.after_line) {
-                    after = renamed_line(*o.after_line);
+                    behind = renamed(o.relationships, *o.after_line);
                 }
                 // Defensive: change_id renamed every line it was given to one that exists.
                 for (const auto& line : lines) {
@@ -1206,8 +1073,8 @@ namespace {
                         return fail("Relationship ", quoted(line), " not found");
                     }
                 }
-                if (after && !m_.relationships.contains(*after)) {
-                    return fail("Relationship ", quoted(*after), " not found");
+                if (behind && !m_.relationships.contains(*behind)) {
+                    return fail("Relationship ", quoted(*behind), " not found");
                 }
                 const std::set<std::string_view> moving(lines.begin(), lines.end());
                 OrderedMap<Relationship> reordered;
@@ -1216,7 +1083,7 @@ namespace {
                         reordered.set(line, m_.relationships.get(line));
                     }
                 };
-                if (!after) {
+                if (!behind) {
                     put_lines();
                 }
                 for (const auto& r : m_.relationships) {
@@ -1224,22 +1091,18 @@ namespace {
                         continue;
                     }
                     reordered.set(r.id, m_.relationships.get(r.id));
-                    if (after && r.id == *after) {
+                    if (behind && r.id == *behind) {
                         put_lines();
                     }
                 }
                 m_.relationships = std::move(reordered);
-                inverse.lines = std::move(lines);
-                if (line_before) {
-                    inverse.after_line = renamed_line(*line_before);
-                }
             }
-            return Operation { std::move(inverse) };
+            return { };
         }
 
         /// ChangeElementId once `o.to` is checked as a place for the element: the ids, references
-        /// and derived ids change, and the inverse comes back.
-        Result<Operation> change_id(const op::ChangeElementId& o)
+        /// and derived ids change.
+        Result<void> change_id(const op::ChangeElementId& o)
         {
             if (auto why = takes_a_lines_name(o.to)) {
                 return *why;
@@ -1312,13 +1175,9 @@ namespace {
                     return fail("Relationship ", quoted(from), " cannot get an empty id");
                 }
             }
-            for (const auto& [from, now] : o.groups) {
-                if (!m_.groups.contains(from)) {
-                    return fail("Group ", quoted(from), " not found");
-                }
-                if (now.empty()) {
-                    return fail("Group ", quoted(from), " cannot get an empty id");
-                }
+            auto groups = renamed_groups(m_.groups, o.groups);
+            if (!groups) {
+                return groups.error();
             }
 
             auto element = [&](const ElementId& id) -> const ElementId& {
@@ -1355,30 +1214,7 @@ namespace {
                     }
                 }
             };
-            auto renamed = [](const std::map<std::string, std::string>& renames,
-                               const std::string& id) -> const std::string& {
-                auto it = renames.find(id);
-                return it == renames.end() ? id : it->second;
-            };
-
             // Everything is rebuilt in the same order: derived ids count on the declaration order.
-            OrderedMap<Group> groups;
-            for (const auto& g : m_.groups) {
-                const GroupId& id = renamed(o.groups, g.id);
-                if (groups.contains(id)) {
-                    return fail("Group ", quoted(id), " already exists");
-                }
-                if (id == g.id && !(g.parent && o.groups.count(*g.parent))) {
-                    groups.set(id, m_.groups.get(g.id));
-                    continue;
-                }
-                Group copy = g;
-                copy.id = id;
-                if (copy.parent) {
-                    copy.parent = renamed(o.groups, *copy.parent);
-                }
-                groups.set(id, std::move(copy));
-            }
             OrderedMap<Relationship> relationships;
             for (const auto& r : m_.relationships) {
                 const RelationshipId& id = renamed(o.relationships, r.id);
@@ -1428,7 +1264,9 @@ namespace {
                     copy.name = *o.name;
                 }
                 element_opt(copy.parent);
-                element_opt(copy.on);
+                if (copy.on) {
+                    copy.on = element(*copy.on);
+                }
                 fact_elements(copy.facts);
                 elements(copy.member_of);
                 if (copy.on_relationship) {
@@ -1465,6 +1303,7 @@ namespace {
                                    },
                                    [&](AlignHint& h) { elements(h.elements); },
                                    [&](OrderHint& h) { elements(h.elements); },
+                                   [&](PinEndHint& h) { elements(h.elements); },
                                    [&](auto& h) { h.element = element(h.element); },
                                },
                         hint);
@@ -1491,10 +1330,12 @@ namespace {
             // A style block that names a moved element names it by its new id, unless the name is
             // also a kind in use: the block stays with the kind. Nothing fails from here on, so the
             // rules change in place, and only when one names a moved element.
-            for (auto& rule : m_.styles) {
+            for (std::size_t i = 0; i < m_.styles.size(); ++i) {
+                const StyleRule& rule = m_.styles[i];
                 if (rule.names_by_id() && !rule.imported_from && moved.count(*rule.kind)
                     && !m_.kind_in_use(*rule.kind)) {
-                    rule.kind = element(*rule.kind);
+                    ElementId now = element(*rule.kind);
+                    m_.styles.edit()[i].kind = std::move(now);
                 }
             }
 
@@ -1520,25 +1361,305 @@ namespace {
                 }
             }
 
-            op::ChangeElementId inverse { o.to, o.id, { }, { }, { } };
-            if (o.name) {
-                inverse.name = m_.elements.find(o.id)->name;
-            }
             m_.elements = std::move(elements_after);
             m_.relationships = std::move(relationships);
-            m_.groups = std::move(groups);
+            m_.groups = std::move(*groups);
             m_.views = std::move(views);
             m_.scenarios = std::move(scenarios);
-            for (const auto& [from, now] : o.relationships) {
-                inverse.relationships[now] = from;
-            }
-            for (const auto& [from, now] : o.groups) {
-                inverse.groups[now] = from;
-            }
-            return Operation { std::move(inverse) };
+            return { };
         }
 
-        Result<Operation> operator()(const op::UpdateElement& o)
+        /// The id that `renames`, old → new, gives `id`: another, or its own.
+        static const std::string& renamed(
+            const std::map<std::string, std::string>& renames, const std::string& id)
+        {
+            auto it = renames.find(id);
+            return it == renames.end() ? id : it->second;
+        }
+
+        /// `were`, in their order, under the ids `renames` gives them (old → new, all at once),
+        /// their parents too, or why they cannot have those.
+        [[nodiscard]] static Result<OrderedMap<Group>> renamed_groups(
+            const OrderedMap<Group>& were, const std::map<GroupId, GroupId>& renames)
+        {
+            for (const auto& [from, now] : renames) {
+                if (!were.contains(from)) {
+                    return fail("Group ", quoted(from), " not found");
+                }
+                if (now.empty()) {
+                    return fail("Group ", quoted(from), " cannot get an empty id");
+                }
+            }
+            if (renames.empty()) {
+                return were;
+            }
+            OrderedMap<Group> groups;
+            for (const auto& g : were) {
+                const GroupId& id = renamed(renames, g.id);
+                if (groups.contains(id)) {
+                    return fail("Group ", quoted(id), " already exists");
+                }
+                if (id == g.id && !(g.parent && renames.count(*g.parent))) {
+                    groups.set(id, were.get(g.id));
+                    continue;
+                }
+                Group copy = g;
+                copy.id = id;
+                if (copy.parent) {
+                    copy.parent = renamed(renames, *copy.parent);
+                }
+                groups.set(id, std::move(copy));
+            }
+            return groups;
+        }
+
+        /// Puts `items` in the order of `ids`, which names each of them once; an empty list leaves
+        /// them as they are. Says why it cannot, with `what` for one of them.
+        template <class V>
+        static std::optional<Error> reorder(
+            OrderedMap<V>& items, const std::vector<std::string>& ids, std::string_view what)
+        {
+            if (ids.empty()) {
+                return std::nullopt;
+            }
+            OrderedMap<V> ordered;
+            for (const std::string& id : ids) {
+                auto item = items.get(id);
+                if (!item) {
+                    return fail(what, " ", quoted(id), " not found");
+                }
+                if (ordered.contains(id)) {
+                    return fail(what, " ", quoted(id), " is in the order twice");
+                }
+                ordered.set(id, std::move(item));
+            }
+            if (ordered.size() != items.size()) {
+                return fail("The order leaves out ", quoted(first_missing(items, ordered)));
+            }
+            items = std::move(ordered);
+            return std::nullopt;
+        }
+
+        /// The key of the first of `items` that `others` lacks.
+        template <class V>
+        static std::string first_missing(const OrderedMap<V>& items, const OrderedMap<V>& others)
+        {
+            for (std::string& id : items.keys()) {
+                if (!others.contains(id)) {
+                    return std::move(id);
+                }
+            }
+            return { };
+        }
+
+        /// Puts the elements, lines and groups in the order `order` gives, or says why it cannot.
+        std::optional<Error> reorder(const op::ModelOrder& order)
+        {
+            if (auto why = reorder(m_.elements, order.elements, "Element")) {
+                return why;
+            }
+            if (auto why = reorder(m_.relationships, order.lines, "Relationship")) {
+                return why;
+            }
+            return reorder(m_.groups, order.groups, "Group");
+        }
+
+        /// Gives each element the group that `group_of` points at for it, or none for a null
+        /// pointer.
+        template <class GroupOf> void regroup(const GroupOf& group_of)
+        {
+            std::vector<Element> changed;
+            for (const Element& e : m_.elements) {
+                const GroupId* now = group_of(e);
+                if (now ? e.group != *now : e.group.has_value()) {
+                    changed.push_back(e);
+                    changed.back().group = now ? std::optional(*now) : std::nullopt;
+                }
+            }
+            for (Element& e : changed) {
+                std::string id = e.id; // before the move: argument order is unspecified
+                m_.elements.set(std::move(id), std::move(e));
+            }
+        }
+
+        /// Gives lines the ids of `renames` (old → new), or says why they cannot have them.
+        std::optional<Error> rename_lines(const std::map<RelationshipId, RelationshipId>& renames)
+        {
+            if (renames.empty()) {
+                return std::nullopt;
+            }
+            op::RenameRelationships lines;
+            for (const auto& [from, to] : renames) {
+                lines.renames.push_back({ from, to });
+            }
+            auto done = (*this)(lines);
+            return done ? std::nullopt : std::optional(done.error());
+        }
+
+        /// `group` and the groups inside it.
+        [[nodiscard]] IdSet with_inner(const GroupId& group) const
+        {
+            std::unordered_map<std::string_view, std::vector<const GroupId*>> inside;
+            for (const Group& g : m_.groups) {
+                if (g.parent) {
+                    inside[*g.parent].push_back(&g.id);
+                }
+            }
+            IdSet out { group };
+            std::vector<const GroupId*> open { &group };
+            while (!open.empty()) {
+                const auto in = inside.find(*open.back());
+                open.pop_back();
+                if (in == inside.end()) {
+                    continue;
+                }
+                for (const GroupId* id : in->second) {
+                    if (out.insert(*id).second) { // read from JSON, they may be in a ring
+                        open.push_back(id);
+                    }
+                }
+            }
+            return out;
+        }
+
+        /// The first of `groups` that `in` is or is in, or none.
+        [[nodiscard]] const GroupId* outer_group(const GroupId* in, const IdSet& groups) const
+        {
+            std::size_t steps = 0; // groups read from JSON may be parents in a cycle
+            while (in && !has(groups, *in) && steps++ <= m_.groups.size()) {
+                const Group* group = m_.groups.find(*in);
+                in = group && group->parent ? &*group->parent : nullptr;
+            }
+            return in && has(groups, *in) ? in : nullptr;
+        }
+
+        /// The first of `ids` that comes again in them.
+        static std::optional<std::string> repeated(const std::vector<std::string>& ids)
+        {
+            IdSet seen;
+            for (const std::string& id : ids) {
+                if (!seen.insert(id).second) {
+                    return id;
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// Why the elements in the groups `nested` and `elements` are not all in one element's
+        /// body, or all in none: a `group` block stands in one.
+        std::optional<Error> in_two_bodies(
+            const std::vector<ElementId>& elements, const std::vector<GroupId>& nested) const
+        {
+            const IdSet members(elements.begin(), elements.end());
+            const IdSet groups(nested.begin(), nested.end());
+            const Element* first = nullptr;
+            for (const Element& e : m_.elements) {
+                const bool goes = has(members, e.id)
+                    || (!groups.empty() && e.group && outer_group(&*e.group, groups));
+                if (!goes) {
+                    continue;
+                }
+                first = first ? first : &e;
+                if (e.parent != first->parent) {
+                    return fail("Element ", quoted(e.id), " is not in the element that ",
+                        quoted(first->id), " is in");
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// GroupElements, which may leave the model half changed when it fails.
+        Result<void> group_elements(const op::GroupElements& o)
+        {
+            if (const auto id = repeated(o.elements)) {
+                return fail("Element ", quoted(*id), " is put in the group twice");
+            }
+            if (const auto id = repeated(o.nested)) {
+                return fail("Group ", quoted(*id), " is put in the group twice");
+            }
+            // The group they are all in, or none: known from the first of them.
+            std::optional<std::optional<GroupId>> place;
+            auto in_place = [&](const std::optional<GroupId>& group) {
+                if (!place) {
+                    place = group;
+                }
+                return *place == group;
+            };
+            for (const ElementId& id : o.elements) {
+                const Element* e = m_.elements.find(id);
+                if (!e) {
+                    return fail("Element ", quoted(id), " not found");
+                }
+                if (!in_place(e->group)) {
+                    return fail("Element ", quoted(id), " is not in the group the others are in");
+                }
+            }
+            for (const GroupId& id : o.nested) {
+                const Group* g = m_.groups.find(id);
+                if (!g) {
+                    return fail("Group ", quoted(id), " not found");
+                }
+                if (!in_place(g->parent)) {
+                    return fail("Group ", quoted(id), " is not in the group the others are in");
+                }
+            }
+            if (auto why = in_two_bodies(o.elements, o.nested)) {
+                return *why;
+            }
+            if (auto why = rename_lines(o.relationships)) {
+                return *why;
+            }
+            auto groups = renamed_groups(m_.groups, o.groups);
+            if (!groups) {
+                return groups.error();
+            }
+            if (o.group.id.empty()) {
+                return fail("A group needs an id");
+            }
+            if (groups->contains(o.group.id)) {
+                return fail("Group ", quoted(o.group.id), " already exists");
+            }
+            if (o.group.parent && !groups->contains(*o.group.parent)) {
+                return fail("Parent group ", quoted(*o.group.parent), " not found");
+            }
+            if (place
+                && (*place ? std::optional(renamed(o.groups, **place)) : std::nullopt)
+                    != o.group.parent) {
+                return fail("Group ", quoted(o.group.id),
+                    " does not go where the elements and groups put in it are");
+            }
+            for (const GroupId& id : o.nested) {
+                const GroupId& now = renamed(o.groups, id);
+                Group inner = *groups->find(now);
+                inner.parent = o.group.id;
+                groups->set(now, std::move(inner));
+            }
+            groups->set(o.group.id, o.group);
+            m_.groups = std::move(*groups);
+            const IdSet members(o.elements.begin(), o.elements.end());
+            regroup([&](const Element& e) {
+                return has(members, e.id) ? &o.group.id
+                    : e.group             ? &renamed(o.groups, *e.group)
+                                          : nullptr;
+            });
+            if (auto why = reorder(o.order)) {
+                return *why;
+            }
+            return { };
+        }
+
+        /// `done`, with the model put back to `before` when that is an error.
+        Result<void> or_back(Model before, Result<void> done)
+        {
+            if (!done) {
+                m_ = std::move(before);
+            }
+            return done;
+        }
+
+        /// Replaces what an element says about itself. Where it is stays: moving is MoveElement's
+        /// job.
+        Result<void> operator()(const op::UpdateElement& o)
         {
             const Element& e = o.element;
             const Element* existing = m_.elements.find(e.id);
@@ -1586,12 +1707,13 @@ namespace {
                     return fail(*why);
                 }
             }
-            Operation inverse = op::UpdateElement { *existing };
             m_.elements.set(e.id, e);
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::AddRelationship& o)
+        /// Adds a line at the end of the model. Its ends must exist, and its id be free among lines
+        /// and elements.
+        Result<void> operator()(const op::AddRelationship& o)
         {
             const auto& r = o.relationship;
             if (m_.relationships.contains(r.id)) {
@@ -1615,14 +1737,13 @@ namespace {
                 return fail(*why);
             }
             m_.relationships.set(r.id, r);
-            if (inverse_ == Inverse::Discarded) {
-                return Operation { op::RemoveRelationship { r.id } };
-            }
-            return with_rules(
-                op::RemoveRelationship { r.id }, restoring(rules_naming_one(r.id, true)));
+            return { };
         }
 
-        Result<Operation> operator()(const op::ReconnectRelationship& o)
+        /// Gives a line new ends, and lines new ids where they are derived from the ends. The
+        /// renamed map is built aside, so ids can change all at once, even swap, and a clash leaves
+        /// the model as it was.
+        Result<void> operator()(const op::ReconnectRelationship& o)
         {
             const Relationship* existing = m_.relationships.find(o.id);
             if (!existing) {
@@ -1664,13 +1785,6 @@ namespace {
                     relationships.set(id, m_.relationships.get(r.id));
                 }
             }
-            op::ReconnectRelationship inverse { renamed(o.id), existing->source, existing->target,
-                { } };
-            for (const auto& [from, to] : o.renames) {
-                if (from != to) {
-                    inverse.renames[to] = from;
-                }
-            }
             // Routes and connectors follow their relationships.
             std::vector<View> rerouted;
             if (!o.renames.empty()) {
@@ -1699,10 +1813,12 @@ namespace {
                 std::string id = v.id;
                 m_.views.set(std::move(id), std::move(v));
             }
-            return Operation { std::move(inverse) };
+            return { };
         }
 
-        Result<Operation> operator()(const op::RemoveRelationship& o)
+        /// Removes a line, the lines that end on it, and what hints and `style` blocks say about
+        /// them. An element attached to one of them stays, and is attached to nothing.
+        Result<void> operator()(const op::RemoveRelationship& o)
         {
             auto existing = m_.relationships.get(o.id);
             if (!existing) {
@@ -1715,54 +1831,42 @@ namespace {
             for (auto& id : m_.lines_on({ o.id })) {
                 rel.insert(std::move(id));
             }
-            std::vector<Operation> restore;
-            std::vector<OrderedMap<Relationship>::Ptr> gone;
-            for (const Relationship* r : ends_first(rel)) {
-                restore.emplace_back(op::AddRelationship { *r });
-                gone.push_back(m_.relationships.get(r->id));
-            }
             std::vector<const Element*> detached = attached_to(rel, none);
-            for (const Element* e : detached) {
-                restore.emplace_back(op::UpdateElement { *e });
-            }
             // Routes and connectors for the relationships go with them.
             std::vector<View> stripped_views;
             for (const auto& view : m_.views) {
                 if (auto stripped = strip_references(view, none, rel)) {
-                    restore.emplace_back(op::ReplaceView { view });
                     stripped_views.push_back(std::move(*stripped));
                 }
             }
             std::vector<std::size_t> gone_rules = rules_naming(none, rel);
-            for (auto& add : restoring(gone_rules)) {
-                restore.push_back(std::move(add));
-            }
             detach(detached);
-            for (const auto& r : gone) {
-                m_.relationships.erase(r->id);
-            }
+            m_.relationships.erase_if(
+                [&](const std::string& id, const Relationship&) { return has(rel, id); });
             erase_rules(gone_rules);
             for (auto& v : stripped_views) {
                 std::string id = v.id; // before the move: argument order is unspecified
                 m_.views.set(std::move(id), std::move(v));
             }
-            return one_or_batch(std::move(restore));
+            return { };
         }
 
-        Result<Operation> operator()(const op::SetRelationshipLabel& o)
+        /// Changes the text on a line.
+        Result<void> operator()(const op::SetRelationshipLabel& o)
         {
             const Relationship* existing = m_.relationships.find(o.id);
             if (!existing) {
                 return fail("Relationship ", quoted(o.id), " not found");
             }
-            Operation inverse = op::SetRelationshipLabel { o.id, existing->label };
             Relationship updated = *existing;
             updated.label = o.label;
             m_.relationships.set(o.id, std::move(updated));
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::UpdateRelationship& o)
+        /// Replaces what a line says about itself. Its ends stay: moving them is
+        /// ReconnectRelationship's job.
+        Result<void> operator()(const op::UpdateRelationship& o)
         {
             const Relationship& r = o.relationship;
             const Relationship* existing = m_.relationships.find(r.id);
@@ -1795,12 +1899,13 @@ namespace {
             if (auto why = membership_problem(m_, r.id, r.member_of, Member::Line)) {
                 return fail(*why);
             }
-            Operation inverse = op::UpdateRelationship { *existing };
             m_.relationships.set(r.id, r);
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::RenameRelationships& o)
+        /// Gives lines new ids, all at once, so that two can swap theirs. What refers to them
+        /// follows.
+        Result<void> operator()(const op::RenameRelationships& o)
         {
             std::map<std::string, std::string, std::less<>> renamed;
             for (const auto& r : o.renames) {
@@ -1879,11 +1984,12 @@ namespace {
                     }
                 }
             }
-            for (auto& rule : m_.styles) {
+            for (std::size_t i = 0; i < m_.styles.size(); ++i) {
+                const StyleRule& rule = m_.styles[i];
                 if (rule.names_by_id() && !rule.imported_from) {
                     if (auto it = renamed.find(*rule.kind); it != renamed.end()
                         && !m_.elements.contains(*rule.kind) && !m_.kind_in_use(*rule.kind)) {
-                        rule.kind = it->second;
+                        m_.styles.edit()[i].kind = it->second;
                     }
                 }
             }
@@ -1906,7 +2012,8 @@ namespace {
                 auto it = renamed.find(id);
                 return it == renamed.end() ? id : it->second;
             });
-            for (const auto& view : m_.views) {
+            const OrderedMap<View> views = m_.views; // set() ends the iterators of its own map
+            for (const auto& view : views) {
                 bool changed = false;
                 View updated = view;
                 for (auto& hint : updated.hints) {
@@ -1924,14 +2031,11 @@ namespace {
                     m_.views.set(std::move(id), std::move(updated));
                 }
             }
-            op::RenameRelationships inverse;
-            for (const auto& r : o.renames) {
-                inverse.renames.push_back({ r.to, r.from });
-            }
-            return Operation { std::move(inverse) };
+            return { };
         }
 
-        Result<Operation> operator()(const op::AddGroup& o)
+        /// Adds a group. Its parent, if it names one, must exist.
+        Result<void> operator()(const op::AddGroup& o)
         {
             const auto& g = o.group;
             if (m_.groups.contains(g.id)) {
@@ -1941,10 +2045,11 @@ namespace {
                 return fail("Parent group ", quoted(*g.parent), " not found");
             }
             m_.groups.set(g.id, g);
-            return Operation { op::RemoveGroup { g.id } };
+            return { };
         }
 
-        Result<Operation> operator()(const op::RemoveGroup& o)
+        /// Removes a group, which must be empty.
+        Result<void> operator()(const op::RemoveGroup& o)
         {
             const Group* existing = m_.groups.find(o.id);
             if (!existing) {
@@ -1957,9 +2062,89 @@ namespace {
             if (used) {
                 return fail("Group ", quoted(o.id), " is not empty");
             }
-            Operation inverse = op::AddGroup { *existing };
             m_.groups.erase(o.id);
-            return inverse;
+            return { };
+        }
+
+        /// Puts elements and groups that are in one group, or in none, in a new group there.
+        Result<void> operator()(const op::GroupElements& o)
+        {
+            Model before = m_; // cheap: collections share their values
+            return or_back(std::move(before), group_elements(o));
+        }
+
+        /// Dissolves groups: every element and group in one goes to the group round it that stays.
+        Result<void> operator()(const op::Ungroup& o)
+        {
+            if (o.ids.empty()) {
+                return fail("There is no group to dissolve");
+            }
+            if (const auto id = repeated(o.ids)) {
+                return fail("Group ", quoted(*id), " is dissolved twice");
+            }
+            for (const GroupId& id : o.ids) {
+                if (!m_.groups.contains(id)) {
+                    return fail("Group ", quoted(id), " not found");
+                }
+            }
+            const IdSet gone(o.ids.begin(), o.ids.end());
+            // The group that stays round what is in `in`, which may stay itself.
+            auto stays = [&](const std::optional<GroupId>& in) {
+                const GroupId* id = in ? &*in : nullptr;
+                std::size_t steps = 0; // groups read from JSON may be parents in a cycle
+                while (id && has(gone, *id) && steps++ <= m_.groups.size()) {
+                    const std::optional<GroupId>& round = m_.groups.find(*id)->parent;
+                    id = round ? &*round : nullptr;
+                }
+                return id && !has(gone, *id) ? id : nullptr;
+            };
+            OrderedMap<Group> left;
+            for (const Group& g : m_.groups) {
+                if (has(gone, g.id)) {
+                    continue;
+                }
+                const GroupId* round = stays(g.parent);
+                if (!g.parent || (round && *round == *g.parent)) {
+                    left.set(g.id, m_.groups.get(g.id));
+                    continue;
+                }
+                Group inner = g;
+                inner.parent = round ? std::optional(*round) : std::nullopt;
+                left.set(g.id, std::move(inner));
+            }
+            auto groups = renamed_groups(left, o.groups);
+            if (!groups) {
+                return groups.error();
+            }
+            if (auto why = rename_lines(o.relationships)) {
+                return *why;
+            }
+            regroup([&](const Element& e) {
+                const GroupId* round = stays(e.group);
+                return round ? &renamed(o.groups, *round) : nullptr;
+            });
+            m_.groups = std::move(*groups);
+            return { };
+        }
+
+        /// Changes a group's name, and the ids that say it.
+        Result<void> operator()(const op::RenameGroup& o)
+        {
+            if (!m_.groups.contains(o.id)) {
+                return fail("Group ", quoted(o.id), " not found");
+            }
+            const GroupId& id = renamed(o.groups, o.id);
+            auto groups = renamed_groups(m_.groups, o.groups);
+            if (!groups) {
+                return groups.error();
+            }
+            Group updated = *groups->find(id);
+            updated.name = o.name;
+            groups->set(id, std::move(updated));
+            m_.groups = std::move(*groups);
+            regroup(
+                [&](const Element& e) { return e.group ? &renamed(o.groups, *e.group) : nullptr; });
+            return { };
         }
 
         /// What is wrong with what a view is of: a scope or a scenario that does not exist, or
@@ -1979,7 +2164,8 @@ namespace {
             return std::nullopt;
         }
 
-        Result<Operation> operator()(const op::AddView& o)
+        /// Adds a view at the end. What it is of must exist.
+        Result<void> operator()(const op::AddView& o)
         {
             const auto& v = o.view;
             if (m_.views.contains(v.id)) {
@@ -1989,21 +2175,22 @@ namespace {
                 return *bad;
             }
             m_.views.set(v.id, v);
-            return Operation { op::RemoveView { v.id } };
+            return { };
         }
 
-        Result<Operation> operator()(const op::RemoveView& o)
+        /// Removes a view.
+        Result<void> operator()(const op::RemoveView& o)
         {
             const View* existing = find_view(m_, o.id);
             if (!existing) {
                 return fail("View ", quoted(o.id), " not found");
             }
-            Operation inverse = op::AddView { *existing };
             m_.views.erase(o.id);
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::RenameView& o)
+        /// Gives a view a new id; it keeps its place among the views.
+        Result<void> operator()(const op::RenameView& o)
         {
             if (!m_.views.contains(o.id)) {
                 return fail("View ", quoted(o.id), " not found");
@@ -2019,10 +2206,41 @@ namespace {
             renamed.id = o.to;
             m_.views.rename(o.id, o.to);
             m_.views.set(o.to, std::move(renamed)); // replaces the value where the key now stands
-            return Operation { op::RenameView { o.to, o.id } };
+            return { };
         }
 
-        Result<Operation> operator()(const op::ReplaceView& o)
+        /// Moves a view past another in the order of the views.
+        Result<void> operator()(const op::MoveView& o)
+        {
+            for (const ViewId* id : { &o.id, &o.past }) {
+                if (!m_.views.contains(*id)) {
+                    return fail("View ", quoted(*id), " not found");
+                }
+            }
+            if (o.id == o.past) {
+                return fail("View ", quoted(o.id), " cannot move past itself");
+            }
+            OrderedMap<View> views;
+            bool first = false; // whether it came before `past`
+            for (const View& v : m_.views) {
+                if (v.id == o.id) {
+                    first = !views.contains(o.past);
+                    continue;
+                }
+                if (v.id == o.past && !first) {
+                    views.set(o.id, m_.views.get(o.id));
+                }
+                views.set(v.id, m_.views.get(v.id));
+                if (v.id == o.past && first) {
+                    views.set(o.id, m_.views.get(o.id));
+                }
+            }
+            m_.views = std::move(views);
+            return { };
+        }
+
+        /// Replaces everything a view says.
+        Result<void> operator()(const op::ReplaceView& o)
         {
             const View* existing = find_view(m_, o.view.id);
             if (!existing) {
@@ -2031,22 +2249,21 @@ namespace {
             if (auto bad = bad_view_target(o.view)) {
                 return *bad;
             }
-            Operation inverse = op::ReplaceView { *existing };
             m_.views.set(o.view.id, o.view);
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::SetLayout& o)
+        /// Changes a view's `layout`.
+        Result<void> operator()(const op::SetLayout& o)
         {
             const View* view = find_view(m_, o.view);
             if (!view) {
                 return fail("View ", quoted(o.view), " not found");
             }
-            Operation inverse = op::SetLayout { o.view, view->layout };
             View updated = *view;
             updated.layout = o.layout;
             m_.views.set(o.view, std::move(updated));
-            return inverse;
+            return { };
         }
 
         /// Whether a selector by kind or tag means the same once it is written. A tag is quoted, so
@@ -2062,7 +2279,29 @@ namespace {
                            : is_qualified_name(*by.kind) && !m_.elements.contains(*by.kind));
         }
 
-        Result<Operation> operator()(const op::SetSelectors& o)
+        /// What is wrong with a hint: a selector that would mean something else once it is written.
+        /// In a hint a kind takes a tag.
+        [[nodiscard]] std::optional<Error> hint_problem(
+            std::string_view view, const LayoutHint& hint) const
+        {
+            if (!has_selectors(hint)) {
+                return std::nullopt;
+            }
+            const auto* align = std::get_if<AlignHint>(&hint);
+            for (const Selector& s :
+                align ? align->elements : std::get<PinEndHint>(hint).elements) {
+                const auto by = parse_kind_selector(s);
+                if (by && !(by->tag && reads_back(*by))) {
+                    return fail("View ", quoted(view), " cannot place ", quoted(s),
+                        by->tag ? ": that is not a kind's name" : ": a kind takes a tag here");
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// Changes what a view includes and excludes. Each selector must mean the same when it is
+        /// read back from the text.
+        Result<void> operator()(const op::SetSelectors& o)
         {
             const View* view = find_view(m_, o.view);
             if (!view) {
@@ -2085,15 +2324,16 @@ namespace {
                     }
                 }
             }
-            Operation inverse = op::SetSelectors { o.view, view->include, view->exclude };
             View updated = *view;
             updated.include = o.include;
             updated.exclude = o.exclude;
             m_.views.set(o.view, std::move(updated));
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::SetViewOf& o)
+        /// Changes what a view is of, and with it the defaults that differ between a scenario's
+        /// view and others.
+        Result<void> operator()(const op::SetViewOf& o)
         {
             const View* view = find_view(m_, o.view);
             if (!view) {
@@ -2120,12 +2360,12 @@ namespace {
                     updated.autonumber.reset();
                 }
             }
-            Operation inverse = op::ReplaceView { *view };
             m_.views.set(o.view, std::move(updated));
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::SetAutonumber& o)
+        /// Turns the numbers of a scenario's messages on or off.
+        Result<void> operator()(const op::SetAutonumber& o)
         {
             const View* view = find_view(m_, o.view);
             if (!view) {
@@ -2135,14 +2375,14 @@ namespace {
                 return fail("View ", quoted(o.view),
                     " has no messages to number: it is not a scenario's view");
             }
-            Operation inverse = op::SetAutonumber { o.view, view->autonumber.value_or(false) };
             View updated = *view;
             updated.autonumber = o.autonumber ? std::optional(true) : std::nullopt;
             m_.views.set(o.view, std::move(updated));
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::AddHint& o)
+        /// Adds a hint to a view, at an index or last.
+        Result<void> operator()(const op::AddHint& o)
         {
             const View* view = find_view(m_, o.view);
             if (!view) {
@@ -2152,14 +2392,18 @@ namespace {
             if (index > view->hints.size()) {
                 return fail("Hint index ", std::to_string(index), " out of range");
             }
+            if (auto problem = hint_problem(o.view, o.hint)) {
+                return std::move(*problem);
+            }
             View updated = *view;
             updated.hints.insert(
                 updated.hints.begin() + static_cast<std::ptrdiff_t>(index), o.hint);
             m_.views.set(o.view, std::move(updated));
-            return Operation { op::RemoveHint { o.view, index } };
+            return { };
         }
 
-        Result<Operation> operator()(const op::RemoveHint& o)
+        /// Removes the hint at an index.
+        Result<void> operator()(const op::RemoveHint& o)
         {
             const View* view = find_view(m_, o.view);
             if (!view) {
@@ -2169,29 +2413,22 @@ namespace {
                 return fail("Hint index ", std::to_string(o.index), " out of range");
             }
             View updated = *view;
-            Operation inverse = op::AddHint { o.view, updated.hints[o.index], o.index };
             updated.hints.erase(updated.hints.begin() + static_cast<std::ptrdiff_t>(o.index));
             m_.views.set(o.view, std::move(updated));
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::ReplaceHint& o)
+        /// Replaces the hint at an index.
+        Result<void> operator()(const op::ReplaceHint& o)
         {
-            const View* view = find_view(m_, o.view);
-            if (!view) {
-                return fail("View ", quoted(o.view), " not found");
+            if (auto problem = replace_hints({ &o })) {
+                return std::move(*problem);
             }
-            if (o.index >= view->hints.size()) {
-                return fail("Hint index ", std::to_string(o.index), " out of range");
-            }
-            View updated = *view;
-            Operation inverse = op::ReplaceHint { o.view, o.index, updated.hints[o.index] };
-            updated.hints[o.index] = o.hint;
-            m_.views.set(o.view, std::move(updated));
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::AddDecoration& o)
+        /// Adds a note, text, box, legend or arrow to a view, at an index or last.
+        Result<void> operator()(const op::AddDecoration& o)
         {
             const View* view = find_view(m_, o.view);
             if (!view) {
@@ -2208,10 +2445,11 @@ namespace {
             updated.decorations.insert(
                 updated.decorations.begin() + static_cast<std::ptrdiff_t>(index), o.decoration);
             m_.views.set(o.view, std::move(updated));
-            return Operation { op::RemoveDecoration { o.view, index } };
+            return { };
         }
 
-        Result<Operation> operator()(const op::RemoveDecoration& o)
+        /// Removes a decoration, unless an arrow ends at it.
+        Result<void> operator()(const op::RemoveDecoration& o)
         {
             const View* view = find_view(m_, o.view);
             if (!view) {
@@ -2224,14 +2462,14 @@ namespace {
                 return fail(*problem);
             }
             View updated = *view;
-            Operation inverse = op::AddDecoration { o.view, updated.decorations[o.index], o.index };
             updated.decorations.erase(
                 updated.decorations.begin() + static_cast<std::ptrdiff_t>(o.index));
             m_.views.set(o.view, std::move(updated));
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::ReplaceDecoration& o)
+        /// Replaces a decoration. Arrows that end at it follow its new name.
+        Result<void> operator()(const op::ReplaceDecoration& o)
         {
             const View* view = find_view(m_, o.view);
             if (!view) {
@@ -2247,14 +2485,26 @@ namespace {
                 return fail(*problem);
             }
             View updated = *view;
-            Operation inverse
-                = op::ReplaceDecoration { o.view, o.index, updated.decorations[o.index] };
+            const Decoration& was = updated.decorations[o.index];
+            if (was.kind != DecorationKind::Arrow && was.name && o.decoration.name
+                && was.name != o.decoration.name) {
+                // The arrows that end at it go by its new name. Without one none does (above).
+                const DecorationEnd end { *was.name, true };
+                for (Decoration& d : updated.decorations) {
+                    for (auto* at : { &d.from, &d.to }) {
+                        if (*at == end) {
+                            (*at)->id = *o.decoration.name;
+                        }
+                    }
+                }
+            }
             updated.decorations[o.index] = o.decoration;
             m_.views.set(o.view, std::move(updated));
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::UseLibrary& o)
+        /// Adds an `import`. Its alias must be free, and no keyword of selectors.
+        Result<void> operator()(const op::UseLibrary& o)
         {
             auto uses = m_.libraries.value_or(std::vector<LibraryUse> { });
             if (std::any_of(uses.begin(), uses.end(),
@@ -2267,10 +2517,11 @@ namespace {
             std::size_t at = std::min(o.index.value_or(uses.size()), uses.size());
             uses.insert(uses.begin() + static_cast<std::ptrdiff_t>(at), o.use);
             m_.libraries = std::move(uses);
-            return Operation { op::UnuseLibrary { o.use.alias } };
+            return { };
         }
 
-        Result<Operation> operator()(const op::UnuseLibrary& o)
+        /// Removes the `import` with an alias.
+        Result<void> operator()(const op::UnuseLibrary& o)
         {
             auto uses = m_.libraries.value_or(std::vector<LibraryUse> { });
             auto it = std::find_if(
@@ -2278,38 +2529,40 @@ namespace {
             if (it == uses.end()) {
                 return fail("Library alias ", quoted(o.alias), " not found");
             }
-            auto index = static_cast<std::size_t>(it - uses.begin());
-            Operation inverse = op::UseLibrary { *it, index };
             uses.erase(it);
             if (uses.empty()) {
                 m_.libraries.reset();
             } else {
                 m_.libraries = std::move(uses);
             }
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::AddStyleRule& o)
+        /// Adds a `style` block, at an index or last.
+        Result<void> operator()(const op::AddStyleRule& o)
         {
             if (auto err = check(o.rule)) {
                 return *err;
             }
             std::size_t at = std::min(o.index.value_or(m_.styles.size()), m_.styles.size());
-            m_.styles.insert(m_.styles.begin() + static_cast<std::ptrdiff_t>(at), o.rule);
-            return Operation { op::RemoveStyleRule { at } };
+            std::vector<StyleRule>& styles = m_.styles.edit();
+            styles.insert(styles.begin() + static_cast<std::ptrdiff_t>(at), o.rule);
+            return { };
         }
 
-        Result<Operation> operator()(const op::RemoveStyleRule& o)
+        /// Removes the `style` block at an index.
+        Result<void> operator()(const op::RemoveStyleRule& o)
         {
             if (o.index >= m_.styles.size()) {
                 return fail("Style block ", std::to_string(o.index), " not found");
             }
-            Operation inverse = op::AddStyleRule { m_.styles[o.index], o.index };
-            m_.styles.erase(m_.styles.begin() + static_cast<std::ptrdiff_t>(o.index));
-            return inverse;
+            std::vector<StyleRule>& styles = m_.styles.edit();
+            styles.erase(styles.begin() + static_cast<std::ptrdiff_t>(o.index));
+            return { };
         }
 
-        Result<Operation> operator()(const op::UpdateStyleRule& o)
+        /// Replaces the `style` block at an index.
+        Result<void> operator()(const op::UpdateStyleRule& o)
         {
             if (o.index >= m_.styles.size()) {
                 return fail("Style block ", std::to_string(o.index), " not found");
@@ -2317,12 +2570,12 @@ namespace {
             if (auto err = check(o.rule)) {
                 return *err;
             }
-            Operation inverse = op::UpdateStyleRule { o.index, m_.styles[o.index] };
-            m_.styles[o.index] = o.rule;
-            return inverse;
+            m_.styles.edit()[o.index] = o.rule;
+            return { };
         }
 
-        Result<Operation> operator()(const op::SetTheme& o)
+        /// Sets or clears the theme of a view, or of the document.
+        Result<void> operator()(const op::SetTheme& o)
         {
             if (o.theme && !is_qualified_name(*o.theme)) {
                 return fail("Theme ", quoted(*o.theme), " is not a name");
@@ -2332,26 +2585,25 @@ namespace {
                 if (!view) {
                     return fail("View ", quoted(*o.view), " not found");
                 }
-                Operation inverse = op::SetTheme { o.view, view->theme };
                 View updated = *view;
                 updated.theme = o.theme;
                 m_.views.set(*o.view, std::move(updated));
-                return inverse;
+                return { };
             }
-            Operation inverse = op::SetTheme { std::nullopt, m_.theme };
             m_.theme = o.theme;
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::DescribeModel& o)
+        /// Sets the model's title and description.
+        Result<void> operator()(const op::DescribeModel& o)
         {
-            Operation inverse = op::DescribeModel { m_.title, m_.description };
             m_.title = o.title;
             m_.description = o.description;
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::SetNotation& o)
+        /// Sets or clears a view's `notation`.
+        Result<void> operator()(const op::SetNotation& o)
         {
             if (o.notation && !is_library_ref(*o.notation)) {
                 return fail(
@@ -2361,14 +2613,14 @@ namespace {
             if (!view) {
                 return fail("View ", quoted(o.view), " not found");
             }
-            Operation inverse = op::SetNotation { o.view, view->notation };
             View updated = *view;
             updated.notation = o.notation;
             m_.views.set(o.view, std::move(updated));
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::AddTheme& o)
+        /// Declares a theme, at an index or last.
+        Result<void> operator()(const op::AddTheme& o)
         {
             if (auto err = check(o.theme)) {
                 return *err;
@@ -2377,37 +2629,244 @@ namespace {
                 return fail("Theme ", quoted(o.theme.name), " is already declared");
             }
             std::size_t at = std::min(o.index.value_or(m_.themes.size()), m_.themes.size());
-            m_.themes.insert(m_.themes.begin() + static_cast<std::ptrdiff_t>(at), o.theme);
-            return Operation { op::RemoveTheme { o.theme.name } };
+            std::vector<ThemeDef>& themes = m_.themes.edit();
+            themes.insert(themes.begin() + static_cast<std::ptrdiff_t>(at), o.theme);
+            return { };
         }
 
-        Result<Operation> operator()(const op::RemoveTheme& o)
+        /// Removes a declared theme.
+        Result<void> operator()(const op::RemoveTheme& o)
         {
             auto it = find_theme(o.name);
             if (!it) {
                 return fail("Theme ", quoted(o.name), " not found");
             }
-            auto index = static_cast<std::size_t>(it - m_.themes.data());
-            Operation inverse = op::AddTheme { *it, index };
-            m_.themes.erase(m_.themes.begin() + static_cast<std::ptrdiff_t>(index));
-            return inverse;
+            const auto index = static_cast<std::ptrdiff_t>(it - &m_.themes.front());
+            std::optional<std::string> base = it->base;
+            if (base == o.name || base == "default") {
+                base.reset();
+            }
+            std::vector<ThemeDef>& themes = m_.themes.edit();
+            themes.erase(themes.begin() + index);
+            replace_theme(o.name, base);
+            return { };
         }
 
-        Result<Operation> operator()(const op::UpdateTheme& o)
+        /// Renames a declared theme where it is declared and where it is named.
+        Result<void> operator()(const op::RenameTheme& o)
         {
-            ThemeDef* it = find_theme(o.theme.name);
+            const ThemeDef* it = find_theme(o.name);
+            if (!it) {
+                return fail("Theme ", quoted(o.name), " not found");
+            }
+            if (o.to == o.name) {
+                return { };
+            }
+            if (!is_name(o.to)) {
+                return fail("Theme name ", quoted(o.to), " is not a name");
+            }
+            if (find_theme(o.to)) {
+                return fail("Theme ", quoted(o.to), " is already declared");
+            }
+            const auto index = static_cast<std::size_t>(it - &m_.themes.front());
+            m_.themes.edit()[index].name = o.to;
+            replace_theme(o.name, o.to);
+            return { };
+        }
+
+        /// Replaces a declared theme.
+        Result<void> operator()(const op::UpdateTheme& o)
+        {
+            const ThemeDef* it = find_theme(o.theme.name);
             if (!it) {
                 return fail("Theme ", quoted(o.theme.name), " not found");
             }
             if (auto err = check(o.theme)) {
                 return *err;
             }
-            Operation inverse = op::UpdateTheme { *it };
-            *it = o.theme;
-            return inverse;
+            const auto index = static_cast<std::size_t>(it - &m_.themes.front());
+            m_.themes.edit()[index] = o.theme;
+            return { };
         }
 
-        Result<Operation> operator()(const op::AddScenario& o)
+        /// Declares a kind, at an index or last.
+        Result<void> operator()(const op::AddKind& o)
+        {
+            if (auto err = kind_name_problem(o.kind.name)) {
+                return *err;
+            }
+            if (auto err = check(o.kind)) {
+                return *err;
+            }
+            if (auto err = base_problem(o.kind)) {
+                return *err;
+            }
+            std::vector<KindDef> now = m_.kinds.get();
+            now.push_back(o.kind);
+            if (auto err = new_kind_problem(now, o.kind, nullptr)) {
+                return *err;
+            }
+            const std::size_t at = std::min(o.index.value_or(m_.kinds.size()), m_.kinds.size());
+            std::vector<KindDef>& kinds = m_.kinds.edit();
+            kinds.insert(kinds.begin() + static_cast<std::ptrdiff_t>(at), o.kind);
+            return { };
+        }
+
+        /// Removes a declared kind.
+        Result<void> operator()(const op::RemoveKind& o)
+        {
+            const KindDef* it = find_kind(m_.kinds, o.name);
+            if (!it) {
+                return fail("Kind ", quoted(o.name), " not found");
+            }
+            for (const View& v : m_.views) {
+                if (picks_by_kind(v, o.name)) {
+                    return fail("View ", quoted(v.id), " picks elements by the kind ",
+                        quoted(o.name), ": change that first");
+                }
+            }
+            const auto index = static_cast<std::ptrdiff_t>(it - &m_.kinds.front());
+            std::optional<std::string> base = it->base;
+            if (base == o.name) {
+                base.reset();
+            }
+            if (!base || base == kNoteBase) {
+                for (const Element& e : m_.elements) {
+                    if (e.kind != o.name) {
+                        continue;
+                    }
+                    if (base) {
+                        return fail("Element ", quoted(e.id), " is a ", quoted(o.name),
+                            ", which is built on note, and no element is just a note: give it "
+                            "another kind first");
+                    } else {
+                        return fail("Element ", quoted(e.id), " is a ", quoted(o.name),
+                            ", which is built on no kind it could be instead: give one of the two "
+                            "another kind first");
+                    }
+                }
+            }
+            std::vector<KindDef> now = m_.kinds.get();
+            now.erase(now.begin() + index);
+            for (KindDef& k : now) {
+                if (k.base == o.name && !k.imported_from) { // as replace_kind does
+                    k.base = base == k.name ? std::nullopt : base;
+                }
+            }
+            if (auto err = lost_compartment(now, o.name, base.value_or(std::string()))) {
+                return *err;
+            }
+            std::vector<KindDef>& kinds = m_.kinds.edit();
+            kinds.erase(kinds.begin() + index);
+            const auto names_it
+                = [&](const StyleRule& r) { return r.kind == o.name && !r.imported_from; };
+            if (std::ranges::any_of(m_.styles, names_it)) {
+                std::erase_if(m_.styles.edit(), names_it);
+            }
+            for (std::size_t i = 0; i < m_.themes.size(); ++i) {
+                if (!m_.themes[i].imported_from
+                    && std::ranges::any_of(m_.themes[i].rules, names_it)) {
+                    std::erase_if(m_.themes.edit()[i].rules, names_it);
+                }
+            }
+            replace_kind(o.name, base);
+            return { };
+        }
+
+        /// Renames a declared kind where it is declared and where it is named.
+        Result<void> operator()(const op::RenameKind& o)
+        {
+            const KindDef* it = find_kind(m_.kinds, o.name);
+            if (!it) {
+                return fail("Kind ", quoted(o.name), " not found");
+            }
+            if (o.to == o.name) {
+                return { };
+            }
+            if (auto err = kind_name_problem(o.to)) {
+                return *err;
+            }
+            if (const auto where = undeclared_kind_named(o.to)) {
+                return fail(*where, " names a kind ", quoted(o.to),
+                    " already, which is not declared: give this one another name");
+            }
+            const auto index = static_cast<std::size_t>(it - &m_.kinds.front());
+            m_.kinds.edit()[index].name = o.to;
+            const auto names_it
+                = [&](const StyleRule& r) { return r.kind == o.name && !r.imported_from; };
+            const auto rename = [&](std::vector<StyleRule>& rules) {
+                for (StyleRule& r : rules) {
+                    if (names_it(r)) {
+                        r.kind = o.to;
+                    }
+                }
+            };
+            if (std::ranges::any_of(m_.styles, names_it)) {
+                rename(m_.styles.edit());
+            }
+            for (std::size_t i = 0; i < m_.themes.size(); ++i) {
+                if (!m_.themes[i].imported_from
+                    && std::ranges::any_of(m_.themes[i].rules, names_it)) {
+                    rename(m_.themes.edit()[i].rules);
+                }
+            }
+            std::vector<View> changed;
+            for (const View& v : m_.views) {
+                if (picks_by_kind(v, o.name)) {
+                    changed.push_back(v);
+                    for_each_selector(changed.back(), [&](Selector& s) {
+                        if (auto by = parse_kind_selector(s); by && by->kind == o.name) {
+                            by->kind = o.to;
+                            s = by->text();
+                        }
+                    });
+                }
+            }
+            for (View& v : changed) {
+                const ViewId id = v.id;
+                m_.views.set(id, std::move(v));
+            }
+            replace_kind(o.name, o.to);
+            return { };
+        }
+
+        /// Replaces a declared kind.
+        Result<void> operator()(const op::UpdateKind& o)
+        {
+            const KindDef* it = find_kind(m_.kinds, o.kind.name);
+            if (!it) {
+                return fail("Kind ", quoted(o.kind.name), " not found");
+            }
+            if (auto err = check(o.kind)) {
+                return *err;
+            }
+            // One that nothing declares, or that is an error already, can stay.
+            const KindDef& was = *it;
+            const bool rebuilt = o.kind.base != was.base;
+            const bool regrouped = !std::ranges::equal(o.kind.compartments, was.compartments, { },
+                &CompartmentDef::name, &CompartmentDef::name);
+            const auto index = static_cast<std::size_t>(it - &m_.kinds.front());
+            if (rebuilt) {
+                if (auto err = base_problem(o.kind)) {
+                    return *err;
+                }
+            }
+            if (rebuilt || regrouped || o.kind.shape != was.shape) {
+                std::vector<KindDef> now = m_.kinds.get();
+                now[index] = o.kind;
+                if (auto err = new_kind_problem(now, o.kind, &was)) {
+                    return *err;
+                }
+                if (auto err = lost_compartment(now, o.kind.name, o.kind.name)) {
+                    return *err;
+                }
+            }
+            m_.kinds.edit()[index] = o.kind;
+            return { };
+        }
+
+        /// Adds a scenario. Its id must be free, and its steps must name elements that exist.
+        Result<void> operator()(const op::AddScenario& o)
         {
             const Scenario& s = o.scenario;
             if (!is_dotted_name(s.id)) {
@@ -2431,32 +2890,25 @@ namespace {
                 return fail(*why);
             }
             m_.scenarios.set(s.id, s);
-            return Operation { op::RemoveScenario { s.id } };
+            return { };
         }
 
-        Result<Operation> operator()(const op::RemoveScenario& o)
+        /// Removes a scenario and the views that draw it.
+        Result<void> operator()(const op::RemoveScenario& o)
         {
             const Scenario* existing = m_.scenarios.find(o.id);
             if (!existing) {
                 return fail("Scenario ", quoted(o.id), " not found");
             }
-            // The views that draw it go first on the way out, and come back after it.
-            std::vector<Operation> restore { op::AddScenario { *existing } };
-            std::vector<ViewId> drawing;
-            for (const auto& v : m_.views) {
-                if (v.scenario && *v.scenario == o.id) {
-                    restore.emplace_back(op::AddView { v });
-                    drawing.push_back(v.id);
-                }
-            }
-            for (const auto& id : drawing) {
-                m_.views.erase(id);
-            }
+            m_.views.erase_if([&](const std::string&, const View& v) {
+                return v.scenario && *v.scenario == o.id;
+            });
             m_.scenarios.erase(o.id);
-            return one_or_batch(std::move(restore));
+            return { };
         }
 
-        Result<Operation> operator()(const op::ReplaceScenario& o)
+        /// Replaces a scenario's name and steps.
+        Result<void> operator()(const op::ReplaceScenario& o)
         {
             const Scenario* existing = m_.scenarios.find(o.scenario.id);
             if (!existing) {
@@ -2465,46 +2917,433 @@ namespace {
             if (auto why = steps_problem(o.scenario)) {
                 return fail(*why);
             }
-            Operation inverse = op::ReplaceScenario { *existing };
             m_.scenarios.set(o.scenario.id, o.scenario);
-            return inverse;
+            return { };
         }
 
-        Result<Operation> operator()(const op::Batch& o)
+        /// Applies the operations in order, or none of them.
+        Result<void> operator()(const op::Batch& o)
         {
             // All or nothing: a failing step restores the snapshot taken before the first one.
-            // (Replaying inverses would also work, but re-added items would move to the end of
-            // their collections.)
             Model before = m_; // cheap: collections share their values
-            std::vector<Operation> inverses;
-            inverses.reserve(o.operations.size());
-            for (const auto& step : o.operations) {
-                auto result = std::visit(*this, static_cast<const Operation::variant&>(step));
+            std::vector<const op::ReplaceHint*> run;
+            for (std::size_t i = 0; i < o.operations.size();) {
+                // A gesture may rewrite every hint of a view: a run of them is one new view.
+                run.clear();
+                for (; i < o.operations.size(); ++i) {
+                    const auto* hint = std::get_if<op::ReplaceHint>(&o.operations[i]);
+                    if (!hint || (!run.empty() && hint->view != run.front()->view)) {
+                        break;
+                    }
+                    run.push_back(hint);
+                }
+                if (!run.empty()) {
+                    if (auto problem = replace_hints(run)) {
+                        m_ = std::move(before);
+                        return std::move(*problem);
+                    }
+                    continue;
+                }
+                auto result
+                    = std::visit(*this, static_cast<const Operation::variant&>(o.operations[i++]));
                 if (!result) {
                     m_ = std::move(before);
                     return result.error();
                 }
-                inverses.push_back(std::move(*result));
             }
-            std::reverse(inverses.begin(), inverses.end());
-            return Operation { op::Batch { std::move(inverses) } };
+            return { };
         }
 
     private:
-        ThemeDef* find_theme(std::string_view name)
+        /// Applies `hints`, one or more rewrites in one view, in order, copying the view once.
+        /// Changes nothing when it returns an error.
+        std::optional<Error> replace_hints(const std::vector<const op::ReplaceHint*>& hints)
         {
-            auto it = std::find_if(m_.themes.begin(), m_.themes.end(),
-                [&](const ThemeDef& t) { return t.name == name; });
+            const std::string& id = hints.front()->view;
+            const View* view = find_view(m_, id);
+            if (!view) {
+                return fail("View ", quoted(id), " not found");
+            }
+            View updated = *view;
+            for (const op::ReplaceHint* o : hints) {
+                if (o->index >= updated.hints.size()) {
+                    return fail("Hint index ", std::to_string(o->index), " out of range");
+                }
+                if (auto problem = hint_problem(id, o->hint)) {
+                    return problem;
+                }
+                updated.hints[o->index] = o->hint;
+            }
+            m_.views.set(id, std::move(updated));
+            return std::nullopt;
+        }
+
+        /// The declared theme of that name, or nullptr.
+        const ThemeDef* find_theme(std::string_view name) const
+        {
+            const auto it = std::ranges::find(m_.themes, name, &ThemeDef::name);
             return it == m_.themes.end() ? nullptr : &*it;
         }
 
+        /// Puts `to` where the document, its views and its own themes name the theme `name`; none
+        /// is the default theme.
+        void replace_theme(const std::string& name, const std::optional<std::string>& to)
+        {
+            for (std::size_t i = 0; i < m_.themes.size(); ++i) {
+                if (const ThemeDef& t = m_.themes[i]; t.base == name && !t.imported_from) {
+                    m_.themes.edit()[i].base = to == t.name ? std::nullopt : to;
+                }
+            }
+            if (m_.theme == name) {
+                m_.theme = to;
+            }
+            // A view without a theme takes the document's, so the default one is named there.
+            std::optional<std::string> in_view = to;
+            if (!in_view && m_.theme.value_or("default") != "default") {
+                in_view = "default";
+            }
+            std::vector<View> changed;
+            for (const View& v : m_.views) {
+                if (v.theme == name) {
+                    changed.push_back(v);
+                    changed.back().theme = in_view;
+                }
+            }
+            for (View& v : changed) {
+                const ViewId id = v.id;
+                m_.views.set(id, std::move(v));
+            }
+        }
+
+        /// Calls `f` with each selector of a view: what it includes and excludes, and what its
+        /// hints place.
+        template <class V, class F> static void for_each_selector(V& view, const F& f)
+        {
+            const auto each = [&](auto& list) {
+                for (auto& s : list) {
+                    f(s);
+                }
+            };
+            each(view.include);
+            each(view.exclude);
+            for (auto& hint : view.hints) {
+                if (auto* align = std::get_if<AlignHint>(&hint)) {
+                    each(align->elements);
+                } else if (auto* pin = std::get_if<PinEndHint>(&hint)) {
+                    each(pin->elements);
+                }
+            }
+        }
+
+        /// Whether a selector of the view names the kind `name`.
+        static bool picks_by_kind(const View& view, std::string_view name)
+        {
+            bool found = false;
+            for_each_selector(view, [&](const Selector& s) {
+                const auto by = parse_kind_selector(s);
+                found = found || (by && by->kind == name);
+            });
+            return found;
+        }
+
+        /// Puts `to` where the document's own elements, lines and kinds name the kind `name`. A
+        /// line or a kind takes none for no `to`, and a line for `relationship` too; an element
+        /// needs one.
+        void replace_kind(const std::string& name, const std::optional<std::string>& to)
+        {
+            for (std::size_t i = 0; i < m_.kinds.size(); ++i) {
+                if (const KindDef& k = m_.kinds[i]; k.base == name && !k.imported_from) {
+                    m_.kinds.edit()[i].base = to == k.name ? std::nullopt : to;
+                }
+            }
+            std::vector<Element> elements;
+            for (const Element& e : m_.elements) {
+                if (e.kind == name && !e.imported_from && to) {
+                    elements.push_back(e);
+                    elements.back().kind = *to;
+                }
+            }
+            for (Element& e : elements) {
+                const ElementId id = e.id;
+                m_.elements.set(id, std::move(e));
+            }
+            std::vector<Relationship> lines;
+            for (const Relationship& r : m_.relationships) {
+                if (r.kind == name && !r.imported_from) {
+                    lines.push_back(r);
+                    lines.back().kind = to == kRelationshipBase ? std::nullopt : to;
+                }
+            }
+            for (Relationship& r : lines) {
+                const RelationshipId id = r.id;
+                m_.relationships.set(id, std::move(r));
+            }
+        }
+
+        /// The id of an element or a line written with the kind `name`, or nullptr.
+        [[nodiscard]] const std::string* user_of_kind(std::string_view name) const
+        {
+            for (const Element& e : m_.elements) {
+                if (e.kind == name) {
+                    return &e.id;
+                }
+            }
+            for (const Relationship& r : m_.relationships) {
+                if (r.kind == name) {
+                    return &r.id;
+                }
+            }
+            return nullptr;
+        }
+
+        /// What names a kind `name` that nothing declares, so that it would become of a kind that
+        /// takes the name: an element, a line, a kind, a style block or a view.
+        [[nodiscard]] std::optional<std::string> undeclared_kind_named(std::string_view name) const
+        {
+            if (const std::string* user = user_of_kind(name)) {
+                return quoted(*user);
+            }
+            if (const auto k = std::ranges::find_if(
+                    m_.kinds, [&](const KindDef& def) { return def.base == name; });
+                k != m_.kinds.end()) {
+                return "The kind " + quoted(k->name);
+            }
+            const auto names_it = [&](const StyleRule& r) { return r.kind == name; };
+            if (std::ranges::any_of(m_.styles, names_it)) {
+                return "A style block";
+            }
+            for (const ThemeDef& t : m_.themes) {
+                if (std::ranges::any_of(t.rules, names_it)) {
+                    return "The theme " + quoted(t.name);
+                }
+            }
+            for (const View& v : m_.views) {
+                bool bare = false; // as an element that is not there
+                for_each_selector(v, [&](const Selector& s) { bare = bare || s == name; });
+                if (bare || picks_by_kind(v, name)) {
+                    return "The view " + quoted(v.id);
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// The names of the declared kinds that come from the kind `name`, itself included.
+        [[nodiscard]] std::unordered_set<std::string_view> kinds_from(std::string_view name) const
+        {
+            std::unordered_multimap<std::string_view, std::string_view> on;
+            for (const KindDef& k : m_.kinds) {
+                if (k.base) {
+                    on.emplace(*k.base, k.name);
+                }
+            }
+            std::unordered_set<std::string_view> out { name };
+            std::vector<std::string_view> next { name };
+            while (!next.empty()) {
+                const auto [first, last] = on.equal_range(next.back());
+                next.pop_back();
+                for (auto it = first; it != last; ++it) {
+                    if (out.insert(it->second).second) {
+                        next.push_back(it->second);
+                    }
+                }
+            }
+            return out;
+        }
+
+        /// Whether `kind` comes from a library's kind, which the model knows nothing of.
+        static bool from_a_library(const std::vector<KindDef>& kinds, std::string_view kind)
+        {
+            const std::vector<std::string> lineage = kind_lineage(kinds, kind);
+            return !lineage.empty() && lineage.back().find(':') != std::string::npos;
+        }
+
+        /// Why `kind` cannot be declared as it is among `now`, the kinds with it, or in place of
+        /// `was`: it comes from itself, or does not fit what has it or a kind built on it.
+        [[nodiscard]] std::optional<Error> new_kind_problem(
+            const std::vector<KindDef>& now, const KindDef& kind, const KindDef* was) const
+        {
+            const bool rebuilt = !was || kind.base != was->base;
+            const KindIndex index = index_kinds(now);
+            if (rebuilt) {
+                std::optional<std::string> base = kind.base;
+                for (std::size_t n = 0; n < now.size() && base; ++n) {
+                    if (*base == kind.name) {
+                        return Error { "Kind " + quoted(kind.name) + " cannot be built on "
+                            + quoted(*kind.base) + ", which is built on it" };
+                    }
+                    const auto found = index.find(*base);
+                    base = found == index.end() ? std::nullopt : found->second->base;
+                }
+            }
+            if (auto why = line_kind_problem(m_, m_.kinds, now)) {
+                return Error { std::move(*why) };
+            }
+            return rebuilt ? misplaced(now, kinds_from(kind.name)) : std::nullopt;
+        }
+
+        /// That an element of one of the kinds `users` cannot be where it is, or hold what it does,
+        /// with the kinds `now`: a port at the top level, or others inside one that can't contain
+        /// them.
+        [[nodiscard]] std::optional<Error> misplaced(const std::vector<KindDef>& now,
+            const std::unordered_set<std::string_view>& users) const
+        {
+            std::unordered_set<std::string_view> closed, ports;
+            for (const std::string_view kind : users) {
+                if (!is_port_kind(m_.kinds, kind) && is_port_kind(now, kind)) {
+                    ports.insert(kind);
+                }
+                if (can_contain(m_.kinds, kind) && !can_contain(now, kind)) {
+                    closed.insert(kind);
+                }
+            }
+            if (closed.empty()) {
+                return std::nullopt;
+            }
+            const auto closes = [&](const ElementId& id) -> const Element* {
+                const Element* owner = m_.elements.find(id);
+                return owner && closed.contains(owner->kind) ? owner : nullptr;
+            };
+            for (const Element& e : m_.elements) {
+                if (!e.parent && ports.contains(e.kind)) {
+                    return Error { quoted(e.id) + " is of the kind " + quoted(e.kind)
+                        + ", and a port sits on an element's edge, so it needs a parent" };
+                }
+                const Element* owner
+                    = e.parent && !maybe_port(m_, e.kind) ? closes(*e.parent) : nullptr;
+                for (auto id = e.member_of.begin(); !owner && id != e.member_of.end(); ++id) {
+                    owner = closes(*id);
+                }
+                if (owner) {
+                    return Error { cannot_contain(*owner, e.id) };
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// That an element has lines in a compartment that its kind, `name` or one built on it,
+        /// would lose with the kinds `now`, where `becomes` stands for `name`. Nothing when a
+        /// library's kind may have the compartment.
+        [[nodiscard]] std::optional<Error> lost_compartment(
+            const std::vector<KindDef>& now, std::string_view name, std::string_view becomes) const
+        {
+            if (from_a_library(now, becomes)) {
+                return std::nullopt;
+            }
+            std::vector<CompartmentDef> lost = declared_compartment_defs(m_.kinds, name);
+            const std::vector<CompartmentDef> kept = declared_compartment_defs(now, becomes);
+            const auto has = [](const std::vector<CompartmentDef>& defs, const std::string& c) {
+                return std::ranges::find(defs, c, &CompartmentDef::name) != defs.end();
+            };
+            std::erase_if(lost, [&](const CompartmentDef& c) { return has(kept, c.name); });
+            if (lost.empty()) {
+                return std::nullopt;
+            }
+            const auto users = kinds_from(name);
+            for (const Element& e : m_.elements) {
+                if (!users.contains(e.kind)) {
+                    continue;
+                }
+                for (const CompartmentDef& c : lost) {
+                    if (e.compartment_lines(c.name)
+                        && (e.kind == name
+                            || !has(declared_compartment_defs(now, e.kind), c.name))) {
+                        return Error { "Element " + quoted(e.id) + " has lines in the compartment "
+                            + quoted(c.name) + " of " + quoted(name) + ": remove them first" };
+                    }
+                }
+            }
+            return std::nullopt;
+        }
+
+        /// Why a kind cannot be declared as `name`: it is not a word, a kind has it, or an element,
+        /// a line or a scenario does, at any level
+        /// (docs/decisions/a-kinds-name-is-not-an-id.md).
+        [[nodiscard]] std::optional<Error> kind_name_problem(std::string_view name) const
+        {
+            if (!is_name(name)) {
+                return Error { "Kind name " + quoted(name) + " is not a name" };
+            }
+            if (find_kind(m_.kinds, name)) {
+                return Error { "Kind " + quoted(name) + " is already declared" };
+            }
+            if (name == kTagKeyword || name == "scenario") {
+                return Error { quoted(name)
+                    + " is a word of the language: give the kind another "
+                      "name" };
+            }
+            if (is_builtin_kind_name(name)) {
+                return Error { quoted(name) + " is a built-in kind: give yours another name" };
+            }
+            if (const auto item = item_named(m_, name)) {
+                return Error { quoted(*item->id) + " is " + std::string(item->what)
+                    + ": give the kind another name" };
+            }
+            return std::nullopt;
+        }
+
+        /// Why a kind cannot be built on the kind it names: it is itself, no name, or none that the
+        /// model knows. A library's is taken as it is, since the model does not have the libraries.
+        [[nodiscard]] std::optional<Error> base_problem(const KindDef& kind) const
+        {
+            if (!kind.base) {
+                return std::nullopt;
+            }
+            const std::string& base = *kind.base;
+            if (!is_qualified_name(base)) {
+                return Error { quoted(base) + " is not a kind's name" };
+            }
+            if (base == kind.name) {
+                return Error { "Kind " + quoted(base) + " cannot be built on itself" };
+            }
+            const bool known = base.find(':') != std::string::npos || is_builtin_kind_name(base)
+                || find_kind(m_.kinds, base);
+            if (!known) {
+                return Error { "There is no kind " + quoted(base) + " to build " + quoted(kind.name)
+                    + " on" };
+            }
+            return std::nullopt;
+        }
+
+        /// What is wrong with a kind but for its name and base: its shape, its keys or its
+        /// compartments.
+        static std::optional<Error> check(const KindDef& kind)
+        {
+            const std::string what = "kind " + quoted(kind.name);
+            if (kind.imported_from) {
+                return Error { "An edit cannot say that " + what + " is imported" };
+            }
+            if (kind.shape && !is_qualified_name(*kind.shape)) {
+                return Error { "Shape " + quoted(*kind.shape) + " of " + what + " is not a name" };
+            }
+            for (std::size_t i = 0; i < kind.compartments.size(); ++i) {
+                const std::string& name = kind.compartments[i].name;
+                if (!is_compartment_name(name) || is_element_style_key(name)) {
+                    return Error { quoted(name) + " cannot name a compartment of " + what
+                        + ": it is not a free word" };
+                }
+                for (std::size_t j = 0; j < i; ++j) {
+                    if (kind.compartments[j].name == name) {
+                        return Error { "Compartment " + quoted(name) + " of " + what
+                            + " is declared twice" };
+                    }
+                }
+            }
+            return check_keys(kind.style, what);
+        }
+
+        /// What is wrong with a `style` block.
         static std::optional<Error> check(const StyleRule& rule) { return rule.problem(); }
 
+        /// What is wrong with a theme: its name, what it extends, its keys, or a rule that sets a
+        /// shape, which is the document's to say.
         static std::optional<Error> check(const ThemeDef& theme)
         {
             std::string what = "theme " + quoted(theme.name);
             if (!is_name(theme.name)) {
                 return Error { "Theme name " + quoted(theme.name) + " is not a name" };
+            }
+            if (theme.imported_from) {
+                return Error { "An edit cannot say that " + what + " is imported" };
             }
             if (theme.base && !is_qualified_name(*theme.base)) {
                 return Error { "Theme " + quoted(*theme.base) + " that " + what
@@ -2601,12 +3440,6 @@ namespace {
             return std::nullopt;
         }
 
-        /// `ids` in the model's order, each after the relationships it ends on.
-        std::vector<const Relationship*> ends_first(const IdSet& ids) const
-        {
-            return m_.ends_first([&](std::string_view id) { return has(ids, id); });
-        }
-
         /// The elements attached to one of the relationships `ids`, other than those in `removed`.
         std::vector<const Element*> attached_to(const IdSet& ids, const IdSet& removed) const
         {
@@ -2696,44 +3529,6 @@ namespace {
             }
             return out;
         }
-        /// rules_naming for one element or line (`line`), comparing names directly: no sets to
-        /// build.
-        std::vector<std::size_t> rules_naming_one(const std::string& id, bool line) const
-        {
-            std::vector<std::size_t> out;
-            if (line && m_.elements.contains(id)) {
-                return out;
-            }
-            for (std::size_t i = 0; i < m_.styles.size(); ++i) {
-                if (m_.styles[i].names_by_id() && !m_.styles[i].imported_from
-                    && m_.styles[i].kind == id) {
-                    out.push_back(i);
-                }
-            }
-            if (!out.empty() && m_.kind_in_use(id)) {
-                out.clear();
-            }
-            return out;
-        }
-        /// The operations that put these blocks back where they are, in order.
-        std::vector<Operation> restoring(const std::vector<std::size_t>& indices) const
-        {
-            std::vector<Operation> out;
-            out.reserve(indices.size());
-            for (std::size_t i : indices) {
-                out.emplace_back(op::AddStyleRule { m_.styles[i], i });
-            }
-            return out;
-        }
-        /// `remove`, then the blocks it takes that were there before: the exact inverse of an add.
-        static Operation with_rules(Operation remove, std::vector<Operation> restore)
-        {
-            if (restore.empty()) {
-                return remove;
-            }
-            restore.insert(restore.begin(), std::move(remove));
-            return op::Batch { std::move(restore) };
-        }
         /// Erases the rules at `indices` (ascending) in one pass.
         void erase_rules(const std::vector<std::size_t>& indices)
         {
@@ -2741,28 +3536,28 @@ namespace {
                 return;
             }
             std::size_t out = indices.front(), next = 0;
-            for (std::size_t i = indices.front(); i < m_.styles.size(); ++i) {
+            std::vector<StyleRule>& styles = m_.styles.edit();
+            for (std::size_t i = indices.front(); i < styles.size(); ++i) {
                 if (next < indices.size() && indices[next] == i) {
                     ++next;
                     continue;
                 }
                 if (out != i) {
-                    m_.styles[out] = std::move(m_.styles[i]);
+                    styles[out] = std::move(styles[i]);
                 }
                 ++out;
             }
-            m_.styles.erase(m_.styles.begin() + static_cast<std::ptrdiff_t>(out), m_.styles.end());
+            styles.erase(styles.begin() + static_cast<std::ptrdiff_t>(out), styles.end());
         }
 
         Model& m_;
-        Inverse inverse_;
     };
 
 } // namespace
 
-Result<Operation> apply_in_place(Model& model, const Operation& operation, Inverse inverse)
+Result<void> apply_in_place(Model& model, const Operation& operation)
 {
-    Applier applier(model, inverse);
+    Applier applier(model);
     return std::visit(applier, static_cast<const Operation::variant&>(operation));
 }
 
@@ -2812,6 +3607,92 @@ std::optional<Error> StyleRule::problem() const
         return Error { "A style block has an empty tag" };
     }
     return check_keys(style, "a style block");
+}
+
+namespace {
+
+    /// Whether the kind `kind` is one for lines (true) or for elements (false); nothing for one
+    /// that nothing declares, and for a library's that `library` does not know.
+    std::optional<bool> is_for_lines(
+        const KindIndex& kinds, std::string_view kind, const LibraryLineKinds& library)
+    {
+        for (std::size_t n = 0; n <= kinds.size(); ++n) {
+            const auto def = kinds.find(kind);
+            if (def == kinds.end()) {
+                if (kind == kRelationshipBase || kind == kAsyncKind) {
+                    return true;
+                }
+                if (is_builtin_kind_name(kind)) {
+                    return false;
+                }
+                return library && kind.find(':') != std::string_view::npos
+                    ? library(std::string(kind))
+                    : std::nullopt;
+            }
+            if (!def->second->base) {
+                return false;
+            }
+            kind = *def->second->base;
+        }
+        return std::nullopt; // a cycle
+    }
+
+} // namespace
+
+std::optional<std::string> line_kind_problem(const Model& model, const std::vector<KindDef>& was,
+    const std::vector<KindDef>& now, const LibraryLineKinds& library)
+{
+    const KindIndex before = index_kinds(was);
+    const KindIndex after = index_kinds(now);
+    // Worked out once per kind: a document has many elements of a few kinds.
+    std::unordered_map<std::string_view, std::pair<std::optional<bool>, std::optional<bool>>> known;
+    const auto lines = [&](std::string_view kind) {
+        const auto [it, added] = known.try_emplace(kind);
+        if (added) {
+            it->second
+                = { is_for_lines(before, kind, library), is_for_lines(after, kind, library) };
+        }
+        return it->second;
+    };
+    const auto becomes = [&](std::string_view kind, bool for_lines) {
+        const auto [old, next] = lines(kind);
+        return next == for_lines && old != next;
+    };
+    const auto misfit = [](const std::string& id, const std::string& kind, std::string_view what) {
+        return quoted(id) + " is of the kind " + quoted(kind) + ", which would be one for "
+            + std::string(what);
+    };
+    for (const Element& e : model.elements) {
+        if (becomes(e.kind, true)) {
+            return misfit(e.id, e.kind, "relationships");
+        }
+    }
+    for (const Relationship& r : model.relationships) {
+        if (r.kind && becomes(*r.kind, false)) {
+            return misfit(r.id, *r.kind, "elements");
+        }
+    }
+    for (const KindDef& k : now) {
+        if (k.imported_from || (!k.shape && k.compartments.empty())
+            || lines(k.name).second != true) {
+            continue;
+        }
+        const auto old = before.find(k.name);
+        // What the text says of a kind for lines already can stay.
+        const bool kept = old != before.end() && lines(k.name).first == true;
+        const auto refuse = [&](std::string_view what) {
+            return "The kind " + quoted(k.name) + " has " + std::string(what)
+                + ", and a kind for relationships has none";
+        };
+        if (k.shape && !(kept && old->second->shape == k.shape)) {
+            return refuse("a shape");
+        }
+        if (!k.compartments.empty()
+            && !(kept && old->second->compartments.size() >= k.compartments.size())) {
+            return refuse("compartments");
+        }
+    }
+    return std::nullopt;
 }
 
 std::string cannot_contain(const Element& owner, std::string_view inside)
@@ -2942,14 +3823,13 @@ std::optional<std::string> attachment_problem(const Model& model, const Element&
     return std::nullopt;
 }
 
-Result<ApplyResult> apply_operation(const Model& model, const Operation& operation)
+Result<Model> apply_operation(const Model& model, const Operation& operation)
 {
-    Model copy = model; // cheap: collections share their values
-    auto inverse = apply_in_place(copy, operation);
-    if (!inverse) {
-        return inverse.error();
+    Model changed = model; // cheap: collections share their values
+    if (auto applied = apply_in_place(changed, operation); !applied) {
+        return applied.error();
     }
-    return ApplyResult { std::move(copy), std::move(*inverse) };
+    return changed;
 }
 
 } // namespace dd

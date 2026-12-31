@@ -3,6 +3,8 @@
 // Layout entry points: a port of packages/layout/src (graph.ts, hints.ts, route.ts, fixed.ts and
 // sequence.ts, constraints.ts), plus the in-house layered engine that replaces ELK.
 
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <map>
 #include <optional>
@@ -37,6 +39,9 @@ std::string group_node_id(std::string_view group_id);
 /// The engine-neutral graph for a resolved view; visible parents and groups become compound nodes.
 /// A line drawn as connectors becomes a node for each connector and a line between it and its end.
 LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure);
+/// What the pins of a resolved view, drawn in its notation, are measured from: the graph's
+/// pin_frames, without measuring any text.
+[[nodiscard]] PinFrames pin_frames_of(const ResolvedView& view);
 
 /// The side a port's `side` style key names (`north`, `south`, `east`, `west`); nothing for another
 /// word.
@@ -63,7 +68,7 @@ struct TableRow {
 /// nor another child. The layout goes by this, and records what it placed in
 /// Geometry::row_tables for the renderer and the canvas.
 [[nodiscard]] std::map<std::string, TableRow, std::less<>> table_rows(
-    const std::vector<Element>& elements, const std::vector<KindDef>& kinds, const Measure& measure,
+    const SharedItems<Element>& elements, const std::vector<KindDef>& kinds, const Measure& measure,
     const NameSet& ports = { });
 
 /// An element's anchor on its parent, from the block that names it: `anchor X, Y` (fractions of
@@ -103,11 +108,12 @@ Box anchored_box(const Anchor& anchor, const Box& parent, Size size);
 /// Places the groups of a graph (Grouping) round their members' boxes in `geometry`, innermost
 /// first, and grows the containers they are declared in round them, except those in `keep`.
 /// Every lane is boxed too, unless `boxed_lanes` (by node index) says which: the layered engine
-/// lays the others out as lanes itself. With `only`, just the groups it names are placed.
+/// lays the others out as lanes itself. With `only`, just the groups it names are placed. With
+/// `corners`, a container keeps its top-left corner as it grows.
 void place_groups(Geometry& geometry, const LayoutGraph& graph,
     const std::vector<bool>* boxed_lanes = nullptr,
     const std::unordered_set<std::string_view>* keep = nullptr,
-    const std::unordered_set<std::string_view>* only = nullptr);
+    const std::unordered_set<std::string_view>* only = nullptr, bool corners = false);
 /// How layout_around_groups draws what an engine left out.
 struct GroupOptions {
     /// Groups and containers the engine places itself (pinned ones), by id.
@@ -115,9 +121,11 @@ struct GroupOptions {
     /// Lines to groups drawn straight, as radial and force draw lines, unless orthogonal or on
     /// ports.
     bool straight = false;
-    /// When set, the engine run again with every box as placed, on a graph of every node but only
-    /// the lines to groups (an engine that routes each line on its own, as fixed does); those lines
-    /// are taken from it, so a line keeps its `route`.
+    /// Containers keep their corners as they grow round their groups (place_groups).
+    bool corners = false;
+    /// When set, routes the lines of a graph of every node but only the lines to groups, with every
+    /// box as placed (an engine that routes each line on its own, as fixed does); those lines are
+    /// taken from it, so a line keeps its `route`.
     std::function<Geometry(const LayoutGraph&, const Geometry&)> reroute;
 };
 /// Runs `engine` on the graph without its groups and the lines to them (an engine other than
@@ -126,9 +134,10 @@ struct GroupOptions {
 [[nodiscard]] Geometry layout_around_groups(const LayoutGraph& graph,
     const std::function<Geometry(const LayoutGraph&)>& engine, const GroupOptions& options = { });
 
-/// Whether a hint holds in a finished layout. Hints naming nodes not in the layout count as unmet.
-/// `direction` is the way the level the hint's elements sit in flows (see FlowDirections).
-bool hint_satisfied(const LayoutHint& hint, const OrderedMap<Box>& nodes, Direction direction);
+/// The point the `pin … at` of `id` is measured from in a layout: the top-left corner of its frame
+/// in `frames`, (0, 0) for one without a frame, or nullopt when its frame has no box in `nodes`.
+[[nodiscard]] std::optional<Point> pin_origin(
+    const PinFrames& frames, const OrderedMap<Box>& nodes, std::string_view id);
 
 /// The way each level of a layered layout flows: the view's direction, or a container's own
 /// (`layout of api direction right`), which its descendants inherit up to one of their own. In a
@@ -148,18 +157,61 @@ public:
     /// common container, or the view's top level when they share none. An `order` pair is placed
     /// across that level's flow.
     [[nodiscard]] Direction between(std::string_view a, std::string_view b) const;
+    /// The container `id` is drawn in, or null at the view's top level. Known only in a view with a
+    /// `layout of` or a `pin … first` or `last` (a layered one): elsewhere always null.
+    [[nodiscard]] const std::string_view* parent_of(std::string_view id) const;
+    /// Whether the layout is the layered one, the only one with layers to put an element first or
+    /// last in.
+    [[nodiscard]] bool layered() const { return layered_; }
+    /// Whether the layout has no direction at all (`radial`, `force`): an `align` with no axis
+    /// lines up in a row there.
+    [[nodiscard]] bool flowless() const { return flowless_; }
+    /// Whether `hint`, one of the hints this was made from (by address), is the last `pin … first`
+    /// or `last` to name `id`: an earlier one is overridden (lowering warns), so not judged. A copy
+    /// of a hint is always judged. False for an element of a level that crossing lanes split into
+    /// rows, each with ends of its own.
+    [[nodiscard]] bool decides_end(const LayoutHint& hint, std::string_view id) const;
+    /// Whether a `pin … at` puts `id` at a point, in a layered layout.
+    [[nodiscard]] bool at_point(std::string_view id) const { return at_points_.contains(id); }
 
 private:
-    [[nodiscard]] const std::string_view* parent_of(std::string_view id) const;
     Direction view_;
+    bool layered_ = true;
+    bool flowless_ = false;
+    /// The hints this was made from, and for each element a `pin … first` or `last` names, the
+    /// index of the last one to name it.
+    const std::vector<LayoutHint>* hints_ = nullptr;
+    std::unordered_map<std::string_view, std::size_t> deciding_end_;
+    std::unordered_set<std::string_view> at_points_; ///< into the hints' ids
+    /// Levels ("" for the view's own) that crossing lanes split into rows, when ends are pinned.
+    std::unordered_set<std::string_view> rowed_levels_;
     std::unordered_map<std::string_view, std::string_view> parent_; ///< into the graph's ids
     std::unordered_map<std::string_view, Direction> own_; ///< into the hints' ids
 };
 
-/// Whether a hint holds in a finished layered layout, each `order` pair judged by the way the
-/// level it is placed in flows.
-bool hint_satisfied(
-    const LayoutHint& hint, const OrderedMap<Box>& nodes, const FlowDirections& flow);
+/// The axis an `align` lines its elements up on: its own, or for one across the flow (no axis
+/// written) a row when the level its first two elements are told apart in flows down or up, a
+/// column when it flows sideways, and a row in a layout with no direction.
+[[nodiscard]] Axis align_axis(const AlignHint& align, const FlowDirections& flow);
+/// The same in a layout whose every level flows `direction`.
+[[nodiscard]] Axis align_axis(const AlignHint& align, Direction direction);
+
+/// The point a `pin … at` of `id` says to have its box drawn at `box` in `geometry`: from the
+/// corner of its frame (Geometry::pin_frames) before any turn, or from the view's.
+[[nodiscard]] Point pin_point(const Geometry& geometry, std::string_view id, const Box& box);
+/// The same from the corner of the box `frame` is drawn in, or the view's without one.
+[[nodiscard]] Point pin_point_in(
+    const Geometry& geometry, const std::string* frame, const Box& box);
+/// A pin's coordinate worked out from two corners, without what subtracting them leaves behind the
+/// third place.
+[[nodiscard]] double pin_coordinate(double value);
+
+/// Whether a hint holds in a finished layout. Hints naming nodes not in the layout count as unmet.
+/// Each `order` pair is judged by the way the level it is placed in flows, a `pin … first` or
+/// `last` against the other elements of its level, and a `pin … at` from the box `frames`
+/// measures it from.
+bool hint_satisfied(const LayoutHint& hint, const OrderedMap<Box>& nodes,
+    const FlowDirections& flow, const PinFrames& frames);
 
 /// The gap between lines drawn side by side where their routes would run on one track.
 inline constexpr double kParallelLineGap = 4;
@@ -199,12 +251,31 @@ std::vector<Point> route_line(const LayoutEdge& e, const Box& source, const Box&
 /// A label box on the longest route segment that keeps it clear of the obstacles.
 Box label_on_route(
     const std::vector<Point>& points, Size size, const std::vector<Box>& obstacles = { });
-/// The turn of each element a view rotates (its last `rotate`), leaving out 0° and elements that
-/// contain others in the view, which are not turned.
+/// The turn of each node of the graph a view rotates (its last `rotate`), leaving out 0° and nodes
+/// drawn round others: a container is turned with what is in it (layout_nodes), so it holds nothing
+/// in a graph that turns it, and a group (Grouping) is not turned.
 std::map<std::string, double, std::less<>> view_rotations(
     const LayoutGraph& graph, const std::vector<LayoutHint>& hints);
 
-/// Nodes where `pin … at` puts them, edges along their `route` hints (imported drawings).
+/// Where `at`, drawn in `container` or on the page, would be if no container were turned: where the
+/// text says a line's bend points are.
+[[nodiscard]] Point before_turns(const Geometry& geometry, const std::string* container, Point at);
+
+/// How many turned elements with others in them turn inside each other. Each takes up to 1.41 times
+/// the room of what is in it, so without a limit the drawing grows exponentially with the nesting,
+/// and everything in it is turned once per level. A deeper `rotate` is reported.
+inline constexpr std::size_t kMaxTurnedDepth = 8;
+
+/// `box` as it is beside the element `id` before the element's turn: what is drawn with a turned
+/// container is worked out from its children's boxes there, and then turned with it.
+[[nodiscard]] Box upright_beside(const Geometry& geometry, std::string_view id, const Box& box);
+
+/// The nodes of `graph` with nothing in them, which lines go round: not a group its members are
+/// `in` (a lane), a region lines cross as they cross a container's outline to reach what it holds.
+[[nodiscard]] std::vector<std::string> open_boxes(const LayoutGraph& graph);
+/// Nodes where `pin … at` puts them, from the corner of the container each is in, and edges along
+/// their `route` hints (imported drawings). What has no pin stands in a row under the pinned boxes
+/// beside it, and a container without a pinned size grows from its corner round what it holds.
 Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& hints);
 /// Participants side by side and the steps of the sequence one below the other.
 Geometry sequence_layout(const ResolvedView& view, const Measure& measure);
@@ -243,9 +314,19 @@ Geometry force_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
 /// graph engines.
 Geometry graph_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& hints,
     const Geometry* previous = nullptr, LayeredRouting routing = LayeredRouting::Channels);
-/// The constraint pass: applies hints a layout did not honour and reroutes what moved.
+/// The constraint pass: applies hints a layout did not honour and reroutes what moved, up to
+/// four more times while that leaves fewer unmet.
 Geometry apply_constraints(
     const LayoutGraph& graph, const Geometry& geometry, const std::vector<LayoutHint>& hints);
+
+/// Where a node's outline runs: along the edges of its box, or inside them, touching the middle of
+/// each side (a circle, of the two shorter ones), so that a line that ends on the box ends in the
+/// air beside the shape.
+enum class NodeOutline : std::uint8_t { Box, Rhombus, Ellipse, Circle };
+/// The outline of a base shape (Measure::outline, base_shape).
+[[nodiscard]] NodeOutline node_outline(std::string_view shape);
+/// The outline an element is drawn with, as `measure` has it.
+[[nodiscard]] NodeOutline element_outline(const Measure& measure, const Element& element);
 
 /// Moves the ends of a layered layout's edges from the nodes' boxes onto their outlines, for
 /// shapes smaller than their box (diamonds, ellipses, circles). `layout` does this already.
@@ -256,10 +337,14 @@ void clip_to_outlines(
 /// attached to, around the elements they frame, at their coordinates, or (unanchored) notes in a
 /// column to the right and text above the diagram. `layout` does this already.
 void place_decorations(Geometry& geometry, const ResolvedView& view, const Measure& measure);
+/// Takes the turns out of a view (`rotate a 30`), for a drawing that cannot show them: a draw.io or
+/// BPMN export.
+void drop_turns(View& view);
 /// Lays out a view with the algorithm it names.
 Result<Geometry> layout(const ResolvedView& view, const Measure& measure);
 /// The same without the decorations (`place_decorations` adds them). Sizes and turns are applied
-/// here; `previous` is the view's last layout, and `routing` how lines are routed, for the layered
+/// here, and a turned element's children, rows, ports and inner lines turn with it as one piece;
+/// `previous` is the view's last layout, and `routing` how lines are routed, for the layered
 /// engine.
 Geometry layout_nodes(const ResolvedView& view, const Measure& measure,
     const Geometry* previous = nullptr, LayeredRouting routing = LayeredRouting::Channels);

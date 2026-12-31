@@ -287,17 +287,22 @@ TEST(KindNotation, AManifestKindsSizeAndNameAreChecked)
 
 TEST(KindNotation, AFixedViewFitsAPoolRoundItsSideHeader)
 {
-    // The pool is not pinned, so the fixed layout fits it round what it holds.
+    // The pool has no size, so the fixed layout fits it round what it holds.
     Model model = test::parsed_model(std::string(kPool) + R"(view v {
   include **
   layout fixed
-  pin shop.sales at 150, 80 size 400, 100
-  pin shop.t at 200, 100 size 100, 60
+  pin shop at 100, 50
 }
 )");
     Geometry g = laid_out(model, "v");
-    EXPECT_EQ(box(g, "shop").x, 150 - 46);
-    EXPECT_EQ(box(g, "shop").y, 80 - 20);
+    double left = 1e9, top = 1e9;
+    for (const char* id : { "shop.sales", "shop.t" }) {
+        left = std::min(left, box(g, id).x);
+        top = std::min(top, box(g, id).y);
+    }
+    EXPECT_EQ(box(g, "shop").x, 100);
+    EXPECT_EQ(left, 100 + 46);
+    EXPECT_EQ(top, 50 + 20);
 }
 
 TEST(KindNotation, ABpmnFilesHorizontalPoolStaysHorizontal)

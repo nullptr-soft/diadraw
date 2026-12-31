@@ -49,22 +49,32 @@ struct Reader {
     const Doc& doc;
     ModelBuilder& b;
 
+    /// Reads `flowchart` and `graph`: nodes, links, subgraphs and the looks they are given.
     void read_flowchart();
+    /// Reads `sequenceDiagram` as a scenario: participants, messages, notes and frames.
     void read_sequence();
+    /// Reads `classDiagram` with the PlantUML importer's reader, whose language is close.
     void read_class();
+    /// Reads `stateDiagram`, also with the PlantUML importer's reader.
     void read_state();
+    /// Reads `erDiagram`: entities, their attributes and the relationships with their
+    /// multiplicities.
     void read_er();
+    /// Reads the C4 diagrams, whose macros are C4-PlantUML's, with that importer's reader.
     void read_c4();
+    /// Reads `mindmap`: a tree by how far each line is indented.
     void read_mindmap();
+    /// Reads `requirementDiagram`: requirements, elements and the lines between them.
     void read_requirement();
+    /// Reads `architecture-beta`: groups, services, junctions and edges with their sides.
     void read_architecture();
 
     /// Reports a statement that styles or links an element (`classDef`, `style`, `click`, …) and
     /// returns true, or returns false for any other line.
     bool styling(const SourceLine& line, std::string_view type);
     /// Runs a PlantUML parser on rewritten lines and adds its view, as the PlantUML import does.
-    void run_plantuml(std::vector<SourceLine> lines, const std::string& type,
-        std::vector<std::string> libraries, Direction direction, bool c4_dynamic,
+    void run_plantuml(const std::vector<SourceLine>& lines, const std::string& type,
+        const std::vector<std::string>& libraries, Direction direction, bool c4_dynamic,
         void (*parse)(plantuml::Parser&));
 };
 

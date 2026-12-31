@@ -18,10 +18,12 @@ declare function acquireVsCodeApi(): {
 };
 
 const host = acquireVsCodeApi();
+/** The page's element with this id. */
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const dialog = document.querySelector('dialog')!;
 const picker = get<HTMLButtonElement>('view');
 const settings = host.getState();
+/** Keeps changed settings with the others the webview remembers. */
 const saveSettings = (change: object) => host.setState({ ...host.getState(), ...change });
 const { draw, navigate, shapeCommand, receiveHint } = mountCanvas(send, settings, saveSettings);
 const properties = mountProperties(
@@ -35,9 +37,12 @@ const sharing = mountShareDialog(send);
 const proof = get<HTMLImageElement>('proof');
 const save = get<HTMLButtonElement>('save');
 const choices = document.querySelectorAll<HTMLButtonElement>('[data-format]');
+/** A data URL that shows this SVG as an image. */
 const imageUrl = (svg: string) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+/** The message of whatever was thrown. */
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** What the extension sends to draw: the canvas state, and that of the export dialog. */
 interface Preview extends CanvasState {
   file: string;
   revision: number;
@@ -51,10 +56,12 @@ let all = false;
 let page = 0;
 let busy = false;
 
+/** Posts a message to the extension, with the revision of the drawing it belongs to. */
 function send(type: string, data = {}) {
   host.postMessage({ type, revision: state.revision, ...data });
 }
 
+/** Shows the chosen format and views in the export dialog, and the files they will make. */
 function updateOptions() {
   const views = all ? state.views : [state.view!];
   const { names, separate } = exportPlan(state.file, views, format);
@@ -76,6 +83,7 @@ function updateOptions() {
       : `Export ${formats[format]}…`;
 }
 
+/** Disables the export dialog's buttons while an export runs. */
 function setBusy(value: boolean) {
   busy = value;
   for (const button of dialog.querySelectorAll('button')) {
@@ -85,6 +93,7 @@ function setBusy(value: boolean) {
   updateOptions();
 }
 
+/** Shows a view in the export dialog and asks for its picture. The index goes around the ends. */
 function showPage(index: number) {
   page = (index + state.views.length) % state.views.length;
   const view = state.views[page]!;
@@ -96,6 +105,7 @@ function showPage(index: number) {
   send('page', { view });
 }
 
+/** Opens the export dialog on the view shown, unless there is no drawing or a dialog is open. */
 function openExport() {
   send('opened');
   if (!state.drawing || !state.view || document.querySelector('dialog[open]')) {
@@ -142,6 +152,7 @@ save.onclick = () => {
   send('export', { format, all });
 };
 
+/** Takes a new drawing into the canvas, the toolbar, the panels and the export dialog. */
 function render(next: Preview) {
   state = next;
   get('view-name').textContent = state.view ?? 'Views';
@@ -174,6 +185,10 @@ function render(next: Preview) {
   }
 }
 
+/**
+ * Draws an SVG as a PNG at twice its size, for the extension, which has no canvas. Sends back the
+ * picture or what went wrong, such as a diagram too large to draw.
+ */
 async function rasterize(id: string, svg: string) {
   const canvas = document.createElement('canvas');
   try {

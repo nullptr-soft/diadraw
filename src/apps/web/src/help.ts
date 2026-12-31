@@ -10,6 +10,7 @@ import { LightElement } from './lit-field';
 export class HelpDialog extends LightElement {
   readonly #dialog = createRef<HTMLDialogElement>();
 
+  /** Draws the dialog with the canvas's gestures and keys. */
   protected override render() {
     return html`<dialog
       ${ref(this.#dialog)}

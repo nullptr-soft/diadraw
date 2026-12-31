@@ -15,12 +15,14 @@ namespace dd::io::drawio_uml {
 
 namespace {
 
+    /// Whether a style's key has this value.
     bool is(const Values& values, std::string_view key, std::string_view want)
     {
         const std::string* v = value_of(values, key);
         return v && *v == want;
     }
 
+    /// Whether the name is in the list.
     bool has_name(const std::vector<std::string>& names, std::string_view name)
     {
         return std::find(names.begin(), names.end(), name) != names.end();
@@ -39,6 +41,7 @@ namespace {
 
     using drawio::font_bits;
 
+    /// The shape of a vertex: its `shape`, or else the first name in its style.
     std::string_view shape_of(const Vertex& v)
     {
         const std::string* shape = value_of(*v.style, "shape");
@@ -59,11 +62,13 @@ namespace {
             || ascii_iequals(*fill, "#000") || ascii_iequals(*fill, "black");
     }
 
+    /// Whether a vertex with this shape is drawn as an ellipse.
     bool is_ellipse(const Vertex& v, std::string_view shape)
     {
         return shape == "ellipse" || has_name(*v.names, "ellipse");
     }
 
+    /// Whether a vertex is drawn as a plain rectangle.
     bool is_rect(const Vertex& v)
     {
         const std::string* shape = value_of(*v.style, "shape");
@@ -71,6 +76,14 @@ namespace {
             && !has_name(*v.names, "ellipse") && !has_name(*v.names, "rhombus")
             && !has_name(*v.names, "swimlane") && !has_name(*v.names, "text")
             && !has_name(*v.names, "triangle") && !has_name(*v.names, "line");
+    }
+
+    /// Whether a shape on a component page is the size and form a component's port is drawn in.
+    bool is_port_square(const Vertex& v, const Page& page)
+    {
+        constexpr double kPortSize = 20;
+        return page.component && !page.state && !page.activity && !v.has_children && v.width > 0
+            && v.width <= kPortSize && std::abs(v.width - v.height) < 1;
     }
 
     /// The uml element kind a «keyword» names, from the uml library's stereotypes (`dataType`,
@@ -103,6 +116,7 @@ namespace {
         return std::nullopt;
     }
 
+    /// Whether the word is a UML keyword for a constraint, such as `precondition`.
     bool is_constraint_keyword(std::string_view k)
     {
         return ascii_iequals(k, "precondition") || ascii_iequals(k, "postcondition")
@@ -208,6 +222,9 @@ Page page_of(const std::vector<Vertex>& vertices)
             || (keyword && (is_uml_keyword(*keyword) || is_constraint_keyword(*keyword)))) {
             page.uml = true;
         }
+        if (shape == "component" || (keyword && ascii_iequals(*keyword, "component"))) {
+            page.component = true;
+        }
         if (shape == "umlState" || ((label == "H" || label == "H*") && is_ellipse(v, shape))) {
             page.state = true;
         }
@@ -229,6 +246,11 @@ Page page_of(const std::vector<Vertex>& vertices)
     return page;
 }
 
+bool is_named_port_square(const Vertex& v, const Page& page)
+{
+    return is_rect(v) && !js_trim(v.label).empty() && is_port_square(v, page);
+}
+
 bool is_port(std::string_view kind)
 {
     // As the library's manifest says it: the kinds it builds on `port`.
@@ -243,11 +265,32 @@ bool is_port(std::string_view kind)
         }
         return ports;
     }();
-    return kPorts.contains(kind);
+    return kind == "port" || kPorts.contains(kind);
+}
+
+std::optional<std::string_view> interface_mark(const Values& style)
+{
+    const std::string* end = value_of(style, "endArrow");
+    if (end && *end == "halfCircle") {
+        return "requires";
+    }
+    if (end && *end == "oval" && is(style, "endFill", "0")) {
+        return "provides";
+    }
+    return std::nullopt;
+}
+
+bool has_no_heads(const Values& style)
+{
+    const std::string* end = value_of(style, "endArrow");
+    const std::string* start = value_of(style, "startArrow");
+    return end && (end->empty() || *end == "none")
+        && (!start || start->empty() || *start == "none");
 }
 
 std::optional<Kind> vertex_kind(const Vertex& v, const Page& page)
 {
+    constexpr double kInterfaceSize = 20;
     if (!page.uml) {
         return std::nullopt;
     }
@@ -375,6 +418,13 @@ std::optional<Kind> vertex_kind(const Vertex& v, const Page& page)
         if (label.empty() && small && page.state) {
             return plain("entrypoint");
         }
+        // An interface drawn by hand, as draw.io's component templates do: a small circle, or an
+        // unpainted one, that lines end at in a ball or a socket, or a circle on a plain line.
+        const bool unpainted = is(style, "strokeColor", "none");
+        if (page.component && v.width <= kInterfaceSize && v.height <= kInterfaceSize
+            && !filled_dark(style) && (v.marked > 0 || (v.plain > 0 && !unpainted))) {
+            return plain("interface");
+        }
         if (!label.empty() && is(style, "dashed", "1")) {
             return plain("collaboration");
         }
@@ -410,6 +460,10 @@ std::optional<Kind> vertex_kind(const Vertex& v, const Page& page)
             }
             return with_keyword("class", keyword, rest);
         }
+        // A component's port: a small square, which the import reads as one only on a shape's edge.
+        if (label.empty() && is_port_square(v, page)) {
+            return plain("port");
+        }
         if ((font_bits(style) & 4) && label.find(':') != std::string_view::npos && !page.sequence) {
             return plain("object");
         }
@@ -428,6 +482,46 @@ std::optional<Kind> vertex_kind(const Vertex& v, const Page& page)
     }
     return std::nullopt;
 }
+
+namespace {
+
+    /// Reads `rows` into `box` as the interfaces a component lists (see ClassBox), when the
+    /// header's `keywords` and the first row say it is one; else leaves `box` as it is.
+    bool read_interface_lists(
+        ClassBox& box, const std::vector<std::string>& keywords, const std::vector<Row>& rows)
+    {
+        auto is_component = [](std::string_view k) { return ascii_iequals(k, "component"); };
+        if (box.kind.kind != "class" || std::ranges::none_of(keywords, is_component)) {
+            return false;
+        }
+        std::vector<std::string>* list = nullptr;
+        bool section = true; // a heading may come next: at the top, or after a divider
+        for (const Row& row : rows) {
+            const std::string_view text = js_trim(row.text);
+            if (row.divider || text.empty()) {
+                section = section || row.divider;
+                continue;
+            }
+            if (section && text == kProvidedHeading) {
+                list = &box.attributes;
+            } else if (section && text == kRequiredHeading) {
+                list = &box.methods;
+            } else if (list) {
+                list->emplace_back(text);
+            } else {
+                return false; // a class box of members
+            }
+            section = false;
+        }
+        if (!list) {
+            return false;
+        }
+        box.kind.kind = "component";
+        std::erase_if(box.kind.classifiers, is_component); // the kind says it
+        return true;
+    }
+
+} // namespace
 
 std::optional<ClassBox> class_box(
     std::string_view header, const std::vector<Row>& rows, int font_style)
@@ -468,6 +562,9 @@ std::optional<ClassBox> class_box(
             }
         }
         box.kind.name = std::string(name);
+    }
+    if (read_interface_lists(box, keywords, rows)) {
+        return box;
     }
     bool below = false;
     for (const Row& row : rows) {
@@ -540,7 +637,9 @@ std::optional<Line> line_kind(const Values& style, std::string_view label, std::
         return std::nullopt;
     }
     const std::string* shape = value_of(style, "shape");
-    const auto [keyword, rest] = split_keyword(label);
+    const auto split = split_keyword(label);
+    const auto& keyword = split.first;
+    const auto& rest = split.second;
     // A line's «keyword» is its kind's (which the kind draws) or a classifier; the label is the
     // rest.
     auto line = [&](std::string_view kind) {
@@ -575,11 +674,8 @@ std::optional<Line> line_kind(const Values& style, std::string_view label, std::
     // A socket or a ball at the end of a line says it requires or provides the interface it ends
     // at; to anything else (the joint of a ball-and-socket drawn as an ellipse) it is the line's
     // look.
-    if (end == "halfCircle" && target == "interface") {
-        return line("requires");
-    }
-    if (end == "oval" && hollow && target == "interface") {
-        return line("provides");
+    if (const auto mark = interface_mark(style); mark && target == "interface") {
+        return line(*mark);
     }
     auto note = [](std::string_view k) { return k == "comment" || k == "constraint"; };
     if (dashed && (end == "none" || end.empty()) && (note(source) || note(target))) {

@@ -80,7 +80,7 @@ jobs:
         run: npm run pages:build -- --url "$PAGES_URL" --out "$RUNNER_TEMP/pages"
         env:
           PAGES_URL: ${{ steps.pages.outputs.base_url || format('https://{0}.github.io/{1}', github.repository_owner, github.event.repository.name) }}
-          # OAuth clients for Google Drive and OneDrive (docs/guide/cloud-storage.md): repository
+          # OAuth clients for Google Drive and OneDrive (docs/cloud-storage-setup.md): repository
           # variables, not secrets, since client IDs are public. Unset, those tabs say so.
           VITE_GOOGLE_CLIENT_ID: ${{ vars.DIADRAW_GOOGLE_CLIENT_ID }}
           VITE_ONEDRIVE_CLIENT_ID: ${{ vars.DIADRAW_ONEDRIVE_CLIENT_ID }}

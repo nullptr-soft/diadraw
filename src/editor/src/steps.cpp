@@ -1,12 +1,14 @@
 #include "diadraw/editor/steps.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
 #include <string>
 #include <utility>
 #include <variant>
 
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/patch.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/layout/types.hpp"
 #include "diadraw/model/views.hpp"
@@ -449,11 +451,10 @@ namespace {
         out.source.reserve(source.size() + text.size());
         out.source.append(source.substr(0, from)).append(text).append(source.substr(to));
         out.parsed = dsl::parse(out.source, options); // as the text was: its libraries and imports
-        const std::size_t end = from + text.size();
-        for (const auto& d : out.parsed.diagnostics) {
-            if (d.severity == dsl::Severity::Error && d.span.from >= from && d.span.from <= end) {
-                return fail(d.message);
-            }
+        const dsl::Span written { static_cast<std::uint32_t>(from),
+            static_cast<std::uint32_t>(from + text.size()) };
+        if (const auto* wrong = dsl::error_in(out.source, out.parsed, written)) {
+            return fail(wrong->message);
         }
         if (!out.parsed.model.scenarios.find(id)) {
             return fail("The scenario \"", id, "\" would not read back");
@@ -563,11 +564,8 @@ namespace {
         const auto& decl = declared->second.decl;
         // A step the language refuses is not in the model, so its line has no row: an edit would
         // drop it.
-        for (const auto& d : parsed.diagnostics) {
-            if (d.severity == dsl::Severity::Error && d.span.from >= decl.from
-                && d.span.from < decl.to) {
-                return fail("Fix this scenario's text first: ", d.message);
-            }
+        if (const dsl::Diagnostic* error = dsl::error_in(source, parsed, decl)) {
+            return fail("Fix this scenario's text first: ", error->message);
         }
         Prepared out;
         out.scenario = scenario;

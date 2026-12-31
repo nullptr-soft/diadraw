@@ -12,6 +12,7 @@ const DIAGRAMS = 'diagrams';
 const SESSION = 'session';
 const DRAFT_KEY = 'draft';
 
+/** A diagram kept in the browser. Times are in milliseconds since the epoch. */
 export interface StoredDiagram {
   readonly id: string;
   readonly name: string;
@@ -44,18 +45,24 @@ export interface Draft {
   readonly saved?: string;
 }
 
+/** The result of a database request, as a promise. */
 const request = <T>(r: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error ?? new Error('IndexedDB request failed'));
   });
 
+/**
+ * Resolves when a transaction is complete, so what it wrote is stored. Rejects when it fails or is
+ * aborted.
+ */
 const done = (tx: IDBTransaction): Promise<void> =>
   new Promise((resolve, reject) => {
     tx.oncomplete = () => resolve();
     tx.onabort = tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
   });
 
+/** A new id for a diagram. */
 const newId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
@@ -64,6 +71,7 @@ const newId = (): string =>
 /** Trims a name and falls back to "Untitled" for an empty one. */
 export const cleanName = (name: string): string => name.trim() || 'Untitled';
 
+/** The diagrams kept in this browser's IndexedDB, and the working copy for the next visit. */
 export class DiagramLibrary {
   readonly #db: IDBDatabase;
 
@@ -92,10 +100,12 @@ export class DiagramLibrary {
     return new DiagramLibrary(db);
   }
 
+  /** Closes the database. */
   close(): void {
     this.#db.close();
   }
 
+  /** A transaction on one store. */
   #store(name: string, mode: IDBTransactionMode): { store: IDBObjectStore; tx: IDBTransaction } {
     const tx = this.#db.transaction(name, mode);
     return { store: tx.objectStore(name), tx };
@@ -110,6 +120,7 @@ export class DiagramLibrary {
       .sort((a, b) => b.updated - a.updated || a.name.localeCompare(b.name));
   }
 
+  /** The diagram with this id, or undefined. */
   async get(id: string): Promise<StoredDiagram | undefined> {
     const { store } = this.#store(DIAGRAMS, 'readonly');
     return (await request(store.get(id) as IDBRequest<StoredDiagram | undefined>)) ?? undefined;
@@ -162,6 +173,7 @@ export class DiagramLibrary {
     return found ? result : undefined;
   }
 
+  /** Deletes a diagram. */
   async remove(id: string): Promise<void> {
     const { store, tx } = this.#store(DIAGRAMS, 'readwrite');
     store.delete(id);
@@ -186,12 +198,14 @@ export class DiagramLibrary {
     return next!;
   }
 
+  /** The working copy of the last visit, or undefined. */
   async readDraft(): Promise<Draft | undefined> {
     const { store } = this.#store(SESSION, 'readonly');
     const draft = (await request(store.get(DRAFT_KEY))) as Draft | undefined;
     return draft && typeof draft.text === 'string' ? draft : undefined;
   }
 
+  /** Replaces the working copy. */
   async writeDraft(draft: Draft): Promise<void> {
     const { store, tx } = this.#store(SESSION, 'readwrite');
     store.put(draft, DRAFT_KEY);

@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/typedoc/typedoc-config.schema.json",
+  "name": "DiaDraw's TypeScript code",
+  "tsconfig": "tsconfig.docs.json",
+  "entryPoints": [
+    "src/wasm/src",
+    "src/markdown/src",
+    "bindings/node/src",
+    "src/apps/web/src",
+    "src/apps/vscode/src",
+    "src/apps/confluence/src",
+    "src/apps/e2e/src"
+  ],
+  "entryPointStrategy": "expand",
+  "exclude": ["**/*.test.ts", "**/*.d.ts", "**/*.d.mts"],
+  "out": "../diadraw-build/docs/ts-api",
+  "readme": "none",
+  "excludeExternals": true,
+  "skipErrorChecking": true
+}

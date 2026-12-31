@@ -1,6 +1,10 @@
 target_sources(diadraw PRIVATE
   src/editor.cpp
+  src/group_ids.cpp
+  src/groups.cpp
+  src/layers.cpp
   src/placement.cpp
+  src/settle.cpp
   src/view_ops.cpp
   src/session.cpp
   src/tag_looks.cpp

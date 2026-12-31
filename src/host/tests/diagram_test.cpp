@@ -238,7 +238,7 @@ view chen {
     auto drawio = host::export_diagram(m, host::ExportFormat::Drawio, { }, art);
     ASSERT_TRUE(std::holds_alternative<host::Exported>(drawio));
     const std::string& xml = std::get<host::Exported>(drawio).bytes;
-    EXPECT_EQ(xml.find("~"), std::string::npos) << xml;
+    EXPECT_EQ(xml.find('~'), std::string::npos) << xml;
     // And the export says so.
     const auto& notes = std::get<host::Exported>(drawio).notes;
     ASSERT_EQ(notes.size(), 1u);
@@ -512,6 +512,27 @@ TEST(HintWarning, IsWordedOnce)
 {
     EXPECT_EQ(host::hint_warning("{\"type\":\"pin\"}"),
         "layout could not honour hint {\"type\":\"pin\"}");
+}
+
+TEST(ExportDiagram, WritesATurnedContainerUprightToDrawio)
+{
+    const std::string source = R"(model {
+  a = system "A" {
+    b = container "B"
+  }
+}
+view v {
+  include *
+)";
+    auto xml = [&](const std::string& turn) {
+        auto result
+            = host::export_diagram(with_default_view(dsl::parse(source + turn + "}\n").model),
+                host::ExportFormat::Drawio, { }, { });
+        const auto* exported = std::get_if<host::Exported>(&result);
+        return exported ? exported->bytes : std::string();
+    };
+    EXPECT_FALSE(xml("").empty());
+    EXPECT_EQ(xml("  rotate a 30\n"), xml(""));
 }
 
 } // namespace diagram_test

@@ -7,6 +7,7 @@ import { loadDiaDraw } from '@diadraw/wasm';
 import { nodeFileSystem } from '@diadraw/wasm/node';
 import { MessageReader } from './framing';
 
+/** Runs DiaDraw's language server on standard input and output, until the client ends it. */
 async function main(): Promise<void> {
   const dd = await loadDiaDraw();
   dd.setFileSystem(nodeFileSystem(), { drawio: process.env.DIADRAW_DRAWIO ?? '' });

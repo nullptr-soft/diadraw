@@ -43,11 +43,14 @@ namespace {
 /// One run of a script: the shell, the log, and the gestures every command is made of.
 class ScriptRun::Run {
 public:
+    /// A run in `shell`, which must outlive it.
     explicit Run(ScriptShell& shell)
         : shell_(shell)
     {
     }
 
+    /// Runs one line, and writes to the log whether it worked. Blank lines and comments are not run
+    /// or logged.
     void step(std::string_view raw)
     {
         // Scripts start without guides, whatever the person chose, so a drag goes exactly where it
@@ -64,6 +67,7 @@ public:
         log_ << (ok ? "ok   " : "FAIL ") << raw << "\n";
     }
 
+    /// The whole log, with the text and the status at its end.
     std::string finish()
     {
         log_ << "--- text\n" << shell_.text() << "--- status\n" << shell_.status() << "\n";
@@ -91,6 +95,41 @@ private:
         return p ? p : shell_.label_point(id);
     }
 
+    /// Where the note, text, box or legend of index `word` is pressed.
+    [[nodiscard]] std::optional<Point> decoration_point(const std::string& word)
+    {
+        const auto index = whole(word);
+        return index && *index >= 0 ? shell_.decoration_point(static_cast<std::size_t>(*index))
+                                    : std::nullopt;
+    }
+
+    /// Drags the selected item's bottom-right corner by the diagram units in words `dx` and
+    /// `dx + 1`.
+    bool drag_corner(std::size_t dx)
+    {
+        const auto corners = shell_.resize_points();
+        const auto to = corners.size() > 2 ? moved(corners[2], dx) : std::nullopt;
+        if (to) {
+            drag(corners[2], *to);
+        }
+        return to.has_value();
+    }
+
+    /// Double-clicks the selected item's top-left corner, as the toolkits report a double-click:
+    /// two single clicks, then the double-click.
+    bool double_click_corner()
+    {
+        const auto corners = shell_.resize_points();
+        if (corners.empty()) {
+            return false;
+        }
+        click(corners[0]);
+        click(corners[0]);
+        click(corners[0], 2);
+        return true;
+    }
+
+    /// Clicks at a point. A double-click is a press only, as ScriptShell::press says.
     void click(Point p, int clicks = 1, Modifiers modifiers = { })
     {
         shell_.press(p, clicks, modifiers);
@@ -159,27 +198,88 @@ bool ScriptRun::Run::perform()
     }
     if (cmd == "select-decoration" && n > 1) {
         // select-decoration <index>: clicks a note, text, box or legend of the view.
-        const auto index = whole(w[1]);
-        auto p = index && *index >= 0 ? shell_.decoration_point(static_cast<std::size_t>(*index))
-                                      : std::nullopt;
+        const auto p = decoration_point(w[1]);
         if (p) {
             click(*p);
         }
         return p.has_value();
     }
-    if (cmd == "drag-decoration" && n > 3) {
-        // drag-decoration <index> <dx> <dy>: in diagram units, from where it is pressed.
-        const auto index = whole(w[1]);
-        auto p = index && *index >= 0 ? shell_.decoration_point(static_cast<std::size_t>(*index))
-                                      : std::nullopt;
+    if (cmd == "select-group" && n > 1) {
+        // select-group <id>: clicks the frame of a `group` block, whose id can have spaces.
+        const auto p = shell_.group_point(rest(1));
+        if (p) {
+            click(*p);
+        }
+        return p.has_value();
+    }
+    if (cmd == "rename-group" && n > 1) {
+        // rename-group <id> [<title>]: double-clicks its frame and types the title.
+        const auto p = shell_.group_point(w[1]);
         if (!p) {
             return false;
         }
-        auto to = moved(*p, 2);
+        click(*p, 2);
+        return shell_.commit_editing(rest(2));
+    }
+    if (cmd == "group-selection") {
+        return shell_.group_selection();
+    }
+    if (cmd == "type-title") {
+        // type-title [<title>]: types in the field that group-selection opened, once it is drawn.
+        return shell_.commit_editing(rest(1));
+    }
+    if (cmd == "ungroup") {
+        return shell_.ungroup_selection();
+    }
+    if (cmd == "layer" && n > 1) {
+        // layer <first|last|same|release> [<tag>]: of what is selected, or of all with the tag.
+        return shell_.layer(w[1], rest(2));
+    }
+    if (cmd == "reorder" && n == 2) {
+        // reorder up|down|in|out: moves what is selected by one place in the text.
+        return shell_.reorder_selection(w[1]);
+    }
+    if (cmd == "drag-decoration" && n > 3) {
+        // drag-decoration <index> <dx> <dy>: in diagram units, from where it is pressed.
+        const auto p = decoration_point(w[1]);
+        const auto to = p ? moved(*p, 2) : std::nullopt;
         if (to) {
             drag(*p, *to);
         }
         return to.has_value();
+    }
+    if (cmd == "attach-decoration" && n > 3) {
+        // attach-decoration <index> <element> right|left|above|below: drops it on the element, off
+        // its middle toward that side.
+        const auto from = decoration_point(w[1]);
+        const auto middle = from ? shell_.center_of(w[2]) : std::nullopt;
+        if (!middle) {
+            return false;
+        }
+        const double by = 12 / shell_.units_per_pixel();
+        const bool across = w[3] == "right" || w[3] == "left";
+        if (!across && w[3] != "above" && w[3] != "below") {
+            return false;
+        }
+        const double off = w[3] == "right" || w[3] == "below" ? by : -by;
+        drag(*from, { middle->x + (across ? off : 0), middle->y + (across ? 0 : off) });
+        return true;
+    }
+    if (cmd == "resize-decoration" && n > 3) {
+        // resize-decoration <index> <dx> <dy>: as `resize`, a note, text, legend or box.
+        const auto p = decoration_point(w[1]);
+        if (p) {
+            click(*p);
+        }
+        return p && drag_corner(2);
+    }
+    if (cmd == "fit-decoration" && n > 1) {
+        // fit-decoration <index>: as `fit`.
+        const auto p = decoration_point(w[1]);
+        if (p) {
+            click(*p);
+        }
+        return p && double_click_corner();
     }
     if (cmd == "resize" && n > 3) {
         // resize <id> <dx> <dy>: select it and drag its bottom-right corner, in diagram units.
@@ -188,32 +288,34 @@ bool ScriptRun::Run::perform()
             return false;
         }
         click(*p);
-        const auto corners = shell_.resize_points();
-        if (corners.size() <= 2) {
+        return drag_corner(2);
+    }
+    if (cmd == "rotate" && n > 2) {
+        // rotate <id> <degrees>: select it and drag its round handle that far round its middle.
+        const auto degrees = number(w[2]);
+        auto p = shell_.center_of(w[1]);
+        if (!p || !degrees) {
             return false;
         }
-        auto to = moved(corners[2], 2);
-        if (to) {
-            drag(corners[2], *to);
+        click(*p);
+        const auto corners = shell_.resize_points();
+        const auto handle = shell_.rotate_point();
+        if (corners.size() <= 2 || !handle) {
+            return false;
         }
-        return to.has_value();
+        // A press on a container is not in its middle, where its children are.
+        const Point middle { (corners[0].x + corners[2].x) / 2, (corners[0].y + corners[2].y) / 2 };
+        drag(*handle, handle->rotated(middle, *degrees));
+        return true;
     }
     if (cmd == "fit" && n > 1) {
-        // fit <id>: select it and double-click its top-left resize corner, as the toolkits report a
-        // double-click: two single clicks, then the double-click.
+        // fit <id>: select it and double-click its top-left resize corner.
         auto p = shell_.center_of(w[1]);
         if (!p) {
             return false;
         }
         click(*p);
-        const auto corners = shell_.resize_points();
-        if (corners.empty()) {
-            return false;
-        }
-        click(corners[0]);
-        click(corners[0]);
-        click(corners[0], 2);
-        return true;
+        return double_click_corner();
     }
     if (cmd == "drag" && n > 3) {
         // drag <id> <dx> <dy> [option|command]: in diagram units; `option` (or any other fifth
@@ -241,20 +343,22 @@ bool ScriptRun::Run::perform()
         return a && b && shell_.text() != before;
     }
     if (cmd == "connect" && n > 2) {
+        // connect <element> <element or relationship>: drags its handle there.
         auto a = shell_.center_of(w[1]);
         if (!a) {
             return false;
         }
         click(*a);
         auto h = shell_.handle_point();
-        auto b = shell_.center_of(w[2]);
+        auto b = item_point(w[2]);
         if (h && b) {
             drag(*h, *b);
         }
         return h && b;
     }
     if (cmd == "reconnect" && n > 3) {
-        // reconnect <relationship> source|target <element>: select the line, drag that end.
+        // reconnect <relationship> source|target <element or relationship>: select the line, drag
+        // that end.
         if (w[2] != "source" && w[2] != "target") {
             return false;
         }
@@ -264,11 +368,29 @@ bool ScriptRun::Run::perform()
         }
         click(*l);
         auto a = shell_.end_point(w[2] == "source" ? editor::End::Source : editor::End::Target);
-        auto b = shell_.center_of(w[3]);
+        auto b = item_point(w[3]);
         if (a && b) {
             drag(*a, *b);
         }
         return a && b;
+    }
+    if (cmd == "drag-end" && n > 4) {
+        // drag-end <relationship> source|target <dx> <dy>: select the line, drag that end, in
+        // diagram units (in a fixed view, along the border of its box).
+        if (w[2] != "source" && w[2] != "target") {
+            return false;
+        }
+        auto l = shell_.label_point(w[1]);
+        if (!l) {
+            return false;
+        }
+        click(*l);
+        auto a = shell_.end_point(w[2] == "source" ? editor::End::Source : editor::End::Target);
+        auto b = a ? moved(*a, 3) : std::nullopt;
+        if (b) {
+            drag(*a, *b);
+        }
+        return b.has_value();
     }
     if ((cmd == "rename" || cmd == "relabel") && n > 1) {
         auto p = cmd == "rename" ? shell_.center_of(w[1]) : shell_.label_point(w[1]);
@@ -368,6 +490,22 @@ bool ScriptRun::Run::perform()
         shell_.clear_selection();
         return true;
     }
+    if (cmd == "remove-theme") {
+        // remove-theme: clears the selection and clicks Remove theme in the panel it shows then.
+        shell_.clear_selection();
+        return shell_.remove_theme();
+    }
+    if (cmd == "add-kind" && n > 1) {
+        // add-kind <name> [<base>]: clears the selection and adds a kind in the panel it shows
+        // then. `set kind.<name>.<field> <value…>` changes its fields there.
+        shell_.clear_selection();
+        return shell_.add_kind(w[1], n > 2 ? w[2] : std::string { });
+    }
+    if (cmd == "remove-kind" && n > 1) {
+        // remove-kind <name>: clears the selection and removes the kind in the panel it shows then.
+        shell_.clear_selection();
+        return shell_.remove_kind(w[1]);
+    }
     if (cmd == "grid" && n > 1) {
         // grid <step>: shows the grid with that step in diagram units (0 hides it)
         const auto step = number(w[1]);
@@ -430,6 +568,21 @@ bool ScriptRun::Run::perform()
     }
     if (cmd == "remove-view") {
         shell_.remove_view();
+        return true;
+    }
+    if (cmd == "move-view" && n == 2) {
+        // move-view up|down: one place among the views.
+        return shell_.move_view(w[1]);
+    }
+    if (cmd == "scenario-title") {
+        // scenario-title [title]: the title field of the Steps panel, emptied without one.
+        return shell_.set_scenario_title(rest(1));
+    }
+    if (cmd == "remove-scenario") {
+        return shell_.remove_scenario();
+    }
+    if (cmd == "remove-import-properties") {
+        shell_.remove_import_properties();
         return true;
     }
     if (cmd == "clear-canvas") {

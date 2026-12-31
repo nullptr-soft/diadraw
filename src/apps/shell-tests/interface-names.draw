@@ -1,0 +1,13 @@
+import "uml"
+
+model {
+  shop = uml:component "Shop" provided "IOrders" provided "IAdmin"
+  crm = uml:component "CRM" required "IOrders"
+  orders = uml:interface "IOrders"
+  shop -[uml:provides]-> orders
+  crm -[uml:requires]-> orders
+}
+
+view main {
+  include *
+}

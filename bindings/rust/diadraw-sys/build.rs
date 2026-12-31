@@ -10,6 +10,8 @@
 //! - `DIADRAW_SOURCE_DIR`: the DiaDraw checkout to build, instead of this one.
 //! - `DIADRAW_CMAKE_ARGS`: extra arguments for the CMake configure step, split on whitespace (for
 //!   example `-DFETCHCONTENT_SOURCE_DIR_MINIZ=/src/miniz` to build without network).
+//! - `DOCS_RS`: set while only the documentation is written (`npm run docs:rust`); nothing is built
+//!   or linked.
 //! - `CMAKE`: the cmake executable; `CMAKE_GENERATOR` as CMake reads it.
 //! - `MACOSX_DEPLOYMENT_TARGET`: passed on as `CMAKE_OSX_DEPLOYMENT_TARGET` (13.3, the oldest
 //!   whose libc++ has std::to_chars for doubles, when unset). Set it to 13.3 or later for rustc
@@ -24,8 +26,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The configuration the core is built in, whatever Cargo's profile.
 const CONFIG: &str = "Release";
 
+/// Links the core, building it first unless an existing build is named; with `DOCS_RS` set it does
+/// neither.
 fn main() {
     for var in [
         "DIADRAW_CAPI_LIBS",
@@ -35,8 +40,13 @@ fn main() {
         "CMAKE",
         "CMAKE_GENERATOR",
         "MACOSX_DEPLOYMENT_TARGET",
+        "DOCS_RS",
     ] {
         println!("cargo:rerun-if-env-changed={var}");
+    }
+
+    if env::var_os("DOCS_RS").is_some() {
+        return;
     }
 
     let list = match env::var_os("DIADRAW_CAPI_LIBS") {
@@ -126,7 +136,6 @@ fn build_with_cmake() -> PathBuf {
             "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
             // Rust links the release C runtime DLL on Windows, whatever its own profile.
             "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL",
-            "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW",
         ])
         .args(&target_args);
     if let Ok(args) = env::var("DIADRAW_CMAKE_ARGS") {
@@ -160,6 +169,7 @@ fn strip_verbatim_prefix(path: PathBuf) -> PathBuf {
     }
 }
 
+/// Runs a command, and fails the build when it cannot start or exits with an error.
 fn run(command: &mut Command) {
     let status = command
         .status()

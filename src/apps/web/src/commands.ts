@@ -1,4 +1,5 @@
 import text from '../../../host/data/commands.txt?raw';
+import { ARROW_KEYS } from './shortcuts';
 
 // The commands of the app's menus, described once (src/host/data/commands.txt): what each is
 // called, where it goes, its shortcut and when it can run
@@ -8,7 +9,8 @@ import text from '../../../host/data/commands.txt?raw';
 export type CommandKind = 'run' | 'toggle' | 'submenu' | 'list';
 
 /** When the command can run; the menu disables it otherwise. */
-export type CommandWhen = 'always' | 'one-element' | 'elements' | 'one-line' | 'views';
+export type CommandWhen =
+  'always' | 'one-element' | 'elements' | 'shapes' | 'groups' | 'one-line' | 'views';
 
 /** The apps. */
 export type App = 'mac' | 'gtk' | 'windows' | 'web';
@@ -44,14 +46,23 @@ const KINDS: Readonly<Record<string, CommandKind>> = {
   menu: 'submenu',
   items: 'list',
 };
-const WHENS: readonly CommandWhen[] = ['always', 'one-element', 'elements', 'one-line', 'views'];
+const WHENS: readonly CommandWhen[] = [
+  'always',
+  'one-element',
+  'elements',
+  'shapes',
+  'groups',
+  'one-line',
+  'views',
+];
 const APPS: readonly App[] = ['mac', 'gtk', 'windows', 'web'];
 const MODIFIERS = ['Primary', 'Shift', 'Alt', 'Ctrl'];
-const NAMED_KEYS = ['=', "'", 'Plus', 'Minus', '?'];
+const NAMED_KEYS = ['=', "'", 'Plus', 'Minus', '?', 'Up', 'Down'];
 
 /** `s` without ASCII blanks at either end, as the C++ reader trims. */
 const trimAscii = (s: string): string => s.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
 
+/** Whether a shortcut can use this key: a letter, a digit, a named key or F1 to F12. */
 const validKey = (key: string): boolean =>
   /^[A-Z0-9]$/.test(key) || NAMED_KEYS.includes(key) || /^F([1-9]|1[0-2])$/.test(key);
 
@@ -96,6 +107,7 @@ function parseShortcut(field: string): { all: string; mac: string; windows: stri
   return out;
 }
 
+/** The apps in a field of the command table, `all` or a list. Undefined when one is unknown. */
 function parseApps(field: string): App[] | undefined {
   if (field === 'all') {
     return [...APPS];
@@ -107,6 +119,7 @@ function parseApps(field: string): App[] | undefined {
   return APPS.filter((a) => apps.includes(a));
 }
 
+/** One line of the command table. Undefined when a field is missing or wrong. */
 function parseLine(line: string): Command | undefined {
   const fields = line.split('\t').map(trimAscii);
   if (fields.length !== 7) {
@@ -216,6 +229,8 @@ export interface CommandState {
   readonly elements: number;
   /** Lines selected. */
   readonly lines: number;
+  /** Groups selected. */
+  readonly groups?: number;
   /** The text cursor is on an element's name. */
   readonly elementAtCursor?: boolean;
   /** Views in the model. */
@@ -234,6 +249,10 @@ export function commandEnabled(when: CommandWhen, state: CommandState): boolean 
       );
     case 'elements':
       return state.elements > 0;
+    case 'shapes':
+      return state.elements > 0 || (state.groups ?? 0) > 0;
+    case 'groups':
+      return (state.groups ?? 0) > 0;
     case 'one-line':
       return state.lines === 1 && state.elements === 0;
     case 'views':
@@ -252,7 +271,7 @@ export function shortcutText(command: Command, style: 'mac' | 'pc'): string {
   const has = (m: string) => parts.includes(m);
   if (style === 'mac') {
     // The order macOS's menus show: ⌃⌥⇧⌘.
-    const keyText = key === 'Plus' ? '+' : key === 'Minus' ? '−' : key;
+    const keyText = key === 'Plus' ? '+' : key === 'Minus' ? '−' : (ARROW_KEYS[key] ?? key);
     return (
       (has('Ctrl') ? '⌃' : '') +
       (has('Alt') ? '⌥' : '') +
@@ -261,7 +280,7 @@ export function shortcutText(command: Command, style: 'mac' | 'pc'): string {
       keyText
     );
   }
-  const keyText = key === 'Plus' ? '+' : key === 'Minus' ? '-' : key;
+  const keyText = key === 'Plus' ? '+' : key === 'Minus' ? '-' : (ARROW_KEYS[key] ?? key);
   return (
     (has('Primary') || has('Ctrl') ? 'Ctrl+' : '') +
     (has('Shift') ? 'Shift+' : '') +

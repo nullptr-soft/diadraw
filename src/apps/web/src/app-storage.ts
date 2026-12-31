@@ -119,6 +119,7 @@ export class AppStorage {
     this.#stopWatching?.();
   }
 
+  /** Lets the person pick a `.draw` file, and opens it. */
   async open(): Promise<void> {
     const opened = await openFile(['.draw']);
     if (opened) {
@@ -137,6 +138,10 @@ export class AppStorage {
     }
   }
 
+  /**
+   * Hands an opened file to the app as the current document, starts watching it, and adds it to the
+   * recent files.
+   */
   #show(opened: OpenedFile): void {
     this.#file = {
       name: opened.name,
@@ -150,6 +155,13 @@ export class AppStorage {
     this.#host.open(opened.text);
   }
 
+  /**
+   * Saves the document in place, when it has a handle and `as` is false. A cloud whose sign-in ran
+   * out opens the storage dialog to save; any other failure shows a message, and the document stays
+   * unsaved. Otherwise it asks where, with `suggested` or the file's name to start from, and
+   * cancelling changes nothing. A browser without a file picker downloads the file, and the
+   * document then counts as saved.
+   */
   async save(as = false, suggested?: string): Promise<void> {
     const text = this.#host.text();
     const file = this.#file;
@@ -234,6 +246,7 @@ export class AppStorage {
     this.#panel.locations = this.#locations;
   }
 
+  /** The storage location with this id, if this visit has it. */
   #locationOf(id: LocationId): StorageLocation | undefined {
     return this.#locations.find((l) => l.id === id);
   }
@@ -269,6 +282,11 @@ export class AppStorage {
     this.#watchFile();
   }
 
+  /**
+   * Carries out what the storage dialog asks for: opening and saving, there or on this device, and
+   * following a rename or a removal of the current diagram. A sign-in that ran out makes the dialog
+   * ask for it again. Also writes the working copy when the page is hidden.
+   */
   #wire(): void {
     const panel = this.#panel;
     panel.addEventListener('dd-storage-device', (e) => {
@@ -366,6 +384,10 @@ export class AppStorage {
     });
   }
 
+  /**
+   * Opens the storage dialog to open or save a diagram, with a name to start from and a message to
+   * show.
+   */
   async showStorage(mode: 'open' | 'save', name = '', message?: string): Promise<void> {
     const panel = this.#panel;
     panel.editing = this.#stored;
@@ -415,6 +437,7 @@ export class AppStorage {
     }
   }
 
+  /** Writes the working copy 400 ms after the last change, in the window that keeps one. */
   scheduleDraft(): void {
     if (!this.#library || !this.keepsDraft) {
       return;
@@ -423,6 +446,9 @@ export class AppStorage {
     this.#draftTimer = setTimeout(() => this.writeDraft(), 400);
   }
 
+  /**
+   * Writes the working copy now, so that the next visit can go on from it. A failure is ignored.
+   */
   writeDraft(): Promise<void> {
     clearTimeout(this.#draftTimer);
     const library = this.#library;

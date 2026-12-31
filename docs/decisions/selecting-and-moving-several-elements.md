@@ -4,9 +4,8 @@
   grabbed box's offset and writes `pin … at` for each, as one batch (one undo step), whatever the
   layout. Placing a whole group by its neighbours (Option/Alt) has no clear meaning, so a group
   always lands where it is let go. In a fixed view, lines whose two ends both move keep their
-  bend points relative to them, and a container without its own `pin … at` is left unpinned when
-  all its drawn children move (it wraps them where they land), or pinned at its drawn size when
-  some stay.
+  bend points relative to them. A selected box inside a container that moves too goes along with it
+  and gets no pin ([a nested pin counts from its container](a-nested-pin-counts-from-its-container.md)).
 - **One text pass per kind of change.** `ViewEdit::move` plans against the view as it stands:
   rewrites first (they keep every index), then removals last first, then appended hints.
   `update_source` patches each such run against one parse (rewrites of different hints, removals

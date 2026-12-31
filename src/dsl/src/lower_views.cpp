@@ -27,6 +27,14 @@
 
 namespace dd::dsl::lowering {
 
+namespace {
+
+    constexpr const char* kNoSize = "A size must be wider and taller than 0";
+
+} // namespace
+
+/// A view: what it is of, its selectors, layout, hints and decorations. It is checked against the
+/// whole model, so views come last.
 void Lowering::view_block(const Node& node)
 {
     const Node* name_node = node.child(NodeType::Name);
@@ -83,6 +91,7 @@ void Lowering::view_block(const Node& node)
     HintsSaid said_once; // see check_repeated_hint
     const Node* autonumber = nullptr;
     std::vector<std::pair<std::size_t, const Node*>> arrows; // each by its index in decorations
+    std::vector<const Node*> written_arrows; // those and the ones already left out
 
     for (const auto& item : body->children) {
         switch (item.type) {
@@ -122,7 +131,7 @@ void Lowering::view_block(const Node& node)
                 } else if (s.type == NodeType::QualifiedName) {
                     selector = element_or_kind(s, scope);
                 } else if (s.type == NodeType::ViewSelector) {
-                    selector = kind_selector(s, scope, include);
+                    selector = kind_selector(s, scope, include ? "include" : "exclude");
                 }
                 if (!selector) {
                     continue;
@@ -317,15 +326,14 @@ void Lowering::view_block(const Node& node)
                 }
                 view.decorations.push_back(std::move(*d));
                 src.decorations.push_back(span(item));
-                if (const Node* look = item.child(NodeType::StyleBody)) {
-                    src.decoration_looks.push_back(span(*look));
-                }
+                src.decoration_parts.push_back(decoration_source(item));
             }
             break;
         }
         case NodeType::ViewArrow: {
             // Its ends may name decorations written below it, so they are read once the view's
             // decorations all are (below).
+            written_arrows.push_back(&item);
             Decoration d = view_arrow(item);
             if (d.name && decoration_named(view, *d.name)) {
                 report(Severity::Error, span(*item.child(NodeType::Name)),
@@ -338,9 +346,7 @@ void Lowering::view_block(const Node& node)
             arrows.emplace_back(view.decorations.size(), &item);
             view.decorations.push_back(std::move(d));
             src.decorations.push_back(span(item));
-            if (const Node* look = item.child(NodeType::StyleBody)) {
-                src.decoration_looks.push_back(span(*look));
-            }
+            src.decoration_parts.push_back(decoration_source(item));
             break;
         }
         case NodeType::Connector: {
@@ -396,7 +402,7 @@ void Lowering::view_block(const Node& node)
         }
     }
     // An arrow that cannot be drawn is left out, in one pass over the lists.
-    if (!arrows.empty()) {
+    if (!written_arrows.empty()) {
         // The view's decorations by name, the first of each, for the ends to name (an arrow is
         // never an end; arrow_end says so when one is named). The names point into the view's
         // list, which does not change while the ends are read.
@@ -408,25 +414,44 @@ void Lowering::view_block(const Node& node)
             }
         }
         std::vector<bool> keep(view.decorations.size(), true);
-        std::vector<Span> gone;
+        bool gone = false;
         for (const auto& [index, item] : arrows) {
             if (!arrow_ends(*item, view.decorations[index], view, scope)) {
                 keep[index] = false;
-                gone.push_back(src.decorations[index]);
+                gone = true;
+            }
+        }
+        // The arrows the view has, in the order they are written: the others have an error.
+        std::size_t next = 0;
+        for (const Node* item : written_arrows) {
+            const bool read = next < arrows.size() && arrows[next].second == item;
+            const bool drawn = read && keep[arrows[next].first];
+            next += read ? 1 : 0;
+            if (const Node* name = drawn ? nullptr : item->child(NodeType::Name)) {
+                src.names_in_errors.emplace_back(text(*name));
+            }
+            for (const Node& end : item->children) {
+                if (end.type != NodeType::QualifiedName) {
+                    continue;
+                }
+                if (decoration_names_.contains(text(end))) {
+                    src.decoration_ends.push_back(span(end));
+                } else if (!drawn) {
+                    // The last part of a dotted one: `.note1` is an error that says `note1`.
+                    const std::string_view written = text(end);
+                    src.names_in_errors.emplace_back(written.substr(written.rfind('.') + 1));
+                }
             }
         }
         decoration_names_.clear();
-        if (!gone.empty()) {
+        if (gone) {
             auto kept = [&](auto& list) {
                 std::size_t i = 0;
                 std::erase_if(list, [&](const auto&) { return !keep[i++]; });
             };
             kept(view.decorations);
             kept(src.decorations);
-            std::erase_if(src.decoration_looks, [&](const Span& look) {
-                return std::any_of(gone.begin(), gone.end(),
-                    [&](const Span& g) { return look.from >= g.from && look.to <= g.to; });
-            });
+            kept(src.decoration_parts);
         }
     }
     check_arrows_said(view, src);
@@ -477,25 +502,50 @@ void Lowering::view_block(const Node& node)
         }
         check_arrows_drawn(id, src);
         check_container_layouts(id, src);
+        check_hint_selectors(id, src);
         result_.source_map.views[id] = std::move(src);
     }
     connector_labels_.clear();
     view_members_.reset();
 }
 
+/// What the view being lowered draws, worked out once.
 const ViewMembers& Lowering::view_members(const View& view)
 {
     if (!view_members_) {
-        if (!kind_bases_) {
-            kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
-        }
-        view_members_ = ViewResolver(model(), view, *kind_bases_).members();
+        view_members_ = ViewResolver(model(), view, builtin_kind_bases()).members();
     }
     return *view_members_;
 }
 
 void Lowering::check_repeated_hint(const LayoutHint& hint, const Node& item, HintsSaid& said)
 {
+    // `pin a first` then `pin a last`: one end of the flow for each element, the later one.
+    if (const auto* end = std::get_if<PinEndHint>(&hint)) {
+        const bool first = end->end == FlowEnd::First;
+        const std::string_view word = first ? "first" : "last";
+        for (std::size_t k = 0; k < end->elements.size(); ++k) {
+            const std::string& id = end->elements[k];
+            if (parse_kind_selector(id)) {
+                continue; // what it picks is known once the model is read (check_hint_selectors)
+            }
+            const auto before = end->elements.begin() + static_cast<std::ptrdiff_t>(k);
+            if (std::find(end->elements.begin(), before, id) != before) {
+                report(Severity::Warning, span(item), "\"" + id + "\" is named twice; remove one");
+                continue;
+            }
+            // `said` keeps the end the latest line pinned each element to.
+            const bool was_first = said.erase({ kSaidPinnedFirst, id }) > 0;
+            const bool was_last = said.erase({ kSaidPinnedLast, id }) > 0;
+            if (was_first || was_last) {
+                report(Severity::Warning, span(item),
+                    "The view already pins \"" + id + "\" " + (was_first ? "first" : "last")
+                        + "; this `" + std::string(word) + "` wins");
+            }
+            said.emplace(first ? kSaidPinnedFirst : kSaidPinnedLast, id);
+        }
+        return;
+    }
     if (const auto* route = std::get_if<RouteHint>(&hint)) {
         if (!said.emplace(hint.index(), route->relationship).second) {
             report(Severity::Warning, span(item),
@@ -519,16 +569,14 @@ void Lowering::check_repeated_hint(const LayoutHint& hint, const Node& item, Hin
     }
     const bool pin = std::holds_alternative<PinAtHint>(hint);
     const bool repeated = !said.emplace(hint.index(), *target).second;
-    // Sized by the other spelling too: a key no hint's index can be. Which one is drawn depends on
-    // the layout, not on the order: a fixed layout draws the pin's size, the others the `size`.
-    constexpr std::size_t kSizedBySize = std::variant_size_v<LayoutHint>;
-    constexpr std::size_t kSizedByPin = kSizedBySize + 1;
+    // Sized by the other spelling too. Which one is drawn depends on the layout, not on the order:
+    // a fixed layout draws the pin's size, the others the `size`.
     const bool by_pin = pin && std::get<PinAtHint>(hint).width.has_value();
     const bool by_size = std::holds_alternative<SizeHint>(hint);
     bool both = false; // the first of its spelling to size an element the other spelling sizes
     if (by_pin || by_size) {
-        both = said.emplace(by_pin ? kSizedByPin : kSizedBySize, *target).second
-            && said.contains({ by_pin ? kSizedBySize : kSizedByPin, *target });
+        both = said.emplace(by_pin ? kSaidSizedByPin : kSaidSizedBySize, *target).second
+            && said.contains({ by_pin ? kSaidSizedBySize : kSaidSizedByPin, *target });
     }
     // One message a clause, the more telling one.
     if (both) {
@@ -560,11 +608,8 @@ void Lowering::check_scenario_on_boxes(
                     + (connector ? "connector" : "route") + " draws nothing");
         }
     }
-    if (!kind_bases_) {
-        kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
-    }
     const ScenarioLines drawn = scenario_message_lines(
-        model(), ViewResolver(model(), *view, *kind_bases_).members(), *scenario);
+        model(), ViewResolver(model(), *view, builtin_kind_bases()).members(), *scenario);
     for (const auto& u : drawn.undrawn) {
         report(Severity::Warning, at,
             "Message " + u.number
@@ -771,7 +816,7 @@ void Lowering::check_connectors_drawn(const std::string& view_id, const ViewSour
         if (source && target && !nothing_between
             && (*source != rel->source.element || *target != rel->target.element)) {
             if (!resolved) {
-                if (auto r = resolve_view(model(), view_id, *kind_bases_)) {
+                if (auto r = resolve_view(model(), view_id, builtin_kind_bases())) {
                     resolved = std::move(*r);
                 }
             }
@@ -789,7 +834,8 @@ void Lowering::check_connectors_drawn(const std::string& view_id, const ViewSour
                     + "\" draws no line of its own between this line's ends, so this "
                       "connector draws nothing");
         } else {
-            drawn.push_back({ i, &cut, target ? std::move(*target) : rel->target.element });
+            drawn.push_back(
+                { i, &cut, target ? std::move(*target) : ElementId(rel->target.element) });
         }
     }
     // One label stands for one place to carry on at: the lines that share it end at one element,
@@ -853,7 +899,7 @@ bool Lowering::known_kind(const std::string& kind)
 }
 
 std::optional<std::string> Lowering::kind_selector(
-    const Node& node, const std::vector<std::string>& scope, bool include)
+    const Node& node, const std::vector<std::string>& scope, std::string_view word)
 {
     KindSelector selector;
     if (const Node* tag = node.child(NodeType::Tag)) {
@@ -867,11 +913,13 @@ std::optional<std::string> Lowering::kind_selector(
         if (!known_kind(*selector.kind)) {
             std::string message;
             if (auto found = resolve(*path, scope); found) {
+                const std::string tag = "tag " + quote(selector.tag.value_or(""));
+                const bool lists = word == "include" || word == "exclude";
                 message = "\"" + *selector.kind
                     + "\" is an element; before `tag` a selector takes a kind, such as container; "
-                      "a tag of its own after a name goes on a line of its own: `"
-                    + (include ? "include" : "exclude") + " tag " + quote(selector.tag.value_or(""))
-                    + "`";
+                    + (lists ? "a tag of its own after a name goes on a line of its own: `"
+                                + std::string(word) + " " + tag + "`"
+                             : "write `" + tag + "` before the names");
             } else if (auto near = closest(*selector.kind, builtin_kinds())) {
                 message = "No element has the kind \"" + *selector.kind
                     + "\", so this selects nothing; did you mean " + *near + "?";
@@ -886,6 +934,14 @@ std::optional<std::string> Lowering::kind_selector(
         return std::nullopt;
     }
     return selector.text();
+}
+
+const KindBaseResolver& Lowering::builtin_kind_bases()
+{
+    if (!kind_bases_) {
+        kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
+    }
+    return *kind_bases_;
 }
 
 bool Lowering::selects(
@@ -919,17 +975,14 @@ void Lowering::check_sequence_lists(
         return;
     }
     const std::vector<ElementId> participants = sequence_participants(scenario.steps);
-    if (!kind_bases_) {
-        kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
-    }
-    const ViewMembers members = ViewResolver(result_.model, view, *kind_bases_).members();
+    const ViewMembers members = ViewResolver(result_.model, view, builtin_kind_bases()).members();
     // What `exclude` leaves of every participant, which a view without `include` shows: one it
     // takes is not drawn whatever `include` says.
     std::optional<ViewMembers> left;
     if (!view.exclude.empty() && !view.include.empty()) {
         View everyone = view;
         everyone.include.clear();
-        left = ViewResolver(result_.model, everyone, *kind_bases_).members();
+        left = ViewResolver(result_.model, everyone, builtin_kind_bases()).members();
     }
     // At the first `include`, which a fix changes or removes.
     const auto first = std::ranges::find_if(src.selectors, &SelectorSource::include);
@@ -1011,10 +1064,7 @@ void Lowering::check_include_order(
 
 void Lowering::check_closed_definitions()
 {
-    if (!kind_bases_) {
-        kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
-    }
-    if (!kind_bases_->closed) {
+    if (!builtin_kind_bases().closed) {
         return;
     }
     const Model& model = result_.model;
@@ -1051,10 +1101,9 @@ void Lowering::check_closed_definitions()
     std::optional<std::set<std::string, std::less<>>> taken;
     // A document with no view is drawn by a view of everything, which a declared view replaces.
     constexpr std::string_view kMainView = "main";
-    KindCheck closed(model, *kind_bases_,
-        [this](const std::string& kind) { return kind_bases_->is_closed(kind); });
+    const KindTable kinds(model.kinds, builtin_kind_bases());
     for (const auto& e : model.elements) {
-        if (!parents.contains(e.id) || viewed.contains(e.id) || !closed(e)) {
+        if (!parents.contains(e.id) || viewed.contains(e.id) || !kinds.is_closed(e.kind)) {
             continue;
         }
         const auto src = result_.source_map.elements.find(e.id);
@@ -1093,11 +1142,16 @@ void Lowering::check_lines_into_loops()
     if (!result_.model.libraries) {
         return;
     }
-    if (!kind_bases_) {
-        kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
-    }
-    KindCheck is_loop(result_.model, *kind_bases_,
-        [this](const std::string& kind) { return library_kind_outline(kind) == "looplimit"; });
+    const KindTable kinds(result_.model.kinds, builtin_kind_bases());
+    std::unordered_map<std::string_view, bool> loops; // each kind's answer, asked once
+    auto is_loop = [&](const Element& e) {
+        const auto [it, first] = loops.try_emplace(e.kind, false);
+        if (first) {
+            it->second = std::ranges::any_of(kinds.lineage(e.kind),
+                [this](const std::string& k) { return library_kind_outline(k) == "looplimit"; });
+        }
+        return it->second;
+    };
     for (const auto& r : result_.model.relationships) {
         const Element* source = result_.model.elements.find(r.source.element);
         const Element* target = result_.model.elements.find(r.target.element);
@@ -1137,10 +1191,7 @@ void Lowering::check_idle_selectors(const View& view, const ViewSource& src)
         return;
     }
     const auto& uses = result_.model.libraries;
-    if (!kind_bases_) {
-        kind_bases_ = library::builtin_kind_bases(uses);
-    }
-    const ViewResolver resolver(result_.model, view, *kind_bases_);
+    const ViewResolver resolver(result_.model, view, builtin_kind_bases());
     if (!ports_) {
         ports_ = resolver.ports_by_owner();
     }
@@ -1220,10 +1271,7 @@ void Lowering::check_covered_includes(const View& view, const ViewSource& src)
     if (view.exclude.empty()) {
         return;
     }
-    if (!kind_bases_) {
-        kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
-    }
-    const auto covered = ViewResolver(result_.model, view, *kind_bases_)
+    const auto covered = ViewResolver(result_.model, view, builtin_kind_bases())
                              .covered_includes(&scope_children(view.scope));
     if (covered.empty()) {
         return;
@@ -1270,11 +1318,9 @@ const std::vector<const Element*>& Lowering::scope_children(const std::optional<
                 (*children_)[*e.parent].push_back(&e);
             }
         }
-        if (!kind_bases_) {
-            kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
-        }
         const View everything;
-        all_elements_ = ViewResolver(result_.model, everything, *kind_bases_).selector_candidates();
+        all_elements_
+            = ViewResolver(result_.model, everything, builtin_kind_bases()).selector_candidates();
     }
     if (!scope) {
         return all_elements_;
@@ -1299,6 +1345,7 @@ void Lowering::check_scope_has_children(const View& view, const Node& scope_node
             + "\" of it shows nothing");
 }
 
+/// The two numbers of a coordinate; one that is not there is nothing.
 std::pair<std::optional<double>, std::optional<double>> Lowering::coord(const Node* node) const
 {
     if (!node) {
@@ -1337,6 +1384,7 @@ void Lowering::named_after_element(
     report(Severity::Warning, span(*item.child(NodeType::Name)), message);
 }
 
+/// A note, text, box or legend as the model has it, or nothing once it has reported what is wrong.
 std::optional<Decoration> Lowering::decoration(
     const Node& item, const std::vector<std::string>& scope)
 {
@@ -1395,9 +1443,15 @@ std::optional<Decoration> Lowering::decoration(
             return std::nullopt;
         }
         d.at = Point { *x, *y };
-        const Node* size = item.child(NodeType::Size);
-        auto [w, h] = coord(size ? size->child(NodeType::Coord) : nullptr);
-        if (w && h) {
+    }
+    if (const Node* size = item.child(NodeType::Size)) {
+        auto [w, h] = coord(size->child(NodeType::Coord));
+        if (!d.around.empty()) {
+            report(Severity::Error, span(*size),
+                "A box around elements is as large as they need: delete its size");
+        } else if (w && h && (*w <= 0 || *h <= 0)) {
+            report(Severity::Error, span(*size), kNoSize);
+        } else if (w && h) {
             d.width = w;
             d.height = h;
         }
@@ -1407,6 +1461,56 @@ std::optional<Decoration> Lowering::decoration(
     }
     decoration_look(item, d);
     return d;
+}
+
+DecorationSource Lowering::decoration_source(const Node& item)
+{
+    DecorationSource out;
+    const auto place = [&](const Node& part) {
+        out.place = Span { out.place ? out.place->from : part.from, part.to };
+    };
+    for (const Node& part : item.children) {
+        switch (part.type) {
+        case NodeType::Keyword:
+            if (&part == &item.children.front()) {
+                out.word = span(part);
+            } else {
+                place(part); // the `at` before a point
+            }
+            break;
+        case NodeType::Name:
+            out.name = span(part);
+            break;
+        case NodeType::Label:
+            out.text = span(part);
+            break;
+        case NodeType::Around:
+            for (const Node& named : part.children) {
+                if (named.type == NodeType::QualifiedName) {
+                    out.names.push_back(span(named));
+                }
+            }
+            place(part);
+            break;
+        case NodeType::QualifiedName:
+            out.names.push_back(span(part));
+            place(part);
+            break;
+        case NodeType::Placement:
+        case NodeType::Coord:
+            place(part);
+            break;
+        case NodeType::Size:
+            out.size = span(part);
+            break;
+        case NodeType::StyleBody:
+            out.look = LookSource { span(part), entries(part) };
+            break;
+        default:
+            break;
+        }
+    }
+    return out;
 }
 
 void Lowering::decoration_look(const Node& item, Decoration& d)
@@ -1886,18 +1990,25 @@ void Lowering::check_container_layouts(const std::string& view_id, const ViewSou
         return;
     }
     std::vector<std::size_t> flows;
+    const std::string& algorithm = view->layout.algorithm;
+    const bool layered = runs_layered(algorithm);
     for (std::size_t i = 0; i < view->hints.size() && i < src.hints.size(); ++i) {
         if (std::holds_alternative<DirectionHint>(view->hints[i])) {
             flows.push_back(i);
+        }
+        // `pin … first` and `last` place by layers, which only the layered layout has.
+        if (const auto* end = std::get_if<PinEndHint>(&view->hints[i]); end && !layered) {
+            report(Severity::Warning, src.hints[i],
+                "Only the layered layout has layers; this view's `" + algorithm
+                    + "` does not put elements " + (end->end == FlowEnd::First ? "first" : "last"));
         }
     }
     if (flows.empty()) {
         return;
     }
-    const std::string& algorithm = view->layout.algorithm;
-    if (is_layout_algorithm(algorithm) && algorithm != "layered") {
-        const bool directed = algorithm != "fixed" && algorithm != "sequence"
-            && algorithm != "radial" && algorithm != "force";
+    if (!layered) {
+        const bool directed
+            = algorithm != "fixed" && algorithm != "sequence" && !is_flowless_layout(algorithm);
         for (std::size_t i : flows) {
             report(Severity::Warning, src.hints[i],
                 "Only the layered layout flows a container its own way; this view's `" + algorithm
@@ -1907,10 +2018,7 @@ void Lowering::check_container_layouts(const std::string& view_id, const ViewSou
         return;
     }
     // What the view draws decides the rest, as resolve_view does.
-    if (!kind_bases_) {
-        kind_bases_ = library::builtin_kind_bases(result_.model.libraries);
-    }
-    auto resolved = resolve_view(model(), view_id, *kind_bases_);
+    auto resolved = resolve_view(model(), view_id, builtin_kind_bases());
     if (!resolved) {
         return;
     }
@@ -1942,6 +2050,130 @@ void Lowering::check_container_layouts(const std::string& view_id, const ViewSou
     }
 }
 
+void Lowering::check_hint_selectors(const std::string& view_id, const ViewSource& src)
+{
+    const View* found = model().views.find(view_id);
+    if (!found || std::ranges::none_of(found->hints, has_selectors)) {
+        return;
+    }
+    const View& view = *found;
+    const KindTable kinds(model().kinds, builtin_kind_bases());
+    const HintNames names(model(), kinds, view_members(view), view.hints);
+    // Where each element was last pinned at an end, and whether a selector picked it there.
+    struct Pinned {
+        FlowEnd end;
+        bool picked;
+    };
+    std::unordered_map<ElementId, Pinned> pinned;
+    for (std::size_t i = 0; i < view.hints.size() && i < src.hints.size(); ++i) {
+        const LayoutHint& hint = view.hints[i];
+        const auto* align = std::get_if<AlignHint>(&hint);
+        const auto* end = std::get_if<PinEndHint>(&hint);
+        if (!align && !end) {
+            continue;
+        }
+        const std::vector<Selector>& list = align ? align->elements : end->elements;
+        const LayoutHint* named = names.named(i);
+        if (!named) {
+            report(Severity::Warning, src.hints[i],
+                "The tags in this view's `align` and `pin` lines pick more than "
+                    + std::to_string(HintNames::kLimit)
+                    + " elements in all, each counted once for each line, or take too long to "
+                      "look for; this line places nothing");
+            continue;
+        }
+        bool idle = false;
+        std::unordered_set<std::string_view> written; // the names, and each selector once
+        const std::unordered_set<std::string_view> entries(list.begin(), list.end());
+        for (const Selector& s : list) {
+            const bool fresh = written.insert(s).second;
+            const auto by = parse_kind_selector(s);
+            if (!by) {
+                continue;
+            }
+            if (!fresh) {
+                report(Severity::Warning, src.hints[i],
+                    "`" + print_selector(s) + "` is written twice; remove one");
+                continue;
+            }
+            if (by->kind && by->tag) {
+                const Selector any_kind = KindSelector { std::nullopt, by->tag }.text();
+                if (entries.contains(any_kind)) {
+                    report(Severity::Warning, src.hints[i],
+                        "`" + print_selector(any_kind) + "` picks all that `" + print_selector(s)
+                            + "` does; remove one");
+                    continue;
+                }
+            }
+            if (const auto* picks = names.picked(s); picks && !picks->empty()) {
+                continue;
+            }
+            idle = true;
+            if (!by->kind || known_kind(*by->kind)) { // else reported where it was read
+                report(Severity::Warning, src.hints[i],
+                    "View \"" + view.id + "\" draws no " + by->kind.value_or("element")
+                        + (by->tag ? " with the tag \"" + *by->tag + "\"" : "")
+                        + ", so this places nothing by it");
+            }
+        }
+        if (align) {
+            const auto& left = std::get<AlignHint>(*named).elements;
+            if (idle || !has_selectors(hint)) {
+                continue;
+            }
+            if (left.size() < 2) {
+                report(Severity::Warning, src.hints[i],
+                    left.empty() ? std::string("This leaves nothing to line up")
+                                 : "This picks only \"" + left.front()
+                            + "\" to line up; an `align` takes two elements or more");
+                continue;
+            }
+            // A selector whose every pick is inside or around the rest of the line does nothing.
+            const std::unordered_set<std::string_view> lined(left.begin(), left.end());
+            for (const Selector& s : list) {
+                const auto* picks = names.picked(s);
+                if (written.erase(s) > 0 && picks && !picks->empty()
+                    && std::ranges::none_of(
+                        *picks, [&](const Element* e) { return lined.contains(e->id); })) {
+                    report(Severity::Warning, src.hints[i],
+                        "`" + print_selector(s)
+                            + "` adds nothing to this line: what it picks is inside or around "
+                              "the line's other elements");
+                }
+            }
+            continue;
+        }
+        std::optional<std::pair<ElementId, FlowEnd>> again;
+        std::size_t others = 0;
+        for (const ElementId& id : std::get<PinEndHint>(*named).elements) {
+            const bool picked = !written.contains(id);
+            const auto [at, fresh] = pinned.try_emplace(id, Pinned { end->end, picked });
+            if (fresh) {
+                continue;
+            }
+            // Two lines that both name it are reported as they are read (check_repeated_hint).
+            if (picked || at->second.picked) {
+                if (again) {
+                    ++others;
+                } else {
+                    again.emplace(id, at->second.end);
+                }
+            }
+            at->second = { end->end, picked };
+        }
+        if (again) {
+            report(Severity::Warning, src.hints[i],
+                "The view already pins \"" + again->first + "\""
+                    + (others > 0 ? " and " + std::to_string(others) + " more" : "") + " "
+                    + (others > 0 ? "first or last"
+                                  : (again->second == FlowEnd::First ? "first" : "last"))
+                    + "; this `" + (end->end == FlowEnd::First ? "first" : "last") + "` wins");
+        }
+    }
+}
+
+/// The layout hint a `pin`, `align`, `order`, `route`, `size` or `rotate` stands for, or nothing
+/// when it cannot be made. For a route, `route_ref` gets where its line is named.
 std::optional<LayoutHint> Lowering::hint(
     const Node& item, const std::vector<std::string>& scope, std::optional<RouteSource>& route_ref)
 {
@@ -1969,15 +2201,39 @@ std::optional<LayoutHint> Lowering::hint(
         h.entry = point(entry ? entry->child(NodeType::Coord) : nullptr);
         return h;
     }
-    std::vector<ElementId> ids;
-    for (const Node* ref : item.all(NodeType::QualifiedName)) {
-        auto id = resolve_element(*ref, scope);
+    std::vector<Selector> ids;
+    const bool picks = item.type == NodeType::Align || item.child(NodeType::FlowEnd);
+    for (const Node& entry : item.children) {
+        std::optional<Selector> id;
+        if (entry.type == NodeType::QualifiedName) {
+            // A kind picks elements in `include`; here it takes a tag to.
+            const std::string word = written(entry);
+            const auto path = qualified(&entry);
+            if (picks && path && !resolve(*path, scope) && known_kind(word)) {
+                report(Severity::Error, span(entry),
+                    "\"" + word + "\" is a kind, not an element; here a kind takes a tag: `" + word
+                        + " tag \"…\"`");
+                return std::nullopt;
+            }
+            id = resolve_element(entry, scope);
+        } else if (entry.type == NodeType::ViewSelector) {
+            id = kind_selector(entry, scope, item.type == NodeType::Pin ? "pin" : "align");
+        } else {
+            continue;
+        }
         if (!id) {
             return std::nullopt;
         }
-        ids.push_back(*id);
+        ids.push_back(std::move(*id));
     }
     if (item.type == NodeType::Pin) {
+        if (const Node* end = item.child(NodeType::FlowEnd)) {
+            if (ids.empty()) {
+                return std::nullopt;
+            }
+            return PinEndHint { std::move(ids),
+                text(*end->first_child()) == "first" ? FlowEnd::First : FlowEnd::Last };
+        }
         if (const Node* placement = item.child(NodeType::Placement)) {
             auto word = text(*placement->first_child());
             if (ids.size() < 2) {
@@ -2008,8 +2264,7 @@ std::optional<LayoutHint> Lowering::hint(
             return std::nullopt;
         }
         if (*w <= 0 || *h <= 0) {
-            report(Severity::Error, span(*item.child(NodeType::Coord)),
-                "A size must be wider and taller than 0");
+            report(Severity::Error, span(*item.child(NodeType::Coord)), kNoSize);
             return std::nullopt;
         }
         return SizeHint { ids[0], *w, *h };
@@ -2023,8 +2278,11 @@ std::optional<LayoutHint> Lowering::hint(
     }
     if (item.type == NodeType::Align) {
         const Node* axis = item.child(NodeType::Axis);
-        return AlignHint { ids,
-            axis && text(*axis) == "vertically" ? Axis::Vertical : Axis::Horizontal };
+        // No axis: across the flow of the level the elements sit in, one layer in a layered view.
+        if (!axis) {
+            return AlignHint { ids, Axis::Across };
+        }
+        return AlignHint { ids, text(*axis) == "vertically" ? Axis::Vertical : Axis::Horizontal };
     }
     return OrderHint { ids };
 }

@@ -1,54 +1,124 @@
-# Notes, décorations et connecteurs
+# Notes et décorations
 
-## Notes et décorations
-
-Les notes, les textes libres, les cadres et les légendes appartiennent à une seule vue, pas au modèle. Ils annotent le diagramme sans y ajouter d’éléments : les autres vues du modèle restent épurées.
+Les notes, le texte libre, les cadres, les légendes et les flèches entre eux appartiennent à une seule vue, pas au modèle : ils annotent un diagramme sans y ajouter d’éléments, et les autres vues du même modèle restent donc nettes.
 
 ```
 view checkout of shop {
   include *
-  layout layered direction right
+  layout direction right
   text "Checkout, container level" { fontSize 18 bold true }
   note consistency "Orders are eventually consistent" below db
   note "Owned by team Web" left of web
   box pci "PCI scope" around api db
-  legend below db
   note "Check the cache TTL"
   note "Draft" at 40, -80 size 160, 60
+  note "Two people review each change" right of web size 120, 90
   note legacy "Legacy: remove in Q3" below db {
     fill "#fee2e2"
     stroke "#dc2626"
   }
+  legend below db
+  consistency -> api
 }
 ```
 
-| Objet                                               | Disposition                                                                            |
-| --------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `note [name] "text" [anchor] [{ look }]`            | Note adhésive ; un connecteur en tirets la relie à l’élément auquel elle est attachée. |
-| `text [name] "text" [anchor] [{ look }]`            | Texte libre, titre ou légende.                                                         |
-| `box [name] ["label"] around a b … [{ look }]`      | Cadre arrondi en tirets entourant les blocs des éléments, libellé en haut à gauche.    |
-| `box [name] ["label"] at X, Y size W, H [{ look }]` | Cadre à coordonnées fixes.                                                             |
-| `legend [name] [anchor] [{ look }]`                 | une clé de ce que la vue dessine (voir plus bas)                                       |
+| Entrée                                              | Ce que c’est                                                                                         |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `note [name] "text" [anchor] [size] [{ look }]`     | une note ; attachée à un élément, elle reçoit une ligne en tirets                                    |
+| `text [name] "text" [anchor] [size] [{ look }]`     | du texte libre, un titre ou un commentaire                                                           |
+| `box [name] ["label"] around a b … [{ look }]`      | un cadre arrondi, en tirets, autour des blocs des éléments, avec le libellé en haut à gauche         |
+| `box [name] ["label"] at X, Y size W, H [{ look }]` | un cadre à des coordonnées fixes                                                                     |
+| `legend [name] [anchor] [size] [{ look }]`          | une légende de ce que dessine la vue ([ci-dessous](#légende))                                        |
+| `[name =] end -> end [{ look }]`                    | une ligne d’une décoration vers un élément ou une autre décoration ([Flèches](decoration-arrows.md)) |
 
-Un ancrage place l’objet par rapport à un élément de la vue (`below`, `above`, `left of` ou `right of`) ou utilise `at X, Y`, avec une taille facultative `size W, H`. Sans ancrage, les textes s’empilent au-dessus du diagramme, et les notes et les légendes en colonne à sa droite. Les décorations sont placées après le calcul de la disposition et ne déplacent donc jamais les éléments : si l’une d’elles devait recouvrir un nœud, un libellé d’arête ou une autre note, elle s’écarterait davantage de son élément. Le texte d’une note revient à la ligne à 200 px.
+## Où se place une décoration
 
-- Le nom est facultatif et doit être unique dans la vue. Il permet aux opérations d’édition et aux applications hôtes de désigner l’objet (le SVG le porte dans `data-name` ; chaque décoration a un attribut `data-decoration="<index>"` et la classe `dd-decoration dd-note|dd-text|dd-box|dd-legend`).
-- L’apparence est un bloc d’entrées `key value`, comme dans un bloc de style, sur la ligne de la décoration ou une par ligne : `fill`, `stroke`, `strokeWidth`, `dashed` (les cadres sont en tirets sauf si `dashed false`), `dashPattern`, `rounded`, `opacity`, `fontColor`, `fontSize`, `bold`, `italic`, `align`, `verticalAlign`. Toute autre clé donne un avertissement et est omise, car une décoration ne la dessine pas ; un `fontStyle` avec le gras ou l’italique donne un avertissement, car une décoration les écrit `bold true` et `italic true` ; le gras et l’italique sont lus ainsi et les autres bits restent `fontStyle`. L’imprimeur garde l’apparence sur la ligne de la décoration tant que celle-ci ne dépasse pas 100 colonnes, et écrit une apparence plus longue à raison d’une clé par ligne. Une décoration sans apparence propre reste sur une ligne. L’apparence de toutes les notes à la fois vient du thème : de sa règle `style note`. Le bloc `style note` du document met en forme les éléments du type `note`, pas ces notes.
-- `style "…"` sur une décoration est une erreur qui montre le bloc à écrire à la place (`text "Title" style "fontSize=18;fontStyle=1"` donne `{ fontSize 18 bold true }`), ou qui, si le bloc est aussi présent, demande de supprimer la chaîne. Le bloc montré ne contient que les clés qu’une décoration dessine, donc un `shape=…` dans la chaîne n’est pas repris ; une chaîne sans aucune d’elles (`style "shape=hexagon"`) demande d’être supprimée.
-- Supprimer un élément supprime les décorations qui lui sont attachées ou qui l’encadrent.
-- `note`, `text`, `box`, `legend` et `around` sont des mots-clés contextuels : des éléments peuvent toujours porter ces noms. Dans une liste de noms, `legend` est toujours un nom (`include api legend db`), car une légende commence sa propre ligne. Un nom de décoration qui est aussi l’identifiant d’un élément donne un avertissement : `note customer "VIP"` est une note libre nommée `customer`, et l’avertissement propose `note "VIP" below customer`, qui l’attache à l’élément. Dans un scénario, `note "…" over …` et `note "…" left of …` sont des étapes, pas des décorations.
+Une ancre est `below`, `above`, `left of` ou `right of` un élément de la vue, ou bien `at X, Y`. Sans ancre, les textes s’empilent au-dessus du diagramme, et les notes et les légendes dans une colonne à sa droite.
 
-### Légende
+Les décorations sont placées après la disposition, elles ne déplacent donc jamais d’élément. Celle qui couvrirait un bloc, le libellé d’une relation ou une autre note s’écarte davantage de son élément.
 
-Une légende est une clé de la vue, construite à partir de ce que la vue dessine : elle n’est donc jamais périmée. Elle n’a pas de texte propre : sous le titre « Legend », elle énumère, chacun avec un échantillon dessiné comme la vue le dessine, dans le thème de la vue et avec les règles de style du document (mais sans la ligne de type C4, que donne le libellé à côté) :
+## Quelle est sa taille
 
-- chaque type d’élément que la vue dessine comme un bloc (un élément dessiné comme la frontière autour de ses enfants n’en est pas un), par son libellé de bibliothèque (`User task`), le type C4 d’un type C4 intégré (`Software System`) ou son nom (`Process`). Une `c4:instance` est listée comme ce dont elle est une instance, sauf si les règles de style de son propre type, ou un type déclaré sur elle, lui donnent une apparence ou une forme propre : `Container instance`, ou `Container replica` pour un `kind replica = c4:instance` ;
-- chaque étiquette à laquelle une règle de style donne une apparence propre, avec le type qui la porte : `Software System (external)`, `Container instance (hot)` (ou `Container (hot) instance` quand l’étiquette est sur ce dont elle est une instance, et `Container (hot) instance (hot)` quand elle est sur les deux). Un élément qui porte une telle étiquette est listé là et non sous son type simple, et une étiquette qu’aucune règle ne dessine autrement n’est pas listée ;
-- chaque type de ligne (`Inherits`, `Aggregates`) et chaque étiquette de ligne qui a une apparence (`Relationship (async)`), avec une ligne simple (`Relationship`) à côté quand la vue en dessine aussi une.
+Une taille s’écrit `size W, H`, après l’ancre ou sans ancre. `note "Hi" right of api size 200, 80` reste à côté de son élément, à cette taille. Les deux nombres sont supérieurs à 0.
 
-Dans chacun de ces groupes, les rangées suivent l’ordre dans lequel les éléments et les lignes de la vue sont écrits. Dans une vue d’un scénario, elle liste les types des participants ; les messages ne sont pas encore listés.
+| Sans taille indiquée           | Quelle est sa taille                                              |
+| ------------------------------ | ----------------------------------------------------------------- |
+| Une note                       | Celle dont son texte a besoin, avec un retour à la ligne à 200 px |
+| Un texte                       | Celle de son texte                                                |
+| Une légende                    | Celle de ses rangées                                              |
+| Un cadre `around` des éléments | Celle dont ils ont besoin : il ne prend pas de taille à lui       |
 
-Son apparence prend `fill` (le fond du thème sauf indication contraire), `stroke`, `strokeWidth`, `dashed`, `dashPattern`, `rounded` et `opacity` pour son cadre, et `fontColor`, `fontSize` et `italic` pour son texte ; toute autre clé donne un avertissement, et un `fontStyle` n’est lu que pour l’italique. Ses rangées grandissent avec `fontSize`. Une `size` plus petite que ses rangées ne les coupe pas : elles dépassent du cadre. Une légende placée près d’un élément n’a pas de trait en tirets vers lui, et part avec l’élément quand il est supprimé, comme une note ; un nom qui est aussi l’identifiant d’un élément donne un avertissement qui propose `legend below <element>`. Un mot qui commence un ancrage (`below`, `above`, `left`, `right`, `at`) ou une chaîne d’apparence (`style "…"`) n’est jamais le nom d’une légende : `legend left` est donc un ancrage auquel manquent son `of` et son élément.
+Un cadre `at X, Y` a toujours une taille.
+
+## Noms
+
+Le nom est facultatif et doit être unique dans la vue. Il permet aux modifications et aux programmes qui utilisent DiaDraw de désigner la décoration :
+
+| Dans le SVG                 | Contenu                                                                                      |
+| --------------------------- | -------------------------------------------------------------------------------------------- |
+| `data-name`                 | le nom de la décoration                                                                      |
+| `data-decoration="<index>"` | l’index de la décoration ; chacune en a un                                                   |
+| `class`                     | `dd-decoration` et l’une des classes `dd-note`, `dd-text`, `dd-box`, `dd-legend`, `dd-arrow` |
+
+Un nom de décoration qui est aussi l’identifiant d’un élément provoque un avertissement. `note customer "VIP"` est une note libre nommée `customer`, et l’avertissement montre `note "VIP" below customer`, qui l’attache.
+
+### Des mots qui sont aussi des noms
+
+`note`, `text`, `box`, `legend` et `around` sont des mots-clés contextuels : des éléments peuvent toujours s’appeler `text`, `box`, `legend` et `around`. Un élément ne peut pas s’appeler `note`, qui est aussi la base des types dessinés comme une note.
+
+Dans une liste de noms, chacun d’eux est un nom (`include api legend db`), car une liste se termine avec sa ligne et une décoration commence la sienne.
+
+Dans un scénario, `note "…" over …` et `note "…" left of …` sont des étapes, pas des décorations.
+
+## L’apparence
+
+L’apparence est un bloc d’entrées `key value`, comme en prend un bloc de style, sur la ligne de la décoration ou à raison d’une par ligne. Elle accepte `fill`, `stroke`, `strokeWidth`, `dashed`, `dashPattern`, `rounded`, `opacity`, `fontColor`, `fontSize`, `bold`, `italic`, `align` et `verticalAlign`.
+
+- Les cadres sont en tirets, sauf avec `dashed false`.
+- Toute autre clé provoque un avertissement et est laissée de côté, car une décoration ne la dessine pas.
+- Un `fontStyle` qui contient le gras ou l’italique provoque un avertissement, car une décoration les écrit `bold true` et `italic true`.
+- Le gras et l’italique d’un `fontStyle` sont lus comme ces clés, et ses autres bits restent dans `fontStyle`.
+- DiaDraw écrit l’apparence sur la ligne de la décoration tant que cette ligne tient dans 100 colonnes, et une apparence plus longue à raison d’une clé par ligne.
+- Une décoration sans apparence à elle reste sur une seule ligne.
+
+### L’apparence de toutes les notes
+
+L’apparence de toutes les notes à la fois vient du thème, de sa règle `style note`. Le bloc `style note` du document donne un style aux éléments des types que le document construit sur note (`kind remark = note { }`), pas à ces notes-ci, et avertit quand il n’y en a aucun.
+
+### Une apparence écrite comme une chaîne
+
+`style "…"` sur une décoration est une erreur :
+
+| Écrit                                                                                | L’erreur                           |
+| ------------------------------------------------------------------------------------ | ---------------------------------- |
+| `text "Title" style "fontSize=18;fontStyle=1"`                                       | montre `{ fontSize 18 bold true }` |
+| Une chaîne et un bloc                                                                | demande de supprimer la chaîne     |
+| Une chaîne sans aucune des clés que dessine une décoration (`style "shape=hexagon"`) | demande de la supprimer            |
+
+Le bloc que montre l’erreur ne contient que les clés que dessine une décoration, un `shape=…` de la chaîne n’y est donc pas repris.
+
+## Sur le canevas
+
+Une décoration se sélectionne d’un clic, comme un élément, et Suppr supprime sa ligne. Un cadre se sélectionne d’un clic à l’intérieur, là où il n’y a rien de plus petit.
+
+| Geste                                                                                                     | Rôle                                                                                                                     |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Faire glisser une note, un texte, une légende ou un cadre placé `at X, Y`                                 | Épingle la décoration là où elle est déposée : son ancre devient `at X, Y`, son coin supérieur gauche en nombres entiers |
+| Déposer une note, un texte ou une légende sur un élément                                                  | L’y attache au lieu de l’épingler : son ancre devient le côté de l’élément vers lequel se trouve le pointeur             |
+| Faire glisser un coin d’une note, d’un texte ou d’une légende sélectionnés, ou d’un cadre placé `at X, Y` | Écrit son `size W, H` en nombres entiers après son ancre                                                                 |
+| Double-cliquer sur un coin                                                                                | Retire cette taille, sauf celle d’un cadre                                                                               |
+
+- Une décoration que vous faites glisser ailleurs garde sa taille et son apparence.
+- Une note épinglée à un point n’est plus attachée : elle n’a pas de ligne en tirets, et reste quand l’élément est supprimé.
+- Sur un port, le côté retenu est le bord où se trouve le port, et sur une rangée d’un tableau, sa gauche ou sa droite.
+- Sur un élément qui en contient d’autres, seul un dépôt sur sa bordure attache la décoration. Avec ⌘ (Ctrl sous Linux et Windows) maintenu au moment du dépôt, elle est toujours épinglée.
+- Un cadre `around` des éléments les suit et ne se fait pas glisser, pas plus qu’une flèche.
+- Faire glisser un coin garde l’ancre ; seule une décoration placée `at X, Y` reçoit son nouveau coin supérieur gauche.
+- Supprimer un élément supprime les décorations qui y sont attachées ou qui l’encadrent, et les flèches qui se terminent à lui ou à l’une d’elles.
+
+## Légende
+
+Une légende explique la vue et se compose de ce que la vue dessine, elle n’est donc jamais périmée. Elle n’a pas de texte à elle : sous le titre « Legend », elle énumère des rangées, chacune avec un échantillon dessiné comme le dessine la vue.
 
 ```
 view containers of shop {
@@ -57,27 +127,44 @@ view containers of shop {
 }
 ```
 
-## Connecteurs
+Un échantillon suit le thème de la vue et les règles de style du document, mais sans la ligne du type C4, que dit le libellé à côté.
 
-Une ligne longue, ou une ligne vers une étape qu’une autre vue dessine, peut être dessinée en connecteurs : de petits symboles étiquetés qui disent « continuez au symbole de même étiquette ». Dans le modèle, la ligne reste une seule ligne ; seule cette vue la dessine en deux parties.
+### Ce qu’elle énumère
 
-```
-view main {
-  exclude archive
-  connector "A" err -> read         // une paire de cercles étiquetés A
-  connector "P2" post -> archive    // archive est exclu : un renvoi de page à post
-}
-```
+| Une rangée pour                                                                                           | Libellé                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Chaque type d’élément que la vue dessine comme un bloc                                                    | Son libellé dans la bibliothèque (`User task`), le type C4 pour un type C4 intégré (`Software System`), ou son nom (`Process`) |
+| Chaque étiquette à laquelle une règle de style donne une apparence à elle                                 | Le type qui la porte, et l’étiquette : `Software System (external)`                                                            |
+| Chaque type de ligne                                                                                      | `Inherits`, `Aggregates`                                                                                                       |
+| Chaque étiquette de ligne qui a une apparence                                                             | `Relationship (async)`                                                                                                         |
+| Une ligne simple, quand la vue en dessine une et que la légende énumère un type ou une étiquette de ligne | `Relationship`, à côté d’eux                                                                                                   |
 
-- `connector "étiquette" ligne` désigne la ligne comme `route` : par ses extrémités, avec `#n` pour la n-ième ligne entre elles, ou par le nom de la relation. L’étiquette est obligatoire : c’est ce que les deux connecteurs d’une paire ont en commun.
-- Si la vue montre les deux extrémités, elle dessine une paire : une courte ligne de la source vers un cercle, et d’un second cercle vers la cible ; l’étiquette et les classificateurs vont sur la première partie ; chaque partie dessine l’extrémité qu’elle touche (rôle, multiplicité, qualificatifs et marques comme le losange, la pointe de flèche ou la croix, qu’elles viennent de l’extrémité, d’un style ou du type de la ligne), et rien de l’autre. À son connecteur, une partie répète la pointe de flèche que la ligne a à l’autre extrémité (classique, ouverte ou bloc plein), pour que le sens s’y voie aussi : la partie de `a -> b` à la source entre dans son cercle avec cette pointe, et la partie de `a <-> b` à la cible en sort avec une. Aucune autre marque n’est dessinée à un connecteur : ni losange, ni patte d’oie, ni le triangle creux d’UML. Le test porte sur la forme : un type qui dessine son sens par une autre marque (le `message` de BPMN et sa pointe creuse, une demi-pointe `async`) ne montre pas encore de sens à un connecteur. Si elle n’en montre qu’une, elle y dessine un renvoi de page : un pentagone pointant vers le bas, que sa courte ligne rejoint comme une partie de paire rejoint son cercle.
-- Un clic sur un connecteur sélectionne la ligne. Supprimer, renommer ou reconnecter la ligne met ses connecteurs à jour, comme sa `route`.
-- Chaque mise en page automatique place les connecteurs comme des nœuds, chacun dans le conteneur et les couloirs de son extrémité. Une mise en page fixe laisse conteneurs et couloirs tels qu’ils sont dessinés et pose chaque connecteur juste à côté d’un côté de son extrémité, en sortant de la source dans le sens de la vue, en entrant dans la cible à contresens et, pour une ligne à un port, en sortant du côté du port ; un connecteur peut alors tomber hors du couloir de son extrémité.
-- Le SVG donne aux connecteurs le `data-id` de la ligne et la classe `dd-edge dd-connector`. L’export draw.io les écrit comme des renvois sur la même page ou vers une autre page, chacun avec sa propre ligne courte.
-- Une ligne entre des descendants masqués est dessinée entre leurs ancêtres visibles, comme toute ligne, et ses connecteurs aussi.
-- Un connecteur est dimensionné pour son étiquette à la taille du thème ; un `fontSize` plus grand venant de l’apparence de la ligne n’y est dessiné qu’aussi grand qu’il y tient.
-- Une étiquette désigne un seul endroit où continuer : les lignes qui la partagent doivent aboutir au même élément, tel que la vue le dessine.
-- Avertissements : un second `connector` pour la même ligne (le dernier l’emporte), une `route` pour une ligne dessinée en connecteurs, une étiquette vide, une même étiquette pour des lignes qui aboutissent à des éléments différents, et un connecteur que la vue ne peut pas dessiner (aucune extrémité dans la vue ; aucune ligne propre entre ses extrémités, parce que les deux sont dans un même élément, que l’une est dans l’autre ou qu’une autre ligne relie déjà ces deux éléments ; ou la vue d’un scénario).
-- Une ligne qui aboutit à une ligne n’a pas d’extrémité à elle pour un connecteur : la vue la dessine entière, avec un avertissement. Une ligne ou un lien (`on`) vers une ligne dessinée en connecteurs va au milieu de sa ligne courte côté source, ou côté cible quand seule la cible est dessinée ; l’export draw.io l’y fait aboutir aussi.
-- Ce n’est pas le connecteur UML entre parties ou ports, qui est une ligne de type `uml:connects`.
-- `connector` est un mot-clé contextuel : dans une liste, comme `include api connector db`, c’est le nom d’un élément, sauf si une étiquette entre guillemets le suit.
+- Un élément dessiné comme la frontière autour de ses enfants n’est pas un bloc.
+- Un élément dont une étiquette a une apparence est énuméré là, et non sous son type simple.
+- Une étiquette qu’aucune règle ne dessine autrement n’est pas énumérée.
+- Dans chacun de ces groupes, les rangées suivent l’ordre dans lequel les éléments et les lignes de la vue sont écrits.
+- Dans une vue de scénario, elle énumère les types des participants. Les messages n’y figurent pas encore.
+
+### Instances
+
+Un `c4:instance` est énuméré comme ce dont il est une instance : `Container`, ou `Container (hot)` quand lui ou cet élément a une étiquette avec une apparence.
+
+Les règles de style de son propre type, ou un type déclaré à partir de lui, peuvent donner à une instance une apparence ou une forme à elle. Elle a alors sa propre rangée :
+
+| L’instance                                              | Libellé                                                                           |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| N’a pas d’étiquette avec une apparence                  | `Container instance`, ou `Container replica` pour un `kind replica = c4:instance` |
+| A une telle étiquette                                   | `Container instance (hot)`                                                        |
+| Est une instance d’un élément qui a une telle étiquette | `Container (hot) instance`                                                        |
+| Les deux                                                | `Container (hot) instance (hot)`                                                  |
+
+### Son apparence, sa place et son nom
+
+Son apparence accepte `fill` (l’arrière-plan du thème, sauf indication contraire), `stroke`, `strokeWidth`, `dashed`, `dashPattern`, `rounded` et `opacity` pour son cadre, et `fontColor`, `fontSize` et `italic` pour son texte.
+
+- Toute autre clé provoque un avertissement, et seul l’italique d’un `fontStyle` est lu.
+- Ses rangées grandissent avec `fontSize`. Un `size` plus petit que ses rangées ne les coupe pas : elles dépassent du cadre.
+- Une légende placée près d’un élément n’a pas de ligne en tirets vers lui, et disparaît avec lui quand il est supprimé, comme une note.
+- Un nom qui est aussi l’identifiant d’un élément provoque un avertissement, qui montre `legend below <element>`.
+
+Un mot qui commence une ancre (`below`, `above`, `left`, `right`, `at`), une taille (`size`) ou une chaîne d’apparence (`style "…"`) n’est jamais le nom d’une légende. `legend left` est donc une ancre à laquelle il manque son `of` et son élément.

@@ -558,6 +558,90 @@ TEST(LibraryKinds, ACompartmentItsBaseDeclaresKeepsTheBasesPlace)
     EXPECT_EQ(names, (std::vector<std::string> { "field", "index" }));
 }
 
+// As a document's kind does (CompartmentOptions in src/dsl/tests/compartments_test.cpp).
+TEST(LibraryKinds, AKindChangesTheOptionsOfACompartmentItInherits)
+{
+    auto m = Json::parse(R"({"name":"r","version":"1.0.0","license":"MIT",
+    "kinds":{"entity":{"base":"rect","compartments":[
+                 {"name":"field","title":"fields","keepEmpty":true},{"name":"key","title":"keys"},"note"]},
+             "table":{"kind":"entity","compartments":["index",{"name":"field","title":"columns"},
+                 {"name":"key","title":""},{"name":"note","placement":"corner"}]},
+             "view":{"kind":"table","compartments":[{"name":"field","keepEmpty":false}]}},
+    "shapes":{"sheet":{"svg":"<svg/>","kind":"view"}}})");
+    ASSERT_TRUE(m);
+    using Drawn = std::vector<KindCompartment>;
+    const Drawn table { { "field", "columns", true, false }, { "key", std::nullopt, false, false },
+        { "note", std::nullopt, false, true }, { "index", std::nullopt, false, false } };
+    Drawn view = table;
+    view[0].keep_empty = false;
+    LibrarySet set({ { { "r", "^1", "r" }, std::make_shared<const Json>(*m) } });
+    // The renderer's reading and the lowering's agree.
+    for (const auto& [id, want] :
+        std::map<std::string, Drawn> { { "table", table }, { "view", view }, { "sheet", view } }) {
+        const auto kind = set.kind("r:" + id);
+        ASSERT_TRUE(kind) << id;
+        EXPECT_EQ(kind->compartments, want) << id;
+        EXPECT_EQ(manifest_kind_compartments(*m, id), want) << id;
+    }
+    for (const auto& issue : issue_lines(validate_manifest(*m))) {
+        EXPECT_EQ(issue.find("ompartment"), std::string::npos) << issue;
+    }
+}
+
+TEST(LibraryKinds, TheCornerHoldsOneCompartmentAndShowsItsLinesAlone)
+{
+    auto m = Json::parse(R"({"name":"r","version":"1.0.0","license":"MIT",
+    "kinds":{"a":{"base":"rect","compartments":[
+                 {"name":"p","title":"P","keepEmpty":true,"placement":"corner"},
+                 {"name":"q","title":"Q","keepEmpty":true}]},
+             "b":{"kind":"a","compartments":[
+                 {"name":"q","placement":"corner"},{"name":"p","placement":"corner"}]},
+             "c":{"base":"rect","compartments":[{"name":"q","title":"Q","keepEmpty":true}]},
+             "d":{"kind":"c","compartments":[{"name":"q","placement":"corner"}]},
+             "e":{"kind":"c","compartments":[
+                 {"name":"q","title":"","keepEmpty":false,"placement":"corner"}]},
+             "f":{"kind":"e","compartments":[{"name":"q","title":"T"}]}}})");
+    ASSERT_TRUE(m);
+    const std::string alone = " is drawn in the corner, which shows its lines alone, without ";
+    EXPECT_EQ(issue_lines(validate_manifest(*m)),
+        (std::vector<std::string> { "W kinds.a.compartments.0: Compartment \"p\"" + alone
+                + "a title or keepEmpty: remove title and remove keepEmpty",
+            "E kinds.b.compartments.0.placement: Only one compartment goes in the corner, and "
+            "\"p\" of a kind it is built on is there; remove the placement here",
+            "W kinds.d.compartments.0: Compartment \"q\"" + alone
+                + "a title or keepEmpty: set title to \"\" and set keepEmpty to false",
+            "W kinds.f.compartments.0: Compartment \"q\"" + alone + "a title: remove title" }));
+}
+
+// Kinds on a cycle that leaves them out: going round it once for each kind of the manifest took
+// more than a minute for 200 of them.
+TEST(Cost, KindsBuiltOnACycleAreCheckedInLinearTime)
+{
+    auto manifest = [](int kinds) {
+        std::string list;
+        for (int i = 0; i < 40; ++i) {
+            list += (i ? ",\"c" : "\"c") + std::to_string(i) + "\"";
+        }
+        std::string s = R"({"name":"r","version":"1.0.0","license":"MIT","kinds":{)";
+        for (int i = 0; i < kinds; ++i) {
+            s += "\"k" + std::to_string(i) + R"(":{"kind":"a","compartments":["own"]},)";
+        }
+        s += R"("a":{"kind":"b","compartments":[)" + list + R"(]},)";
+        s += R"("b":{"kind":"a","compartments":[)" + list + "]}";
+        return *Json::parse(s + "}}");
+    };
+    const Json small = manifest(100), large = manifest(400);
+    const double less = test::fastest_seconds([&] { (void)validate_manifest(small); });
+    const double more = test::fastest_seconds([&] { (void)validate_manifest(large); });
+    EXPECT_LT(more, 9 * less + 0.01) << less << " s for 100, " << more << " s for 400";
+    // Each kind on the cycle says so, and none that only leads there.
+    EXPECT_EQ(std::ranges::count_if(issue_lines(validate_manifest(small)),
+                  [](const std::string& line) {
+                      return line.find("is built on itself through") != std::string::npos;
+                  }),
+        2);
+}
+
 TEST(LibraryKinds, AWalkUpTheKindsStopsAtAKindBuiltOnItsOwnName)
 {
     auto m = Json::parse(R"({"name":"r","version":"1.0.0","license":"MIT",

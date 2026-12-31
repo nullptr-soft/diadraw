@@ -19,6 +19,7 @@ namespace {
 
     using Args = std::map<std::string, std::string, std::less<>>;
 
+    /// The parameters of each macro of C4-PlantUML, in order, so that arguments can be given names.
     const std::map<std::string, std::vector<std::string>, std::less<>>& signatures()
     {
         static const std::map<std::string, std::vector<std::string>, std::less<>> kSignatures {
@@ -27,6 +28,7 @@ namespace {
         return kSignatures;
     }
 
+    /// The value of an argument, or nullptr when it is not given.
     const Args::mapped_type* arg(const Args& args, std::string_view name)
     {
         auto it = args.find(name);
@@ -38,6 +40,7 @@ namespace {
         const auto* v = arg(args, name);
         return v && !v->empty();
     }
+    /// The value of an argument, or nothing when it is not given.
     std::optional<std::string> get(const Args& args, std::string_view name)
     {
         const auto* v = arg(args, name);
@@ -92,6 +95,7 @@ namespace {
         return out;
     }
 
+    /// Where the end of a macro's name (`Rel_Down`) puts one element from the other.
     std::optional<Placement> direction_of(std::string_view word)
     {
         if (word == "U" || word == "Up") {
@@ -138,6 +142,7 @@ namespace {
         return nullptr;
     }
 
+    /// Whether the macro declares a deployment node.
     bool is_node(std::string_view name)
     {
         return name == "Deployment_Node" || name == "Deployment_Node_L"
@@ -245,7 +250,8 @@ void Parser::parse_c4()
         }
         ElementInit init;
         init.kind = kind;
-        init.name = plain_label(has(args, "$label") ? *arg(args, "$label") : alias);
+        const auto* label = arg(args, "$label"); // `has` alone hides the check from clang-tidy
+        init.name = plain_label(label && !label->empty() ? *label : alias);
         init.local = alias;
         if (shape && !shape->empty()) {
             init.shape = shape;

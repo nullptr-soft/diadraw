@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "diadraw/library/builtin.hpp"
+#include "diadraw/library/line_rows.hpp"
 
 namespace dd::dsl::lowering {
 
@@ -162,6 +163,51 @@ void Lowering::check_uml_interface_lines()
                 + (provided ? "provides" : "requires") + ", drawn as a "
                 + (provided ? "ball" : "socket") + " there, but " + what
                 + " is not one: end it at a " + interface);
+    }
+}
+
+void Lowering::check_written_names()
+{
+    if (with_members_.empty()) {
+        return;
+    }
+    const auto names = library::unjoined_names(model(), fact_library_lookup(), fact_kind_bases());
+    if (names.empty()) {
+        return;
+    }
+    const std::map<std::string_view, const Node*> declared(
+        with_members_.begin(), with_members_.end());
+    // Where each name of the element at hand is written first, by its compartment.
+    std::map<std::pair<std::string, std::string>, const Node*> written;
+    const ElementId* in = nullptr;
+    for (const library::UnjoinedName& n : names) {
+        if (!in || *in != n.element) {
+            in = &n.element;
+            written.clear();
+            if (const auto node = declared.find(n.element); node != declared.end()) {
+                for (const Node& c : node->second->children) {
+                    if (c.type == NodeType::Member && c.last_child() != c.first_child()) {
+                        written.try_emplace(
+                            { std::string(text(*c.first_child())), unquote(text(*c.last_child())) },
+                            c.last_child());
+                    }
+                }
+            }
+        }
+        const auto at = written.find({ n.compartment, n.name });
+        const Element* element = model().elements.find(n.element);
+        const Element* target = model().elements.find(n.target);
+        if (at == written.end() || !element || !target) {
+            continue;
+        }
+        const std::string kind = kind_root(model().kinds, target->kind);
+        const std::string what = kind.substr(kind.find(':') + 1);
+        report(Severity::Warning, span(*at->second),
+            "\"" + row_text(n.name) + "\" is "
+                + (std::string_view("aeiou").find(what[0]) != std::string_view::npos ? "an " : "a ")
+                + what + " here, but "
+                + row_text(element->name.empty() ? element->id : element->name) + " has no "
+                + n.line + " line to it: write " + n.element + " -[" + n.line + "]-> " + n.target);
     }
 }
 
@@ -678,7 +724,9 @@ bool Lowering::compartment_word(std::string_view word)
     if (!compartment_words_) {
         compartment_words_.emplace();
         for (const auto& k : model().kinds) {
-            compartment_words_->insert(k.compartments.begin(), k.compartments.end());
+            for (const auto& c : k.compartments) {
+                compartment_words_->insert(c.name);
+            }
         }
         if (const auto& uses = result_.model.libraries) {
             for (const auto& use : *uses) {

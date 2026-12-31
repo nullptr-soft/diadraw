@@ -32,7 +32,9 @@ public:
     {
     }
 
+    /// Whether it is an element of a deployment: a node, an infrastructure node or an instance.
     [[nodiscard]] static bool is_deployment(ElementType type);
+    /// Whether it is an instance of a container or of a software system.
     [[nodiscard]] static bool is_instance(ElementType type);
 
     /// The tags whose styles an element takes: an instance's own, not what it is of's, which it is
@@ -57,7 +59,9 @@ public:
     void note_lost_bends();
 
 private:
+    /// The element with this key, or nullptr.
     [[nodiscard]] const IrElement* find(const std::optional<std::string>& key) const;
+    /// The alias of the c4 library, which is imported at the first call.
     const std::string& alias();
     /// The source key of the environment named `name`, added the first time it is asked for.
     const std::string& environment(const std::string& name);

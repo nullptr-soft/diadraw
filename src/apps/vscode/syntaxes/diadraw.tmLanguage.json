@@ -70,7 +70,7 @@
         },
         {
           "name": "keyword.other.diadraw",
-          "match": "\\b(include|exclude|layout|direction|spacing|pin|at|below|above|left|right|up|down|align|horizontally|vertically|order|route|via|from|to|size|scenario|activate|deactivate|over|divider|delay|ref|autonumber|notation|alt|opt|loop|par|critical|break|else|note|text|box|legend|around|rotate|new|lost|found|destroy|coregion|continuation|invariant|time|duration|before|seq|strict|neg|assert|ignore|consider|connector)\\b"
+          "match": "\\b(include|exclude|layout|direction|spacing|pin|at|below|above|first|last|left|right|up|down|align|horizontally|vertically|order|route|via|from|to|size|scenario|activate|deactivate|over|divider|delay|ref|autonumber|notation|alt|opt|loop|par|critical|break|else|note|text|box|legend|around|rotate|new|lost|found|destroy|coregion|continuation|invariant|time|duration|before|seq|strict|neg|assert|ignore|consider|connector)\\b"
         },
         {
           "name": "storage.modifier.diadraw",

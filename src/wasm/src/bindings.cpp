@@ -3,7 +3,8 @@
 // Structured values cross as JSON strings for now, in the same shape as the TypeScript objects, so
 // the existing TypeScript types describe them. Scenes and geometry will cross as typed arrays once
 // they exist, since those are large and drawn every frame. The Session class is bound in
-// session_bindings.cpp, and the gesture scripts in script.cpp.
+// session_bindings.cpp, and the gesture scripts in script.cpp. A PDF, its font and its pictures
+// cross as bytes.
 
 #include <emscripten/bind.h>
 
@@ -24,8 +25,10 @@
 #include "diadraw/canvas/guides.hpp"
 #include "diadraw/diadraw.h"
 #include "diadraw/dsl/format.hpp"
+#include "diadraw/dsl/import_properties.hpp"
 #include "diadraw/dsl/json.hpp"
 #include "diadraw/dsl/print.hpp"
+#include "diadraw/export/export.hpp"
 #include "diadraw/io/drawio_stencil.hpp"
 #include "diadraw/io/import.hpp"
 #include "diadraw/layout/json.hpp"
@@ -129,6 +132,7 @@ dd::library::LibrarySource added_source()
 /// parent(path), env(name) → string | undefined }`.
 class JsFileSystem final : public dd::library::FileSystem {
 public:
+    /// `host` is the JavaScript object with the functions that read files.
     explicit JsFileSystem(emscripten::val host)
         : host_(std::move(host))
     {
@@ -179,6 +183,8 @@ private:
     emscripten::val host_;
 };
 
+/// The libraries on disk, or null until the host gives a file system (setFileSystem), which a
+/// browser does not.
 std::shared_ptr<const dd::library::DiskLibraries>& disk()
 {
     static std::shared_ptr<const dd::library::DiskLibraries> libraries;
@@ -217,6 +223,7 @@ std::string add_library(const std::string& bundle_json)
     return "{}";
 }
 
+/// The libraries that were not found, as JSON.
 dd::Json unresolved_json(const std::vector<dd::library::UnresolvedLibrary>& unresolved)
 {
     dd::Json::Array out;
@@ -382,6 +389,16 @@ std::string named_colors()
 /// `foldRanges(text)`: the blocks a text pane can fold, `[{ from, to, startLine, endLine }]`, the
 /// hidden text in UTF-16 offsets.
 std::string fold_ranges(const std::string& text) { return dd::dsl::fold_ranges_json(text).dump(); }
+
+/// `removeImportProperties(text)`: `{ edits: [{ from, to, insert }], removed }`, the edits that
+/// take the import properties out (dsl::remove_import_properties), in UTF-16 offsets.
+std::string remove_import_properties(const std::string& text)
+{
+    const dd::dsl::ImportPropertyRemoval removal = dd::dsl::remove_import_properties(text);
+    return dd::Json(dd::Json::Object { { "edits", dd::dsl::edits_json(removal.edits, text) },
+                        { "removed", dd::Json(static_cast<double>(removal.removed)) } })
+        .dump();
+}
 
 /// `highlight(text)`: the syntax tokens as `[from, to, tag]` triples, with UTF-16 offsets and
 /// CodeMirror tag names.
@@ -566,16 +583,29 @@ std::optional<std::vector<dd::io::DrawioPage>> pages_from_json(const std::string
     return pages;
 }
 
-/// draw.io XML with the art of the libraries the model uses: a library kind's outline and notation.
-std::string drawio_with_libraries(
-    const dd::Model& model, const std::vector<dd::io::DrawioPage>& pages)
+/// `{ xml, notes }`: draw.io XML with the art of the libraries the model uses (a library kind's
+/// outline and notation), and what the file leaves out.
+dd::Json::Object drawio_file(const dd::Model& model, const std::vector<dd::io::DrawioPage>& pages)
 {
-    return dd::io::export_drawio(model, pages, resolve_libraries(model).set.renderer());
+    std::vector<std::string> notes;
+    std::string xml
+        = dd::io::export_drawio(model, pages, resolve_libraries(model).set.renderer(), &notes);
+    dd::Json::Array list;
+    for (auto& note : notes) {
+        list.emplace_back(std::move(note));
+    }
+    return { { "xml", std::move(xml) }, { "notes", std::move(list) } };
 }
 
-/// `exportDrawio(modelJson, pagesJson)` / `exportBpmn(modelJson, pagesJson)`: `{ xml }` or `{ error
-/// }`.
-template <std::string (*Export)(const dd::Model&, const std::vector<dd::io::DrawioPage>&)>
+/// The answer with a BPMN file in it.
+dd::Json::Object bpmn_file(const dd::Model& model, const std::vector<dd::io::DrawioPage>& pages)
+{
+    return { { "xml", dd::io::export_bpmn(model, pages) } };
+}
+
+/// `exportDrawio(modelJson, pagesJson)`: `{ xml, notes }`, and `exportBpmn(modelJson, pagesJson)`:
+/// `{ xml }`; or `{ error }`.
+template <dd::Json::Object (*Export)(const dd::Model&, const std::vector<dd::io::DrawioPage>&)>
 std::string export_pages(const std::string& model_json, const std::string& pages_json)
 {
     auto mj = dd::Json::parse(model_json);
@@ -590,7 +620,7 @@ std::string export_pages(const std::string& model_json, const std::string& pages
     if (!pages) {
         return error_json("pages must be an array");
     }
-    return dd::Json(dd::Json::Object { { "xml", Export(*model, *pages) } }).dump();
+    return dd::Json(Export(*model, *pages)).dump();
 }
 
 /// `bpmnFixedPages(modelJson)`: the pages of views with fixed geometry, as `exportBpmn` takes them.
@@ -613,6 +643,9 @@ std::string bpmn_fixed_pages(const std::string& model_json)
 /// host gave a file system, otherwise from the added and built-in ones.
 class LanguageServer {
 public:
+    /// A language server that sends its messages to `listener` as JSON. When no file system was
+    /// given (setFileSystem) by the time it is made, it finds only the built-in and added
+    /// libraries. `fallback_dir` is where a document that is not saved finds its libraries.
     LanguageServer(emscripten::val listener, const std::string& fallback_dir)
         : listener_(std::move(listener))
         , server_([this](const dd::Json& message) { listener_(message.dump()); },
@@ -646,6 +679,7 @@ private:
 /// starts, then asked at each move.
 class GuideIndex {
 public:
+    /// The boxes come as one flat JSON array of numbers, four for each.
     explicit GuideIndex(const std::string& boxes_json)
     {
         auto json = dd::Json::parse(boxes_json);
@@ -701,6 +735,7 @@ public:
     }
 
 private:
+    /// Guides as JSON.
     static dd::Json encode(const std::vector<dd::canvas::Guide>& in)
     {
         dd::Json::Array guides;
@@ -826,6 +861,78 @@ std::string read_stencil_sets(const std::string& text, const std::string& file)
         .dump();
 }
 
+/// A PDF being written (dd::exporting::PdfDocument). Its calls return `{"error": …}` JSON when they
+/// fail, else `null`.
+class PdfDocument {
+public:
+    /// Before any other call. `inter` is the font collection's bytes.
+    std::string open(std::string inter)
+    {
+        const auto writer = dd::exporting::make_pdf_writer();
+        if (!writer) {
+            return error_json("This build cannot write PDF");
+        }
+        auto document = writer->document(std::move(inter));
+        if (!document) {
+            return error_json(document.error().message);
+        }
+        document_ = std::move(document).value();
+        return "null";
+    }
+    /// Adds a page. The answer is an error or `null`, as for `open` and `setPicture`.
+    std::string addPage(const std::string& svg)
+    {
+        return document_ ? outcome(document_->add_page(svg)) : not_open();
+    }
+    /// How many pictures the document asks the page to draw for it.
+    [[nodiscard]] unsigned pictureCount() const
+    {
+        return document_ ? static_cast<unsigned>(document_->pictures().size()) : 0;
+    }
+    /// `{ svg, width, height, scale }`, once all pages are added.
+    [[nodiscard]] std::string picture(unsigned index) const
+    {
+        if (index >= pictureCount()) {
+            return error_json("The PDF has no such picture");
+        }
+        const auto& p = document_->pictures()[index];
+        return dd::Json(dd::Json::Object { { "svg", p.svg }, { "width", p.width },
+                            { "height", p.height }, { "scale", document_->picture_scale(index) } })
+            .dump();
+    }
+    /// Hands over a picture that the page drew, as RGBA.
+    std::string setPicture(unsigned index, unsigned width, unsigned height, const std::string& rgba)
+    {
+        return document_ ? outcome(document_->set_picture(index, width, height, rgba)) : not_open();
+    }
+    /// The file as a Uint8Array of its own, or error JSON.
+    [[nodiscard]] emscripten::val file() const
+    {
+        if (!document_) {
+            return emscripten::val(not_open());
+        }
+        const auto bytes = document_->file();
+        if (!bytes) {
+            return emscripten::val(error_json(bytes.error().message));
+        }
+        // Copied: a view of the module's memory ends with the string.
+        return emscripten::val::global("Uint8Array")
+            .new_(emscripten::typed_memory_view(
+                bytes->size(), reinterpret_cast<const std::uint8_t*>(bytes->data())));
+    }
+
+private:
+    std::unique_ptr<dd::exporting::PdfDocument> document_;
+
+    /// An error as JSON, or `null`.
+    static std::string outcome(const std::optional<dd::Error>& error)
+    {
+        return error ? error_json(error->message) : "null";
+    }
+    /// The answer when the document could not be opened.
+    static std::string not_open() { return error_json("The PDF was not opened"); }
+};
+
 EMSCRIPTEN_BINDINGS(diadraw)
 {
     emscripten::function("version", &version);
@@ -842,11 +949,12 @@ EMSCRIPTEN_BINDINGS(diadraw)
     emscripten::function("namedColors", &named_colors);
     emscripten::function("highlight", &highlight);
     emscripten::function("formatSource", &format_source);
+    emscripten::function("removeImportProperties", &remove_import_properties);
     emscripten::function("importDiagram", &import_diagram);
     emscripten::function("loadDrawioIndex", &load_drawio_index);
     emscripten::function("readStencilSets", &read_stencil_sets);
-    emscripten::function("exportDrawio", &export_pages<drawio_with_libraries>);
-    emscripten::function("exportBpmn", &export_pages<dd::io::export_bpmn>);
+    emscripten::function("exportDrawio", &export_pages<drawio_file>);
+    emscripten::function("exportBpmn", &export_pages<bpmn_file>);
     emscripten::function("bpmnFixedPages", &bpmn_fixed_pages);
 
     emscripten::function("setFileSystem", &set_file_system);
@@ -856,6 +964,15 @@ EMSCRIPTEN_BINDINGS(diadraw)
         .function("snap", &GuideIndex::snap)
         .function("shift", &GuideIndex::shift)
         .function("guides", &GuideIndex::guides);
+
+    emscripten::class_<PdfDocument>("PdfDocument")
+        .constructor<>()
+        .function("open", &PdfDocument::open)
+        .function("addPage", &PdfDocument::addPage)
+        .function("pictureCount", &PdfDocument::pictureCount)
+        .function("picture", &PdfDocument::picture)
+        .function("setPicture", &PdfDocument::setPicture)
+        .function("file", &PdfDocument::file);
 
     emscripten::class_<LanguageServer>("LanguageServer")
         .constructor<emscripten::val, std::string>()

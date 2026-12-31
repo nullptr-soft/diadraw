@@ -19,6 +19,7 @@ interface Point {
   y: number;
 }
 
+/** Which app and browser to run scenarios in. */
 export interface WebOptions {
   /** The built app to serve (src/apps/web/dist), unless `url` is given. */
   readonly dist?: string;
@@ -57,11 +58,18 @@ const MOD = 'ControlOrMeta';
 const COMMANDS = [
   'view',
   'select',
+  'select-decoration',
+  'drag-decoration',
+  'attach-decoration',
+  'resize-decoration',
+  'fit-decoration',
   'resize',
+  'rotate',
   'fit',
   'drag',
   'connect',
   'reconnect',
+  'drag-end',
   'rename',
   'relabel',
   'add-select',
@@ -77,9 +85,17 @@ const COMMANDS = [
   'styles',
   'look',
   'grid',
+  'guides',
   'add',
   'add-port',
   'remove-from-view',
+  'select-group',
+  'rename-group',
+  'group-selection',
+  'type-title',
+  'ungroup',
+  'layer',
+  'reorder',
   'connectors',
   'draw-line',
   'open-inside',
@@ -89,7 +105,14 @@ const COMMANDS = [
   'rename-selected',
   'rename-view',
   'remove-view',
+  'move-view',
+  'scenario-title',
+  'remove-scenario',
+  'remove-theme',
+  'add-kind',
+  'remove-kind',
   'clear-canvas',
+  'remove-import-properties',
   'indent',
   'wrap',
   'group-statements',
@@ -117,6 +140,7 @@ const COMMANDS = [
   'caret',
 ] as const;
 
+/** Runs scenarios in the web app in Chromium, with real mouse and keyboard input, or in process. */
 export class WebAdapter implements Adapter {
   readonly platform: string;
   /** In process, every command goes to the interpreter, which fails a step it does not know. */
@@ -133,6 +157,7 @@ export class WebAdapter implements Adapter {
       : new Set(COMMANDS);
   }
 
+  /** Starts the browser and, unless a URL was given, the server, once for all scenarios. */
   async #start(): Promise<{ browser: Browser; url: string }> {
     if (!this.#browser) {
       const { chromium } = await import('playwright');
@@ -149,6 +174,7 @@ export class WebAdapter implements Adapter {
     return { browser: this.#browser, url };
   }
 
+  /** Opens the document in a new browser context, as a fresh user would. */
   async open(document: string): Promise<Session> {
     const { browser, url } = await this.#start();
     // Wide enough for the toolbar, the text pane, the canvas and the properties panel side by side.
@@ -161,6 +187,7 @@ export class WebAdapter implements Adapter {
     return session;
   }
 
+  /** Closes the browser and the server. */
   async close(): Promise<void> {
     await this.#browser?.close();
     await this.#server?.close();
@@ -175,6 +202,12 @@ async function openOn(page: Page, url: string, source: string): Promise<void> {
   await page.addInitScript(() => {
     localStorage.setItem('diadraw.grid.show', 'false');
     localStorage.setItem('diadraw.guides.snap', 'false');
+    // Each scenario opens the app in a fresh browser, as a newcomer does. The app offers a
+    // newcomer the tour once, in a bar that takes room from the canvas: here it has been
+    // offered already (the web app's tutorial-record.ts).
+    if (localStorage.getItem('diadraw.onboarding') === null) {
+      localStorage.setItem('diadraw.onboarding', '{"offered":true}');
+    }
   });
   await page.goto(`${url}#${shareHash(source)}`);
   await page.waitForFunction(
@@ -202,6 +235,7 @@ class InProcessSession implements Session {
     page.on('pageerror', (error) => this.#errors.push(error.message));
   }
 
+  /** Opens the document, and waits for the interpreter. */
   async load(url: string, source: string): Promise<void> {
     await openOn(this.#page, url, source);
     await this.#page.waitForFunction(() => 'diadrawRunScript' in window, undefined, {
@@ -209,6 +243,7 @@ class InProcessSession implements Session {
     });
   }
 
+  /** Runs the whole script in the page and returns its log. Throws when the page had an error. */
   async runScript(script: string): Promise<string> {
     const log = await this.#page.evaluate(
       (s) =>
@@ -223,25 +258,30 @@ class InProcessSession implements Session {
     return log;
   }
 
+  /** Refuses: a script runs as a whole here. */
   run(): Promise<StepResult> {
     return Promise.reject(new Error('an in-process session runs whole scripts (runScript)'));
   }
 
+  /** The text in the editor. */
   text(): Promise<string> {
     return this.#page.evaluate(
       () => (document.querySelector('dd-text') as unknown as { text: string }).text,
     );
   }
 
+  /** Nothing: the log of `runScript` ends with the status already. */
   async status(): Promise<string> {
     return '';
   }
 
+  /** Closes the page. */
   async close(): Promise<void> {
     await this.#context.close();
   }
 }
 
+/** The web app in a browser page, where each step is done with the mouse and the keyboard. */
 class WebSession implements Session {
   readonly #context: BrowserContext;
   readonly #page: Page;
@@ -263,6 +303,10 @@ class WebSession implements Session {
     page.on('pageerror', (error) => this.#errors.push(error.message));
   }
 
+  /**
+   * Answers a browser dialog: a prompt gets the next answer, or is dismissed when none is left; any
+   * other dialog is accepted.
+   */
   async #answer(dialog: Dialog): Promise<void> {
     if (dialog.type() !== 'prompt') {
       return dialog.accept();
@@ -274,6 +318,7 @@ class WebSession implements Session {
     return dialog.accept(answer ?? dialog.defaultValue());
   }
 
+  /** Opens the document, and starts to note the messages of the status bar. */
   async load(url: string, source: string): Promise<void> {
     const page = this.#page;
     // Notes each message the status bar shows, as it shows it (the web app clears it 2.5 s later).
@@ -293,10 +338,12 @@ class WebSession implements Session {
     await this.#settle();
   }
 
+  /** Closes the page. */
   async close(): Promise<void> {
     await this.#context.close();
   }
 
+  /** The text in the editor. */
   async text(): Promise<string> {
     return this.#page.evaluate(
       () => (document.querySelector('dd-text') as unknown as { text: string }).text,
@@ -319,6 +366,7 @@ class WebSession implements Session {
     return ((await diagnostics.first().textContent()) ?? '').replace(/\s+/g, ' ').trim();
   }
 
+  /** Performs one step and says whether it worked. Throws when the page had an error meanwhile. */
   async run(step: Step): Promise<StepResult> {
     this.#errors.length = 0;
     // `enter` types into a field without committing it, and the native shells never commit it.
@@ -368,6 +416,10 @@ class WebSession implements Session {
     }
   }
 
+  /**
+   * Performs a step with the input a person would use. Returns false when it could not be done, or,
+   * for a step that observes, what it saw.
+   */
   async #perform(step: Step): Promise<boolean | StepResult> {
     const w = step.words;
     const page = this.#page;
@@ -380,6 +432,55 @@ class WebSession implements Session {
         // With one view the picker is off: there is nothing to choose.
         const shown = await page.locator(byId('views')).getAttribute('data-value');
         return shown === w[1] || this.#choose(byId('views'), w[1]!);
+      }
+      case 'select-decoration':
+        return w.length > 1 && this.#clickDecoration(number(1));
+      case 'drag-decoration': {
+        const from = w.length > 3 ? await this.#decorationPoint(number(1)) : undefined;
+        if (!from) {
+          return false;
+        }
+        const scale = await this.#scale();
+        await this.#drag(from, { x: from.x + number(2) * scale, y: from.y + number(3) * scale });
+        return true;
+      }
+      case 'attach-decoration': {
+        // Dropped on the element, off its middle toward the side named: right, left, above, below.
+        const from = w.length > 3 ? await this.#decorationPoint(number(1)) : undefined;
+        const to = from && (await this.#center(w[2]!));
+        const toward = { right: [1, 0], left: [-1, 0], above: [0, -1], below: [0, 1] }[w[3]!];
+        if (!to || !toward) {
+          return false;
+        }
+        const by = 12 * (await this.#scale());
+        await this.#drag(from, { x: to.x + toward[0]! * by, y: to.y + toward[1]! * by });
+        return true;
+      }
+      case 'resize-decoration': {
+        const corner =
+          w.length > 3 && (await this.#clickDecoration(number(1)))
+            ? await this.#handle(byId('corner.2'))
+            : undefined;
+        if (!corner) {
+          return false;
+        }
+        const scale = await this.#scale();
+        await this.#drag(corner, {
+          x: corner.x + number(2) * scale,
+          y: corner.y + number(3) * scale,
+        });
+        return true;
+      }
+      case 'fit-decoration': {
+        const corner =
+          w.length > 1 && (await this.#clickDecoration(number(1)))
+            ? await this.#handle(byId('corner.0'))
+            : undefined;
+        if (!corner) {
+          return false;
+        }
+        await page.mouse.dblclick(corner.x, corner.y);
+        return true;
       }
       case 'select': {
         if (w.length < 2) {
@@ -420,6 +521,31 @@ class WebSession implements Session {
         });
         return true;
       }
+      case 'rotate': {
+        const degrees = number(2);
+        if (w.length < 3 || !Number.isFinite(degrees) || !(await this.#clickItem(w[1]!))) {
+          return false;
+        }
+        const topLeft = await this.#handle(byId('corner.0'));
+        const bottomRight = await this.#handle(byId('corner.2'));
+        const handle = await this.#handle(byId('rotate-handle'));
+        if (!topLeft || !bottomRight || !handle) {
+          return false;
+        }
+        // The middle of the box, not where a container is pressed.
+        const middle = {
+          x: (topLeft.x + bottomRight.x) / 2,
+          y: (topLeft.y + bottomRight.y) / 2,
+        };
+        const turn = (degrees * Math.PI) / 180;
+        const dx = handle.x - middle.x;
+        const dy = handle.y - middle.y;
+        await this.#drag(handle, {
+          x: middle.x + dx * Math.cos(turn) - dy * Math.sin(turn),
+          y: middle.y + dx * Math.sin(turn) + dy * Math.cos(turn),
+        });
+        return true;
+      }
       case 'fit': {
         if (w.length < 2 || !(await this.#clickItem(w[1]!))) {
           return false;
@@ -440,11 +566,15 @@ class WebSession implements Session {
           return false;
         }
         const scale = await this.#scale();
-        // A fifth word (`option`) holds Alt, which places the element by its neighbours.
+        // A fifth word (`option`) holds Alt, which places the element by its neighbours; `command`
+        // holds Ctrl, which lines it up with nothing and keeps it in its group. That one goes down
+        // once the drag has started, as with the press it would add to the selection.
+        const command = w[4] === 'command';
         await this.#drag(
           from,
           { x: from.x + number(2) * scale, y: from.y + number(3) * scale },
-          w.length > 4 ? ['Alt'] : [],
+          w.length > 4 && !command ? ['Alt'] : [],
+          command ? ['Control'] : [],
         );
         return true;
       }
@@ -453,7 +583,7 @@ class WebSession implements Session {
           return false;
         }
         const handle = await this.#handle(byId('connect-handle'));
-        const to = await this.#center(w[2]!);
+        const to = (await this.#center(w[2]!)) ?? (await this.#labelPoint(w[2]!));
         if (!handle || !to) {
           return false;
         }
@@ -470,11 +600,28 @@ class WebSession implements Session {
         }
         await page.mouse.click(line.x, line.y);
         const end = await this.#handle(byId(`${w[2]}-end`));
-        const to = await this.#center(w[3]!);
+        const to = (await this.#center(w[3]!)) ?? (await this.#labelPoint(w[3]!));
         if (!end || !to) {
           return false;
         }
         await this.#drag(end, to);
+        return true;
+      }
+      case 'drag-end': {
+        if (w.length < 5 || (w[2] !== 'source' && w[2] !== 'target')) {
+          return false;
+        }
+        const line = await this.#labelPoint(w[1]!);
+        if (!line) {
+          return false;
+        }
+        await page.mouse.click(line.x, line.y);
+        const end = await this.#handle(byId(`${w[2]}-end`));
+        if (!end) {
+          return false;
+        }
+        const scale = await this.#scale();
+        await this.#drag(end, { x: end.x + number(3) * scale, y: end.y + number(4) * scale });
         return true;
       }
       case 'rename':
@@ -488,14 +635,7 @@ class WebSession implements Session {
           return false;
         }
         await page.mouse.dblclick(at.x, at.y);
-        const editor = page.locator('dd-canvas .inline-edit');
-        if (!(await this.#appears(editor))) {
-          return false;
-        }
-        await page.keyboard.press(`${MOD}+A`);
-        await this.#typeOrClear(restOf(step, 2));
-        await page.keyboard.press('Enter');
-        return true;
+        return this.#typeInCanvas(restOf(step, 2));
       }
       case 'band': {
         if (w.length < 5) {
@@ -540,6 +680,8 @@ class WebSession implements Session {
         return true;
       case 'grid':
         return w.length > 1 && this.#grid(number(1));
+      case 'guides':
+        return (w[1] === 'on' || w[1] === 'off') && this.#guides(w[1] === 'on');
       case 'add':
         return w.length > 1 && this.#add(w[1]!);
       case 'look':
@@ -556,6 +698,44 @@ class WebSession implements Session {
           return false;
         }
         return this.#changesText(() => this.#click(byId('action.remove-from-view')));
+      case 'select-group': {
+        const at = w.length > 1 ? await this.#groupPoint(restOf(step, 1)) : undefined;
+        if (!at) {
+          return false;
+        }
+        await page.mouse.click(at.x, at.y);
+        return true;
+      }
+      case 'rename-group': {
+        const at = w.length > 1 ? await this.#groupPoint(w[1]!) : undefined;
+        if (!at) {
+          return false;
+        }
+        await page.mouse.dblclick(at.x, at.y);
+        return this.#typeInCanvas(restOf(step, 2));
+      }
+      case 'group-selection':
+        return this.#changesText(() => this.#click(byId('action.group')));
+      case 'type-title':
+        return this.#typeInCanvas(restOf(step, 1));
+      case 'ungroup':
+        return this.#changesText(() => this.#click(byId('action.ungroup')));
+      case 'layer': {
+        // The item carries the command, then the tag it is for if any.
+        const value = JSON.stringify(restOf(step, 1));
+        return this.#changesText(() =>
+          this.#click(
+            w[1] === 'release'
+              ? byId('action.place-by-layout')
+              : `.menubar [data-action="layer"][data-value=${value}]`,
+          ),
+        );
+      }
+      case 'reorder':
+        if (w.length !== 2) {
+          return false;
+        }
+        return this.#changesText(() => this.#click(byId(`action.move-${w[1]}`)));
       case 'connectors':
       case 'draw-line': {
         if (w.length < 2) {
@@ -593,8 +773,57 @@ class WebSession implements Session {
         );
       case 'remove-view':
         return this.#manageView('remove');
+      case 'move-view':
+        if (w.length !== 2 || (w[1] !== 'up' && w[1] !== 'down')) {
+          return false;
+        }
+        return this.#changesText(() =>
+          this.#click(`[data-menu-for="views"] [data-action="view-action"][data-value="${w[1]}"]`),
+        );
+      case 'scenario-title': {
+        const field = page.locator(byId('scenario-title'));
+        if (!(await field.isVisible())) {
+          return false;
+        }
+        return this.#changesText(async () => {
+          await field.click();
+          await page.keyboard.press(`${MOD}+A`);
+          await this.#typeOrClear(restOf(step, 1));
+          await page.keyboard.press('Enter');
+          return true;
+        });
+      }
+      case 'remove-scenario':
+        return this.#changesText(() => this.#manageView('remove-scenario'));
+      case 'remove-theme':
+        await this.#clearSelection();
+        return this.#changesText(() => this.#click(byId('action.remove-theme')));
+      case 'add-kind': {
+        const [, name, base] = w;
+        if (!name) {
+          return false;
+        }
+        await this.#clearSelection();
+        return this.#changesText(async () => {
+          // One whose name was refused is still being added.
+          const drafted = await this.#page.locator(byId('style.new-kind-name')).isVisible();
+          return (
+            (drafted || (await this.#click(byId('action.add-kind')))) &&
+            (!base || (await this.#setField('new-kind-base', base, true))) &&
+            this.#setField('new-kind-name', name, true)
+          );
+        });
+      }
+      case 'remove-kind':
+        if (w.length < 2) {
+          return false;
+        }
+        await this.#clearSelection();
+        return this.#changesText(() => this.#click(byId(`kind.${w[1]}.remove`)));
       case 'clear-canvas':
         return this.#click(byId('action.clear-canvas'), true);
+      case 'remove-import-properties':
+        return this.#click(byId('action.remove-import-properties'));
       case 'rename-at':
       case 'rename-selected': {
         if (w.length < 2) {
@@ -1004,6 +1233,47 @@ class WebSession implements Session {
     return true;
   }
 
+  /** Where a note, text, box, legend or arrow is on the page with nothing drawn over it. */
+  async #decorationPoint(index: number): Promise<Point | undefined> {
+    const at = await this.#page.locator('dd-canvas').evaluate((canvas, index) => {
+      type Canvas = { decorationPoint(index: number): { x: number; y: number } | undefined };
+
+      return (canvas as unknown as Canvas).decorationPoint(index) ?? null;
+    }, index);
+    return at ? this.#toScreen(at.x, at.y) : undefined;
+  }
+
+  /** Where a click selects the group `id`, on the screen. */
+  async #groupPoint(id: string): Promise<Point | undefined> {
+    const at = await this.#page.locator('dd-canvas').evaluate((canvas, id) => {
+      type Canvas = { groupPoint(id: string): { x: number; y: number } | undefined };
+
+      return (canvas as unknown as Canvas).groupPoint(id) ?? null;
+    }, id);
+    return at ? this.#toScreen(at.x, at.y) : undefined;
+  }
+
+  /** Types over the text of the field open on the canvas and applies it; false when none opens. */
+  async #typeInCanvas(text: string): Promise<boolean> {
+    if (!(await this.#appears(this.#page.locator('dd-canvas .inline-edit')))) {
+      return false;
+    }
+    await this.#page.keyboard.press(`${MOD}+A`);
+    await this.#typeOrClear(text);
+    await this.#page.keyboard.press('Enter');
+    return true;
+  }
+
+  /** Clicks a decoration of the view, by its index. */
+  async #clickDecoration(index: number): Promise<boolean> {
+    const point = await this.#decorationPoint(index);
+    if (!point) {
+      return false;
+    }
+    await this.#page.mouse.click(point.x, point.y);
+    return true;
+  }
+
   /** The drawing's SVG: its user units are the diagram's. */
   #svg() {
     return this.#page.locator('dd-canvas svg').first();
@@ -1043,13 +1313,18 @@ class WebSession implements Session {
   // ── Doing things ──
 
   /**
-   * Presses at `from`, moves to `to` in five steps and lets go, holding `keys` throughout. The
-   * first move goes only a few pixels, past the canvas's drag threshold, as a hand does: the drag
-   * starts (and takes the pointer) while it is still over what was pressed. A first step of a
-   * fifth of the way can land on the toolbar shown under a selected box, so the canvas would never
-   * hear the drag.
+   * Presses at `from`, moves to `to` in five steps and lets go, holding `keys` throughout and
+   * `onceStarted` from the first move on. That one goes only a few pixels, past the canvas's drag
+   * threshold, as a hand does: the drag starts (and takes the pointer) while it is still over what
+   * was pressed. A first step of a fifth of the way can land on the toolbar shown under a selected
+   * box, so the canvas would never hear the drag.
    */
-  async #drag(from: Point, to: Point, keys: string[] = []): Promise<void> {
+  async #drag(
+    from: Point,
+    to: Point,
+    keys: string[] = [],
+    onceStarted: string[] = [],
+  ): Promise<void> {
     const { mouse, keyboard } = this.#page;
     for (const key of keys) {
       await keyboard.down(key);
@@ -1063,11 +1338,14 @@ class WebSession implements Session {
         from.y + ((to.y - from.y) * START_STEP) / length,
       );
     }
+    for (const key of onceStarted) {
+      await keyboard.down(key);
+    }
     for (let i = 1; i <= 5; i++) {
       await mouse.move(from.x + ((to.x - from.x) * i) / 5, from.y + ((to.y - from.y) * i) / 5);
     }
     await mouse.up();
-    for (const key of keys.reverse()) {
+    for (const key of [...keys, ...onceStarted].reverse()) {
       await keyboard.up(key);
     }
   }
@@ -1116,6 +1394,10 @@ class WebSession implements Session {
     return true;
   }
 
+  /**
+   * Chooses an action of the view menu, and types the name it asks for. A disabled Remove counts as
+   * done: the last view can't go.
+   */
   async #manageView(action: string, name?: string): Promise<boolean> {
     const selector = `[data-menu-for="views"] [data-action="view-action"][data-value="${action}"]`;
     if (!(await this.#click(selector))) {
@@ -1136,6 +1418,20 @@ class WebSession implements Session {
       return false;
     }
     if (((await toggle.getAttribute('aria-checked')) === 'true') !== step > 0) {
+      await toggle.click();
+    } else {
+      await this.#closeMenus();
+    }
+    return true;
+  }
+
+  /** Turns alignment guides on or off with View › Snap to guides, as a person does. */
+  async #guides(on: boolean): Promise<boolean> {
+    const toggle = await this.#reveal(byId('action.guides'));
+    if (!toggle) {
+      return false;
+    }
+    if (((await toggle.getAttribute('aria-checked')) === 'true') !== on) {
       await toggle.click();
     } else {
       await this.#closeMenus();
@@ -1179,17 +1475,18 @@ class WebSession implements Session {
 
   /**
    * The field a script names, as the panel in sight shows it: the selected element's or line's
-   * (`element.<f>`, `relationship.<f>`), else the theme and styles panel's (`style.<f>`).
+   * (`element.<f>`, `relationship.<f>`), the selected note's or box's (`annotation.<f>`) or the
+   * selected group's (`grouping.<f>`), else the theme and styles panel's (`style.<f>`).
    */
   async #field(name: string): Promise<Locator | undefined> {
-    for (const panel of ['element', 'relationship', 'style']) {
+    for (const panel of ['element', 'relationship', 'annotation', 'grouping', 'style']) {
       const field = this.#page.locator(byId(`${panel}.${name}`)).first();
       if ((await field.count()) && (await field.isVisible())) {
         return field;
       }
     }
     // A field in a folded section of a panel that shows: open the section.
-    for (const panel of ['element', 'relationship', 'style']) {
+    for (const panel of ['element', 'relationship', 'annotation', 'grouping', 'style']) {
       const selector = byId(`${panel}.${name}`);
       const field = this.#page.locator(selector).first();
       if (!(await field.count())) {
@@ -1207,9 +1504,37 @@ class WebSession implements Session {
   }
 
   /**
-   * Types `value` into a field and, when `commit`, commits it as a person would (Enter in a line,
-   * Tab out of a box of several lines). The Properties panel's richer controls (tags as chips, a
-   * key and value per property, the style editor) are used through their own parts.
+   * A field of a declared kind, `<kind>.<field>`, or its style editor for `<kind>.style.<key>`,
+   * opening the kind first. For `<kind>.new-compartment`, the name of the compartment that Add
+   * compartment starts.
+   */
+  async #kindField(name: string): Promise<Locator | undefined> {
+    const dot = name.indexOf('.');
+    const kind = name.slice(0, dot);
+    const key = name.slice(dot + 1);
+    const toggle = await this.#reveal(byId(`kind.${kind}.open`));
+    if (!toggle) {
+      return undefined;
+    }
+    if ((await toggle.getAttribute('aria-expanded')) === 'false') {
+      if (await toggle.isDisabled()) {
+        return undefined;
+      }
+      await toggle.click();
+      await this.#settle();
+    }
+    if (key === 'new-compartment') {
+      await this.#click(byId(`kind.${kind}.add-compartment`));
+      await this.#settle();
+      return this.#page.locator(`[id^="kind.${kind}.compartment."][id$=".name"]`).last();
+    }
+    return this.#reveal(byId(`kind.${kind}.${key.startsWith('style.') ? 'style' : key}`));
+  }
+
+  /**
+   * Types `value` into a field and, when `commit`, commits it as a person would (Enter in a line
+   * or a label, Tab out of a box of several lines). The Properties panel's richer controls (tags
+   * as chips, a key and value per property, the style editor) are used through their own parts.
    */
   async #setField(name: string, value: string, commit: boolean): Promise<boolean> {
     const page = this.#page;
@@ -1222,9 +1547,14 @@ class WebSession implements Session {
     if (name.startsWith('fact.')) {
       return commit && this.#choose(`dd-inspector [data-fact="${name.slice(5)}"]`, value);
     }
-    const field = await this.#field(name);
+    // kind.<kind>.<field>: a part of a declared kind in the diagram's properties.
+    const kinds = /^kind\.[^.]+\.(?:style\.(.+))?/.exec(name);
+    const field = kinds ? await this.#kindField(name.slice(5)) : await this.#field(name);
     if (!field) {
       return false;
+    }
+    if (kinds?.[1]) {
+      return commit && this.#setStyleKey(field, kinds[1], value);
     }
     const tag = await field.evaluate((e) => e.tagName.toLowerCase());
     if (tag === 'input' && (await field.getAttribute('type')) === 'checkbox') {
@@ -1234,11 +1564,22 @@ class WebSession implements Session {
       return commit;
     }
     if (tag === 'input' || tag === 'textarea') {
+      // In a label's field Enter applies it, and Shift+Enter starts a new line.
+      const label = await field.evaluate((e) => e.classList.contains('lines'));
       await field.click();
       await page.keyboard.press(`${MOD}+A`);
-      await this.#typeOrClear(value);
+      if (label && value.includes('\n')) {
+        for (const [i, line] of value.split('\n').entries()) {
+          if (i > 0) {
+            await page.keyboard.press('Shift+Enter');
+          }
+          await page.keyboard.type(line);
+        }
+      } else {
+        await this.#typeOrClear(value);
+      }
       if (commit) {
-        await page.keyboard.press(tag === 'input' ? 'Enter' : 'Tab');
+        await page.keyboard.press(tag === 'input' || label ? 'Enter' : 'Tab');
       }
       return true;
     }
@@ -1430,11 +1771,12 @@ class WebSession implements Session {
       return true;
     }
     if (tag === 'span') {
-      // Bold, Italic and Underline toggles: bits 1, 2 and 4 of fontStyle.
+      // Bold, Italic and Underline toggles: bits 1, 2 and 4 of fontStyle. A legend has only one.
       const bits = Number(value || '0');
       const buttons = control.locator('button');
       for (let i = 0; i < (await buttons.count()); i++) {
-        const on = (bits & (1 << i)) !== 0;
+        const style = await buttons.nth(i).getAttribute('aria-label');
+        const on = (bits & (1 << ['Bold', 'Italic', 'Underline'].indexOf(style!))) !== 0;
         if (((await buttons.nth(i).getAttribute('aria-pressed')) === 'true') !== on) {
           await buttons.nth(i).click();
           await this.#settle();
@@ -1542,14 +1884,23 @@ class WebSession implements Session {
       ];
       const ids = (kind: string) =>
         selected.filter((e) => e.classList.contains(kind)).map((e) => e.getAttribute('data-id')!);
-      return [...ids('dd-node'), ...ids('dd-edge')];
+      const decorations = selected
+        .map((e) => e.getAttribute('data-decoration'))
+        .filter((index) => index !== null)
+        .map((index) => `decoration:${index}`);
+      const groups = ids('dd-group').map((id) => `group:${id}`);
+      return [...ids('dd-node'), ...ids('dd-edge'), ...groups, ...decorations];
     });
   }
 
   /** The selected item's fields outlined as invalid, and why, as the native shells log them. */
   async #invalid(): Promise<string> {
-    const problems = await this.#page.locator(byId('inspector')).evaluate((inspector) =>
-      [...inspector.querySelectorAll('[data-field][aria-invalid="true"]')]
+    const problems = await this.#page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          ':is(dd-inspector, dd-decoration-inspector, dd-group-inspector) [data-field][aria-invalid="true"]',
+        ),
+      ]
         .filter((e) => (e as HTMLElement).checkVisibility())
         .map((e) => ({
           field: e.getAttribute('data-field')!,
@@ -1564,6 +1915,7 @@ class WebSession implements Session {
     );
   }
 
+  /** The log line that lists the views, with a star at the one shown. */
   async #views(): Promise<string> {
     const current = await this.#page.locator(byId('views')).getAttribute('data-value');
     const views = await this.#page
@@ -1624,6 +1976,7 @@ class WebSession implements Session {
     });
   }
 
+  /** Clicks the fold marker of a line of the text. */
   async #fold(line: number): Promise<boolean> {
     const marker = (await this.#folds()).find((m) => m.line === line);
     if (!marker) {

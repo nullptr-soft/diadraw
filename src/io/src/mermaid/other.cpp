@@ -35,7 +35,7 @@ void Reader::read_mindmap()
         std::string_view open, close, shape;
     };
     // Longest first, so `((` wins over `(`.
-    static constexpr Delimiters kShapes[]
+    static constexpr Delimiters kDelimiters[]
         = { { "((", "))", "circle" }, { "))", "((", "cloud" }, { "{{", "}}", "hexagon" },
               { "(", ")", "rounded" }, { ")", "(", "cloud" }, { "[", "]", "rect" } };
     static const Regex kIcon(R"re(^::icon\s*\()re");
@@ -65,7 +65,7 @@ void Reader::read_mindmap()
         if (auto m = kId.exec(t)) {
             rest = t.substr(m->view(0).size());
         }
-        for (const auto& s : kShapes) {
+        for (const auto& s : kDelimiters) {
             if (rest.starts_with(s.open) && rest.ends_with(s.close)
                 && rest.size() >= s.open.size() + s.close.size()) {
                 text = rest.substr(s.open.size(), rest.size() - s.open.size() - s.close.size());
@@ -166,7 +166,7 @@ void Reader::read_requirement()
                 b.drop("A name declared twice keeps its first block: " + t, line.line,
                     "requirement:twice");
             }
-            const std::string key = declare(name, twice ? std::string_view() : m->view(1));
+            const std::string& key = declare(name, twice ? std::string_view() : m->view(1));
             std::vector<std::string> fields;
             for (++i; i < lines.size() && lines[i].text != "}"; ++i) {
                 if (auto f = kField.exec(lines[i].text)) {

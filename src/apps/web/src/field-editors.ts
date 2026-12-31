@@ -1,4 +1,4 @@
-import type { Model, PaletteItem, RelationshipKindItem } from '@diadraw/wasm';
+import type { Decoration, Model, PaletteItem, RelationshipKindItem } from '@diadraw/wasm';
 import { quote } from './element-fields';
 import { BUILT_IN_THEMES } from './style-fields';
 
@@ -18,6 +18,7 @@ export interface Choice {
   readonly group: string;
 }
 
+/** What the fields of an item can be set to in this document. */
 export interface FieldChoices {
   /** The built-in kinds, the libraries' (`alias:kind`), the declared ones, then kinds only the model uses. */
   readonly kinds: readonly Choice[];
@@ -84,10 +85,11 @@ export const BUILTIN_KINDS: readonly string[] = [
 
 /** The base shapes `shape` takes (docs/dsl/freeform.md). */
 export const BASE_SHAPES: readonly string[] =
-  'rect rounded ellipse circle rhombus triangle hexagon octagon cylinder parallelogram trapezoid document cloud actor person note card step arrow process stadium cube swimlane folder queue interface text image invisible bar frame module lifeline port delay display stored internal tape drum documents papertape manualinput manual merge extract collate sort offline parallel bracket cardfile looplimit table row category arc'.split(
+  'rect rounded ellipse circle rhombus triangle hexagon octagon cylinder parallelogram trapezoid document cloud actor person note card step arrow process stadium cube swimlane folder queue interface text image invisible bar frame module lifeline port delay display stored internal tape drum documents papertape manualinput manual merge extract collate sort offline parallel bracket cardfile looplimit table row category arc pushpin'.split(
     ' ',
   );
 
+/** These values as choices, each shown as it is. */
 const plain = (values: readonly string[]): Choice[] =>
   values.map((v) => ({ value: v, label: v, group: '' }));
 
@@ -216,6 +218,7 @@ export const joinTags = (tags: readonly string[]): string =>
 
 // ── Properties ───────────────────────────────────────────────────────────────────────────────
 
+/** A property and its value. */
 export type Row = readonly [key: string, value: string];
 
 /**
@@ -312,10 +315,11 @@ export const blockText = (rows: readonly BlockRow[]): string =>
     .map((r) => `${r.selector.trim()}: ${r.style.trim()}`)
     .join('\n');
 
-export type StyleTarget = 'elements' | 'relationships';
+/** What a style editor edits the look of: elements, lines, or one kind of a view's decorations. */
+export type StyleTarget = 'elements' | 'relationships' | Decoration['kind'];
 
 /** Whether a style block's selector picks relationships (`relationship`, `relationship tag "…"`). */
-export const selectorTarget = (selector: string): StyleTarget =>
+export const selectorTarget = (selector: string): 'elements' | 'relationships' =>
   /^relationship(?:[ \t]|$)/.test(selector.trim()) ? 'relationships' : 'elements';
 
 /**
@@ -339,12 +343,15 @@ export const isColorKey = (key: string): boolean =>
 
 // ── Style editor ─────────────────────────────────────────────────────────────────────────────
 
+/** The control that a style key gets. */
 export type StyleControl = 'color' | 'number' | 'flag' | 'choice' | 'fontStyle';
 
 /** One key the style editor has a control for. */
 export interface StyleKey {
   /** `fill`, `strokeWidth`, `endArrow` */
   readonly key: string;
+  /** What the text calls it, for a key that stands for several (LINE_STYLE_KEY). */
+  readonly dsl?: string;
   readonly label: string;
   readonly control: StyleControl;
   /** For `choice`: the values, in order; the first is the default, which the key's absence means. */
@@ -358,6 +365,8 @@ export interface StyleKey {
    * set back to it removes the key, so the text stays as short as before.
    */
   readonly fallback?: string;
+  /** For `fontStyle`: the styles that show (bold 1, italic 2, underline 4); all when absent. */
+  readonly bits?: number;
   /** The section the editor shows it under. */
   readonly section: string;
   /** Shown only for a port (`side`): on any other element the key does nothing but warn. */
@@ -375,6 +384,8 @@ export interface StyleKey {
  */
 export const LINE_STYLE_KEY = 'lineStyle';
 const PLAIN_DASHES = 'dashed';
+/** Its value for a line without dashes where dashes are the default (a box, an arrow). */
+const SOLID = 'solid';
 
 /**
  * The key of the Corners pop-up, which stands for two style keys: `rounded` and `curved`. Its
@@ -383,9 +394,17 @@ const PLAIN_DASHES = 'dashed';
  */
 export const CORNERS_KEY = 'corners';
 
+/**
+ * The key of a decoration's Style buttons, which stand for three style keys: its `bold` and
+ * `italic`, which a decoration has as keys of their own, and the rest of its `fontStyle`.
+ */
+export const TEXT_STYLE_KEY = 'textStyle';
+
+/** Choices from pairs of a value and its label. */
 const pick = (...pairs: [string, string][]): Choice[] =>
   pairs.map(([value, label]) => ({ value, label, group: '' }));
 
+/** The same, under a heading. */
 const grouped = (group: string, ...pairs: [string, string][]): Choice[] =>
   pairs.map(([value, label]) => ({ value, label, group }));
 
@@ -454,6 +473,7 @@ const ELEMENT_KEYS: readonly StyleKey[] = [
   },
   {
     key: LINE_STYLE_KEY,
+    dsl: 'dashed, dashPattern',
     label: 'Line style',
     control: 'choice',
     choices: LINE_STYLES,
@@ -555,6 +575,7 @@ const RELATIONSHIP_KEYS: readonly StyleKey[] = [
   },
   {
     key: LINE_STYLE_KEY,
+    dsl: 'dashed, dashPattern',
     label: 'Line pattern',
     control: 'choice',
     choices: LINE_STYLES,
@@ -575,6 +596,7 @@ const RELATIONSHIP_KEYS: readonly StyleKey[] = [
   },
   {
     key: CORNERS_KEY,
+    dsl: 'rounded, curved',
     label: 'Corners',
     control: 'choice',
     choices: pick(['', 'Sharp'], ['rounded', 'Rounded'], ['curved', 'Curved']),
@@ -630,10 +652,103 @@ const RELATIONSHIP_KEYS: readonly StyleKey[] = [
   },
 ];
 
-/** The keys the editor shows for elements (and decorations) or for relationships. */
-export const styleKeys = (target: StyleTarget): readonly StyleKey[] =>
-  target === 'relationships' ? RELATIONSHIP_KEYS : ELEMENT_KEYS;
+/** The key `key` of ELEMENT_KEYS as a decoration has it, with what differs. */
+const asElement = (key: string, differs: Partial<StyleKey> = {}): StyleKey => ({
+  ...ELEMENT_KEYS.find((k) => k.key === key)!,
+  ...differs,
+});
 
+/** The Line style pop-up of what is dashed unless its look says otherwise: plain dashes are that. */
+const DASHED_BY_DEFAULT: Partial<StyleKey> = {
+  choices: [
+    ...pick(['', 'Default (dashed)'], [SOLID, 'Solid']),
+    ...LINE_STYLES.filter((c) => c.value !== '' && c.value !== PLAIN_DASHES),
+  ],
+  fallback: PLAIN_DASHES,
+};
+
+/** What a note, a text, a box and a legend all draw of a look. */
+const FRAME_KEYS = [
+  asElement('fill'),
+  asElement('stroke'),
+  asElement('strokeWidth'),
+  asElement(LINE_STYLE_KEY),
+  asElement('rounded'),
+  asElement('opacity'),
+  asElement('fontColor'),
+  asElement('fontSize'),
+  asElement('fontStyle', { key: TEXT_STYLE_KEY, dsl: 'bold, italic, fontStyle' }),
+];
+
+const HEADS = ARROWHEADS.filter((c) => c.value !== '');
+
+/**
+ * What the core draws of each kind of decoration's look (src/render/src/svg.cpp: decoration_svg,
+ * arrow_svg; legend.cpp): a note's corners are its own shape's, a box's label is always bold and
+ * at its top left, and a legend's text takes only italic.
+ */
+const DECORATION_KEYS: Readonly<Record<Decoration['kind'], readonly StyleKey[]>> = {
+  note: [
+    ...FRAME_KEYS.filter((k) => k.key !== 'rounded'),
+    asElement('align'),
+    asElement('verticalAlign'),
+  ],
+  text: [...FRAME_KEYS, asElement('align'), asElement('verticalAlign')],
+  box: FRAME_KEYS.map((k) =>
+    k.key === 'strokeWidth'
+      ? { ...k, fallback: '1.25' }
+      : k.key === LINE_STYLE_KEY
+        ? { ...k, ...DASHED_BY_DEFAULT }
+        : k.key === 'rounded'
+          ? { ...k, fallback: '1' }
+          : k.key === TEXT_STYLE_KEY
+            ? { ...k, bits: 2 | 4 }
+            : k,
+  ),
+  legend: FRAME_KEYS.map((k) =>
+    k.key === 'strokeWidth'
+      ? { ...k, fallback: '1.25' }
+      : k.key === TEXT_STYLE_KEY
+        ? { ...k, bits: 2 }
+        : k,
+  ),
+  arrow: [
+    asElement('stroke', { section: 'Line' }),
+    asElement('strokeWidth', { section: 'Line' }),
+    asElement(LINE_STYLE_KEY, { ...DASHED_BY_DEFAULT, section: 'Line' }),
+    asElement('opacity', { section: 'Line' }),
+    {
+      key: 'startArrow',
+      label: 'Start',
+      control: 'choice',
+      choices: [...pick(['', 'Default (none)']), ...HEADS],
+      section: 'Arrow heads',
+    },
+    {
+      key: 'endArrow',
+      label: 'End',
+      control: 'choice',
+      choices: [...pick(['', 'Default (arrow)']), ...HEADS],
+      section: 'Arrow heads',
+    },
+  ],
+};
+
+/** The keys the editor shows for elements, for relationships or for a kind of decoration. */
+export const styleKeys = (target: StyleTarget): readonly StyleKey[] =>
+  target === 'relationships'
+    ? RELATIONSHIP_KEYS
+    : target === 'elements'
+      ? ELEMENT_KEYS
+      : DECORATION_KEYS[target];
+
+/** The target an attribute names: `relationships`, a kind of decoration, else elements. */
+export const styleTarget = (name: string): StyleTarget =>
+  name === 'relationships' || Object.hasOwn(DECORATION_KEYS, name)
+    ? (name as StyleTarget)
+    : 'elements';
+
+/** A style key and its value. */
 type Entry = [key: string, value: string];
 
 /** A `key=value;…` style as ordered pairs, as the core reads it: a later repeat wins in place. */
@@ -656,6 +771,7 @@ export function styleEntries(style: string): Entry[] {
   return out;
 }
 
+/** A style as `key=value;…` text. An empty value writes only the key. */
 export const styleText = (entries: readonly (readonly [string, string])[]): string =>
   entries.map(([k, v]) => (v === '' ? k : `${k}=${v}`)).join(';');
 
@@ -699,15 +815,37 @@ export function styleControlValue(style: string, key: StyleKey): string | undefi
     };
     return on('curved') ? 'curved' : on('rounded') ? 'rounded' : undefined;
   }
+  if (key.key === TEXT_STYLE_KEY) {
+    const parts = TEXT_STYLE_PARTS.map(([part]) => styleValue(style, part));
+    return parts.every((v) => v === undefined) ? undefined : String(textStyleBits(style));
+  }
   if (key.key !== LINE_STYLE_KEY) {
     return styleValue(style, key.key);
   }
   const entries = styleEntries(style);
-  if (entries.find((e) => e[0] === 'dashed')?.[1] !== '1') {
-    return undefined;
+  const dashed = entries.find((e) => e[0] === 'dashed')?.[1];
+  const pattern = entries.find((e) => e[0] === 'dashPattern')?.[1];
+  if (key.fallback === PLAIN_DASHES) {
+    // Dashed unless its look says otherwise: a pattern alone is drawn, and `dashed true` changes
+    // nothing, so it shows as the default it is.
+    return dashed === '0' ? SOLID : pattern || undefined;
   }
-  return entries.find((e) => e[0] === 'dashPattern')?.[1] || PLAIN_DASHES;
+  return dashed === '1' ? pattern || PLAIN_DASHES : undefined;
 }
+
+/** The keys of a decoration's text style, with the bits of `fontStyle` that each stands for. */
+const TEXT_STYLE_PARTS = [
+  ['bold', 1],
+  ['italic', 2],
+  ['fontStyle', 0],
+] as const;
+
+/** A decoration's text style as the bits of a `fontStyle`. */
+const textStyleBits = (style: string): number =>
+  TEXT_STYLE_PARTS.reduce(
+    (bits, [part, bit]) => bits | (bit && styleValue(style, part) === '1' ? bit : 0),
+    fontStyleBits(styleValue(style, 'fontStyle') ?? ''),
+  );
 
 /** Whether the control for `key` edits the style key `styleKey`, so Other leaves it out. */
 export const styleKeyCovers = (key: StyleKey, styleKey: string): boolean =>
@@ -715,7 +853,9 @@ export const styleKeyCovers = (key: StyleKey, styleKey: string): boolean =>
     ? styleKey === 'dashed' || styleKey === 'dashPattern'
     : key.key === CORNERS_KEY
       ? styleKey === 'rounded' || styleKey === 'curved'
-      : key.key === styleKey;
+      : key.key === TEXT_STYLE_KEY
+        ? TEXT_STYLE_PARTS.some(([part]) => part === styleKey)
+        : key.key === styleKey;
 
 /**
  * What a control for `key` sets the key to: undefined when `value` is the key's fallback (or,
@@ -746,8 +886,10 @@ export function styleSetting(key: StyleKey, value: string): string | undefined {
 
 /**
  * `style` with `key` set as its control sets it to `value` (see styleSetting). The Line style
- * pop-up sets `dashed` and `dashPattern` together: solid removes both, a pattern sets both. The
- * Corners pop-up sets `rounded` or `curved`, and removes the other.
+ * pop-up sets `dashed` and `dashPattern` together: solid removes both, a pattern sets both; where
+ * dashes are the default, solid is `dashed 0`, and a pattern goes alone. The Corners pop-up sets
+ * `rounded` or `curved`, and removes the other. A decoration's Style sets `bold` and `italic`, and
+ * keeps the rest in `fontStyle`.
  */
 export function withStyleSetting(style: string, key: StyleKey, value: string): string {
   if (key.key === CORNERS_KEY) {
@@ -755,15 +897,32 @@ export function withStyleSetting(style: string, key: StyleKey, value: string): s
     const out = withStyleValue(style, 'rounded', value === 'rounded' ? '1' : undefined);
     return withStyleValue(out, 'curved', value === 'curved' ? '1' : undefined);
   }
+  if (key.key === TEXT_STYLE_KEY) {
+    const bits = fontStyleBits(value);
+    const rest = bits & ~(1 | 2);
+    return TEXT_STYLE_PARTS.reduce(
+      (out, [part, bit]) =>
+        withStyleValue(
+          out,
+          part,
+          bit ? (bits & bit ? '1' : undefined) : rest ? String(rest) : undefined,
+        ),
+      style,
+    );
+  }
   if (key.key !== LINE_STYLE_KEY) {
     return withStyleValue(style, key.key, styleSetting(key, value));
   }
-  const dashed = value !== '';
-  const patterned = dashed && value !== PLAIN_DASHES;
-  const out = withStyleValue(style, 'dashed', dashed ? '1' : undefined);
+  const patterned = value !== '' && value !== PLAIN_DASHES && value !== SOLID;
+  let dashed = value === SOLID ? '0' : value !== '' ? '1' : undefined;
+  if (patterned && key.fallback === PLAIN_DASHES) {
+    dashed = undefined;
+  }
+  const out = withStyleValue(style, 'dashed', dashed);
   return withStyleValue(out, 'dashPattern', patterned ? value : undefined);
 }
 
+/** Whether the style editor has a control for this key. */
 const known = (target: StyleTarget, key: string) =>
   styleKeys(target).some((k) => styleKeyCovers(k, key));
 

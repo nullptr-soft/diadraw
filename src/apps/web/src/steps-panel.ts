@@ -1,9 +1,18 @@
-import { html } from 'lit';
+import { html, nothing } from 'lit';
 import type { PropertyDeclarations } from 'lit';
-import type { StepEdit, StepRow, StepTemplate } from '@diadraw/wasm';
-import { STEPS_ADD_ID, STEPS_DOWN_ID, STEPS_REMOVE_ID, STEPS_UP_ID } from './automation-ids';
+import { live } from 'lit/directives/live.js';
+import type { Scenario, StepEdit, StepRow, StepTemplate } from '@diadraw/wasm';
+import {
+  SCENARIO_TITLE_ID,
+  STEPS_ADD_ID,
+  STEPS_DOWN_ID,
+  STEPS_REMOVE_ID,
+  STEPS_UP_ID,
+} from './automation-ids';
+import { LINES_HINT, appliesLines, grow } from './lines-field';
 import { cssValues, LightElement } from './lit-field';
 import { stepButtons } from './steps';
+import { fileName } from './view-removal';
 
 /** What the panel asks its owner to do; the owner answers with an error message, or undefined. */
 export type StepEditor = (
@@ -11,6 +20,15 @@ export type StepEditor = (
   row: number | undefined,
   text: string,
 ) => string | undefined;
+
+/** The scenario whose title the panel shows. One that another file declares cannot be changed. */
+export type ShownScenario = Pick<Scenario, 'id' | 'name' | 'importedFrom'>;
+
+/** The title typed for a scenario; an empty one takes the title out of the text. */
+export interface ScenarioTitleDetail {
+  readonly id: string;
+  readonly title: string;
+}
 
 /**
  * `<dd-steps>`: the steps of the scenario the current view draws, as an outline of rows, one line
@@ -20,10 +38,12 @@ export type StepEditor = (
  * move the selected row one line of the outline, into and out of frames; Remove takes it out with
  * its steps. The owner makes each edit through `editor` (Session.editSteps) and sets `rows`
  * again; an edit the language refuses leaves the row as typed, outlined, with the reason below.
+ * Above them is the scenario's title, when `scenario` is set: a change fires `dd-scenario-title`.
  * Set `rows` to undefined to hide the panel (a view that draws no scenario).
  */
 export class StepsPanel extends LightElement {
   static override properties: PropertyDeclarations = {
+    shownScenario: { state: true },
     shownRows: { state: true },
     shownTemplates: { state: true },
     shownSelected: { state: true },
@@ -34,6 +54,9 @@ export class StepsPanel extends LightElement {
   /** A host with an asynchronous document supplies these and calls finishEdit on reply. */
   requestEdit?: (edit: StepEdit, row: number | undefined, text: string) => void;
   pickTemplate?: (row: number | undefined) => void;
+  declare private shownScenario: ShownScenario | undefined;
+  /** The title as typed so far, which a draw meanwhile keeps, and whether the owner has it. */
+  #typedTitle: { text: string; sent: boolean } | undefined;
   declare private shownRows: readonly StepRow[];
   declare private shownTemplates: readonly StepTemplate[];
   declare private shownSelected: number | undefined;
@@ -42,6 +65,7 @@ export class StepsPanel extends LightElement {
 
   constructor() {
     super();
+    this.shownScenario = undefined;
     this.shownRows = [];
     this.shownTemplates = [];
     this.shownSelected = undefined;
@@ -58,6 +82,25 @@ export class StepsPanel extends LightElement {
     this.setAttribute('aria-label', 'Scenario steps');
   }
 
+  /** The scenario whose steps these are, for its title. */
+  get scenario(): ShownScenario | undefined {
+    return this.shownScenario;
+  }
+
+  /** Set again after each edit: then the title sent shows as it is now, or what it still is. */
+  set scenario(scenario: ShownScenario | undefined) {
+    if (this.#typedTitle?.sent || scenario?.id !== this.shownScenario?.id) {
+      this.#forgetTitle();
+    }
+    if (
+      scenario?.id !== this.shownScenario?.id ||
+      scenario?.name !== this.shownScenario?.name ||
+      scenario?.importedFrom !== this.shownScenario?.importedFrom
+    ) {
+      this.shownScenario = scenario;
+    }
+  }
+
   /** The rows to show, or undefined to hide the panel. */
   set rows(rows: readonly StepRow[] | undefined) {
     this.hidden = rows === undefined;
@@ -72,6 +115,7 @@ export class StepsPanel extends LightElement {
     }
   }
 
+  /** The steps shown. */
   get rows(): readonly StepRow[] {
     return this.shownRows;
   }
@@ -98,9 +142,11 @@ export class StepsPanel extends LightElement {
     return this.#edit('replace', row, text);
   }
 
+  /** Draws the buttons and the steps, each in a field of its own. */
   protected override render() {
     const can = stepButtons(this.shownRows, this.shownSelected);
-    return html`<div class="inspector-head"><strong>Steps</strong></div>
+    return html`${this.#title()}
+      <div class="inspector-head"><strong>Steps</strong></div>
       <div class="steps-tools">
         ${
           this.pickTemplate
@@ -187,12 +233,101 @@ export class StepsPanel extends LightElement {
       </p>`;
   }
 
+  /** Draws the field of the scenario's title. */
+  #title() {
+    const { scenario } = this;
+    return scenario
+      ? html`<label class="scenario-title"
+          >Scenario title<textarea
+            id=${SCENARIO_TITLE_ID}
+            rows="1"
+            class="grow lines"
+            title=${
+              scenario.importedFrom === undefined
+                ? LINES_HINT
+                : `Declared in ${fileName(scenario.importedFrom)}: change it there`
+            }
+            .value=${live(this.#typedTitle?.text ?? scenario.name)}
+            ?readonly=${scenario.importedFrom !== undefined}
+            @input=${this.#typeTitle}
+            @change=${this.#retitle}
+            @keydown=${this.#titleKey}
+            @blur=${this.#leaveTitle}
+          ></textarea
+        ></label>`
+      : nothing;
+  }
+
+  /** After each draw: fits the title's field to its text. */
+  protected override updated(): void {
+    const title = this.querySelector<HTMLTextAreaElement>('.scenario-title textarea');
+    if (title) {
+      grow(title);
+    }
+  }
+
+  /** Shows the title that the scenario has in place of what is typed. */
+  #forgetTitle(): void {
+    this.#typedTitle = undefined;
+    this.requestUpdate();
+  }
+
+  /** Keeps what is typed until it is applied. */
+  #typeTitle = (e: Event): void => {
+    const field = e.target as HTMLTextAreaElement;
+    this.#typedTitle = { text: field.value, sent: false };
+    grow(field);
+  };
+
+  /** Enter applies the title, and Escape puts back the one the scenario has. */
+  #titleKey = (e: KeyboardEvent): void => {
+    const field = e.target as HTMLTextAreaElement;
+    if (field.readOnly) {
+      return;
+    }
+    if (appliesLines(e)) {
+      e.preventDefault();
+      field.blur();
+    } else if (e.key === 'Escape') {
+      e.stopPropagation();
+      field.value = this.scenario?.name ?? '';
+      this.#forgetTitle();
+      field.blur();
+    }
+  };
+
+  /** Asks the owner to write the title typed, which shows until the owner sets `scenario`. */
+  #retitle = (e: Event): void => {
+    const text = (e.target as HTMLTextAreaElement).value;
+    const title = text.trim();
+    const { scenario } = this;
+    if (!scenario || title === scenario.name) {
+      this.#forgetTitle();
+      return;
+    }
+    this.#typedTitle = { text, sent: true };
+    this.dispatchEvent(
+      new CustomEvent<ScenarioTitleDetail>('dd-scenario-title', {
+        bubbles: true,
+        detail: { id: scenario.id, title },
+      }),
+    );
+  };
+
+  /** Leaving the field forgets what was typed and not sent: typed over and put back, say. */
+  #leaveTitle = (): void => {
+    if (!this.#typedTitle?.sent) {
+      this.#forgetTitle();
+    }
+  };
+
   /** The person picked row `i`: `dd-step-choose { row }` lets the canvas outline its step. */
   #choose(i: number): void {
     this.shownSelected = i;
     this.dispatchEvent(new CustomEvent('dd-step-choose', { detail: { row: i }, bubbles: true }));
   }
 
+  /** Adds the step chosen from the list, below the selected one or at the end. */
   #add(e: Event): void {
     const add = e.target as HTMLSelectElement;
     const template = this.shownTemplates[Number(add.value)];
@@ -202,12 +337,14 @@ export class StepsPanel extends LightElement {
     }
   }
 
+  /** Moves or removes the selected step. */
   #editSelected(edit: StepEdit): void {
     if (this.shownSelected !== undefined) {
       this.#edit(edit, this.shownSelected, '');
     }
   }
 
+  /** Applies the text of a row, if it was changed. */
   #commitRow(input: HTMLInputElement, i: number): void {
     const row = this.shownRows[i];
     if (!row || input.value === row.text) {
@@ -216,6 +353,7 @@ export class StepsPanel extends LightElement {
     this.#edit('replace', i, input.value);
   }
 
+  /** The keys of a row: Enter applies it, and Escape puts back what it had. */
   #keydown(e: KeyboardEvent, i: number): void {
     const input = e.target as HTMLInputElement;
     if (e.key === 'Enter') {
@@ -227,6 +365,10 @@ export class StepsPanel extends LightElement {
     }
   }
 
+  /**
+   * Makes an edit and returns why it was refused, if it was. With `requestEdit` set, it only asks
+   * for the edit, and the host answers later with `finishEdit`.
+   */
   #edit(edit: StepEdit, row: number | undefined, text: string): string | undefined {
     if (this.requestEdit) {
       this.requestEdit(edit, row, text);
@@ -237,6 +379,11 @@ export class StepsPanel extends LightElement {
     return error;
   }
 
+  /**
+   * Shows how an edit ended: `error` is why it was refused, and `row` is the row whose text was
+   * replaced, if that was the edit. After a success the rows show their text again. When `row` is
+   * given, another row that has the focus keeps what is typed in it.
+   */
   finishEdit(row: number | undefined, error?: string): void {
     this.error = error === undefined ? undefined : { message: error, row };
     // An edit that changes nothing (spacing only) leaves the rows as they were: show them so.

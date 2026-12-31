@@ -26,6 +26,16 @@ A feature is done when it works in the web app and in the desktop app, the web a
 feature. The native macOS, GTK and WinUI apps are gone
 ([the decision](docs/decisions/the-desktop-app-is-the-web-app-in-tauri.md)).
 
+## Gestures and layout hints
+
+A GUI operation must never leave a layout hint that can't be honoured
+([the decision](docs/decisions/a-gesture-leaves-no-hint-unmet.md)):
+
+- If the hints can all hold together, the layout must honour them all.
+- If the edit contradicts an older hint, the same edit updates or removes that hint, and one undo
+  restores both.
+- Changing a view's layout is exempt: hints the new layout doesn't use stay in the text.
+
 ## Translations and the plugin's cheat sheet
 
 A pull request that changes the docs changes only the English pages (`docs/`). It does not

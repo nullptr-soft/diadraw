@@ -32,7 +32,7 @@ proposal and milestones are in the project doc "DiaDraw C++ core: architecture p
 | Milestone | Module | State |
 | --- | --- | --- |
 | C0 | CMake presets, native + WASM builds, C ABI, CLI stub | done |
-| C1 | `model`: model, operations with inverses, history, `resolve_view`, JSON | done: TS core tests ported, corpus parity clean |
+| C1 | `model`: model, operations, history, `resolve_view`, JSON | done: TS core tests ported, corpus parity clean |
 | C2 | `dsl`: lossless parser, lowering, print, patch | done: TS DSL tests ported, corpus + random-edit parity clean |
 | C3 | `render` + fixed/sequence `layout`: theme, shapes, measure, SVG, router | done: render parity byte-identical on all 916 fixed/sequence corpus views |
 | C4 | `layout`: in-house layered engine, constraint pass, stability | done: beats ELK on the benchmark except bends (+0.8%), see below |
@@ -62,7 +62,7 @@ cmake --workflow --preset dev               # Debug with ASan/UBSan: core, CLI a
 cmake --workflow --preset core              # the same, the name the docs and CI's unity jobs use
 cmake --workflow --preset release           # Release: build and test
 cmake --workflow --preset windows           # Windows (MSVC): build and test the core and CLI
-cmake --workflow --preset docs              # the C++ API reference; needs Doxygen (see below)
+cmake --workflow --preset docs              # the C++ guide and API reference; needs Doxygen (see below)
 source "$EMSDK/emsdk_env.sh" && cmake --workflow --preset wasm  # configure and build; tests run with npm test
 ```
 
@@ -101,11 +101,12 @@ Every preset builds outside the repository, in `diadraw-build/<preset>` next to 
 If a preset directory was configured before the move to the repository root, reconfigure it
 with `cmake --fresh --preset <name>` from the root so its cache uses the new source directory.
 
-## The API reference (Doxygen)
+## The code's documentation (Doxygen)
 
-[Doxygen](https://www.doxygen.nl/) 1.9.8 or later writes a browsable reference of the public headers
-(`<module>/include`), the C ABI included, from their comments. It is a local tool: nothing publishes
-it, and CI does not run it. Install it (`brew install doxygen graphviz`,
+To learn how the core works, start with [the guide](docs/architecture.md): the architecture, then a
+page about each part and its algorithms, in [docs/](docs/). [Doxygen](https://www.doxygen.nl/) 1.9.8
+or later writes the guide and a browsable reference of all the C++ code, public and private, from
+its comments. It is a local tool: nothing publishes it, and CI does not run it. Install it (`brew install doxygen graphviz`,
 `apt install doxygen graphviz` on Ubuntu 24.04 or Debian 13, or `winget install DimitriVanHeesch.Doxygen Graphviz.Graphviz`;
 Graphviz is optional and adds the include and inheritance graphs), then:
 
@@ -114,7 +115,10 @@ cmake --workflow --preset docs   # writes ../diadraw-build/docs/cpp-api/index.ht
 ```
 
 [cmake/Doxygen.cmake](../cmake/Doxygen.cmake) holds the settings and [api.md](api.md) is the front
-page. Write comments as before: `///` with Markdown, `/** */` in the C header, no `\brief` or
+page. A new page of the guide goes in `docs/`, in the list in `Doxygen.cmake` and in the table in
+`api.md`; its links are relative, and its pictures are views of
+[docs/diagrams.draw](docs/diagrams.draw), which `npm run docs:diagrams` draws. When you change how
+something works, change its page in the same pull request. Write comments as before: `///` with Markdown, `/** */` in the C header, no `\brief` or
 `\param`. The first sentence is the summary in lists, so keep it whole:
 
 - Doxygen ends it at a `.` followed by anything but a letter, a digit, `_`, `)`, `,`, `:`, `;` or
@@ -122,10 +126,28 @@ page. Write comments as before: `///` with Markdown, `/** */` in the C header, n
   and "a dot", not `` `.` ``, and keep `` `bpmn.<name>` `` or `` `{ label?: … }` `` for a later
   sentence.
 - Put HTML tags and escapes such as `\n` in backticks, and code holding a `'` in double backticks.
-  Write a lone backslash or `"""` in words.
+  Write a lone backslash, a lone dot or `"""` in words, and end no code span with a dot.
 
 The build prints a warning for most comments it cannot read; there are none now, so fix any it
 shows. A raw string holding quotes in a header makes 1.9.8 leave out the whole file without one.
+
+## The documentation of the TypeScript and Rust code (TypeDoc, rustdoc)
+
+[TypeDoc](https://typedoc.org/) and rustdoc do the same for the rest of the code, from its comments.
+They are local tools too. TypeDoc comes with `npm ci`, and rustdoc with Rust:
+
+```bash
+npm run docs:ts                  # writes ../diadraw-build/docs/ts-api/index.html
+npm run docs:rust                # writes ../diadraw-build/rust/doc/diadraw/index.html
+npm run docs:rust -- --desktop   # the desktop app's shell too: .../doc/diadraw_desktop_lib/index.html
+```
+
+[typedoc.json](../typedoc.json) lists the packages and apps, each source file a module with what it
+exports; [tsconfig.docs.json](../tsconfig.docs.json) reads them all from source, so nothing has to be
+built first. In TypeScript a comment is a `/** */` right above what it is about: a `//` comment
+does not show. In Rust it is `///`, or `//!` at the top of a file, and rustdoc warns about a
+public item of the bindings' crates without one. Neither tool prints a warning now, so fix any it
+shows.
 
 ## The retired native shells
 
@@ -150,12 +172,29 @@ replacing one means adding `export/src/png_<name>.cpp` or `pdf_<name>.cpp` and s
 | Option | Values | Default |
 | --- | --- | --- |
 | `DIADRAW_PNG_BACKEND` | `lunasvg` (MIT, fetched by CMake, system fonts), `none` | `lunasvg` |
-| `DIADRAW_PDF_BACKEND` | `builtin` (vector, standard Helvetica, nothing embedded), `none` | `builtin` |
+| `DIADRAW_PDF_BACKEND` | `builtin` (vector; embeds Inter when the host gives it, else standard Helvetica), `none` | `builtin` |
 
 The built-in PDF writer covers the SVG DiaDraw renders (shapes, paths, markers, nested drawings,
-opacity, dashes, text); gradients, filters and images in library art are left out.
+opacity, dashes, text). What it cannot draw (gradients, filters and images in library art, labels in
+a font it has not) it offers to the host as `PdfPicture`s; without them it draws the nearest it can.
+The WebAssembly module has the PDF writer too, with `DIADRAW_PNG_BACKEND` always `none`.
 
 ## Checks beyond the unit tests
+
+clang-tidy, with the checks in [.clang-tidy](../.clang-tidy). It needs a build that compiles each
+source on its own, and takes about an hour on four cores. The tests run without the static
+analyzer, which takes longest and does not follow `ASSERT_TRUE`, and without the check for a missing
+comma, which their wrapped expected messages set off:
+
+```bash
+cmake --preset core -B ../diadraw-build/tidy -DCMAKE_UNITY_BUILD=OFF -DDIADRAW_SANITIZE=OFF \
+  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+run-clang-tidy -quiet -p ../diadraw-build/tidy "$PWD"'/src/(?!.*/tests/).*\.cpp$'
+run-clang-tidy -quiet -checks='-clang-analyzer-*,-bugprone-suspicious-missing-comma' \
+  -p ../diadraw-build/tidy "$PWD"'/src/.*/tests/.*\.cpp$'
+```
+
+There are no findings now, so fix any it shows, or explain a false one with a `NOLINT` comment.
 
 ```bash
 node tools/parity-highlight.mjs     # syntax tokens against the web editor's CodeMirror tokenizer
@@ -165,7 +204,7 @@ node tools/parity-highlight.mjs     # syntax tokens against the web editor's Cod
 node tools/import-coverage.mjs corpus/plantuml corpus/structurizr   # what the importers drop
 ```
 
-Both run from the repo root after `npm run build -w @diadraw/wasm`. `parity-highlight` tokenizes
+The two Node.js scripts run from the repo root after `npm run build -w @diadraw/wasm`. `parity-highlight` tokenizes
 every corpus file, and the DSL each importable file turns into, with the core and with the web
 app's stream tokenizer (2,853 texts, 1.48M tokens, 0 differences). `import-coverage` reports, per
 format and PlantUML diagram type, how many files import cleanly and what is dropped most.

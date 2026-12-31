@@ -1,0 +1,115 @@
+---
+title: DiaDraw у дев’яти поняттях
+description: З чого складається документ DiaDraw, у дев’яти поняттях, кожне намальоване з тексту.
+---
+
+import TryIt from '../../../../components/TryIt.astro';
+import concepts from '../../../../tutorial/concepts.draw?raw';
+
+Файл `.draw` має одну **модель**, яка визначає все один раз, і **подання**, які вибирають, розміщують і малюють її частини. Усі зображення на цій сторінці намальовано з одного такого файлу: відкрийте його в DiaDraw, щоб побачити текст кожної картки.
+
+<TryIt
+  code={concepts}
+  name="concepts"
+  views={['concepts']}
+  showCode={false}
+  label="diadraw.openDiagram"
+/>
+
+## 1. Елемент
+
+```diadraw
+web = container "Web app" classifier "React" description "the shop's storefront"
+```
+
+Щось у моделі, що полотно малює як блок. Його ім’я — `web`, підпис — «Web app», вид — `container`, а класифікатор каже, з чого він побудований.
+
+## 2. Вид і бібліотека
+
+```diadraw
+import "bpmn"
+
+buyer = person "Buyer"
+approve = bpmn:usertask "Approve"
+```
+
+Вид каже, чим є елемент, і саме він його малює. Деякі види вбудовані (`person`, `database`, `queue`, …), а бібліотеки додають інші, як-от `uml:class`, `bpmn:usertask`, `aws:lambda` та `er:entity`. Див. [види елементів із бібліотек](../../language/library-element-kinds/) та [бібліотеки](../../libraries/).
+
+## 3. Вкладення та ідентифікатори
+
+```diadraw
+shop = system "Shop" {
+  api = container "API"
+  store = database "Store"
+}
+```
+
+Елементи можна вкладати, і батьківський малюється як межа навколо дочірніх. Багато видів можуть містити інші; деякі, як-от особа чи рішення, не можуть. Див. [контейнери та вкладення](../../language/containers/).
+
+Ідентифікатор — це шлях імен через крапку, `shop.api`. Ім’я виду ніколи не є ідентифікатором, тож слово означає щось одне. Див. [Посилання](../../language/references-and-diagnostics/#як-послатися-на-елемент).
+
+## 4. Зв’язок
+
+```diadraw
+places = client -> server "places order"
+server ->> bus "order placed"
+order -[uml:composes]-> item
+```
+
+Зв’язок з’єднує два елементи, а полотно малює його як лінію. `->`, `<->` та `->>` — це звичайна лінія, лінія зі стрілками на обох кінцях та асинхронна; вид зв’язку приносить власний малюнок. Завдяки імені блок стилю може вказати на лінію. Див. [зв’язки](../../guide/relationships/).
+
+## 5. Порт
+
+```diadraw
+billing = component "Billing" {
+  http = port
+}
+caller -> billing.http "POST /pay"
+```
+
+Точка на краю елемента, де закінчуються лінії. Це дочірній елемент вбудованого виду `port`, а де він стоїть, визначає стиль: `style billing.http { side west }`. Див. [Порти](../../language/ports-and-groups/).
+
+## 6. Секції
+
+```diadraw
+order = uml:class "Order"
+  attribute "id: UUID"
+  method "submit()"
+```
+
+Вид оголошує секції, і слово кожної з них додає до неї рядок тексту: `uml:class` малює свої атрибути, а потім методи. Ваші власні види оголошують власні секції. Див. [секції](../../language/compartments-and-ends/).
+
+## 7. Подання
+
+```diadraw
+view checkout of shop {
+  include *
+  layout direction right
+}
+```
+
+Подання вибирає (`include`, `exclude`), розміщує (`layout`, `pin`, `route`) і малює частину моделі. Одна модель, багато подань: діаграма контексту, діаграма контейнерів, послідовність. Див. [подання й селектори](../../language/views-and-scenarios/#подання-та-селектори) та [компонування](../../guide/layouts/).
+
+## 8. Стиль і тема
+
+```diadraw
+style container { fill "#438dd5" }
+style tag "external" { dashed true }
+style highlighted { fill "#fde68a" }
+```
+
+Вигляд живе в блоках стилю, ніколи на самому елементі: за видом, тегом або ідентифікатором. Під ними всіма лежить тема (`default`, `dark`, `mono`, …). Див. [стилі й теми](../../language/styles-and-themes/).
+
+## 9. Нотатки й оздоблення
+
+```diadraw
+note "Check the cache TTL" right of cache
+box "PCI scope" around api db
+legend below db
+```
+
+Нотатки, вільний текст, рамки й легенди належать одному поданню, а не моделі, тож інші подання залишаються чистими. Пронумеровані рамки на цій сторінці — це `box`. Див. [нотатки й оздоблення](../../language/decorations-and-connectors/).
+
+## Що далі
+
+Спробуйте ці поняття по одному в [покроковому уроці](../tutorial/), прочитайте [довідник мови](../../language/) або знайдіть слово у [списку ключових слів](../../language/keywords/).

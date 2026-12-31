@@ -24,6 +24,8 @@ export const STYLES_ID = 'styles';
 export const STEPS_ID = 'steps';
 /** The Steps panel's Add picker. */
 export const STEPS_ADD_ID = 'steps-add';
+/** The title of the scenario whose steps the Steps panel shows. */
+export const SCENARIO_TITLE_ID = 'scenario-title';
 /** The Steps panel's Move Up button. */
 export const STEPS_UP_ID = 'steps-up';
 /** The Steps panel's Move Down button. */
@@ -50,6 +52,8 @@ export const CHECK_NOTATION_ID = 'check-notation';
 export const GROUP_STATEMENTS_ID = 'group-statements';
 /** The picker of view commands: new, rename and remove view. */
 export const VIEW_ACTIONS_ID = 'view-actions';
+/** The bar of the tutorial being taken, along the bottom of the window. */
+export const TUTORIAL_ID = 'tutorial';
 
 /** A key as the ids spell it: the web's `sourceRole` is `source-role`, as the end-to-end tests name a field. */
 const spelled = (key: string): string => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
@@ -58,8 +62,14 @@ const spelled = (key: string): string => key.replace(/[A-Z]/g, (c) => `-${c.toLo
 export const elementId = (key: string): string => `element.${spelled(key)}`;
 /** A field of the selected relationship, by its key: relationship.label, relationship.source-role. */
 export const relationshipId = (key: string): string => `relationship.${spelled(key)}`;
+/** A field of the selected note, text, box, legend or arrow, by its key: annotation.name, annotation.place. */
+export const annotationId = (key: string): string => `annotation.${spelled(key)}`;
+/** A field of the selected group, by its key: grouping.title. */
+export const groupingId = (key: string): string => `grouping.${spelled(key)}`;
 /** A field of the theme and styles panel, by its key: style.theme, style.view-notation. */
 export const styleId = (key: string): string => `style.${spelled(key)}`;
+/** A part of a declared kind in the diagram's properties, by the kind and its part: kind.phase.name, kind.phase.compartment.0.title. */
+export const kindId = (key: string): string => `kind.${key}`;
 /** An entry of the Add panel, by the kind it adds: add.process, add.aws:lambda. */
 export const addId = (key: string): string => `add.${key}`;
 /** An element or line on the canvas, by its id: item.shop.db, item.user->shop. */
@@ -76,3 +86,5 @@ export const actionId = (key: string): string => `action.${key}`;
 export const tabId = (key: string): string => `tab.${key}`;
 /** A predefined style's swatch in the properties panel, by the tag it gives: look.blue, look.external. */
 export const lookId = (key: string): string => `look.${key}`;
+/** A button of the tutorial bar, by what it does: tutorial.show, tutorial.skip, tutorial.next, tutorial.restore, tutorial.close, at the finish tutorial.examples, tutorial.import and tutorial.next-tutorial, and on the offer to a newcomer tutorial.start and tutorial.later. */
+export const tutorialId = (key: string): string => `tutorial.${key}`;

@@ -1,13 +1,14 @@
 # draw.io import and export
 
 - **Geometry is kept by default.** draw.io drawings are freeform, so each page becomes a view with
-  `layout fixed`: every shape gets `pin … at X, Y size W, H` with its absolute position (container
-  offsets added up), and every connector with bend points or fixed exit/entry points gets a
+  `layout fixed`: every shape gets `pin … at X, Y size W, H` with its position (in a container,
+  from [its corner](a-nested-pin-counts-from-its-container.md)), and every connector with bend points or fixed exit/entry points gets a
   `route` hint. The page's drawing is moved to the origin by whole steps of its grid
   (`gridSize`, 10 by default, so its shapes stay on the grid), so a drawing made in the middle of
-  a large sheet does not open with most of the view empty. Its extent takes in a label drawn
-  outside a shape (`labelPosition=left`, `verticalLabelPosition=top`), in a box of the shape's size
-  beside it as draw.io draws it, and leaves out hidden cells. A shape with relative geometry on
+  a large sheet does not open with most of the view empty. Its extent takes in the text of a label
+  drawn outside a shape (`labelPosition=left`, `verticalLabelPosition=top` or `bottom`), where its
+  alignment and, off a corner, spacing, which may be negative there, put it (not the whole box of the shape's size that
+  draw.io aligns it in, which for a large container was mostly empty), and leaves out hidden cells. A shape with relative geometry on
   its container (an icon on a component's corner) is an adornment instead: `anchor` and `anchorOffset` in its style and a `size`, so the fixed
   layout keeps it on that spot of its container through every move and resize, and the exporter
   writes it back as relative geometry. A UML message (`edgeStyle=sequenceEdgeStyle`) is routed
@@ -15,7 +16,7 @@
   gives, a self-call as a loop out to the right, and kept as a `route` hint whose ends are
   fractions of the activation bars or lifelines; its label's spot on the line becomes `labelAt`. A
   label dragged off the middle is a cell of its own on the line (`edgeLabel`): when it is the line's
-  only text, its spot is the label's; two or more such cells join into one label in the middle. A labelled draw.io edge
+  only text, its spot, font and side of the line are the label's; two or more such cells join into one label in the middle. A labelled draw.io edge
   keeps its `align` and `verticalAlign` too; with either, or with a label spot off the middle, a
   fixed view puts its label where draw.io does (measured along the line by length) instead of on
   the longest segment. `--geometry drop` (CLI) or `{ geometry: 'drop' }` imports only the content and
@@ -47,6 +48,12 @@
   in the stencil's colour with the label where draw.io puts it. The `perimeter` style tells round
   and diamond shapes apart when the name alone does not. A name that matches nothing becomes a
   rectangle and is listed in the report's `unknownShapes`.
+- **The iOS push pin is drawn flat** (`mxgraph.ios.iPin`, the base shape `pushpin`): draw.io
+  shades its head from `fillColor2` to `fillColor3`, and the owner asked for no shading. The head
+  takes `fillColor2` as its `fill`, and the needle the `stroke`: its own `pinStemColor` is not
+  read. It is not called `pin`, which is the statement that places an element (principle 3). A pin
+  made in DiaDraw is exported with one colour in both of draw.io's keys and its needle's in
+  `pinStemColor`. An imported one keeps draw.io's shading in `drawio.style`.
 - **Passthrough for round trips.** Every imported cell keeps its draw.io id, original style
   string and (for HTML labels) the label HTML as `drawio.*` properties; custom data, tooltips and
   links from `object`/`UserObject` wrappers become plain properties. `exportDrawio` writes those
@@ -82,12 +89,27 @@
   item made in DiaDraw (a line with a look of its own and no `edgeStyle` as `edgeStyle=none`,
   straight, as draw.io's default line is), and writes anchors and made-up elements
   (`drawio.anchor`, `drawio.derived`) as ordinary cells. What only draw.io's string said does not
-  survive a trip back to draw.io: a stencil comes back as a rounded box, an HTML label as plain
-  text. It is a separate command rather than a setting, so that an import never changes silently
+  survive a trip back to draw.io: a stencil comes back as a rounded box, and an HTML label with
+  only its bold, italic, underlined and struck-through text. What DiaDraw itself keeps does: a
+  name's `fontRuns` and `lineFontStyles` are written as the label's HTML, a route's fixed ends as
+  `exitX` and `entryX`, a line's label with its font's size, colour and style, and a box holding
+  only an icon on its corner is no `container` (draw.io would give it a button that folds it), with
+  its text where its `verticalAlign` puts it. It is a separate command rather than a setting, so that an import never changes silently
   (principle 4). `drawio.id` used to stay, as the marker that kept an item's look draw.io's; the
   owner ruled that a diagram must draw the same with or without it, and the marker became the
   theme. The C API and the Rust binding do not
   have the option yet; the Node and Python bindings do.
+- **Taking import properties out later.** The same can be done to a document that was imported
+  with them: `diadraw strip`, the MCP `strip` tool, and Diagram ▸ Remove import properties in the
+  web and desktop apps. It deletes the `prop` clauses from the text
+  (`dsl::remove_import_properties`) and prints nothing anew, so comments and layout stay, a
+  text with mistakes works too, and one undo restores them. What goes is what only records what
+  draw.io or Structurizr wrote: every `drawio.*`, `drawio.id` with the rest, as at import time,
+  and `structurizr.style`. The other importers' properties stay. `bpmn.*` is BPMN content that the
+  BPMN export writes and lowering checks. `dmn.id` and `cmmn.id` are the source's ids, one short
+  property each. C4-PlantUML's `sprite`, `type`, `order` and `tags` are the diagram's own data
+  under plain names, and nothing tells them from properties a person wrote. The command is a verb
+  of its own, as `format` is, and the menu, which has room, says what it takes out.
 - **Style blocks come last in an import.** Every importer's text (the CLI, the apps, MCP, the
   bindings) is printed with the style blocks after the model and its views
   (`dsl::PrintOptions::styles_last`): a draw.io page can carry dozens of blocks, and the reader
@@ -148,6 +170,14 @@
     ellipse is an initial node or a junction, an empty diamond on a state or activity page a
     decision or a merge, a thin dark bar a fork or a join). An id comes from the name, or from
     the kind when there is none (`initial`, not draw.io's `ellipse`).
+  - On a UML page with a component (a component shape or a `«component»` box) that is no state or
+    activity page, a small empty square on a
+    shape's edge is that shape's `port`, and a small circle that lines end at in a socket
+    (`halfCircle`) or a hollow ball (`oval`), or that a plain line ends at, is a `uml:interface`, as
+    draw.io's own component templates draw them by hand. The circle may be unpainted there, a joint
+    whose lines' ends draw the ball and the socket; the kind draws them instead. A port straddles
+    its shape's edge in DiaDraw, so one drawn beside the edge moves by half its size. Small shapes
+    on other pages stay plain shapes.
   - A class box (draw.io's stacked swimlane) becomes a class: its rows above the first divider
     are `attribute`s and below it `method`s, an italic header the classifier `abstract`, an
     underlined one an object, and a header «keyword» the kind where the uml library has one for

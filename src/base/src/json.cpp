@@ -25,6 +25,7 @@ const Json* Json::get(std::string_view key) const
     return nullptr;
 }
 
+/// The array to write to. Copies share it, so it is copied first when another value has it too.
 Json::Array& Json::mutable_array()
 {
     auto& p = std::get<4>(v_);
@@ -34,6 +35,7 @@ Json::Array& Json::mutable_array()
     return *p;
 }
 
+/// The object to write to, copied first when another value has it too.
 Json::Object& Json::mutable_object()
 {
     auto& p = std::get<5>(v_);
@@ -68,6 +70,7 @@ Json& Json::push(Json value)
     return *this;
 }
 
+/// Equal in type and content. The order of an object's members does not matter.
 bool operator==(const Json& a, const Json& b)
 {
     if (a.v_.index() != b.v_.index()) {
@@ -316,6 +319,7 @@ double round2(double v) { return js_round(v * 100) / 100; }
 
 std::string coordinate_string(double v) { return js_number_string(round2(v)); }
 
+/// Appends the JSON text to `out`, with the members of objects by key when `sorted`.
 void Json::dump_to(std::string& out, bool sorted) const
 {
     switch (v_.index()) {
@@ -370,11 +374,12 @@ void Json::dump_to(std::string& out, bool sorted) const
     }
 }
 
+/// Appends the JSON text to `out` over several lines, this value `depth` levels in.
 void Json::dump_pretty_to(std::string& out, int indent, int depth) const
 {
     auto newline = [&](int d) {
         out.push_back('\n');
-        out.append(static_cast<std::size_t>(indent * d), ' ');
+        out.append(static_cast<std::size_t>(indent) * static_cast<std::size_t>(d), ' ');
     };
     if (is_array()) {
         if (as_array().empty()) {
@@ -446,11 +451,13 @@ namespace {
 
     class Parser {
     public:
+        /// Prepares to read `text`, which must outlive this.
         explicit Parser(std::string_view text)
             : s_(text)
         {
         }
 
+        /// Reads one value and nothing after it.
         Result<Json> document()
         {
             auto v = value(0);
@@ -467,11 +474,13 @@ namespace {
     private:
         static constexpr int kMaxDepth = 512;
 
+        /// An error at the current byte.
         Error error(std::string_view what) const
         {
             return fail("JSON: ", what, " at offset ", std::to_string(pos_));
         }
 
+        /// Skips blanks, tabs and line ends.
         void skip_ws()
         {
             while (pos_ < s_.size()
@@ -480,6 +489,7 @@ namespace {
             }
         }
 
+        /// Skips `word` and says yes when it comes next.
         bool consume(std::string_view word)
         {
             if (s_.substr(pos_, word.size()) != word) {
@@ -489,6 +499,8 @@ namespace {
             return true;
         }
 
+        /// Reads a value of any type, `depth` levels in: past a limit it is an error, so that a
+        /// hostile text cannot use up the stack.
         Result<Json> value(int depth)
         {
             if (depth > kMaxDepth) {
@@ -524,6 +536,7 @@ namespace {
             return number();
         }
 
+        /// Reads a number.
         Result<Json> number()
         {
             std::size_t start = pos_;
@@ -546,6 +559,7 @@ namespace {
             return Json(d);
         }
 
+        /// Appends the code point `cp` in UTF-8.
         static void append_utf8(std::string& out, unsigned cp)
         {
             if (cp < 0x80) {
@@ -565,6 +579,7 @@ namespace {
             }
         }
 
+        /// Reads the four hexadecimal digits of a `\u` escape.
         Result<unsigned> hex4()
         {
             if (pos_ + 4 > s_.size()) {
@@ -579,6 +594,7 @@ namespace {
             return v;
         }
 
+        /// Reads a string, from its opening quote to its closing one.
         Result<std::string> string()
         {
             ++pos_; // opening quote
@@ -644,6 +660,7 @@ namespace {
             return error("unterminated string");
         }
 
+        /// Reads an array.
         Result<Json> array(int depth)
         {
             ++pos_;
@@ -668,6 +685,8 @@ namespace {
             }
         }
 
+        /// Reads an object. A key that comes twice keeps its first place and its last value, as in
+        /// JavaScript.
         Result<Json> object(int depth)
         {
             ++pos_;

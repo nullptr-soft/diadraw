@@ -75,19 +75,23 @@ Json to_json(const Geometry& geometry)
 
 namespace {
 
+    /// A point as `{ "x", "y" }`.
     Json point_json(Point p) { return Json(Json::Object { { "x", p.x }, { "y", p.y } }); }
 
+    /// The number at `key`; 0 when there is none, when it is not a number, or when `j` is null.
     double number_at(const Json* j, std::string_view key)
     {
         const Json* v = j ? j->get(key) : nullptr;
         return v && v->is_number() ? v->as_number() : 0.0;
     }
+    /// The box in `j`, with 0 for each number it lacks; an empty box when `j` is null.
     Box box_at(const Json* j)
     {
         return j ? Box { number_at(j, "x"), number_at(j, "y"), number_at(j, "width"),
             number_at(j, "height") }
                  : Box { };
     }
+    /// The string at `key`; nothing when there is none.
     std::optional<std::string> optional_string_at(const Json& j, std::string_view key)
     {
         const Json* v = j.get(key);

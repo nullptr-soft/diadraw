@@ -1,0 +1,23 @@
+ok   select web->db
+ok   set arrow <->
+ok   select web
+ok   set tags shop
+ok   select db
+ok   set name Orders\nand carts
+ok   select db->web
+ok   set label tells,\nthen waits
+ok   set label tells\nand waits
+--- text
+// Labels with several lines keep them when something else changes.
+model {
+  web = process "Web\nshop" tag "shop"
+  db = database "Orders\nand carts"
+  web <-> db "reads\nand writes"
+  db -> web "tells\nand waits"
+}
+
+view main {
+  include *
+}
+--- status
+

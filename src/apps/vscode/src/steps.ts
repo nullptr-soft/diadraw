@@ -1,8 +1,12 @@
 import type { DiagramCanvas } from '@diadraw/web/canvas';
 import '@diadraw/web/steps-panel';
-import type { StepsPanel } from '@diadraw/web/steps-panel';
+import type { ScenarioTitleDetail, StepsPanel } from '@diadraw/web/steps-panel';
 import type { CanvasState } from './canvas';
 
+/**
+ * Connects the steps outline of a sequence diagram: its panel, its edits and its selection, which
+ * follows the canvas. `suspendProperties` hides the properties panel while the outline is open.
+ */
 export function mountSteps(
   send: (type: string, data?: object) => void,
   suspendProperties: (active: boolean) => void,
@@ -50,6 +54,9 @@ export function mountSteps(
   get('hide-steps').onclick = () => close();
   outline.pickTemplate = (row) => send('pickStep', { row });
   outline.requestEdit = (action, row, text) => send('stepEdit', { action, row, text });
+  outline.addEventListener('dd-scenario-title', (e) => {
+    send('scenarioTitle', (e as CustomEvent<ScenarioTitleDetail>).detail);
+  });
   outline.addEventListener('dd-step-choose', () => {
     canvas.selectedStep = outline.selected;
   });
@@ -64,6 +71,7 @@ export function mountSteps(
     scenario = state.steps?.id;
     toggle.hidden = !state.steps;
     get('scenario').textContent = scenario ?? '';
+    outline.scenario = state.steps;
     outline.rows = state.steps?.rows;
     if (changed) {
       outline.selected = canvas.selectedStep = undefined;

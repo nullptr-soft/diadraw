@@ -29,6 +29,7 @@ export class AboutDialog extends LightElement {
     this.app = '';
   }
 
+  /** Draws the dialog: the version, the licence and the credits. */
   protected override render() {
     return html`<dialog
       ${ref(this.#dialog)}

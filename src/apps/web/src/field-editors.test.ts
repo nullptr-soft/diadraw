@@ -19,9 +19,12 @@ import {
   selectorTarget,
   splitTags,
   styleControlValue,
+  styleKeyCovers,
   styleKeys,
   styleSetting,
+  styleTarget,
   styleValue,
+  TEXT_STYLE_KEY,
   withOtherStyle,
   withStyleSetting,
   withStyleValue,
@@ -299,6 +302,66 @@ describe('style editor', () => {
         }
       }
     }
+  });
+});
+
+describe('the look of a decoration', () => {
+  const key = (target: Parameters<typeof styleKeys>[0], name: string) =>
+    styleKeys(target).find((k) => k.key === name)!;
+
+  it('is dashed by default for a box and an arrow, and solid is written', () => {
+    for (const target of ['box', 'arrow'] as const) {
+      const line = key(target, LINE_STYLE_KEY);
+      const offered = line.choices!.map((c) => c.label);
+      expect(offered.slice(0, 2)).toEqual(['Default (dashed)', 'Solid']);
+      expect(offered).not.toContain('Dashed');
+      expect(withStyleSetting('fill=red', line, 'solid')).toBe('fill=red;dashed=0');
+      expect(withStyleSetting('dashed=0', line, '1 3')).toBe('dashPattern=1 3');
+      expect(withStyleSetting('dashPattern=1 3', line, 'solid')).toBe('dashed=0');
+      expect(withStyleSetting('dashed=0', line, '')).toBe('');
+      const shown = ['', 'dashed=0', 'dashed=1', 'dashPattern=1 3', 'dashed=0;dashPattern=1 3'];
+      expect(shown.map((style) => styleControlValue(style, line))).toEqual([
+        undefined,
+        'solid',
+        undefined,
+        '1 3',
+        'solid',
+      ]);
+    }
+    const note = key('note', LINE_STYLE_KEY);
+    expect(withStyleSetting('', note, '1 3')).toBe('dashed=1;dashPattern=1 3');
+    expect(withStyleSetting('dashed=1', note, '')).toBe('');
+  });
+
+  it('has rounded corners by default for a box alone', () => {
+    expect(withStyleSetting('', key('box', 'rounded'), '0')).toBe('rounded=0');
+    expect(withStyleSetting('rounded=0', key('box', 'rounded'), '1')).toBe('');
+    expect(withStyleSetting('', key('legend', 'rounded'), '1')).toBe('rounded=1');
+    expect(key('note', 'rounded')).toBeUndefined();
+  });
+
+  it('says bold and italic by themselves, and the rest as a fontStyle', () => {
+    const style = key('note', TEXT_STYLE_KEY);
+    expect(withStyleSetting('fill=red', style, '3')).toBe('fill=red;bold=1;italic=1');
+    expect(withStyleSetting('bold=1', style, '5')).toBe('bold=1;fontStyle=4');
+    expect(withStyleSetting('bold=1;fontStyle=4', style, '4')).toBe('fontStyle=4');
+    expect(withStyleSetting('bold=1;fontStyle=4', style, '0')).toBe('');
+    // Bits of a fontStyle count too: struck through (8) stays, and bold moves to its own key.
+    expect(styleControlValue('fontStyle=9', style)).toBe('9');
+    expect(withStyleSetting('fontStyle=9', style, '9')).toBe('fontStyle=8;bold=1');
+    expect(styleControlValue('italic=1', style)).toBe('2');
+    expect(styleControlValue('fill=red', style)).toBeUndefined();
+    expect(styleKeyCovers(style, 'italic')).toBe(true);
+  });
+
+  it('is asked for by the name of the kind', () => {
+    expect(['relationships', 'elements', 'legend', 'toString', ''].map(styleTarget)).toEqual([
+      'relationships',
+      'elements',
+      'legend',
+      'elements',
+      'elements',
+    ]);
   });
 });
 

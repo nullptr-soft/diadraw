@@ -1,0 +1,29 @@
+---
+// Starlight's footer, with a note under it on every page: the site's text was written with AI,
+// and a mistake in it can be reported with the feedback form. The note is the same on every page,
+// so it stays out of the search (Pagefind indexes all of <main>): it would answer every search
+// for a word of it.
+import Default from '@astrojs/starlight/components/Footer.astro';
+import { FEEDBACK_FORM } from '../feedback';
+---
+
+<Default />
+<p class="written-with-ai" data-pagefind-ignore>
+  {Astro.locals.t('diadraw.writtenWithAi')}{' '}
+  <a href={FEEDBACK_FORM}>{Astro.locals.t('diadraw.reportMistake')}</a>
+</p>
+
+<style>
+  /* The space above it is the one Starlight puts between the parts of a page. */
+  .written-with-ai {
+    font-size: var(--sl-text-xs);
+    color: var(--sl-color-gray-3);
+    text-align: center;
+  }
+  .written-with-ai a {
+    color: inherit;
+  }
+  .written-with-ai a:hover {
+    color: var(--sl-color-white);
+  }
+</style>

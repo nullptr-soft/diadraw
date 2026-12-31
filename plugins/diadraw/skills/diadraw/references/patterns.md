@@ -196,11 +196,11 @@ view usecases {
 ## BPMN
 
 BPMN uses the built-in `bpmn` library: one kind per BPMN element, and what BPMN draws as a
-marker is a fact (`trigger timer`, `loop parallel`, `interrupting false`; see `docs/libraries.md`).
-An automatic layout with `direction right` is enough for a process, lanes included: the flow
-nodes stay in their pool and name their lane with `in`, after their facts (a lane owns only its
-child lanes). For exact positions, use a `layout fixed` view with `pin … at … size` as
-`corpus/bpmn-01-order-process.draw` does.
+marker is a fact (`trigger timer`, `loop parallel`, `interrupting false`; see
+`docs/libraries/bpmn.md`). An automatic layout with `direction right` is enough for
+a process, lanes included: the flow nodes stay in their pool and name their lane with `in`, after
+their facts (a lane owns only its child lanes). For exact positions, use a `layout fixed` view
+with `pin … at … size` as `corpus/bpmn-01-order-process.draw` does.
 
 ```diadraw
 import "bpmn"

@@ -1,0 +1,30 @@
+ok   drag-end web->api source 2 12
+ok   drag-end web->api target 80 -33
+ok   drag-end web->api source -80 -20
+ok   drag-end exact target -40 -20
+ok   drag-end exact source -80 -40
+ok   undo
+--- text
+style exact { edgeStyle orthogonalEdgeStyle }
+
+model {
+  web = container "Web app"
+  api = container "API"
+  mail = container "Mail"
+  paid = decision "Paid?"
+  web -> api "calls"
+  exact = web -> paid "asks"
+}
+
+view main {
+  include *
+  layout fixed
+  pin web at 0, 0 size 160, 80  // the page
+  pin mail at 40, 130 size 80, 60
+  pin api at 400, 40 size 160, 80
+  pin paid at 0, 240 size 160, 80
+  route web -> api to 0.5, 0
+  route exact to 0.75, 0.25
+}
+--- status
+

@@ -177,7 +177,7 @@ TEST(LinesOnLines, RemovingAnEndsElementRemovesTheLinesOnItsLines)
 TEST(LinesOnLines, RemovingTheNoteKeepsTheLineItPointedAt)
 {
     Model model = parse(kSource).model;
-    Model after = test::apply_ok(model, op::RemoveElement { "rule" }).model;
+    Model after = test::apply_ok(model, op::RemoveElement { "rule" });
     EXPECT_TRUE(after.relationships.contains("enrol"));
     EXPECT_EQ(after.relationships.size(), 1u);
 }
@@ -185,7 +185,7 @@ TEST(LinesOnLines, RemovingTheNoteKeepsTheLineItPointedAt)
 TEST(LinesOnLines, RenamingALineRewritesWhatNamesIt)
 {
     Model model = parse(kSource).model;
-    Model after = test::apply_ok(model, op::RenameRelationships { { { "enrol", "takes" } } }).model;
+    Model after = test::apply_ok(model, op::RenameRelationships { { { "enrol", "takes" } } });
     EXPECT_EQ(
         after.elements.find("enrolment")->on_relationship, std::optional<std::string>("takes"));
     EXPECT_EQ(line_from(after, "rule")->target.relationship, std::optional<std::string>("takes"));
@@ -205,6 +205,48 @@ TEST(LinesOnLines, PatchingTheTextFollows)
     EXPECT_TRUE(test::contains(renamed.source, "on takes")) << renamed.source;
     EXPECT_TRUE(test::contains(renamed.source, "rule -> takes")) << renamed.source;
     EXPECT_TRUE(errors(parse(renamed.source)).empty()) << renamed.source;
+}
+
+TEST(LinesOnLines, AnEndMovedOntoALineIsWrittenByItsNameWhereverTheLineIsDeclared)
+{
+    const std::string source = R"(model {
+  a = container
+  // before the line it goes to
+  late = a -> b
+  b = container {
+    c = process
+    c -> a "asks"  // in a block
+  }
+  enrol = a -> b
+}
+)";
+    ParseResult parsed = parse(source);
+    ASSERT_TRUE(errors(parsed).empty());
+    auto to_enrol = [&](const std::string& id, std::map<std::string, std::string> renames) {
+        const Relationship& r = *parsed.model.relationships.find(id);
+        return op::ReconnectRelationship { id, r.source, Endpoint { { }, "enrol" },
+            std::move(renames) };
+    };
+    auto late = test::ok(update_source(source, to_enrol("late", { }), &parsed));
+    EXPECT_TRUE(late.minimal);
+    EXPECT_TRUE(test::contains(late.source, "\n  late = a -> enrol\n")) << late.source;
+    auto inner = test::ok(
+        update_source(source, to_enrol("b.c->a", { { "b.c->a", "b.c->enrol" } }), &parsed));
+    EXPECT_TRUE(inner.minimal);
+    EXPECT_TRUE(test::contains(inner.source, "\n    c -> enrol \"asks\"  // in a block\n"))
+        << inner.source;
+    // Where an element takes the line's name, the line is written again where it can say it.
+    std::string hidden = source;
+    hidden.replace(hidden.find("    c = process\n"), 16, "    c = process\n    enrol = process\n");
+    parsed = parse(hidden);
+    ASSERT_TRUE(errors(parsed).empty());
+    auto printed = test::ok(
+        update_source(hidden, to_enrol("b.c->a", { { "b.c->a", "b.c->enrol" } }), &parsed));
+    EXPECT_FALSE(printed.minimal);
+    const Model after = parse(printed.source).model;
+    const Relationship* moved = after.relationships.find("b.c->enrol");
+    ASSERT_NE(moved, nullptr) << printed.source;
+    EXPECT_EQ(moved->target.relationship, std::optional<std::string>("enrol"));
 }
 
 TEST(LinesOnLines, AViewShowsThemWithTheLineTheyName)
@@ -373,7 +415,7 @@ TEST(LinesOnLines, DeletingALineWithTheLineOnItRemovesBoth)
     selection.relationships = { "enrol", line_from(model, "rule")->id };
     auto op = editor::delete_operation(model, selection);
     ASSERT_TRUE(op);
-    Model after = test::apply_ok(model, *op).model;
+    Model after = test::apply_ok(model, *op);
     EXPECT_TRUE(after.relationships.empty());
 }
 
@@ -545,7 +587,7 @@ TEST(LinesOnLines, AnElementNeverTakesALinesName)
         Model m = model;
         if (std::string_view(line) == "took") {
             Relationship took = make_relationship("took", { "student" }, { "course" });
-            m = test::apply_ok(m, op::AddRelationship { took }).model;
+            m = test::apply_ok(m, op::AddRelationship { took });
         }
         const std::string added
             = test::apply_error(m, op::AddElement { make_element(line, "process") });
@@ -606,8 +648,7 @@ TEST(LinesOnLines, AnElementNeverTakesALinesName)
 
 TEST(LinesOnLines, ALineWrittenWithAnElementsNameTakesItsEndsIdAndUndoStillWorks)
 {
-    // The text says the name is the element's; no model holds a line and an element of one id, so
-    // every inverse applies.
+    // The text says the name is the element's; no model holds a line and an element of one id.
     const std::string source
         = "model {\n  a = container\n  b = container\n  x = container\n  x = a -> b\n}\n";
     ParseResult parsed = parse(source);

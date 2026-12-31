@@ -30,6 +30,7 @@ export const WRAP_CHOICES = [
   maxWidth: number;
 }[];
 
+/** A choice of when properties go on lines of their own. */
 export type WrapChoice = (typeof WRAP_CHOICES)[number];
 
 export const DEFAULT_WRAP: WrapChoice = WRAP_CHOICES[0];
@@ -37,6 +38,7 @@ export const DEFAULT_WRAP: WrapChoice = WRAP_CHOICES[0];
 /** Storage that may be missing or throw (private windows, blocked site data). */
 type Store = Pick<Storage, 'getItem' | 'setItem'> | undefined;
 
+/** The browser's storage, or undefined where it is blocked. */
 function store(): Store {
   try {
     return globalThis.localStorage;
@@ -55,6 +57,7 @@ export function readIndentSize(from: Store = store()): number {
   }
 }
 
+/** Remembers how many spaces a level is indented by. */
 export function writeIndentSize(size: number, to: Store = store()): void {
   try {
     to?.setItem(INDENT, String(size));
@@ -73,6 +76,7 @@ export function readWrap(from: Store = store()): WrapChoice {
   }
 }
 
+/** Remembers when properties go on lines of their own. */
 export function writeWrap(choice: WrapChoice, to: Store = store()): void {
   try {
     to?.setItem(WRAP, choice.key);
@@ -92,6 +96,7 @@ export function readGroup(from: Store = store()): boolean {
   }
 }
 
+/** Remembers whether statements are put in groups. */
 export function writeGroup(group: boolean, to: Store = store()): void {
   try {
     to?.setItem(GROUP, String(group));

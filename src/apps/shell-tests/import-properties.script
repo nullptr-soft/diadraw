@@ -1,0 +1,4 @@
+# Remove Import Properties: what the import kept for the other tool goes from the text and the
+# rest stays, comments included. A second time there is nothing to remove, and the app says so.
+remove-import-properties
+remove-import-properties

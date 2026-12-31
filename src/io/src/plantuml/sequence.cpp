@@ -12,6 +12,7 @@ using js::Regex;
 
 namespace {
 
+    /// The kind and shape of a participant, by the word that declares it.
     const KeywordSpec& participant_spec(std::string_view keyword)
     {
         static const std::map<std::string, KeywordSpec, std::less<>> kParticipants {

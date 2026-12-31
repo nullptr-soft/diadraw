@@ -27,6 +27,7 @@ namespace {
     /// Room between two ports on one side.
     constexpr double kPortGap = 4;
 
+    /// Whether a side runs up and down: the left one and the right one.
     bool runs_vertically(PortSide s) { return s == PortSide::West || s == PortSide::East; }
 
     /// Where a port centred `at` along `side` of `b` (a y for west and east, an x for north and
@@ -45,6 +46,7 @@ namespace {
         }
         return { b.x + b.width, at };
     }
+    /// The middle of that side of a box of `width` by `height` around `centre`.
     Point port_end(Point centre, PortSide side, double width, double height)
     {
         switch (side) {
@@ -181,8 +183,14 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
             if (is_loop_port(port.id)) {
                 continue;
             }
+            // A port's pin is measured from its owner's corner, in every layout.
             const auto pin = pins.find(port.id);
-            const PinAtHint* pinned = pin != pins.end() ? pin->second : nullptr;
+            std::optional<PinAtHint> pinned;
+            if (pin != pins.end()) {
+                pinned = *pin->second;
+                pinned->x += owner.x;
+                pinned->y += owner.y;
+            }
             // A size a pin gives is the port's, as a canvas resize writes it.
             double width = pinned ? pinned->width.value_or(port.width) : port.width;
             double height = pinned ? pinned->height.value_or(port.height) : port.height;
@@ -215,7 +223,7 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
                 : !near              ? std::numeric_limits<double>::quiet_NaN()
                 : vertical           ? near->y
                                      : near->x;
-            placed.push_back({ &port, side, at, width, height, pinned != nullptr });
+            placed.push_back({ &port, side, at, width, height, pinned.has_value() });
         }
         for (PortSide side : { PortSide::North, PortSide::South, PortSide::West, PortSide::East }) {
             std::vector<Placed*> on;
@@ -298,20 +306,14 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
     std::unordered_map<std::string_view, const RouteHint*> route_hints;
     for (const auto& h : hints) {
         if (const auto* route = std::get_if<RouteHint>(&h)) {
-            route_hints.emplace(route->relationship, route);
+            route_hints.insert_or_assign(route->relationship, route); // the last one, as drawn
         }
     }
     auto hint_of = [&](std::string_view id) -> const RouteHint* {
         auto it = route_hints.find(id);
         return it == route_hints.end() ? nullptr : it->second;
     };
-    std::set<std::string_view, std::less<>> parents;
-    for (const auto& n : graph.nodes) {
-        if (n.parent) {
-            parents.insert(*n.parent);
-        }
-    }
-    std::optional<std::vector<Box>> leaves;
+    std::optional<std::vector<Box>> leaves; // worked out for the first line routed again
     for (const auto& e : graph.edges) {
         const RouteHint* hint = hint_of(e.id);
         const PortEnd* from = nullptr;
@@ -410,27 +412,32 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
                 continue;
             }
         }
+        const Box* source = g.nodes.find(e.source);
+        const Box* target = g.nodes.find(e.target);
+        // A route that only fixes the end at a box is no way of its own: the line goes round from
+        // that end too (fixed_layout).
+        const std::optional<Point> exit = hint && !from ? hint->exit : std::nullopt;
+        const std::optional<Point> entry = hint && !to ? hint->entry : std::nullopt;
+        auto turn = [&](const std::string& id) {
+            const double* degrees = g.rotations.find(id);
+            return degrees ? *degrees : 0.0;
+        };
+        const bool free_way = !hint
+            || (fixed && hint->points.empty() && !e.drawio_bends && source && target
+                && (!exit || goes_round_from(*source, turn(e.source), *exit, *target))
+                && (!entry || goes_round_from(*target, turn(e.target), *entry, *source)));
         // Off the port's side, or through its owner to get there.
         auto astray = [&](const PortEnd* end, Point p) {
             return end
                 && (nearest_side(end->owner, p) != end->side || crosses_owner(end, moved.points));
         };
         if (detour
-            || (!hint
+            || (free_way
                 && (straight_line || astray(from, moved.points.front())
                     || astray(to, moved.points.back())))) {
-            const Box* source = g.nodes.find(e.source);
-            const Box* target = g.nodes.find(e.target);
             if (source && target) {
                 if (!leaves) {
-                    leaves.emplace();
-                    for (const auto& n : graph.nodes) {
-                        if (!parents.count(n.id)) {
-                            if (const Box* b = g.nodes.find(n.id)) {
-                                leaves->push_back(*b);
-                            }
-                        }
-                    }
+                    leaves = leaf_boxes(g, graph);
                 }
                 // A port end leaves straight out of its side; the owner is in the way like any
                 // node. Only the nodes near the line and its ends' owners count, which keeps the
@@ -531,11 +538,46 @@ void place_ports(Geometry& g, const LayoutGraph& graph, const std::vector<Layout
                     moved.stubs = pts.size() >= 4 && pts[1] == tip_from_now
                         && pts[pts.size() - 2] == tip_to_now;
                 } else {
-                    const Box a = from ? Box { from->end.x, from->end.y, 0, 0 } : *source;
-                    const Box b = to ? Box { to->end.x, to->end.y, 0, 0 } : *target;
-                    moved.points = route_edge(a, b, obstacles,
-                        from ? std::optional(from->side) : std::nullopt,
-                        to ? std::optional(to->side) : std::nullopt);
+                    // The way out at one end: a port, a place a route fixes on the box, or any
+                    // side of the box. A box with a fixed end is in the way too, unless it holds
+                    // the other.
+                    struct Way {
+                        Box box;
+                        std::optional<PortSide> side;
+                    };
+                    auto way = [&](const PortEnd* port, const std::optional<Point>& fixed_at,
+                                   const Box& box, const Box& other, Point toward) {
+                        if (port) {
+                            return Way { { port->end.x, port->end.y, 0, 0 }, port->side };
+                        }
+                        if (!fixed_at) {
+                            return Way { box, std::nullopt };
+                        }
+                        if (!other.within(box)) {
+                            obstacles.push_back(box);
+                        }
+                        const WayOut out = way_out(box, *fixed_at, toward);
+                        return Way { { out.at.x, out.at.y, 0, 0 }, out.side };
+                    };
+                    const Way a
+                        = way(from, exit, *source, *target, to ? to->end : target->center());
+                    const Way b
+                        = way(to, entry, *target, *source, from ? from->end : source->center());
+                    moved.points = route_edge(a.box, b.box, obstacles, a.side, b.side);
+                    if (exit || entry) {
+                        const auto start = exit ? std::optional(source->at(*exit)) : std::nullopt;
+                        const auto end = entry ? std::optional(target->at(*entry)) : std::nullopt;
+                        if (has_room(moved.points, *source, *target)) {
+                            reach_ends(moved.points, start, end);
+                        } else {
+                            // A port's box is the point its line ends at.
+                            moved.points = direct_line(start.value_or(a.box.center()),
+                                end.value_or(b.box.center()), *source, *target);
+                        }
+                        if (moved.points.size() == 1) {
+                            moved.points.push_back(moved.points.front());
+                        }
+                    }
                 }
                 if (moved.label) {
                     moved.label = label_on_route(

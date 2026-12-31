@@ -1,0 +1,22 @@
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  // How a customer signs in.
+  login = scenario "Log in" { // short
+    user -> shop "signs in"
+  }
+
+  buy = scenario {
+    user -> shop "pays"
+  }
+}
+
+view main {
+  include *
+}
+
+view login of login {
+}
+
+view again of login {
+}

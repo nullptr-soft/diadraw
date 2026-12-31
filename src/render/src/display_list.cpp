@@ -6,11 +6,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
 #include <map>
 #include <numbers>
+#include <set>
 #include <sstream>
 
 #include "diadraw/base/color.hpp"
@@ -25,12 +27,21 @@ Matrix Matrix::rotate(double degrees)
     return { std::cos(r), std::sin(r), -std::sin(r), std::cos(r), 0, 0 };
 }
 
+std::string svg_color(const Rgb& color)
+{
+    const auto channel = [](double v) {
+        return static_cast<std::uint32_t>(std::lround(std::clamp(v, 0.0, 1.0) * 255));
+    };
+    return hex_color((channel(color.r) << 16) | (channel(color.g) << 8) | channel(color.b));
+}
+
 namespace {
 
     using io::XmlNode;
 
     // ── Numbers, colours, transforms ────────────────────────────────────────────────────────────
 
+    /// The number at the start of a text, or `fallback` when there is none.
     double parse_number(std::string_view s, double fallback = 0)
     {
         std::string t(js_trim(s));
@@ -42,6 +53,7 @@ namespace {
         return end == t.c_str() ? fallback : v;
     }
 
+    /// A number as short text: at most four decimals, with no zeros at the end.
     std::string fmt(double v)
     {
         if (std::fabs(v) < 1e-9) {
@@ -59,6 +71,8 @@ namespace {
         return s;
     }
 
+    /// The colour a value of SVG names, or nothing for an empty value, `none` and `transparent`.
+    /// What it cannot read is black. `current` is what `currentcolor` means.
     std::optional<Rgb> parse_color(std::string_view text, const Rgb& current)
     {
         std::string c(js_trim(text));
@@ -101,6 +115,7 @@ namespace {
 
     using Mat = Matrix;
 
+    /// Every number in a text, whatever stands between them.
     std::vector<double> numbers_in(std::string_view s)
     {
         std::vector<double> out;
@@ -125,6 +140,8 @@ namespace {
         return out;
     }
 
+    /// The matrix of a `transform` attribute: its functions, multiplied in the order they are
+    /// written.
     Mat parse_transform(std::string_view text)
     {
         Mat m;
@@ -170,6 +187,9 @@ namespace {
 
     // ── Paths ───────────────────────────────────────────────────────────────────────────────────
 
+    /// Adds an elliptical arc to the path as Bézier curves, each a quarter of a turn at most. The
+    /// ends, radii and flags are those of SVG's `A` command, and the method is the one in SVG's
+    /// implementation notes: find the centre, then split the angle.
     void arc_to_beziers(std::vector<Segment>& out, Point p0, double rx, double ry, double angle,
         bool large, bool sweep, Point p1)
     {
@@ -225,6 +245,8 @@ namespace {
         }
     }
 
+    /// Reads the `d` of a path into absolute lines and curves. Quadratic curves and arcs become
+    /// cubic ones.
     std::vector<Segment> parse_path(std::string_view d)
     {
         std::vector<Segment> out;
@@ -388,29 +410,6 @@ namespace {
         return out;
     }
 
-    // ── Building the list ───────────────────────────────────────────────────────────────────────
-
-    struct Style {
-        std::optional<Rgb> fill = Rgb { };
-        std::optional<Rgb> stroke;
-        Rgb color;
-        double stroke_width = 1;
-        double fill_opacity = 1, stroke_opacity = 1, opacity = 1;
-        std::vector<double> dash;
-        LineCap cap = LineCap::Butt;
-        LineJoin join = LineJoin::Miter;
-        double miter = 4;
-        bool even_odd = false;
-        std::string font_family;
-        double font_size = 16;
-        bool bold = false;
-        bool italic = false;
-        bool underline = false;
-        bool strike = false;
-        std::string anchor = "start";
-        std::string baseline;
-    };
-
     using Props = std::map<std::string, std::string, std::less<>>;
 
     /// Attributes and `style="…"` declarations, the latter winning.
@@ -440,6 +439,73 @@ namespace {
         return out;
     }
 
+    // ── Art that items cannot draw ──────────────────────────────────────────────────────────────
+
+    /// Whether `node`, an element of library art, or anything in it needs more than items have.
+    bool beyond_items(const XmlNode& node)
+    {
+        // What the builder draws, and what draws nothing itself. A gradient, a filter and the like
+        // are seen where something refers to them; a marker's content is art like the rest.
+        static const std::set<std::string_view> kDrawn { "svg", "g", "a", "rect", "circle",
+            "ellipse", "line", "polyline", "polygon", "path", "text", "tspan", "switch", "defs",
+            "marker" };
+        static const std::set<std::string_view> kSilent { "title", "desc", "metadata",
+            "linearGradient", "radialGradient", "filter", "clipPath", "mask", "pattern", "symbol" };
+        if (kSilent.count(node.name) != 0) {
+            return false;
+        }
+        if (kDrawn.count(node.name) == 0) {
+            return true;
+        }
+        const Props p = properties(node);
+        for (const char* key :
+            { "filter", "clip-path", "mask", "mix-blend-mode", "marker", "marker-mid",
+                "vector-effect", "stroke-dashoffset", "paint-order", "letter-spacing",
+                "word-spacing", "writing-mode", "baseline-shift", "transform-origin", "font" }) {
+            if (auto it = p.find(key); it != p.end() && it->second != "none" && it->second != "0"
+                && it->second != "normal") {
+                return true;
+            }
+        }
+        for (const char* key : { "fill", "stroke" }) {
+            if (auto it = p.find(key); it != p.end() && it->second.rfind("url(", 0) == 0) {
+                return true;
+            }
+        }
+        // Items carry the opacity of a shape, not of a group.
+        if (auto it = p.find("opacity"); it != p.end()
+            && (node.name == "svg" || node.name == "g" || node.name == "a" || node.name == "switch")
+            && parse_number(it->second, 1) < 1) {
+            return true;
+        }
+        return std::any_of(node.children.begin(), node.children.end(),
+            [](const auto& c) { return beyond_items(*c); });
+    }
+
+    // ── Building the list ───────────────────────────────────────────────────────────────────────
+
+    struct Style {
+        std::optional<Rgb> fill = Rgb { };
+        std::optional<Rgb> stroke;
+        Rgb color;
+        double stroke_width = 1;
+        double fill_opacity = 1, stroke_opacity = 1, opacity = 1;
+        std::vector<double> dash;
+        LineCap cap = LineCap::Butt;
+        LineJoin join = LineJoin::Miter;
+        double miter = 4;
+        bool even_odd = false;
+        std::string font_family;
+        double font_size = 16;
+        bool bold = false;
+        bool italic = false;
+        bool underline = false;
+        bool strike = false;
+        std::string anchor = "start";
+        std::string baseline;
+    };
+
+    /// The style of an element: its parent's, with what its own properties change.
     Style inherit(const Style& parent, const Props& p)
     {
         Style s = parent;
@@ -552,7 +618,16 @@ namespace {
     class Builder {
     public:
         std::vector<Item> items;
+        std::vector<std::string> pictures;
 
+        /// `source` is the SVG the nodes were read from. It must outlive this.
+        explicit Builder(std::string_view source)
+            : source_(source)
+        {
+        }
+
+        /// Reads the whole document: first every node that has an id, so that references find it,
+        /// then the drawing.
         void root(const XmlNode& svg)
         {
             collect_defs(svg);
@@ -564,7 +639,7 @@ namespace {
 
     private:
         std::map<std::string, const XmlNode*, std::less<>> defs_;
-        /// What a <marker> draws, read once however many lines it ends: how it turns, its scale,
+        /// What a `<marker>` draws, read once however many lines it ends: how it turns, its scale,
         /// the transform from its view box to the vertex, and its content as items of no diagram
         /// item.
         struct MarkerArt {
@@ -576,7 +651,12 @@ namespace {
             std::vector<Item> items;
         };
         std::map<const XmlNode*, MarkerArt> marker_art_;
+        std::string_view source_; ///< what the nodes were read from
+        /// Inside art that was looked through for what items cannot draw. That is done once, for
+        /// the outermost `<svg>`, whatever is nested in it.
+        bool in_art_ = false;
 
+        /// Notes every node that has an id, so that references find it.
         void collect_defs(const XmlNode& node)
         {
             if (const std::string* id = node.attr("id")) {
@@ -587,6 +667,7 @@ namespace {
             }
         }
 
+        /// Adds an empty item that belongs to `owner`, the element or line it was drawn for.
         Item& push(Item::Kind kind, const std::string& owner, const std::string& owner_kind)
         {
             Item& item = items.emplace_back();
@@ -596,6 +677,44 @@ namespace {
             return item;
         }
 
+        /// Pushes the art `node` draws at `box` as a Picture, and returns its index. `parent` is
+        /// the style it inherits.
+        std::size_t picture(const XmlNode& node, const Style& parent, const Box& box,
+            const std::string& owner, const std::string& kind)
+        {
+            // Art may draw a little past its box, such as half the width of an outline along it.
+            const double margin = std::max(2.0, std::max(box.width, box.height) / 20);
+            const double width = box.width + 2 * margin, height = box.height + 2 * margin;
+            std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" "
+                              "xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\""
+                + fmt(width) + "\" height=\"" + fmt(height) + "\" viewBox=\"" + fmt(-margin) + " "
+                + fmt(-margin) + " " + fmt(width) + " " + fmt(height) + "\" color=\""
+                + svg_color(parent.color) + "\" fill=\""
+                + (parent.fill ? svg_color(*parent.fill) : "none") + "\" stroke=\""
+                + (parent.stroke ? svg_color(*parent.stroke) : "none") + "\" stroke-width=\""
+                + fmt(parent.stroke_width) + "\" fill-opacity=\"" + fmt(parent.fill_opacity)
+                + "\" stroke-opacity=\"" + fmt(parent.stroke_opacity) + "\">";
+            // The art at the origin, so that art drawn in several places is one picture.
+            svg += "<svg x=\"0\" y=\"0\"";
+            for (const auto& [key, value] : node.attrs) {
+                if (key != "x" && key != "y" && key != "transform" && key.rfind("xmlns", 0) != 0) {
+                    svg += " " + key + "=\"" + escape_xml(value) + "\"";
+                }
+            }
+            svg += ">";
+            svg += source_.substr(node.content_begin, node.content_end - node.content_begin);
+            svg += "</svg></svg>";
+            Item& item = push(Item::Picture, owner, kind);
+            item.rect[0] = box.x - margin;
+            item.rect[1] = box.y - margin;
+            item.rect[2] = width;
+            item.rect[3] = height;
+            item.picture = pictures.size();
+            pictures.push_back(std::move(svg));
+            return items.size() - 1;
+        }
+
+        /// Adds a path in the style's colours. Nothing is added when it would paint nothing.
         void shape(std::vector<Segment> segments, const Style& s, bool fill,
             const std::string& owner, const std::string& kind)
         {
@@ -712,6 +831,7 @@ namespace {
             push(Item::Restore, owner, kind);
         }
 
+        /// The shapes of a marker, read when it is first used.
         const MarkerArt& marker_art(const XmlNode& def)
         {
             auto [it, added] = marker_art_.try_emplace(&def);
@@ -752,6 +872,7 @@ namespace {
             return art;
         }
 
+        /// Draws the arrowheads at the start and the end of a path, if it has them.
         void markers(const std::vector<Segment>& segments, const Props& p, const Style& s,
             const std::string& owner, const std::string& kind)
         {
@@ -763,6 +884,7 @@ namespace {
             }
         }
 
+        /// Adds a label, with its runs when they differ in weight, slant or lines.
         void text(
             const XmlNode& node, const Style& s, const std::string& owner, const std::string& kind)
         {
@@ -851,6 +973,7 @@ namespace {
                 s.fill_opacity * s.opacity, italic, underline, strike, std::move(kept) };
         }
 
+        /// Adds a node and what is inside it. A group passes on its style, its place and its owner.
         void draw(const XmlNode& node, const Style& parent, std::string owner, std::string kind)
         {
             const std::string& name = node.name;
@@ -892,11 +1015,19 @@ namespace {
             if (name == "svg") {
                 double x = num("x"), y = num("y"), w = num("width", 0), h = num("height", 0);
                 if (w > 0 && h > 0) {
-                    Item& clip = push(Item::Clip, owner, kind);
-                    clip.rect[0] = x;
-                    clip.rect[1] = y;
-                    clip.rect[2] = w;
-                    clip.rect[3] = h;
+                    const bool outermost = !in_art_;
+                    const std::optional<std::size_t> art = outermost && beyond_items(node)
+                        ? std::optional(picture(node, parent, { x, y, w, h }, owner, kind))
+                        : std::nullopt;
+                    in_art_ = true;
+                    if (auto o = p.find("overflow");
+                        o == p.end() || (o->second != "visible" && o->second != "auto")) {
+                        Item& clip = push(Item::Clip, owner, kind);
+                        clip.rect[0] = x;
+                        clip.rect[1] = y;
+                        clip.rect[2] = w;
+                        clip.rect[3] = h;
+                    }
                     Mat m = Mat::translate(x, y) * viewbox(node, w, h);
                     if (!m.identity()) {
                         push(Item::Transform, owner, kind).matrix = m;
@@ -904,6 +1035,10 @@ namespace {
                     for (const auto& c : node.children) {
                         draw(*c, s, owner, kind);
                     }
+                    if (art) {
+                        items[*art].replaces = items.size() - *art - 1;
+                    }
+                    in_art_ = !outermost;
                 }
             } else if (name == "g" || name == "a" || name == "switch") {
                 for (const auto& c : node.children) {
@@ -1005,9 +1140,10 @@ std::optional<DisplayList> display_list_from_svg(std::string_view svg)
         list.height = v[3];
     }
     list.root = viewbox(*root, list.width, list.height);
-    Builder b;
+    Builder b(svg);
     b.root(*root);
     list.items = std::move(b.items);
+    list.pictures = std::move(b.pictures);
     return list;
 }
 

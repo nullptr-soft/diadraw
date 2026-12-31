@@ -300,7 +300,7 @@ Result<Edit> edit_for_stability(const Model& model, const ResolvedView& view, st
     added.group = anchor.group;
     Edit edit { model, added.id };
     const auto apply = [&](const Operation& op) -> std::optional<Error> {
-        auto applied = apply_in_place(edit.model, op, Inverse::Discarded);
+        auto applied = apply_in_place(edit.model, op);
         if (!applied) {
             return applied.error();
         }

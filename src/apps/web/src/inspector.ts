@@ -21,6 +21,7 @@ import './tags-control';
 import './properties-control';
 import { elementId, lookId, relationshipId } from './automation-ids';
 import { LightElement, typingIn, cssValues } from './lit-field';
+import { LINES_HINT, appliesLines, grow } from './lines-field';
 import { section } from './sections';
 import type { ContainerFlow } from './view-layout';
 import { DIRECTIONS } from './view-layout';
@@ -34,11 +35,16 @@ import {
   relationshipTitle,
 } from './relationship-fields';
 
+/** A field of the inspector. */
 interface FieldSpec<K extends string> {
   key: K;
   label: string;
-  /** The control: a line of text unless given. */
-  control?: 'area' | 'style' | 'tags' | 'props' | 'select';
+  /**
+   * The control: a line of text unless given. `lines` is one that can hold several (Shift+Enter
+   * starts one, Enter applies it, as in the canvas's own field); `area` is a text of its own, where
+   * Enter starts a line.
+   */
+  control?: 'lines' | 'area' | 'style' | 'tags' | 'props' | 'select';
   list?: string;
   /** For `select`: the values and what the pop-up shows for them. */
   options?: readonly { readonly value: string; readonly label: string }[];
@@ -50,7 +56,7 @@ interface FieldSpec<K extends string> {
 const FIELDS: readonly FieldSpec<keyof ElementFields>[] = [
   { key: 'id', label: 'Id', dsl: 'the name before =' },
   { key: 'kind', label: 'Kind', list: 'dd-kinds', dsl: 'the kind after =' },
-  { key: 'name', label: 'Label', dsl: 'the quoted name after the kind' },
+  { key: 'name', label: 'Label', control: 'lines', dsl: 'the quoted name after the kind' },
   { key: 'classifiers', label: 'Classifiers', control: 'tags', dsl: 'classifier' },
   { key: 'shape', label: 'Shape', list: 'dd-shapes', hint: 'from the kind', dsl: 'shape' },
   { key: 'tags', label: 'Tags', control: 'tags', dsl: 'tags' },
@@ -125,7 +131,7 @@ function endFields(side: 'source' | 'target'): FieldSpec<keyof RelationshipField
 }
 
 const RELATIONSHIP_FIELDS: readonly FieldSpec<keyof RelationshipFields>[] = [
-  { key: 'label', label: 'Label', dsl: 'the quoted label' },
+  { key: 'label', label: 'Label', control: 'lines', dsl: 'the quoted label' },
   {
     key: 'arrow',
     label: 'Arrow',
@@ -175,6 +181,7 @@ const MARKERS = { source: 'startArrow', target: 'endArrow' } as const;
 /** A field's control: an <input>, a <textarea> or one of controls.ts, all with a text `value`. */
 type Input = HTMLElement & { value: string };
 
+/** Which of the two sets of fields is meant. */
 type Panel = 'element' | 'relationship';
 
 /** A field's automation id, the one the native apps give it (automation-ids.ts). */
@@ -335,6 +342,7 @@ export class ElementInspector extends LightElement {
     this.hidden = !this.shownElement && !this.shownRelationship;
   }
 
+  /** The element shown. Setting one, or none, also stops showing a relationship. */
   get element(): Element | undefined {
     return this.shownElement;
   }
@@ -347,6 +355,7 @@ export class ElementInspector extends LightElement {
     this.#shown(same);
   }
 
+  /** The relationship shown. Setting one, or none, also stops showing an element. */
   get relationship(): Relationship | undefined {
     return this.shownRelationship;
   }
@@ -358,6 +367,10 @@ export class ElementInspector extends LightElement {
     this.#shown(same);
   }
 
+  /**
+   * Draws the new item. `same` says it is the one shown before, whose fields keep what is being
+   * typed.
+   */
   #shown(same: boolean): void {
     this.hidden = !this.shownElement && !this.shownRelationship;
     this.#refill = true;
@@ -368,6 +381,7 @@ export class ElementInspector extends LightElement {
     this.requestUpdate();
   }
 
+  /** Draws the name of the item and its fields. */
   protected override render() {
     const element = this.shownElement;
     const relationship = this.shownRelationship;
@@ -463,6 +477,7 @@ export class ElementInspector extends LightElement {
       >`;
   }
 
+  /** Asks the app to change which way the container's children flow. */
   #flowChanged(e: Event): void {
     const element = this.shownElement?.id;
     const direction = (e.target as HTMLSelectElement).value;
@@ -628,6 +643,19 @@ export class ElementInspector extends LightElement {
             )}
           </select></label
         >`;
+      case 'lines':
+        return html`<label
+          >${label}<textarea
+            data-field=${f.key}
+            id=${fieldId(panel, f.key)}
+            rows="1"
+            class="grow lines"
+            spellcheck="false"
+            .value=${shown}
+            aria-invalid=${invalid}
+            title=${problem ?? LINES_HINT}
+          ></textarea
+        ></label>`;
       case 'area': {
         const facts = f.key === 'facts';
         return html`<label
@@ -703,6 +731,7 @@ export class ElementInspector extends LightElement {
     return !this.#refill || typingIn(input) ? input.value : value;
   }
 
+  /** What is wrong with a field of the item shown, if anything. */
   #problem(panel: Panel, key: string): string | undefined {
     const shown = this.shownElement
       ? 'element'
@@ -712,10 +741,15 @@ export class ElementInspector extends LightElement {
     return panel === shown ? this.problems[key] : undefined;
   }
 
+  /** The control of a field. */
   #input(panel: Panel, key: string): Input | null {
     return this.querySelector<Input>(`[data-panel="${panel}"] [data-field="${key}"]`);
   }
 
+  /**
+   * After each draw: fits the text areas to their text, sets the style editor and the pickers, and
+   * checks the fields.
+   */
   protected override updated(): void {
     this.#refill = false;
     this.#replaceAll = false;
@@ -744,6 +778,7 @@ export class ElementInspector extends LightElement {
     }
   }
 
+  /** The values of the fields as typed, by key. */
   #typed<K extends string>(panel: Panel, specs: readonly FieldSpec<K>[]) {
     return Object.fromEntries(specs.map((f) => [f.key, this.#input(panel, f.key)?.value ?? '']));
   }
@@ -787,6 +822,10 @@ export class ElementInspector extends LightElement {
     }
   }
 
+  /**
+   * Applies a field that was changed. A fact picked from a list is first written into the Facts
+   * field.
+   */
   #changed(e: Event): void {
     if (this.#reverting) {
       return;
@@ -807,6 +846,10 @@ export class ElementInspector extends LightElement {
     this.#check();
   }
 
+  /**
+   * The keys of a field: Escape puts every field back to the item's values. Enter applies a field
+   * of one line, and the label's, where Shift+Enter starts a line. ⌘/Ctrl+Enter applies any field.
+   */
   #keydown(e: KeyboardEvent): void {
     const field = e.target as Input;
     if (!field.dataset?.field) {
@@ -819,12 +862,16 @@ export class ElementInspector extends LightElement {
       this.#refill = true;
       this.#replaceAll = true;
       this.requestUpdate();
-    } else if (e.key === 'Enter' && (field.tagName === 'INPUT' || e.metaKey || e.ctrlKey)) {
+    } else if (
+      (e.key === 'Enter' && (field.tagName === 'INPUT' || e.metaKey || e.ctrlKey)) ||
+      (field.classList.contains('lines') && appliesLines(e))
+    ) {
       e.preventDefault();
       this.#commit();
     }
   }
 
+  /** Asks the app to write the fields, if they say something other than the item does. */
   #commit(): void {
     const element = this.shownElement;
     if (element) {
@@ -867,15 +914,6 @@ export class ElementInspector extends LightElement {
       new CustomEvent('dd-update-relationship', { detail: updated, bubbles: true }),
     );
   }
-}
-
-/** Fits a text area to its text, up to a limit (CSS `field-sizing` where the browser has it). */
-function grow(area: HTMLTextAreaElement): void {
-  if (CSS.supports?.('field-sizing', 'content')) {
-    return;
-  }
-  area.style.height = 'auto';
-  area.style.height = `${Math.min(area.scrollHeight + 2, 180)}px`;
 }
 
 customElements.define('dd-inspector', ElementInspector);

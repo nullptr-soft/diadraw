@@ -1,6 +1,44 @@
 import { ownStyles, withOwnLook } from './style-fields';
-import type { Model, Operation, Relationship, Element, View, Diagnostic } from '@diadraw/wasm';
+import type {
+  Diagnostic,
+  Element,
+  Model,
+  Operation,
+  Relationship,
+  RenderedView,
+  Selection,
+  View,
+} from '@diadraw/wasm';
 
+/** The title Group Selection gives a new group, which the canvas then opens for typing. */
+export const NEW_GROUP = 'Group';
+
+/**
+ * What Ungroup leaves selected: the elements that were right in the selected groups of `model`, and
+ * whatever else was selected.
+ */
+export function selectedOnceUngrouped(model: Model, selection: Selection): Selection {
+  const groups = new Set(selection.groups);
+  const freed = Object.values(model.elements).filter(
+    (e) => e.group !== undefined && groups.has(e.group),
+  );
+  const { groups: _, ...others } = selection;
+  return {
+    ...others,
+    elements: [...new Set([...selection.elements, ...freed.map((e) => e.id)])],
+  };
+}
+
+/**
+ * Whether a drawing shows element `id`: in a box of its own, or as a row in another (`listed`),
+ * which has no box to outline or drag.
+ */
+export const showsElement = (
+  drawing: Pick<RenderedView, 'nodes' | 'listed'>,
+  id: string,
+): boolean => Object.hasOwn(drawing.nodes, id) || drawing.listed.includes(id);
+
+/** Copied shapes, with the lines between them. */
 export interface Clipboard {
   elements: Element[];
   lines: Relationship[];
@@ -94,6 +132,7 @@ export function pasteShapes(model: Model, view: View, clip: Clipboard) {
   return { selection, operations, show: { view: view.id, elements: shown } };
 }
 
+/** The operation that swaps the ends of a line, along with what the line says about each. */
 export function reverseLine(line: Relationship): Operation {
   const { sourceEnd, targetEnd, ...rest } = line;
   if (!sourceEnd && !targetEnd) {
@@ -132,6 +171,11 @@ function distance(a: string, b: string): number {
   }
   return row[b.length]!;
 }
+/**
+ * The names that the word at `caret` may be meant for, when a diagnostic there reads like an
+ * unknown name: up to five, the nearest first, with the word and where it is. Undefined when there
+ * is no such diagnostic or no name is close enough.
+ */
 export function fixes(
   text: string,
   caret: number,

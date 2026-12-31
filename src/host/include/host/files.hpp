@@ -26,6 +26,13 @@ namespace dd::host {
 /// Writes `bytes` to `path` (UTF-8), creating its folder when missing; false when it cannot.
 [[nodiscard]] bool write_file(const std::string& path, std::string_view bytes);
 
+/// `path` with its links followed, when that is `folder` with its links followed or inside it;
+/// nothing when it is elsewhere, or when either cannot be followed (nothing there, a link to
+/// nothing, links that go round). What a folder from someone else holds does not get to say where
+/// a file is read or written: file_beneath reads by this, and the `lib` commands write by it.
+[[nodiscard]] std::optional<std::filesystem::path> path_beneath(
+    const std::filesystem::path& folder, const std::filesystem::path& path);
+
 /// The file that `asset`, a path written in a file someone else may have made, names beneath
 /// `folder`, with links followed; nothing when there is none or it is elsewhere. An asset is a
 /// relative path: one with a root or a drive (`/a`, and on Windows `C:/a` and `C:a`), one that

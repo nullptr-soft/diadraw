@@ -32,6 +32,7 @@ struct DrawioIndex {
     /// Lowercase draw.io style name → (index into `sets`, shape id).
     std::map<std::string, std::pair<std::size_t, std::string>, std::less<>> styles;
 
+    /// Reads the index from the JSON that comes with draw.io's stencil sets.
     static Result<DrawioIndex> from_json(const Json& json);
 };
 
@@ -119,6 +120,7 @@ bool is_known_style_key(std::string_view key);
 /// without C4 data is rare. See docs/decisions/drawios-c4-palette-is-read-as-the-c4-kinds.md.
 bool from_c4_palette(const Properties& properties, bool c4_library_kind);
 
+/// Reads a draw.io file, plain or compressed: each page becomes a view.
 ImportResult import_drawio(std::string_view bytes, const DrawioOptions& options = { });
 
 /// One page to export: a view and its layout.
@@ -150,7 +152,13 @@ struct DrawioPage {
 /// own drawing (DrawioPage::own_drawing).
 /// Kinds draw with their notation: async's dash, a declared kind's style and, through `art`, a
 /// library kind's outline and style (a UML final node's ring) and a library relationship kind's.
-std::string export_drawio(
-    const Model& model, const std::vector<DrawioPage>& pages, const LibraryArt& art = { });
+/// `notes`, if given, gets a sentence for each thing the file leaves out that a reader would miss,
+/// for the host to show: a view written in its library's own drawing (own_drawing_note), and the
+/// interfaces listed by a component that holds other elements.
+std::string export_drawio(const Model& model, const std::vector<DrawioPage>& pages,
+    const LibraryArt& art = { }, std::vector<std::string>* notes = nullptr);
+
+/// The note for a view an export writes without its `notation` (DrawioPage::own_drawing).
+[[nodiscard]] std::string own_drawing_note(const View& view);
 
 } // namespace dd::io

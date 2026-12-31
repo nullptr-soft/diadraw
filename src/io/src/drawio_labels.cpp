@@ -565,6 +565,38 @@ namespace drawio_labels {
         return out;
     }
 
+    std::string styled_html(std::string_view text, std::span<const int> bits)
+    {
+        static constexpr std::array<std::string_view, 4> kTags { "b", "i", "u", "s" };
+        std::string out;
+        std::size_t point = 0;
+        for (std::size_t at = 0; at < text.size() && point < bits.size();) {
+            if (text[at] == '\n') {
+                out += "<br>";
+                ++at;
+                ++point;
+                continue;
+            }
+            // The run of this line in one style.
+            const std::size_t start = at;
+            const int style = bits[point];
+            while (at < text.size() && text[at] != '\n' && point < bits.size()
+                && bits[point] == style) {
+                next_code_point(text, at);
+                ++point;
+            }
+            std::string close;
+            for (std::size_t bit = 0; bit < kTags.size(); ++bit) {
+                if ((style >> bit & 1) != 0) {
+                    out.append("<").append(kTags[bit]).append(">");
+                    close.insert(0, "</" + std::string(kTags[bit]) + ">");
+                }
+            }
+            out += escape_xml(text.substr(start, at - start)) + close;
+        }
+        return out;
+    }
+
 } // namespace drawio_labels
 
 std::vector<int> html_line_font_styles(std::string_view html, int base)

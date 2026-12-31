@@ -5,9 +5,11 @@
 #include <cctype>
 #include <map>
 #include <memory>
+#include <numeric>
 #include <set>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "diadraw/base/text.hpp"
 
@@ -15,6 +17,7 @@ namespace dd {
 
 namespace {
 
+    /// `s` without ASCII white space at its ends.
     std::string_view trim_space(std::string_view s)
     {
         while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front()))) {
@@ -26,6 +29,7 @@ namespace {
         return s;
     }
 
+    /// Whether `c` is an ASCII letter, a digit or `_`.
     bool is_ident_char(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
     /// Whether a step of `steps` (frames and coregions included) is a message named `name`.
@@ -430,6 +434,7 @@ View make_view(ViewId id, std::optional<ElementId> scope)
 
 namespace {
 
+    /// Whether `tags` has `tag`, or none is asked for.
     bool tagged(const std::vector<std::string>& tags, const std::optional<std::string>& tag)
     {
         return !tag || std::find(tags.begin(), tags.end(), *tag) != tags.end();
@@ -459,6 +464,7 @@ namespace {
     {
         return rule.kind && *rule.kind == element.id;
     }
+    /// Whether the rule names this one line.
     bool names(const StyleRule& rule, const Relationship& relationship)
     {
         return rule.names_by_id() && *rule.kind == relationship.id;
@@ -535,11 +541,15 @@ namespace {
         return out;
     }
 
-    void rule_shape(const std::vector<StyleRule>& rules, const std::vector<std::size_t>* only,
-        Element& element, std::span<const std::string> lineage, int from = 0)
+    /// The `shape` that the strongest rule from level `from` on gives `element`, one of the rules'
+    /// strings; none when it has one of its own. Among rules of one level the nearest kind wins,
+    /// and then the last rule.
+    const std::string* strongest_shape(const std::vector<StyleRule>& rules,
+        const std::vector<std::size_t>* only, const Element& element,
+        std::span<const std::string> lineage, int from = 0)
     {
         if (element.shape) {
-            return;
+            return nullptr;
         }
         const std::string* shape = nullptr;
         int level = -1;
@@ -562,9 +572,7 @@ namespace {
                 nearest = d;
             }
         });
-        if (shape && !shape->empty()) {
-            element.shape = *shape;
-        }
+        return shape && !shape->empty() ? shape : nullptr;
     }
 
 } // namespace
@@ -865,6 +873,12 @@ std::string no_compartment_message(std::string_view kind, std::string_view word,
     return "\"" + k + "\" has no compartment \"" + w + "\"; its compartments are " + list;
 }
 
+std::string row_text(std::string name)
+{
+    std::ranges::replace(name, '\n', ' ');
+    return name;
+}
+
 const std::vector<std::string>* Element::compartment_lines(std::string_view compartment) const
 {
     for (const auto& c : compartments) {
@@ -901,27 +915,37 @@ void Element::set_compartment_lines(std::string_view compartment, std::vector<st
     }
 }
 
-std::vector<std::string> declared_compartments(
-    const std::vector<KindDef>& kinds, std::string_view kind)
+/// Sorts the places in `list` by name into `by_name`, and notes the compartments every element of
+/// the kind has to look at: those kept when empty, and the first one in the corner.
+CompartmentSet::CompartmentSet(std::vector<CompartmentDef> defs)
+    : list(std::move(defs))
+    , by_name(list.size())
+    , options(std::ranges::any_of(list, &CompartmentDef::has_options))
 {
-    // The chain from `kind` to its furthest declared base, stopping at a cycle.
-    std::vector<const KindDef*> chain;
-    for (const KindDef* def = find_kind(kinds, kind); def;
-        def = def->base ? find_kind(kinds, *def->base) : nullptr) {
-        if (std::find(chain.begin(), chain.end(), def) != chain.end()) {
-            break;
-        }
-        chain.push_back(def);
-    }
-    std::vector<std::string> out;
-    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-        for (const auto& name : (*it)->compartments) {
-            if (std::find(out.begin(), out.end(), name) == out.end()) {
-                out.push_back(name);
-            }
+    std::iota(by_name.begin(), by_name.end(), std::size_t { 0 });
+    std::ranges::sort(
+        by_name, { }, [&](std::size_t i) -> std::string_view { return list[i].name; });
+    bool corner = false;
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const bool first_corner = list[i].corner && !corner;
+        corner = corner || first_corner;
+        if (first_corner || list[i].keep_empty.value_or(false)) {
+            always.push_back(i);
         }
     }
-    return out;
+}
+
+std::optional<std::size_t> CompartmentSet::find(std::string_view name) const
+{
+    const auto it = std::ranges::lower_bound(
+        by_name, name, { }, [&](std::size_t i) -> std::string_view { return list[i].name; });
+    return it != by_name.end() && list[*it].name == name ? std::optional(*it) : std::nullopt;
+}
+
+/// The same set, or two with equal compartments.
+bool SharedCompartments::operator==(const SharedCompartments& other) const
+{
+    return set == other.set || (set && other.set && set->list == other.set->list);
 }
 
 bool is_dotted_name(std::string_view s)
@@ -953,60 +977,19 @@ std::string library_named(const std::optional<std::vector<LibraryUse>>& uses, st
     return std::string(ref);
 }
 
-const KindDef* find_kind(const std::vector<KindDef>& kinds, std::string_view name)
+void Element::take_compartments(const std::shared_ptr<const CompartmentSet>& set)
 {
-    auto it = std::find_if(
-        kinds.begin(), kinds.end(), [&](const KindDef& k) { return k.name == name; });
-    return it == kinds.end() ? nullptr : &*it;
-}
-
-void apply_declared_kind(const std::vector<KindDef>& kinds, Element& element)
-{
-    if (kinds.empty() || !element.declared_kinds.empty()) {
+    if (!set || set->list.empty()) {
         return;
     }
-    const KindDef* def = find_kind(kinds, element.kind);
-    if (!def) {
-        return;
+    if (compartments.size() > 1) {
+        auto place
+            = [&](const Compartment& c) { return set->find(c.name).value_or(set->list.size()); };
+        std::ranges::stable_sort(compartments, { }, place);
     }
-    std::optional<std::string> shape;
-    while (def) {
-        if (std::find(element.declared_kinds.begin(), element.declared_kinds.end(), def->name)
-            != element.declared_kinds.end()) {
-            break; // a cycle: `kind a = b`, `kind b = a`
-        }
-        element.declared_kinds.push_back(def->name);
-        if (!shape) {
-            shape = def->shape;
-        }
-        if (!def->base) {
-            break;
-        }
-        const KindDef* next = find_kind(kinds, *def->base);
-        if (!next) {
-            element.kind = *def->base;
-        }
-        def = next;
+    if (set->options) {
+        kind_compartments.set = set;
     }
-    if (!element.shape) {
-        element.shape = std::move(shape);
-    }
-    if (element.compartments.size() > 1) {
-        element.order_compartments(declared_compartments(kinds, element.declared_kinds.front()));
-    }
-}
-
-void Element::order_compartments(const std::vector<std::string>& order)
-{
-    if (compartments.size() < 2 || order.empty()) {
-        return;
-    }
-    auto rank = [&](const Compartment& c) {
-        return static_cast<std::size_t>(
-            std::find(order.begin(), order.end(), c.name) - order.begin());
-    };
-    std::stable_sort(compartments.begin(), compartments.end(),
-        [&](const Compartment& a, const Compartment& b) { return rank(a) < rank(b); });
 }
 
 bool is_drawio_theme(const std::optional<std::string>& theme, const std::vector<ThemeDef>& declared)
@@ -1034,6 +1017,9 @@ ImportedLooks::ImportedLooks(const std::vector<StyleRule>& rules, const std::vec
 {
 }
 
+/// Merges the tag blocks and the kind-and-tag blocks, once for each kind and list of tags, then the
+/// blocks that name the item, then `own`. When none of the first two applies, the result is `own`,
+/// and when a library's shape is all they say, it is nothing.
 template <class Item>
 std::optional<Style> ImportedLooks::fold(
     const Item& item, std::string_view kind, std::optional<Style> own)
@@ -1112,6 +1098,8 @@ std::optional<Style> ImportedLooks::look(const Relationship& relationship, std::
         std::move(own));
 }
 
+/// Files, by the name in their selector, the element blocks that set a key which places or marks
+/// one item's label, letters or box (is_item_style_key).
 NamedLooks::NamedLooks(const std::vector<StyleRule>& rules)
     : rules_(rules)
 {
@@ -1124,6 +1112,8 @@ NamedLooks::NamedLooks(const std::vector<StyleRule>& rules)
     }
 }
 
+/// The rule that sets `key` for the item, among those that name it: the last with a tag, else the
+/// last without.
 template <class Item>
 const StyleRule* NamedLooks::saying(const Item& item, std::string_view key) const
 {
@@ -1144,6 +1134,7 @@ const StyleRule* NamedLooks::saying(const Item& item, std::string_view key) cons
     return with_tag ? with_tag : plain;
 }
 
+/// The item's own value of `key`, or that of the rule that names the item.
 template <class Item>
 const std::string* NamedLooks::value(const Item& item, std::string_view key) const
 {
@@ -1216,7 +1207,9 @@ Style rule_style(const std::vector<StyleRule>& rules, const Relationship& relati
 void apply_rule_shape(
     const std::vector<StyleRule>& rules, Element& element, std::span<const std::string> lineage)
 {
-    rule_shape(rules, nullptr, element, lineage);
+    if (const std::string* shape = strongest_shape(rules, nullptr, element, lineage)) {
+        element.shape = *shape;
+    }
 }
 
 const std::vector<KindDef>& RuleIndex::no_kinds()
@@ -1228,9 +1221,21 @@ const std::vector<KindDef>& RuleIndex::no_kinds()
 RuleIndex::RuleIndex(const std::vector<StyleRule>& rules, const std::vector<KindDef>& kinds,
     KindBaseResolver library)
     : rules_(&rules)
-    , kinds_(&kinds)
-    , library_(std::move(library))
+    , own_table_(std::in_place, kinds, std::move(library))
 {
+    file_rules();
+}
+
+RuleIndex::RuleIndex(const std::vector<StyleRule>& rules, const KindTable& kinds)
+    : rules_(&rules)
+    , shared_table_(&kinds)
+{
+    file_rules();
+}
+
+void RuleIndex::file_rules()
+{
+    const std::vector<StyleRule>& rules = *rules_;
     named_.reserve(rules.size());
     tagged_.reserve(rules.size());
     for (std::size_t i = 0; i < rules.size(); ++i) {
@@ -1256,11 +1261,7 @@ const std::vector<std::string>& RuleIndex::lineage(std::string_view kind) const
     if (kind.empty()) {
         return none;
     }
-    auto it = lineages_.find(kind);
-    if (it == lineages_.end()) {
-        it = lineages_.emplace(std::string(kind), kind_lineage(*kinds_, kind, library_)).first;
-    }
-    return it->second;
+    return table().lineage(kind);
 }
 
 void RuleIndex::candidates(std::span<const std::string> lineage, std::string_view id,
@@ -1346,174 +1347,57 @@ Style rule_style(const RuleIndex& rules, const Relationship& relationship, const
 }
 void apply_rule_shape(const RuleIndex& rules, Element& element, int from)
 {
+    if (const std::string* shape = rule_shape(rules, element, from)) {
+        element.shape = *shape;
+    }
+}
+
+const std::string* rule_shape(const RuleIndex& rules, const Element& element, int from)
+{
     if (element.shape) {
-        return;
+        return nullptr;
     }
     std::vector<std::size_t> only;
     const auto& lineage = rules.lineage(element.written_kind());
     rules.candidates(lineage, element.id, element.tags, only);
-    rule_shape(rules.rules(), &only, element, lineage, from);
+    return strongest_shape(rules.rules(), &only, element, lineage, from);
 }
 
+/// The same look. The looks are held by pointer, so they are compared by content.
 bool InstanceOf::operator==(const InstanceOf& other) const
 {
     return look == other.look || (look && other.look && *look == *other.look);
 }
 
+/// The same written instance, declared look and element it is of, compared by content.
 bool InstanceLook::operator==(const InstanceLook& other) const
 {
     return written == other.written && declared == other.declared
         && (of == other.of || (of && other.of && *of == *other.of));
 }
 
-Style declared_kind_style(const std::vector<KindDef>& kinds, std::span<const std::string> declared)
+bool is_builtin_kind_name(std::string_view name)
 {
-    Style out;
-    for (auto it = declared.rbegin(); it != declared.rend(); ++it) {
-        if (const KindDef* def = find_kind(kinds, *it)) {
-            for (const auto& [k, v] : def->style) {
-                out.set(k, v);
-            }
-        }
-    }
-    return out;
+    return name == kRelationshipBase || name == kAsyncKind || name == kNoteBase
+        || std::ranges::find(kBuiltinKinds, name) != std::ranges::end(kBuiltinKinds);
 }
 
-KindBaseResolver first_of(KindBaseResolver first, KindBaseResolver then)
+std::optional<NamedItem> item_named(const Model& model, std::string_view name)
 {
-    if (!first) {
-        return then;
-    }
-    if (!then) {
-        return first;
-    }
-    const auto both = std::make_shared<const std::pair<KindBaseResolver, KindBaseResolver>>(
-        std::move(first), std::move(then));
-    return { [both](const std::string& kind) {
-                auto base = both->first(kind);
-                return base ? base : both->second(kind);
-            },
-        [both](const std::string& kind) {
-            return both->first.is_closed(kind) || both->second.is_closed(kind);
-        },
-        [both](const std::string& kind) -> std::optional<bool> {
-            for (const KindBaseResolver* from : { &both->first, &both->second }) {
-                if (const auto said = from->can_contain ? from->can_contain(kind) : std::nullopt) {
-                    return said;
-                }
-            }
-            return std::nullopt;
-        } };
-}
-
-std::vector<std::string> kind_lineage(
-    const std::vector<KindDef>& kinds, std::string_view kind, const KindBaseResolver& library)
-{
-    std::vector<std::string> out;
-    std::string next(kind);
-    while (!next.empty() && next != kRelationshipBase
-        && std::find(out.begin(), out.end(), next) == out.end()) {
-        out.push_back(next);
-        if (const KindDef* def = find_kind(kinds, next)) {
-            next = def->base.value_or(std::string());
-        } else if (library && next.find(':') != std::string::npos) {
-            next = library(next).value_or(std::string());
-        } else {
-            break;
+    for (const Element& e : model.elements) {
+        if (last_name(e.id) == name) {
+            return NamedItem { "an element", &e.id };
         }
     }
-    return out;
-}
-
-bool has_element_drawn_as_note(const Model& model)
-{
-    return std::ranges::any_of(model.elements, [&](const Element& e) {
-        std::string_view kind = e.kind;
-        // Declared kinds only, so a loop of bases ends after as many steps as there are of them.
-        for (std::size_t step = 0; step <= model.kinds.size() && !kind.empty(); ++step) {
-            if (kind == kNoteBase) {
-                return true;
-            }
-            const KindDef* def = find_kind(model.kinds, kind);
-            if (!def || !def->base) {
-                return false;
-            }
-            kind = *def->base;
-        }
-        return false;
-    });
-}
-
-namespace {
-
-    /// Calls `visit` with `kind` and each kind it is built on, nearest first, until it returns
-    /// true: kind_lineage's steps without keeping them, as only a library's base is a new string.
-    /// A loop of bases ends after as many steps as there are declared kinds, plus a library
-    /// chain's longest; what is deeper in a library is not visited.
-    template <class Visit>
-    void walk_kind_lineage(const std::vector<KindDef>& kinds, std::string_view kind,
-        const KindBaseResolver& library, Visit&& visit)
-    {
-        constexpr std::size_t kMaxLibraryDepth = 16;
-        std::string owned;
-        for (std::size_t step = 0;
-            step <= kinds.size() + kMaxLibraryDepth && !kind.empty() && kind != kRelationshipBase;
-            ++step) {
-            if (visit(kind)) {
-                return;
-            }
-            if (const KindDef* def = find_kind(kinds, kind)) {
-                if (!def->base) {
-                    return;
-                }
-                kind = *def->base;
-            } else if (library && kind.find(':') != std::string_view::npos) {
-                auto base = library(std::string(kind));
-                if (!base) {
-                    return;
-                }
-                owned = std::move(*base);
-                kind = owned;
-            } else {
-                return;
-            }
+    for (const Scenario& s : model.scenarios) {
+        if (last_name(s.id) == name) {
+            return NamedItem { "a scenario", &s.id };
         }
     }
-
-} // namespace
-
-bool is_port_kind(
-    const std::vector<KindDef>& kinds, std::string_view kind, const KindBaseResolver& library)
-{
-    bool port = false;
-    walk_kind_lineage(kinds, kind, library, [&](std::string_view k) {
-        port = k == kPortKind;
-        return port;
-    });
-    return port;
-}
-
-bool can_contain(
-    const std::vector<KindDef>& kinds, std::string_view kind, const KindBaseResolver& library)
-{
-    static constexpr std::array<std::string_view, 5> kHoldNothing { "person", "decision", "start",
-        "end", kPortKind };
-    // The nearest answer, `true` unless the kind turns out to be a port further up.
-    std::optional<bool> can;
-    walk_kind_lineage(kinds, kind, library, [&](std::string_view k) {
-        if (k == kPortKind) {
-            can = false;
-        } else if (!can && k.find(':') == std::string_view::npos) {
-            // A declared kind cannot take a built-in's name, so the name is the built-in's.
-            if (std::ranges::find(kHoldNothing, k) != kHoldNothing.end()) {
-                can = false;
-            }
-        } else if (!can && library.can_contain) {
-            can = library.can_contain(std::string(k));
-        }
-        return can == false;
-    });
-    return can.value_or(true);
+    if (const Relationship* line = model.relationships.find(name)) {
+        return NamedItem { "a line", &line->id };
+    }
+    return std::nullopt;
 }
 
 namespace {
@@ -1522,12 +1406,7 @@ namespace {
     bool is_fixed_kind_name(const Model& model, std::string_view name)
     {
         // `tag` too: a selector reads it as the start of a tag.
-        if (name == kRelationshipBase || name == kAsyncKind || name == kTagKeyword
-            || name == kNoteBase) {
-            return true;
-        }
-        if (std::find(std::begin(kBuiltinKinds), std::end(kBuiltinKinds), name)
-            != std::end(kBuiltinKinds)) {
+        if (name == kTagKeyword || is_builtin_kind_name(name)) {
             return true;
         }
         if (model.libraries) {
@@ -1550,81 +1429,6 @@ bool Model::is_kind_name(std::string_view name) const
 bool Model::is_kind_name(std::string_view name, const NameSet& in_use) const
 {
     return is_fixed_kind_name(*this, name) || in_use.contains(name);
-}
-
-bool is_relationship_kind(const std::vector<KindDef>& kinds, std::string_view name)
-{
-    // At most one step per declared kind, so a cycle of bases ends.
-    for (std::size_t n = 0; n <= kinds.size(); ++n) {
-        if (name == kAsyncKind) {
-            return true;
-        }
-        const KindDef* def = find_kind(kinds, name);
-        if (!def || !def->base) {
-            return false;
-        }
-        if (*def->base == kRelationshipBase) {
-            return true;
-        }
-        name = *def->base;
-    }
-    return false;
-}
-
-std::string kind_root(const std::vector<KindDef>& kinds, std::string_view kind)
-{
-    for (std::size_t n = 0; n <= kinds.size(); ++n) { // a cycle stops after every kind
-        const KindDef* def = find_kind(kinds, kind);
-        if (!def || !def->base) {
-            break;
-        }
-        kind = *def->base;
-    }
-    return std::string(kind);
-}
-
-std::string relationship_kind_root(const std::vector<KindDef>& kinds, std::string_view kind)
-{
-    return kind_root(kinds, kind);
-}
-
-Style relationship_kind_style(const std::vector<KindDef>& kinds,
-    const std::optional<std::string>& kind, const RelationshipKindResolver& library)
-{
-    Style out;
-    if (!kind) {
-        return out;
-    }
-    // The chain from the kind as written down to its root; the root's look goes first.
-    std::vector<const KindDef*> chain;
-    std::string_view name = *kind;
-    while (const KindDef* def = find_kind(kinds, name)) {
-        if (std::find(chain.begin(), chain.end(), def) != chain.end()) {
-            break; // a cycle of bases
-        }
-        chain.push_back(def);
-        if (!def->base) {
-            break;
-        }
-        name = *def->base;
-    }
-    if (chain.empty() || (chain.back()->base && !find_kind(kinds, *chain.back()->base))) {
-        if (name == kAsyncKind) {
-            out.set("dashed", "1");
-        } else if (library && name.find(':') != std::string_view::npos) {
-            if (auto style = library(std::string(name))) {
-                for (const auto& [k, v] : *style) {
-                    out.set(k, v);
-                }
-            }
-        }
-    }
-    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-        for (const auto& [k, v] : (*it)->style) {
-            out.set(k, v);
-        }
-    }
-    return out;
 }
 
 RelationshipEnd RelationshipEnd::over_preset(const RelationshipEnd& preset) const
@@ -1753,7 +1557,7 @@ bool Model::id_taken(std::string_view id) const
 }
 
 ElementId Model::fresh_element_id(
-    std::string_view base, const std::optional<ElementId>& parent) const
+    std::string_view base, const std::optional<ElementId>& parent, const NameSet& others) const
 {
     std::string local;
     for (char c : base) {
@@ -1786,7 +1590,7 @@ ElementId Model::fresh_element_id(
     std::string prefix = parent ? *parent + "." : "";
     for (int n = 1;; ++n) {
         std::string name = local + std::to_string(n);
-        if (last_names.contains(name)) {
+        if (last_names.contains(name) || others.contains(name)) {
             continue;
         }
         std::string id = prefix + name;

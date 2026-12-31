@@ -146,7 +146,7 @@ TEST(UpdateElement, QuotesWhatNeedsQuoting)
     EXPECT_EQ(element(r.source, "customer").description, e.description);
 }
 
-TEST(UpdateElement, UndoesWithItsInverse)
+TEST(UpdateElement, ReplacesWhatTheElementSays)
 {
     Model model = parse(kSource).model;
     Element e = *model.elements.find("shop.db");
@@ -154,9 +154,7 @@ TEST(UpdateElement, UndoesWithItsInverse)
     e.style.reset();
     auto applied = apply_operation(model, op::UpdateElement { e });
     ASSERT_TRUE(applied.ok());
-    auto undone = apply_operation(applied->model, applied->inverse);
-    ASSERT_TRUE(undone.ok());
-    EXPECT_EQ(undone->model, model);
+    EXPECT_EQ(*applied->elements.find("shop.db"), e);
 }
 
 TEST(UpdateElement, RefusesToMoveAnElementOrWriteWhatCannotBeParsed)

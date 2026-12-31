@@ -40,6 +40,7 @@ export async function readAtMost(
   return out;
 }
 
+/** Bytes as base64url text without padding. */
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
   for (const b of bytes) {
@@ -48,6 +49,7 @@ function toBase64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/** The bytes of a base64url text. Throws when it is not one. */
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> {
   const binary = atob(text.replace(/-/g, '+').replace(/_/g, '/'));
   return Uint8Array.from(binary, (c) => c.charCodeAt(0));
@@ -64,10 +66,17 @@ export async function shareUrl(source: string, current: string, desktop: boolean
   return url.href;
 }
 
+/**
+ * The part of a share link that holds this source, whatever its size; `shareUrl` applies the limit.
+ */
 export function encodeSource(source: string): Promise<string> {
   return encodeBlob(new Blob([source]));
 }
 
+/**
+ * The same for a source that is a blob: compressed, then written as base64url after a prefix that
+ * says the format.
+ */
 async function encodeBlob(data: Blob): Promise<string> {
   const stream = data.stream().pipeThrough(new CompressionStream('deflate-raw'));
   const packed = new Uint8Array(await new Response(stream).arrayBuffer());

@@ -59,13 +59,15 @@ namespace {
             EXPECT_NE(d.severity, Severity::Error) << d.message;
         }
         const auto applied = dd::test::ok(apply_operation(before.model, op));
-        EXPECT_EQ(r->result.model.views, applied.model.views) << r->source;
+        EXPECT_EQ(r->result.model.views, applied.views) << r->source;
         EXPECT_EQ(apply_edits(source, r->edits), r->source);
         for (std::size_t i = 1; i < r->edits.size(); ++i) {
             EXPECT_GE(r->edits[i].from, r->edits[i - 1].to) << view;
         }
-        // Undo in an editor takes the edits back; the operation's inverse gives the same view.
-        const auto back = dd::test::ok(update_source(r->source, applied.inverse));
+        // The view as it was, put back into the new text.
+        EXPECT_EQ(before.model.views.size(), 1u);
+        const auto back = dd::test::ok(
+            update_source(r->source, op::ReplaceView { *before.model.views.begin() }));
         EXPECT_EQ(back.result.model.views, before.model.views) << back.source;
         EXPECT_EQ(r->source.substr(0, kModel.size()), kModel);
         return r->source.substr(std::min(kModel.size(), r->source.size()));
@@ -336,11 +338,18 @@ TEST(ViewOf, ALineThatDoesNotReadBackIsNamed)
         PinAtHint { "a", 0, std::numeric_limits<double>::infinity(), { }, { } }, { } };
     const auto alone = update_source(source, add);
     ASSERT_FALSE(alone);
-    // The error it gives is in the text already.
-    const auto r = update_source(source + "view w {\n  pin a at 0, null\n}\n", add);
+    EXPECT_EQ(alone.error().message,
+        "The text could not keep this edit, which would add an error to it: Expected a number, "
+        "found \"null\"");
+    // Nor does a view of elements have numbers, which gives a warning and no error.
+    View numbered;
+    numbered.id = "w";
+    numbered.include = { "*" };
+    numbered.autonumber = true;
+    const auto r = update_source(source, op::AddView { numbered });
     ASSERT_FALSE(r);
     EXPECT_EQ(r.error().message,
-        "The text could not keep this edit: \"pin a at 0, null\" would not read the same");
+        "The text could not keep this edit: \"autonumber\" would not read the same");
 }
 
 // A `;` is an error, and an edit that takes the statement before it takes it too: left alone, less

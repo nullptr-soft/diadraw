@@ -1,0 +1,139 @@
+# Addresses that pages of the site had, and where the pages are now: `<old address> <new address>`,
+# both without the slashes at their ends. scripts/moved.mjs writes a page at each old address, in
+# every language, that sends the reader to the new one.
+#
+# A line stays for good: links to the old address are on other sites, and in the desktop app and
+# the VS Code extension that people have installed. When a page moves again, change the second
+# address of its lines and add a line for the address it leaves. The build stops at a line that
+# leads to no page, and at an old address that is a page again.
+
+# The reference, until the site had its eight sections (30 December 2026).
+reference language
+reference/grammar language/grammar
+reference/dsl language
+reference/dsl/attached-elements language/attached-elements
+reference/dsl/base-shapes language/base-shapes
+reference/dsl/belonging-to-groups language/belonging-to-groups
+reference/dsl/boundaries language/boundaries
+reference/dsl/built-in-library-kinds language/built-in-library-kinds
+reference/dsl/category-sets-and-exclusive-arcs language/category-sets-and-exclusive-arcs
+reference/dsl/compartments-and-ends language/compartments-and-ends
+reference/dsl/connectors language/connectors
+reference/dsl/containers language/containers
+reference/dsl/decoration-arrows language/decoration-arrows
+reference/dsl/decorations-and-connectors language/decorations-and-connectors
+reference/dsl/diagnostics language/diagnostics
+reference/dsl/drawio-diagrams language/drawio-diagrams
+reference/dsl/element-kinds language/element-kinds
+reference/dsl/element-style-keys language/element-style-keys
+reference/dsl/freeform language/freeform
+reference/dsl/gotchas-for-structurizr-users language/gotchas-for-structurizr-users
+reference/dsl/keywords language/keywords
+reference/dsl/kind-facts language/kind-facts
+reference/dsl/libraries-and-facts language/libraries-and-facts
+reference/dsl/library-drawings language/library-drawings
+reference/dsl/library-element-kinds language/library-element-kinds
+reference/dsl/line-ends language/line-ends
+reference/dsl/line-style-keys language/line-style-keys
+reference/dsl/lines language/lines
+reference/dsl/models-in-several-files language/models-in-several-files
+reference/dsl/notations language/notations
+reference/dsl/pins-inside-a-container language/pins-inside-a-container
+reference/dsl/ports-and-groups language/ports-and-groups
+reference/dsl/predefined-styles language/predefined-styles
+reference/dsl/provided-and-required-interfaces language/provided-and-required-interfaces
+reference/dsl/references-and-diagnostics language/references-and-diagnostics
+reference/dsl/relationship-ends language/relationship-ends
+reference/dsl/relationship-kinds language/relationship-kinds
+reference/dsl/removed-property-keys language/removed-property-keys
+reference/dsl/round-trip-rules language/round-trip-rules
+reference/dsl/routes language/routes
+reference/dsl/scenarios language/scenarios
+reference/dsl/semantics language/semantics
+reference/dsl/styles-and-themes language/styles-and-themes
+reference/dsl/syntax language/syntax
+reference/dsl/turned-elements language/turned-elements
+reference/dsl/views-and-scenarios language/views-and-scenarios
+reference/dsl/warnings language/warnings
+reference/dsl/what-can-contain-other-elements language/what-can-contain-other-elements
+reference/dsl/which-style-wins language/which-style-wins
+reference/dsl/your-own-kinds language/your-own-kinds
+reference/dsl/your-own-themes language/your-own-themes
+reference/guide guide
+reference/guide/agents integrations/agents
+reference/guide/alignment-guides guide/alignment-guides
+reference/guide/annotating-a-view guide/annotating-a-view
+reference/guide/clear-canvas guide/clear-canvas
+reference/guide/cloud-storage guide/cloud-storage
+reference/guide/completion guide/completion
+reference/guide/confluence integrations/confluence
+reference/guide/element-look guide/element-look
+reference/guide/element-properties guide/element-properties
+reference/guide/er-diagrams diagrams/er-diagrams
+reference/guide/examples learn/examples
+reference/guide/exporting guide/exporting
+reference/guide/feedback about/feedback
+reference/guide/fixed-views guide/fixed-views
+reference/guide/flowcharts diagrams/flowcharts
+reference/guide/folding guide/folding
+reference/guide/formatting guide/formatting
+reference/guide/grid guide/grid
+reference/guide/grouping guide/grouping
+reference/guide/help guide/help
+reference/guide/import-properties guide/import-properties
+reference/guide/layouts guide/layouts
+reference/guide/line-styles guide/line-styles
+reference/guide/markdown integrations/markdown
+reference/guide/moving guide/moving
+reference/guide/notation-check guide/notation-check
+reference/guide/panels guide/panels
+reference/guide/python integrations/python
+reference/guide/reconnecting-lines guide/reconnecting-lines
+reference/guide/relationship-ids guide/relationship-ids
+reference/guide/relationship-properties guide/relationship-properties
+reference/guide/relationships guide/relationships
+reference/guide/renaming guide/renaming
+reference/guide/resize-and-rotate guide/resize-and-rotate
+reference/guide/scenario-steps guide/scenario-steps
+reference/guide/styles-and-themes guide/styles-and-themes
+reference/guide/themes guide/themes
+reference/guide/uml diagrams/uml
+reference/guide/what-a-view-shows guide/what-a-view-shows
+reference/libraries libraries
+reference/libraries/aws libraries/aws
+reference/libraries/bpmn libraries/bpmn
+reference/libraries/built-in-libraries libraries/built-in-libraries
+reference/libraries/bundles libraries/bundles
+reference/libraries/c4 libraries/c4
+reference/libraries/cmmn libraries/cmmn
+reference/libraries/commands libraries/commands
+reference/libraries/dmn libraries/dmn
+reference/libraries/drawio-stencils libraries/drawio-stencils
+reference/libraries/er libraries/er
+reference/libraries/facts libraries/facts
+reference/libraries/flowchart libraries/flowchart
+reference/libraries/gcp libraries/gcp
+reference/libraries/importing libraries/importing
+reference/libraries/kind-contents libraries/kind-contents
+reference/libraries/kind-looks libraries/kind-looks
+reference/libraries/kind-tables libraries/kind-tables
+reference/libraries/kind-text libraries/kind-text
+reference/libraries/kinds libraries/kinds
+reference/libraries/licences libraries/licences
+reference/libraries/manifest libraries/manifest
+reference/libraries/notation-drawings libraries/notation-drawings
+reference/libraries/notations libraries/notations
+reference/libraries/relationships libraries/relationships
+reference/libraries/resolution libraries/resolution
+reference/libraries/shapes libraries/shapes
+reference/libraries/uml libraries/uml
+reference/libraries/where-libraries-show-up libraries/where-libraries-show-up
+
+# The pages that had an address of their own beside the reference. The guide's chapter on feedback
+# replaced the page `feedback`.
+concepts learn/concepts
+contact about/contact
+credits about/credits
+feedback about/feedback
+getting-started start/first-diagram
+tutorial learn/tutorial

@@ -1,5 +1,7 @@
 target_sources(diadraw PRIVATE
   src/layout.cpp
+  src/turned.cpp
+  src/node_index.cpp
   src/graph.cpp
   src/sets.cpp
   src/hints.cpp

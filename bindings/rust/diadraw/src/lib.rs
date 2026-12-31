@@ -1,7 +1,7 @@
 //! Safe Rust bindings to libdiadraw, the DiaDraw C++ core.
 //!
 //! The functions here do what the `diadraw` command line does, on text in memory: [`check`],
-//! [`format`], [`parse`], [`layout`], [`render`] (SVG, PNG, PDF, draw.io, BPMN) and [`import`]
+//! [`format()`], [`parse`], [`layout`], [`render`] (SVG, PNG, PDF, draw.io, BPMN) and [`import`]
 //! (Mermaid, PlantUML, Structurizr, draw.io, BPMN). [`Document`] is an editable model with undo
 //! history that takes the model operations the editors use.
 //!
@@ -18,6 +18,9 @@
 //!
 //! The core keeps caches without locks, so every call goes through one process-wide lock: calls
 //! from several threads are safe and run one at a time.
+
+// In rustdoc only (npm run docs:rust), not in a build or in clippy.
+#![cfg_attr(doc, warn(missing_docs))]
 
 use std::ffi::{c_char, CStr, CString};
 use std::fmt;
@@ -60,6 +63,7 @@ impl Error {
         }
     }
 
+    /// What kind of failure it is.
     pub fn kind(&self) -> ErrorKind {
         self.kind
     }
@@ -78,8 +82,10 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// What the calls into the core return: a value, or the core's [`Error`].
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// The kind of a status that is not `DD_OK`.
 fn kind_of(status: sys::dd_status) -> ErrorKind {
     match status {
         sys::DD_INVALID_ARGUMENT => ErrorKind::InvalidArgument,
@@ -92,6 +98,8 @@ fn kind_of(status: sys::dd_status) -> ErrorKind {
 
 // ── Plumbing ────────────────────────────────────────────────────────────────────────────────────
 
+/// Held during every call that touches the core's state, since it keeps caches without locks.
+/// `dd_version`, `dd_abi_version` and `dd_string_free` touch none and run without it.
 static CORE: Mutex<()> = Mutex::new(());
 
 /// The process-wide lock around the core. A panic while it was held cannot have left the core
@@ -100,6 +108,7 @@ fn lock() -> MutexGuard<'static, ()> {
     CORE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// `text` for the core; an error that calls it `what` when it has a NUL byte.
 fn c_string(what: &str, text: &str) -> Result<CString> {
     CString::new(text).map_err(|_| {
         Error::new(
@@ -109,6 +118,7 @@ fn c_string(what: &str, text: &str) -> Result<CString> {
     })
 }
 
+/// A path for the core, which takes only UTF-8.
 fn c_path(path: Option<&Path>) -> Result<Option<CString>> {
     path.map(|p| {
         let text = p.to_str().ok_or_else(|| {
@@ -122,6 +132,7 @@ fn c_path(path: Option<&Path>) -> Result<Option<CString>> {
     .transpose()
 }
 
+/// The string's pointer, or NULL. It lives as long as `s`.
 fn opt_ptr(s: &Option<CString>) -> *const c_char {
     s.as_ref().map_or(ptr::null(), |s| s.as_ptr())
 }
@@ -233,8 +244,11 @@ pub fn print_model(model_json: &str) -> Result<String> {
 /// Output formats of [`render`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Format {
+    /// One view as SVG.
     Svg,
+    /// One view as PNG, at [`RenderOptions::scale`].
     Png,
+    /// One view as PDF.
     Pdf,
     /// draw.io XML, one page per view (or the chosen view).
     Drawio,
@@ -243,6 +257,7 @@ pub enum Format {
 }
 
 impl Format {
+    /// The format's value in the C ABI.
     fn raw(self) -> sys::dd_format {
         match self {
             Format::Svg => sys::DD_FORMAT_SVG,
@@ -335,16 +350,24 @@ pub fn render(source: &str, format: Format, options: &RenderOptions<'_>) -> Resu
 /// Formats [`import`] reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ImportFormat {
+    /// Mermaid text.
     Mermaid,
+    /// PlantUML text.
     PlantUml,
+    /// Structurizr DSL.
     Structurizr,
+    /// draw.io XML.
     Drawio,
+    /// BPMN 2.0 XML.
     Bpmn,
+    /// DMN XML.
     Dmn,
+    /// CMMN XML.
     Cmmn,
 }
 
 impl ImportFormat {
+    /// The format's name in the C ABI.
     fn name(self) -> &'static CStr {
         match self {
             ImportFormat::Mermaid => c"mermaid",
@@ -366,6 +389,7 @@ pub struct ImportOptions<'a> {
     /// the network. Without a file, includes are not read at all; leave it `None` for data from
     /// an untrusted source.
     pub file: Option<&'a Path>,
+    /// The format of the data; `None` to tell it from the file's name and the data.
     pub format: Option<ImportFormat>,
     /// Keep the positions of formats that have them (draw.io, BPMN, DMN, CMMN).
     pub keep_geometry: bool,
@@ -410,6 +434,7 @@ pub struct Document {
 unsafe impl Send for Document {}
 
 impl Document {
+    /// Takes what a function that makes a document returned: the document, or the error of `kind`.
     fn wrap(raw: *mut sys::dd_document, error: *mut c_char, kind: ErrorKind) -> Result<Self> {
         match NonNull::new(raw) {
             Some(raw) => {
@@ -482,11 +507,13 @@ impl Document {
         unsafe { sys::dd_document_redo(self.raw.as_ptr()) != 0 }
     }
 
+    /// Whether there is something to undo.
     pub fn can_undo(&self) -> bool {
         let _core = lock();
         unsafe { sys::dd_document_can_undo(self.raw.as_ptr()) != 0 }
     }
 
+    /// Whether there is something to redo.
     pub fn can_redo(&self) -> bool {
         let _core = lock();
         unsafe { sys::dd_document_can_redo(self.raw.as_ptr()) != 0 }

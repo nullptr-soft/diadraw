@@ -55,7 +55,7 @@
     },
     {
       "name": "docs",
-      "displayName": "C++ API reference (needs Doxygen)",
+      "displayName": "C++ documentation (needs Doxygen)",
       "inherits": "base",
       "cacheVariables": {
         "DIADRAW_BUILD_DOCS": "ON",
@@ -130,7 +130,7 @@
     },
     {
       "name": "docs",
-      "displayName": "Write the C++ API reference with Doxygen",
+      "displayName": "Write the C++ documentation with Doxygen",
       "steps": [{ "type": "configure", "name": "docs" }, { "type": "build", "name": "docs" }]
     }
   ]

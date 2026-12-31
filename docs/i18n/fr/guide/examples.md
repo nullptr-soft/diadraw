@@ -1,29 +1,128 @@
 # Exemples
 
-Chaque application fournit des exemples de diagrammes à ouvrir, lire et modifier. Sur macOS, Linux et Windows, ils se trouvent sous **File › Examples** ; dans l’application web, sous **Examples** dans l’onglet **Help** du ruban. L’exemple choisi s’ouvre comme un nouveau document sans titre : vos modifications ne touchent jamais l’original. Enregistrez-le sous un nom de votre choix pour le conserver.
+L’application web, l’application de bureau et VS Code contiennent ces dix-sept diagrammes, à ouvrir, à lire et à modifier. Sur le site, chacun est dessiné ici, avec un lien qui l’ouvre dans l’application web.
 
-| Exemple                       | Ce qu’il montre                                                                                                                                                                                                 |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bpmn-01-order-process`       | Processus BPMN dans un bassin à deux couloirs : début par message, tâches utilisateur, d’envoi, manuelle et de service, passerelles exclusive et parallèle, événement de bordure temporisé et donnée de sortie. |
-| `bpmn-02-claim-collaboration` | Collaboration BPMN entre deux bassins : flux de messages, passerelle événementielle, tâche de règle métier, magasin de données et annotation textuelle.                                                         |
-| `c4-01` … `c4-04`             | Diagrammes C4 de systèmes et de conteneurs, groupes, note libre.                                                                                                                                                |
-| `er-01-company`               | Le modèle entité-association d’une entreprise dessiné de quatre façons : pattes de corbeau, Chen (`notation er:chen`), IDEF1X et Barker                                                                         |
-| `flow-01` … `flow-04`         | Organigrammes de traitement avec décisions et boucles.                                                                                                                                                          |
-| `uml-01-class-library`        | Diagramme de classes UML : attributs et opérations, interface, classe abstraite, héritage, réalisation, composition, agrégation et multiplicités.                                                               |
-| `uml-02-sequence-checkout`    | Diagramme de séquence UML : activations, cadres `loop` et `alt`, réponses, message asynchrone et note.                                                                                                          |
-| `uml-03-activity-order`       | Diagramme d’activité UML : nœuds initial et final, décision et fusion correspondante, bifurcation et jonction.                                                                                                  |
-| `uml-04-state-order`          | Machine à états UML : transitions avec événements, gardes et actions ; état composite.                                                                                                                          |
-| `uml-05-use-case-shop`        | Diagramme de cas d’utilisation UML : acteurs, frontière du système, «include» et «extend», généralisation d’acteurs.                                                                                            |
-| `uml-06-component-shop`       | Diagramme de composants UML : composants, interfaces fournies en forme de sucette et interfaces requises.                                                                                                       |
+Pour en ouvrir un depuis votre application :
 
-Les exemples sont les fichiers `.draw` du dossier `corpus/` du dépôt. Ils servent aussi aux tests et aux mesures de performance : chacun doit être analysé sans avertissement et chaque vue doit pouvoir être agencée en respectant toutes ses indications.
+| Où                                           | Comment                                                          |
+| -------------------------------------------- | ---------------------------------------------------------------- |
+| L’application web et l’application de bureau | Choisissez **File ▸ Examples…**, puis un exemple                 |
+| VS Code                                      | Lancez **DiaDraw: Open Example…** depuis la palette de commandes |
 
-## Comment sont dessinés les exemples UML et BPMN
+Un exemple s’ouvre comme un nouveau document, si bien que vos changements ne touchent pas l’exemple lui-même. Dans l’application web et l’application de bureau, il prend la place du diagramme ouvert, et l’application demande d’abord si celui-ci a des changements non enregistrés. L’annulation ne ramène pas l’ancien.
 
-DiaDraw n’a pas de types de diagrammes réservés à UML ou BPMN ; les exemples utilisent le DSL ordinaire :
+## BPMN
 
-- Les **diagrammes de classes** utilisent le type `uml:class` de la bibliothèque uml (`use "uml@^1"`) avec une ligne `attribute "…"` ou `method "…"` dans ses compartiments pour chaque membre, ainsi que `classifier "…"` pour le stéréotype. Les extrémités d’une association sont des clauses sous la ligne, `source "owner" multiplicity "1"` et `target multiplicity "0..*" navigable`. Les types de traits sont les types de relations de la bibliothèque, comme `-[uml:inherits]->`, `-[uml:associates]->` et `-[uml:composes]->`, qui apportent leur notation.
-- Les **diagrammes de séquence** sont des scénarios du modèle, chacun dessiné par une vue `of` lui (voir la [référence du DSL](../dsl/views-and-scenarios.md#scénarios)).
-- Les **diagrammes d’activité et d’états** utilisent les nœuds `uml:initial` et `uml:final`, les barres `uml:fork` et `uml:join` et les boîtes `uml:state` de la bibliothèque uml, avec `decision` pour les décisions et fusions.
-- Les **diagrammes de cas d’utilisation** utilisent `uml:actor` et `uml:usecase` à l’intérieur d’un élément `system` qui représente la frontière du système.
-- **BPMN** utilise la bibliothèque intégrée `bpmn` (`use "bpmn@^1" as bpmn`) : un type par élément BPMN (`bpmn:usertask "Vérifier"`), ce que BPMN dessine comme marqueur étant un fait (`bpmn:start "Commande" trigger message`), et ses types `bpmn:pool` et `bpmn:lane` sont dessinés en couloirs dans une [vue fixe](fixed-views.md), conformément à la pratique des outils BPMN pour disposer un processus. Un événement de bordure (`bpmn:boundary`) est épinglé sur le bord de sa tâche ; il est écrit `on` sa tâche, ce qui permet à l’exportateur BPMN de l’y rattacher. Les nœuds de flux appartiennent au bassin et indiquent, après leurs faits, quel couloir les liste (`check = bpmn:usertask "Vérifier la commande" in sales`).
+### Traitement d’une commande (Order process)
+
+Un pool avec deux couloirs, des branchements exclusifs et parallèles, et un minuteur sur le bord d’une tâche.
+
+[Traitement d’une commande](../../corpus/bpmn-01-order-process.draw)
+
+### Traitement d’un sinistre (Claim collaboration)
+
+Deux pools qui échangent des messages, un branchement qui attend un événement, un entrepôt de données et une annotation de texte.
+
+[Traitement d’un sinistre](../../corpus/bpmn-02-claim-collaboration.draw)
+
+## C4
+
+### Paiement en boutique (Shop checkout)
+
+Une vitrine et ses services, chaque bloc placé à la main. Une deuxième vue montre l’intérieur de l’API de paiement.
+
+[Paiement en boutique](../../src/apps/web/src/checkout.draw)
+
+### Banque (Banking)
+
+Le contexte système d’une banque en ligne. Une deuxième vue montre ses conteneurs.
+
+[Banque](../../corpus/c4-02-banking.draw)
+
+### Plateforme d’événements (Event platform)
+
+Des services autour d’un bus d’événements. Une deuxième vue ajoute les rapports.
+
+[Plateforme d’événements](../../corpus/c4-03-event-platform.draw)
+
+### Notes libres (Freeform notes)
+
+Une note à sa propre place, et une ligne avec une flèche aux deux bouts.
+
+[Notes libres](../../corpus/c4-04-freeform-notes.draw)
+
+## ER
+
+### Entreprise (Company)
+
+Un modèle en quatre notations, une vue pour chacune : pattes de corbeau, comme ici, Chen, IDEF1X et Barker.
+
+[Entreprise](../../corpus/er-01-company.draw)
+
+## Organigramme
+
+### Connexion (Login)
+
+Une décision, et une boucle pour un nouvel essai.
+
+[Connexion](../../corpus/flow-01-login.draw)
+
+### Exécution d’une commande (Order fulfilment)
+
+Des branches menées en parallèle, puis leur réunion.
+
+[Exécution d’une commande](../../corpus/flow-02-order-fulfilment.draw)
+
+### Pipeline CI (CI pipeline)
+
+Des groupes pour les étapes d’un pipeline. L’application web s’ouvre sur cet exemple la première fois, sous le nom **Welcome**, et ensuite sur votre dernier diagramme.
+
+[Pipeline CI](../../corpus/flow-03-ci-pipeline.draw)
+
+### Ticket d’assistance (Support ticket)
+
+Plusieurs décisions, une boucle vers la file d’attente, et deux types déclarés dans le fichier.
+
+[Ticket d’assistance](../../corpus/flow-04-support-ticket.draw)
+
+## UML
+
+### Bibliothèque en diagramme de classes (Class library)
+
+Des attributs et des opérations, une interface, une classe abstraite, et les lignes entre les classes avec leurs multiplicités.
+
+[Bibliothèque en diagramme de classes](../../corpus/uml-01-class-library.draw)
+
+### Séquence d’un paiement (Sequence checkout)
+
+Des messages et des réponses, des cadres `loop` et `alt`, un message asynchrone et une note.
+
+[Séquence d’un paiement](../../corpus/uml-02-sequence-checkout.draw)
+
+### Activité : une commande (Activity order)
+
+Une décision et sa fusion, une bifurcation et une jonction.
+
+[Activité : une commande](../../corpus/uml-03-activity-order.draw)
+
+### États d’une commande (State order)
+
+Des transitions avec événements, gardes et actions, et un état qui contient d’autres états.
+
+[États d’une commande](../../corpus/uml-04-state-order.draw)
+
+### Cas d’utilisation d’une boutique (Use case shop)
+
+Des acteurs, un `system` comme frontière autour des cas d’utilisation, «include» et «extend», et un acteur qui est un cas particulier d’un autre.
+
+[Cas d’utilisation d’une boutique](../../corpus/uml-05-use-case-shop.draw)
+
+### Composants d’une boutique (Component shop)
+
+Des composants, avec les interfaces qu’ils fournissent en boules et celles qu’ils demandent en prises.
+
+[Composants d’une boutique](../../corpus/uml-06-component-shop.draw)
+
+## Dessinez le vôtre
+
+[C4](c4-diagrams.md), [les organigrammes](flowcharts.md), [les diagrammes de séquence](sequence-diagrams.md), [UML](uml.md), [ER](er-diagrams.md) et [BPMN](bpmn-diagrams.md) ont chacun une page qui dit comment dessiner un tel diagramme. Les exemples sont des fichiers `.draw` du dossier `corpus/` du dépôt, sauf **Shop checkout**, dont les applications ont leur propre version.

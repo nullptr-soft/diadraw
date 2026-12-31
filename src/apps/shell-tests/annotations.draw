@@ -1,0 +1,18 @@
+// a comment that must survive
+model {
+  web = container "Web"
+  api = container "API"
+  db = container "DB"
+  web -> api
+  api -> db "reads"
+}
+
+view main {
+  include *
+  layout layered direction down
+  note memo "Cached for 5 minutes" right of api // why
+  box "PCI" around api db
+  text "Shop" at 300, 20 size 120, 40 { bold true }
+  legend
+  memo -> db // the cache
+}

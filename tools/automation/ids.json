@@ -11,6 +11,7 @@
     "styles": "The theme and styles panel, shown when nothing is selected",
     "steps": "The Steps panel of a sequence view",
     "steps-add": "The Steps panel's Add picker",
+    "scenario-title": "The title of the scenario whose steps the Steps panel shows",
     "steps-up": "The Steps panel's Move Up button",
     "steps-down": "The Steps panel's Move Down button",
     "steps-remove": "The Steps panel's Remove button",
@@ -23,7 +24,8 @@
     "wrap-properties": "The Wrap Properties picker",
     "check-notation": "The Check Notation switch",
     "group-statements": "The Group Statements switch",
-    "view-actions": "The picker of view commands: new, rename and remove view"
+    "view-actions": "The picker of view commands: new, rename and remove view",
+    "tutorial": "The bar of the tutorial being taken, along the bottom of the window"
   },
   "prefixes": {
     "element": {
@@ -34,9 +36,21 @@
       "what": "A field of the selected relationship, by its key: relationship.label, relationship.source-role",
       "fields": true
     },
+    "annotation": {
+      "what": "A field of the selected note, text, box, legend or arrow, by its key: annotation.name, annotation.place",
+      "fields": true
+    },
+    "grouping": {
+      "what": "A field of the selected group, by its key: grouping.title",
+      "fields": true
+    },
     "style": {
       "what": "A field of the theme and styles panel, by its key: style.theme, style.view-notation",
       "fields": true
+    },
+    "kind": {
+      "what": "A part of a declared kind in the diagram's properties, by the kind and its part: kind.phase.name, kind.phase.compartment.0.title",
+      "fields": false
     },
     "add": {
       "what": "An entry of the Add panel, by the kind it adds: add.process, add.aws:lambda",
@@ -68,6 +82,10 @@
     },
     "look": {
       "what": "A predefined style's swatch in the properties panel, by the tag it gives: look.blue, look.external",
+      "fields": false
+    },
+    "tutorial": {
+      "what": "A button of the tutorial bar, by what it does: tutorial.show, tutorial.skip, tutorial.next, tutorial.restore, tutorial.close, at the finish tutorial.examples, tutorial.import and tutorial.next-tutorial, and on the offer to a newcomer tutorial.start and tutorial.later",
       "fields": false
     }
   }

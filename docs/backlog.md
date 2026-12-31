@@ -4,20 +4,17 @@ Everything the plan in `docs/` promises that `main` does not do yet, plus a few 
 marked _beyond plan_. This is the single list of open work: other documents link here instead of
 keeping their own open-point lists. A copy is kept in a Claude Doc; this file is the source.
 
-Checked against `main` at `79863b0` (2026-12-28, after PR #532). When an item lands on `main`, take it
+Checked against `main` at `2af2c33` (2026-12-30, after PR #675). When an item lands on `main`, take it
 off this list; the history of done work is in the git log and the pull requests. Items marked
 _In progress_ have an open pull request or a design under way.
 
 ## DSL
 
-- [ ] **Compartments for `uml:component`**: its provided and required interfaces as `provided` and
-      `required` lines, drawn for a component with children too (a component that holds others is
-      drawn as a container today, which shows no compartments). Left out of #126 for that reason.
-      The ball-and-socket notation for the same interfaces is done (#324, #329 to #331).
 - [ ] **Stereotype tagged values** in a compartment of their own (from #126).
-- [ ] **Compartment lines on an element a style rule draws as a container or a table** are dropped
-      without a message: `style t { shape table }` on an element with compartment lines and
-      children, or any styled container with them. The table rule (#128) follows the kind's
+- [ ] **Compartment lines on an element drawn as a table or a styled container** are dropped
+      without a message: `style t { shape table }` (or `frame`, `swimlane`, `lifeline`,
+      `looplimit`) on an element with compartment lines and children, one whose kind is not UML's
+      and gives it an `octagon` or a `folder`, or one with a look of its own under the `drawio` theme. The table rule (#128) follows the kind's
       `shape` only. Either draw the lines, or check against the shape after style rules and report
       them (principle 4).
 - [ ] **Decide on principle 8 for the cloud imports**: the PlantUML and Structurizr imports read
@@ -26,8 +23,6 @@ _In progress_ have an open pull request or a design under way.
       as an exception in [dsl-principles.md](dsl-principles.md) or add such a mapping (from #194
       and #205). Also open: whether the retired `plantuml-aws` and `plantuml-gcp` libraries stay
       a warning or become an error.
-- [ ] **A DSL kind's compartment options**: `compartment` declares a name only; a title, an
-      always-shown empty compartment and the corner placement are manifest-only (from #126).
 
 ## Canvas editing
 
@@ -50,9 +45,6 @@ _In progress_ have an open pull request or a design under way.
       which took the overlapping pairs in 99 showcase and corpus views from 116 to 9. Most of the
       9 end on round BPMN shapes, whose ends the pass does not move. Crossings that the overlaps
       used to hide now show (`diadraw-bench --large`: 1,368 to 1,506).
-- [ ] **Put elements in one layer, or the first or the last, from the view.** _In progress:_
-      #360, open since 2026-12-23. It changes what `align a b` with no axis means (from
-      `horizontally` to "in one layer"), which Andriy has to confirm.
 - [ ] **A bounded grid for the lines between containers**: in a layered view whose containers
       flow different ways (`layout of`), the lines routed afterwards cost four to eight times as
       much, as `shortest_orthogonal_by`'s grid takes every box's sides (see
@@ -65,46 +57,47 @@ _In progress_ have an open pull request or a design under way.
 
 ## Rendering and export
 
-- [ ] **PDF writer**: gradients, filters and images in library art.
+- [ ] **PDF from the CLI and the bindings**: they still write text in Helvetica, with a question
+      mark for a letter it lacks (Cyrillic, Greek), and leave out gradients, filters and images in
+      library art. The writer takes a font and pictures now, as the web app gives them
+      ([the decision](decisions/a-pdf-is-written-by-the-core-with-pictures-from-the-app.md)): hand it
+      `Inter.ttc`, and let lunasvg draw the pictures.
 - [ ] **Inter in exported SVG and PNG.** Layout measures text in Inter and the apps ship it (#259),
       but an exported SVG only names the font, so a viewer without Inter draws a fallback, and
       PNG export (lunasvg) draws in the system's fonts. Embed a subset of Inter in exported SVG,
       and hand lunasvg the bundled file (`lunasvg_add_font_face_from_file`).
-- [ ] **PDF export in the web app.**
 - [ ] **Export the `double` line style to draw.io** (#20 draws it but does not export it).
-- [ ] **The 945 draw.io shapes drawn in code** (floor-plan walls and doors, arrows, mock-ups,
-      3D servers). draw.io's AWS groups now import as the `aws` kinds (#207); count again what is
-      left. Since #182 draw.io's stencil sets ship in no app or package, so any new shape must be
-      drawn by DiaDraw itself, not copied from draw.io.
-  - [ ] **The iOS push pin** (`mxgraph.ios.iPin`), first: draw.io's kanban template pins its
-        cards with it, and an import draws each pin as a plain icon box. draw.io draws a round
-        head in a gradient from `fillColor2` to `fillColor3` over a needle in `strokeColor`. It
-        needs a new base shape, so it is a DSL change too (from #162).
+- [ ] **The draw.io shapes drawn in code** (floor-plan walls and doors, arrows, mock-ups,
+      3D servers): 836 in draw.io 32.6.9, 722 of them not yet read as a kind or an ordinary shape.
+      (The 945 this item used to say were their uses in the corpus.) Since #182 draw.io's stencil
+      sets ship in no app or package, so any new shape must be drawn by DiaDraw itself, not copied
+      from draw.io. _In progress:_ #634 reads draw.io's ArchiMate shapes as the kinds of a new
+      `archimate` library, open since 2026-12-30.
+- [ ] **Make room for the name under a small symbol**: the layout and the picture's bounds count only
+      the box of a UML lollipop, an accept time event or a push pin, so a long name below it runs over
+      its neighbours or is cut at the picture's edge.
+- [ ] **Room for a `c4:node`'s instance count beside its compartment lines**: a long count
+      (`instances "10 to 20"`) can cover the end of the last line, as the box is not sized for it.
 - [ ] **Size a cloud boundary to its title**: an `aws` or `gcp` group frame is sized to what it
-      holds, so a long title runs past it (from #192; see [libraries.md](libraries.md)).
+      holds, so a long title runs past it (from #192; see [The gcp library](libraries/gcp.md)).
 - [ ] **Every compartment in the draw.io export**: draw.io's class box has two sections, so a class's
       `parameter`, an enumeration's `attribute`, a state's `behavior` and a document kind's own
-      compartments are not exported (from #126).
+      compartments are not exported (from #126). A class that keeps another draw.io shape
+      (`drawio.style`) loses the members added to it since, without a note; a component's interface
+      lists are written as a class box then.
 
 ## Import
 
-- [ ] **PlantUML state diagrams in the uml kinds' lines**: a transition is still a plain line with
-      an open arrow and a choice a `decision`, where the Mermaid import writes `uml:transition` and
-      `uml:decision` (see [the Mermaid decision](decisions/mermaid-import.md)).
+- [ ] **PlantUML's other pseudostates in the uml kinds**: `[H]`, `[H*]`, `<<history>>`,
+      `<<entryPoint>>` and `<<exitPoint>>` are still plain shapes, where the uml library has
+      `uml:shallowhistory`, `uml:deephistory`, `uml:entrypoint` and `uml:exitpoint` (the last two
+      are ports, so they need the state they sit on). So are `<<inputPin>>`, `<<outputPin>>` and
+      the expansion stereotypes.
 - [ ] **DMN and CMMN beyond import**: export back to DMN and CMMN; DMN decision logic
       (decision tables, literal expressions) is reported, not drawn; a decision service's
       divider line is not drawn; a stage's and the case plan's decorators (`autocomplete`,
       `required`, …) are not drawn on containers; Add lists neither library (nor `bpmn`). Lowering does not warn about `encapsulated` on a decision in no decision service:
       it needs a manifest key for a fact that holds only `in` a group of a given kind.
-- [ ] **A command that strips import fields from a diagram** that is already open, for a file
-      that will be edited as DiaDraw text and not sent back: draw.io's `drawio.*` properties
-      (`id`, `style`, `label`, `key`, `keyWidth`, `nameWidth`, `anchor`, `attachment`, `layer`,
-      `derived`) and Structurizr's `structurizr.style`. Today only the draw.io import can leave
-      them out, and only at import time (File › Import Without draw.io Properties…,
-      `--drawio-properties drop`; see [the draw.io decision](decisions/drawio-import-and-export.md)).
-      PlantUML writes no prefixed field, so decide whether its plain C4 ones (`sprite`, `type`,
-      `order`, `tags`) count. Per the platform parity rule: the CLI, MCP, the web app and the desktop
-      app.
 
 ## Language server
 
@@ -144,6 +137,17 @@ The planned set (diagnostics, outline, go to definition, hover, completion) is d
       website's pages from every app's Help. Still to come: the Help pane with an offline bundle
       in each package (phase 2), search and F1 on a word (3), a tutorial that checks (4), "Learn
       more" on diagnostics (5), and answers to the design's open questions 1 and 3 to 9.
+- [ ] **Onboarding, after the tour** ([the onboarding design](design/onboarding.md)): the tour,
+      the first-visit offer, Help ▸ Tutorials and the tutorials One model, many views, Steer the
+      layout, Lines that say more, Make it yours and Tell a story are in. Still to come: an
+      end-to-end scenario that plays a tutorial (it needs a step that presses a control by its
+      automation id), the Tutorials section of the website with the link that starts a tutorial
+      (2), and tips at the moment of need (3). The tutorials also need a try on macOS and Windows, and
+      on a touch screen.
+- [ ] **A share link pasted over an open diagram replaces it without asking.** Changing the
+      address of the open web app to another share link opens that link at once, also when the
+      open diagram has unsaved changes. Every other way to open a diagram asks first. Noted in
+      the review of the first-visit offer (2026-12-30).
 - [ ] **Decide on the render server** that the README's vision still promises ("a render server
       later"): build it or take it out. (The Markdown plugins are done, #48.)
 
@@ -164,17 +168,8 @@ Steps 1 (shared automation ids, #214) and 2 (the shared interpreter and the web 
 
 ## Documentation and website
 
-- [ ] **A keyword reference**: one page that lists every DSL keyword with what it means and a
-      link to where [the DSL reference](dsl/README.md) explains it, including the contextual keywords (`note`,
-      `text`, `box`, `legend`, `around`) and the words that are keywords only in a selector or
-      after another word. Today they are spread over the DSL reference's chapters and the guides. English page only;
-      the translations follow in their own pull request.
 - [ ] **Bring the guides and the website up to date** with the current editor and DSL.
       _In progress:_ #392, open since 2026-12-24.
-- [ ] **Explain containers, parents and group membership** in a DSL reference chapter
-      (`docs/dsl/containers.md`). _In progress:_ #514, open since 2026-12-27.
-- [ ] **Say that the docs and the website copy were written with AI**, in a short note that readers
-      see on the site, in `docs/` and in the in-app guide.
 - [ ] **Rate the text on each page.** A small widget on every docs and site page (for example
       "Was this page clear?" with a thumbs up or down and an optional comment) for feedback on
       the text quality. Today the only route is the general Give feedback form (a GitHub issue,
@@ -185,7 +180,7 @@ Steps 1 (shared automation ids, #214) and 2 (the shared interpreter and the web 
 
 - [ ] **Fix GitHub Actions billing.** Since 2026-11-20 every CI job fails without starting
       ("recent account payments have failed or your spending limit needs to be increased"), still
-      on `79863b0` (2026-12-28), so neither CI nor the GitHub Pages site (#32) is built.
+      on `2af2c33` (2026-12-30), so neither CI nor the GitHub Pages site (#32) is built.
 - [ ] **Let the cloud build the C++ core and the WASM module without workarounds.** The
       e2e work (#214 to #219) built the core and the WASM module in the cloud with
       emsdk 6.0.10, but the pinned dependency tarballs still could not be downloaded through the

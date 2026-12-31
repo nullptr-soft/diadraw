@@ -1,0 +1,10 @@
+import "uml"
+
+model {
+  shop = uml:component "Shop"
+}
+
+view main {
+  include *
+  notation uml:interfacelists
+}

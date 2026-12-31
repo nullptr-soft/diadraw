@@ -1,0 +1,115 @@
+---
+title: DiaDraw in neun Konzepten
+description: Woraus ein DiaDraw-Dokument besteht, in neun Konzepten, jedes aus Text gezeichnet.
+---
+
+import TryIt from '../../../../components/TryIt.astro';
+import concepts from '../../../../tutorial/concepts.draw?raw';
+
+Eine `.draw`-Datei hat ein **Modell**, das alles einmal definiert, und **Ansichten**, die daraus auswählen, anordnen und zeichnen. Alle Bilder dieser Seite sind aus einer einzigen solchen Datei gezeichnet: Öffne sie in DiaDraw, um den Text hinter jeder Karte zu sehen.
+
+<TryIt
+  code={concepts}
+  name="concepts"
+  views={['concepts']}
+  showCode={false}
+  label="diadraw.openDiagram"
+/>
+
+## 1. Element
+
+```diadraw
+web = container "Web app" classifier "React" description "the shop's storefront"
+```
+
+Ein Ding im Modell, das die Zeichenfläche als Kasten zeichnet. Sein Name ist `web`, seine Beschriftung „Web app“, seine Art `container`, und sein Klassifikator sagt, womit es gebaut ist.
+
+## 2. Art und Bibliothek
+
+```diadraw
+import "bpmn"
+
+buyer = person "Buyer"
+approve = bpmn:usertask "Approve"
+```
+
+Eine Art sagt, was ein Element ist, und sie zeichnet es. Einige Arten sind eingebaut (`person`, `database`, `queue`, …); Bibliotheken bringen weitere mit, etwa `uml:class`, `bpmn:usertask`, `aws:lambda` und `er:entity`. Siehe [Elementarten aus Bibliotheken](../../language/library-element-kinds/) und die [Bibliotheken](../../libraries/).
+
+## 3. Verschachtelung und IDs
+
+```diadraw
+shop = system "Shop" {
+  api = container "API"
+  store = database "Store"
+}
+```
+
+Elemente lassen sich verschachteln, und ein übergeordnetes wird als Grenze um die untergeordneten gezeichnet. Viele Arten können andere enthalten; manche, etwa eine Person oder eine Entscheidung, nicht. Siehe [Container und Verschachtelung](../../language/containers/).
+
+Eine ID ist der Punktpfad der Namen, `shop.api`. Der Name einer Art ist nie eine ID, ein Wort bedeutet also immer nur eines. Siehe [Referenzen](../../language/references-and-diagnostics/#ein-element-bezeichnen).
+
+## 4. Beziehung
+
+```diadraw
+places = client -> server "places order"
+server ->> bus "order placed"
+order -[uml:composes]-> item
+```
+
+Eine Beziehung verbindet zwei Elemente, und die Zeichenfläche zeichnet sie als Linie. `->`, `<->` und `->>` sind eine einfache Linie, eine mit Pfeilen an beiden Enden und eine asynchrone; eine Beziehungsart bringt ihre eigene Zeichnung mit. Über einen Namen kann ein Stilblock die Linie ansprechen. Siehe [Beziehungen](../../guide/relationships/).
+
+## 5. Port
+
+```diadraw
+billing = component "Billing" {
+  http = port
+}
+caller -> billing.http "POST /pay"
+```
+
+Ein Punkt am Rand eines Elements, an dem Linien enden. Er ist ein untergeordnetes Element der eingebauten Art `port`, und wo er sitzt, ist ein Stil: `style billing.http { side west }`. Siehe [Ports](../../language/ports-and-groups/).
+
+## 6. Abschnitte
+
+```diadraw
+order = uml:class "Order"
+  attribute "id: UUID"
+  method "submit()"
+```
+
+Eine Art deklariert Abschnitte, und das Wort jedes Abschnitts fügt ihm eine Textzeile hinzu: `uml:class` zeichnet ihre Attribute und dann ihre Methoden. Deine eigenen Arten deklarieren eigene. Siehe [Abschnitte](../../language/compartments-and-ends/).
+
+## 7. Ansicht
+
+```diadraw
+view checkout of shop {
+  include *
+  layout direction right
+}
+```
+
+Eine Ansicht wählt aus (`include`, `exclude`), ordnet an (`layout`, `pin`, `route`) und zeichnet einen Teil des Modells. Ein Modell, viele Ansichten: ein Kontextdiagramm, ein Containerdiagramm, eine Sequenz. Siehe [Ansichten und Selektoren](../../language/views-and-scenarios/#ansichten-und-selektoren) und [Layouts](../../guide/layouts/).
+
+## 8. Stil und Design
+
+```diadraw
+style container { fill "#438dd5" }
+style tag "external" { dashed true }
+style highlighted { fill "#fde68a" }
+```
+
+Das Aussehen steht in Stilblöcken, nie am Element selbst: nach Art, nach Tag oder nach ID. Unter ihnen allen liegt ein Design (`default`, `dark`, `mono`, …). Siehe [Stile und Designs](../../language/styles-and-themes/).
+
+## 9. Notizen und Dekorationen
+
+```diadraw
+note "Check the cache TTL" right of cache
+box "PCI scope" around api db
+legend below db
+```
+
+Notizen, freier Text, Rahmen und Legenden gehören zu einer Ansicht, nicht zum Modell, sodass andere Ansichten übersichtlich bleiben. Die nummerierten Rahmen auf dieser Seite sind `box`. Siehe [Notizen und Dekorationen](../../language/decorations-and-connectors/).
+
+## Weiter
+
+Probiere die Konzepte einzeln im [Tutorial](../tutorial/) aus, lies die [Sprachreferenz](../../language/) oder schlag ein Wort in der [Liste der Schlüsselwörter](../../language/keywords/) nach.

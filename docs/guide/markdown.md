@@ -1,7 +1,7 @@
 # Diagrams in Markdown
 
-Write a diagram straight into a Markdown page as a fenced code block in the `diadraw` language,
-the same way Mermaid diagrams are written, and DiaDraw draws it where the page is shown:
+Write a diagram into a Markdown page as a fenced code block in the `diadraw` language, the way
+Mermaid diagrams are written. DiaDraw draws it where the page is shown:
 
 ````md
 ```diadraw
@@ -13,8 +13,8 @@ model {
 ```
 ````
 
-The diagram stays text in your documentation, so it is reviewed and versioned with everything
-around it. On this website, the block below is drawn by the Sätteri plugin when the site is built:
+The diagram stays text in your documentation, so it is reviewed and versioned with the page
+around it. On this website the next block is drawn when the site is built:
 
 ```diadraw render
 model {
@@ -33,42 +33,76 @@ view checkout of shop {
 }
 ```
 
-There are two ways to draw the blocks, and both use the same core as the apps, so a diagram
-looks the same everywhere:
+## Two ways to draw the blocks
 
-- **When the site is built**: a plugin for the Markdown tool replaces each block with the
-  diagram as SVG in the page. Readers get a plain picture, with no script to load. Use this for
-  documentation sites (Astro and Starlight, Docusaurus, VitePress, Next.js, Eleventy).
-- **In the reader's browser**: one script, `diadraw.js`, finds the blocks on the page and draws
-  them. Use this when you cannot add a plugin to whatever renders the Markdown, such as a wiki, a
-  blog engine or a CMS.
+| Way                                                | How it works                                                                                 | Use it for                                                                         |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| [When the site is built](#when-the-site-is-built)  | A plugin for your Markdown tool puts the diagram in the page as SVG. Readers load no script. | Documentation sites: Astro and Starlight, Docusaurus, Next.js, VitePress, Eleventy |
+| [In the reader's browser](#in-the-readers-browser) | One script, `diadraw.js`, finds the blocks on the page and draws them.                       | A wiki, a blog engine, a CMS: anything you cannot add a plugin to                  |
+
+Both use the same core as the apps, so a diagram looks the same everywhere.
 
 ## Writing a block
 
-The block's language is `diadraw`. Words after it on the fence line change how it is drawn:
+The block's language is `diadraw`. A plugin also reads the words after it on the fence line:
 
-| Fence                      | What it draws                                                              |
-| -------------------------- | -------------------------------------------------------------------------- |
-| ` ```diadraw `             | The document's first view (or every element, when it has no `view` block)  |
-| ` ```diadraw view=people ` | The view named `people`                                                    |
-| ` ```diadraw source `      | Nothing: the block stays as code, for showing the text itself              |
-| ` ```diadraw render `      | The diagram, when the plugin is set to draw only marked blocks (see below) |
+| Fence                      | What the plugin draws                                                           |
+| -------------------------- | ------------------------------------------------------------------------------- |
+| ` ```diadraw `             | The document's first view, or every element when it has no `view` block         |
+| ` ```diadraw view=people ` | The view named `people`                                                         |
+| ` ```diadraw source `      | Nothing: the block stays as code, for showing the text itself                   |
+| ` ```diadraw render `      | The diagram, when the plugin draws only marked blocks (see [Options](#options)) |
 
-A block whose text has errors is not drawn. At build time the build stops and reports each error
-with its line in the Markdown file; in the browser the block stays as code with the errors under
-it.
+The script in the browser never sees the fence line, because the page is HTML by then. It draws
+every `diadraw` block, and a `data-view` attribute picks the view. To keep a block as code
+there, give it another language, such as `text`.
+
+### A block with errors
+
+A block whose text has errors is not drawn; warnings do not stop it. A `view=` name that the
+document does not have is an error too.
+
+| Drawn by                    | What happens                                                            |
+| --------------------------- | ----------------------------------------------------------------------- |
+| remark or Sätteri           | The build stops and names each error with its line in the Markdown file |
+| markdown-it                 | Rendering stops with the same message                                   |
+| `diadraw.js` in the browser | The block stays as code, with the errors under it                       |
+
+The message of a build starts like `DiaDraw block: line 8:8:`, the line and column in the
+Markdown file, and then says what is wrong. [Options](#options) has the setting that lets the
+build go on.
 
 ## When the site is built
 
-The plugins live in [`src/markdown`](../../src/markdown/README.md) (`@diadraw/markdown`). They are
-not on npm yet; until they are, build them from the repository (`npm ci`, then
-`npx turbo run build --filter=@diadraw/markdown`, which needs Emscripten for the core) and add
-the package folder to your project.
+The plugins are in the package `@diadraw/markdown`
+([`src/markdown`](../../src/markdown/README.md)). It is not on npm yet, so build it from the
+repository and install its folder, and the core's, into your site's project:
 
-**Astro and Starlight** use the Sätteri plugin:
+```bash
+# In a checkout of DiaDraw. The build needs Emscripten, for the core.
+npm ci
+npx turbo run build --filter=@diadraw/markdown
+
+# In your site's project.
+npm install ../diadraw/src/wasm ../diadraw/src/markdown
+```
+
+Then pick the plugin for your tool:
+
+| Your site is built with                                                  | Import the plugin from          |
+| ------------------------------------------------------------------------ | ------------------------------- |
+| Astro 7 or Starlight                                                     | `@diadraw/markdown/satteri`     |
+| Docusaurus, Next.js with MDX, Astro with `unified()`, anything on remark | `@diadraw/markdown/remark`      |
+| VitePress, Eleventy, anything on markdown-it                             | `@diadraw/markdown/markdown-it` |
+
+### Astro and Starlight
+
+Astro 7 processes Markdown with Sätteri unless told otherwise, so the plugin goes into its
+`mdastPlugins`:
 
 ```js
-// astro.config.mjs (Astro 7, whose default Markdown processor is Sätteri)
+// astro.config.mjs
+import { defineConfig } from 'astro/config';
 import { satteri } from '@astrojs/markdown-satteri';
 import satteriDiadraw from '@diadraw/markdown/satteri';
 
@@ -77,12 +111,40 @@ export default defineConfig({
 });
 ```
 
-**remark** draws blocks for every tool built on remark, including Astro with the `unified()` processor. In Docusaurus, add it to the docs (and blog) options:
-`remarkPlugins: [require('@diadraw/markdown/remark').default]`. In Next.js, pass it to
-`@next/mdx` as `options: { remarkPlugins: [remarkDiadraw] }`.
+### Docusaurus
 
-**markdown-it** draws blocks for VitePress, Eleventy and anything else on markdown-it. It renders
-synchronously, so load the core first:
+Add the remark plugin to the options of the docs, and of the blog if it has diagrams:
+
+```js
+// docusaurus.config.js
+module.exports = {
+  presets: [
+    ['classic', { docs: { remarkPlugins: [require('@diadraw/markdown/remark').default] } }],
+  ],
+};
+```
+
+Load the plugin with `require`, as here. Loaded with `import` in the config, it stops the build
+today with `require is not a function`.
+
+### Next.js
+
+Give `@next/mdx` the plugin by its name. Turbopack, which Next.js builds with, takes a plugin
+only that way:
+
+```js
+// next.config.mjs
+import createMDX from '@next/mdx';
+
+const withMDX = createMDX({ options: { remarkPlugins: ['@diadraw/markdown/remark'] } });
+export default withMDX({ pageExtensions: ['js', 'jsx', 'md', 'mdx'] });
+```
+
+With options, the entry is a pair: `['@diadraw/markdown/remark', { blocks: 'marked' }]`.
+
+### VitePress and Eleventy
+
+markdown-it renders without waiting, so load the core first and hand it to the plugin:
 
 ```js
 // .vitepress/config.mjs
@@ -93,17 +155,31 @@ const diadraw = await loadDiaDraw();
 export default { markdown: { config: (md) => md.use(markdownItDiadraw, { diadraw }) } };
 ```
 
-Both take the same options:
+In Eleventy the same call goes into `eleventyConfig.amendLibrary('md', (md) => …)`, in a
+configuration function that is `async`.
 
-| Option      | What it does                                                                                                        |
-| ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| `blocks`    | `all` (the default) draws every `diadraw` block; `marked` draws only those marked `render`                          |
-| `onError`   | remark and Sätteri: `fail` (the default) or `warn`, which keeps the block as code; markdown-it: `throw` or `source` |
-| `languages` | The code block languages to draw; `['diadraw']` by default                                                          |
-| `className` | The class of the `<figure>` around each diagram; `diadraw` by default                                               |
+### Options
+
+Every plugin takes the same options, but for `onError`:
+
+| Option      | What it does                                                             | Default       |
+| ----------- | ------------------------------------------------------------------------ | ------------- |
+| `blocks`    | `all` draws every `diadraw` block; `marked` only those marked `render`   | `all`         |
+| `languages` | The code block languages to draw                                         | `['diadraw']` |
+| `className` | The class of the `<figure>` around each diagram                          | `diadraw`     |
+| `diadraw`   | A core that is already loaded. markdown-it needs it; the others load one | none          |
 
 Use `blocks: 'marked'` when most blocks on your pages teach the language rather than show a
 diagram. This website does that.
+
+`onError` says what a block with errors does:
+
+| Plugin            | `onError`            | What a block with errors does                            |
+| ----------------- | -------------------- | -------------------------------------------------------- |
+| remark or Sätteri | `fail`, the default  | Stops the build                                          |
+| remark or Sätteri | `warn`               | Reports the errors as a warning; the block stays as code |
+| markdown-it       | `throw`, the default | Stops rendering                                          |
+| markdown-it       | `source`             | Stays as code, with the errors under it                  |
 
 ## In the reader's browser
 
@@ -113,23 +189,29 @@ Add the script to the page, after the Markdown is rendered:
 <script type="module" src="https://nullptr-soft.github.io/diadraw/embed/diadraw.js"></script>
 ```
 
-It finds every `<pre><code class="language-diadraw">` (and `lang-diadraw`, the other spelling
-renderers use), draws it and puts the diagram in its place. The core, `diadraw.wasm`, loads from
-beside the script, once per page. To serve it yourself, copy both files from
-`src/markdown/dist/embed/` to your site.
+It finds every `<pre><code class="language-diadraw">`, and `lang-diadraw`, the other spelling
+renderers use, and puts the diagram in its place. The core, `diadraw.wasm`, loads from beside
+the script, once per page. To serve both yourself, copy them from `src/markdown/dist/embed/`.
 
-- To pick a view, give the `<pre>` or `<code>` a `data-view` attribute.
-- For a page that adds content after loading, call `diadraw.render()` again; blocks already
-  drawn are skipped.
-- To draw only when you say so, set `window.diadrawConfig = { startOnLoad: false }` before the
-  script runs, and call `diadraw.render()` yourself.
-- In your own bundled code, `import { renderDiagrams } from '@diadraw/markdown/browser'` does the
-  same.
+| To                              | Do this                                                                                             |
+| ------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Pick a view                     | Give the `<pre>` or the `<code>` a `data-view` attribute                                            |
+| Draw what the page added later  | Call `diadraw.render()` again; blocks already drawn are skipped                                     |
+| Draw only when you say so       | Set `window.diadrawConfig = { startOnLoad: false }` before the script, then call `diadraw.render()` |
+| Draw from your own bundled code | `import { renderDiagrams } from '@diadraw/markdown/browser'`                                        |
+
+`diadraw.render()` returns a promise of the number of blocks it drew.
+
+## What lands in the page
+
+Either way a drawn block is a `<figure class="diadraw" data-view="…">` that holds the `<svg>`.
+The SVG keeps its own size and is never wider than its column. In the browser, and with
+markdown-it's `onError: 'source'`, the errors of a block are a `<p class="diadraw-error">` after
+it.
 
 ## Not yet supported
 
-- **GitHub and GitLab** show Markdown without running anyone else's code, so they show
-  `diadraw` blocks as text. A GitHub Action that draws each block into an SVG file next to the
-  page, and links it from the page, is planned.
-- **MkDocs and Python-Markdown**: an extension that draws blocks with the `diadraw` command-line
-  tool is planned.
+| Where                      | Today                                                           | Planned                                                                             |
+| -------------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| GitHub and GitLab          | They run no one else's code, so a `diadraw` block shows as text | A GitHub Action that draws each block into an SVG file beside the page and links it |
+| MkDocs and Python-Markdown | No plugin                                                       | An extension that draws blocks with the `diadraw` command-line tool                 |

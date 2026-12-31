@@ -1,0 +1,23 @@
+# Kinds in the diagram's properties: a rename follows everywhere, a removed kind gives way to the
+# one it is built on, and comments stay.
+styles
+set kind.phase.name stage
+# A built-in kind's name, an element's, and one that is no word.
+set kind.stage.name person
+set kind.stage.name draft
+set kind.stage.shape hexagon
+set kind.stage.style.fill #ffffff
+set kind.stage.compartment.0.title dangers
+set kind.stage.new-compartment owner
+# The lines in a compartment keep it, and so the kind.
+remove-kind stage
+undo
+add-kind late stage
+add-kind late
+add-kind weak relationship
+# A kind of lines has no shape.
+set kind.weak.shape hexagon
+set kind.weak.style.stroke #999999
+remove-kind weak
+remove-kind late
+remove-kind late

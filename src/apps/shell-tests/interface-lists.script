@@ -1,0 +1,7 @@
+# In a view that lists a component's interfaces, Add Provided Interface adds a row. The new interface
+# has no box, but it is selected and inspected, so its name is set at once.
+provided-interface shop
+set name IOrders
+required-interface shop
+set name IPayment
+undo

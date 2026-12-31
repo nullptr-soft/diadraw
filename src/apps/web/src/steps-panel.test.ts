@@ -103,4 +103,54 @@ describe('<dd-steps>', () => {
     expect(input.getAttribute('aria-invalid')).toBe('false');
     expect(el.querySelector<HTMLElement>('.steps-error')!.hidden).toBe(true);
   });
+
+  it('asks for the title typed, and shows the one the scenario has', async () => {
+    const { el } = await panel(['a -> b']);
+    const field = () => el.querySelector<HTMLTextAreaElement>('#scenario-title');
+    expect(field()).toBeNull();
+    const asked: unknown[] = [];
+    el.addEventListener('dd-scenario-title', (e) => asked.push((e as CustomEvent).detail));
+    el.scenario = { id: 'shop.login', name: 'Log in' };
+    await el.updateComplete;
+    expect(field()!.value).toBe('Log in');
+    const type = async (text: string) => {
+      field()!.value = text;
+      field()!.dispatchEvent(new Event('change', { bubbles: true }));
+      await el.updateComplete;
+    };
+    await type(' Log in ');
+    expect(asked).toEqual([]);
+    await type('Sign in');
+    await type('');
+    expect(asked).toEqual([
+      { id: 'shop.login', title: 'Sign in' },
+      { id: 'shop.login', title: '' },
+    ]);
+    // What was sent shows until the owner answers; it wrote neither.
+    expect(field()!.value).toBe('');
+    el.scenario = { id: 'shop.login', name: 'Log in' };
+    await el.updateComplete;
+    expect(field()!.value).toBe('Log in');
+    field()!.focus();
+    field()!.value = 'Nope';
+    field()!.dispatchEvent(new Event('input', { bubbles: true }));
+    // The panel is drawn again meanwhile.
+    el.selected = 0;
+    await el.updateComplete;
+    expect(field()!.value).toBe('Nope');
+    field()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(field()!.value).toBe('Log in');
+    expect(asked).toHaveLength(2);
+    // Typed over and put back, which changes nothing: the title written elsewhere shows.
+    field()!.focus();
+    field()!.dispatchEvent(new Event('input', { bubbles: true }));
+    field()!.blur();
+    el.scenario = { id: 'shop.login', name: 'Elsewhere' };
+    await el.updateComplete;
+    expect(field()!.value).toBe('Elsewhere');
+    expect(field()!.readOnly).toBe(false);
+    el.scenario = { id: 'shop.login', name: 'Elsewhere', importedFrom: 'shop.draw' };
+    await el.updateComplete;
+    expect(field()!.readOnly).toBe(true);
+  });
 });

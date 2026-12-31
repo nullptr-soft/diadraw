@@ -1,40 +1,101 @@
 ---
 title: DiaDraw
-description: Des diagrammes en texte et sur un canevas, à partir d’un même modèle.
+description: Des diagrammes en texte et sur un canevas, sur un même modèle.
 template: splash
 hero:
-  tagline: Écrivez vos diagrammes sous forme de texte ou dessinez-les sur un canevas. Les deux restent synchronisés. Un modèle, plusieurs vues et un moteur de disposition que vous pouvez guider.
-  image:
-    file: ../../../assets/logo.svg
+  title: Des diagrammes en texte et sur un canevas
+  tagline: 'Écrivez un diagramme ou dessinez-le. Le texte et le canevas montrent le même modèle : un changement dans l’un se voit dans l’autre.'
   actions:
-    - text: Premiers pas
-      link: getting-started/
-      icon: right-arrow
     - text: Ouvrir l’application
       link: ../app/
       icon: external
+    - text: Premiers pas
+      link: start/first-diagram/
+      icon: right-arrow
       variant: minimal
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Card } from '@astrojs/starlight/components';
 
-<CardGrid stagger>
-  <Card title="Un modèle, deux éditeurs" icon="pencil">
-    Définissez une seule fois les éléments et leurs relations, puis modifiez-les dans le texte ou
-    sur le canevas. Chaque modification sur le canevas se traduit par une petite retouche du texte :
-    celui-ci fait toujours foi et les différences restent faciles à lire dans Git.
+<div class="dd-beside">
+
+```diadraw example
+model {
+  customer = person "Customer"
+  shop = container "Web shop"
+  orders = database "Orders"
+  mail = queue "E-mails"
+  bank = system "Payment provider"
+
+  customer -> shop "places orders"
+  shop -> orders "stores orders"
+  shop -> bank "charges cards"
+  shop ->> mail "sends receipts"
+}
+
+view overview {
+  include *
+}
+```
+
+</div>
+
+## Par où commencer
+
+<div class="dd-cards">
+  <Card title="Apprendre" icon="open-book">
+    Vous découvrez DiaDraw ? Commencez par un petit diagramme.
+
+    - [Qu’est-ce que DiaDraw ?](start/what-is-diadraw/)
+    - [Premiers pas](start/first-diagram/)
+    - [Le tutoriel : une boutique en ligne en six étapes](learn/tutorial/)
+    - [DiaDraw en neuf idées](learn/concepts/)
+
   </Card>
-  <Card title="Plusieurs vues du même modèle" icon="seti:folder">
-    Le contexte d’un système, ses conteneurs, une séquence d’appels : chaque diagramme est une vue
-    qui sélectionne et agence des parties du même modèle.
+  <Card title="Dessiner" icon="pencil">
+    Partez d’un exemple ou du type de diagramme qu’il vous faut.
+
+    - [Exemples](learn/examples/)
+    - [Organigrammes](diagrams/flowcharts/)
+    - [Diagrammes UML](diagrams/uml/)
+    - [Diagrammes ER](diagrams/er-diagrams/)
+
   </Card>
-  <Card title="Une disposition que vous pouvez guider" icon="setting">
-    Disposez les éléments par couches, en arbre, en grille, en étoile, par forces, à la main ou en
-    séquence. Déplacer un bloc inscrit une indication telle que `pin db below api` plutôt que des
-    coordonnées. Le diagramme reste ainsi bien ordonné quand le modèle s’agrandit.
+  <Card title="Consulter" icon="magnifier">
+    Comment marche une fonction, ou ce que veut dire une ligne de texte.
+
+    - [Le guide de l’éditeur](guide/)
+    - [Le langage DSL](language/)
+    - [Les mots-clés](language/keywords/)
+    - [Les bibliothèques de formes](libraries/)
+
   </Card>
-  <Card title="Réutilisez vos diagrammes" icon="document">
-    Importez des diagrammes PlantUML, Mermaid, Structurizr, draw.io et BPMN. Exportez-les aux
-    formats SVG, PNG, PDF, draw.io et BPMN.
+</div>
+
+## Ce que fait DiaDraw
+
+<div class="dd-cards">
+  <Card title="Un modèle, plusieurs vues" icon="document">
+    Décrivez chaque élément une seule fois. Le contexte d’un système, ses conteneurs et une séquence
+    d’appels sont des vues du même modèle.
   </Card>
-</CardGrid>
+  <Card title="Une disposition que vous guidez" icon="setting">
+    DiaDraw place les blocs et trace les lignes. Déplacez un bloc : il reste là, et les autres lui
+    font de la place.
+  </Card>
+  <Card title="Des changements faciles à relire" icon="pencil">
+    Une modification sur le canevas ne change que les lignes de texte concernées. Les différences
+    restent lisibles dans Git.
+  </Card>
+  <Card title="La notation qu’il vous faut" icon="puzzle">
+    C4, organigrammes, UML, BPMN, ER en quatre notations, et les icônes d’AWS et de Google Cloud.
+  </Card>
+  <Card title="Vos anciens diagrammes aussi" icon="random">
+    Importez PlantUML, Mermaid, Structurizr, draw.io et BPMN. Exportez en SVG, PNG, PDF, draw.io et
+    BPMN.
+  </Card>
+  <Card title="Dans vos outils" icon="rocket">
+    Dessinez dans [Markdown](integrations/markdown/), [Confluence](integrations/confluence/) et [VS
+    Code](integrations/vscode/), ou confiez le dessin à un [agent IA](integrations/agents/).
+  </Card>
+</div>

@@ -26,6 +26,7 @@ namespace dd::dsl {
 
 namespace {
 
+    /// Whether the line has only spaces and tabs.
     bool is_blank(std::string_view line)
     {
         return line.find_first_not_of(" \t") == std::string_view::npos;
@@ -335,14 +336,16 @@ namespace lowering {
 
     namespace {
 
+        /// Whether `c` is an ASCII letter, a digit or `_`.
         bool is_word_char(char c)
         {
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
                 || c == '_';
         }
+        /// Whether `c` is an ASCII letter or a digit.
         bool is_alnum(char c) { return is_word_char(c) && c != '_'; }
 
-        /// /^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i
+        /// Whether `name` matches ``/^(@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i``.
         bool is_library_name(std::string_view name)
         {
             auto segment = [](std::string_view s) {
@@ -397,6 +400,9 @@ namespace lowering {
         return std::nullopt;
     }
 
+    /// Lowers the whole tree. Names may be used before they are declared, so each kind of thing is
+    /// lowered once what it refers to is known: libraries and imports, themes and kinds, elements,
+    /// groups, lines, scenarios, and views last.
     ParseResult Lowering::run()
     {
         const Node& top = result_.tree.root;
@@ -492,6 +498,7 @@ namespace lowering {
         lower_lines();
         check_bpmn_lines_on_lines();
         check_uml_interface_lines();
+        check_written_names();
         // After the lines, which an `on` may name; nothing before reads what an element is on.
         for (const auto& on : pending_on_) {
             resolve_on(on);
@@ -523,6 +530,8 @@ namespace lowering {
         return std::move(result_);
     }
 
+    /// Adds a diagnostic, with the line and column of its start: the column counts UTF-16 units, as
+    /// editors do.
     void Lowering::report(Severity severity, Span at, std::string message)
     {
         auto it = std::upper_bound(line_starts_.begin(), line_starts_.end(), at.from);
@@ -537,11 +546,12 @@ namespace lowering {
         result_.diagnostics.push_back(std::move(d));
     }
 
+    /// Adds something to the model through the same operation an edit uses, or reports why it
+    /// cannot.
     bool Lowering::apply(Operation op, Span at)
     {
-        auto inverse = apply_in_place(model(), op, Inverse::Discarded);
-        if (!inverse) {
-            report(Severity::Error, at, inverse.error().message);
+        if (auto applied = apply_in_place(model(), op); !applied) {
+            report(Severity::Error, at, applied.error().message);
             return false;
         }
         if (options_.keep_operations) {
@@ -647,6 +657,7 @@ namespace lowering {
         model().libraries->push_back({ name, range, alias });
     }
 
+    /// Every kind an element or a line has, worked out once.
     const NameSet& Lowering::kinds_in_use()
     {
         if (!kinds_in_use_) {
@@ -655,6 +666,7 @@ namespace lowering {
         return *kinds_in_use_;
     }
 
+    /// What is asked about the model most, worked out again once elements were added.
     const Lowering::ModelIndex& Lowering::index()
     {
         const auto& elements = result_.model.elements;
@@ -780,6 +792,33 @@ std::optional<Span> fact_clause_span(const ParseResult& parsed, std::string_view
         if (wanted-- == 0) {
             return clause.span;
         }
+    }
+    return std::nullopt;
+}
+
+std::optional<Declared> declared_at(const SourceMap& map, std::size_t at)
+{
+    // The shortest declaration round `at`.
+    auto innermost = [at](const auto& entries) -> const std::string* {
+        const std::string* best = nullptr;
+        std::uint32_t length = 0;
+        for (const auto& [id, entry] : entries) {
+            const Span& decl = entry.decl;
+            if (decl.from <= at && at <= decl.to && (!best || decl.to - decl.from < length)) {
+                best = &id;
+                length = decl.to - decl.from;
+            }
+        }
+        return best;
+    };
+    if (const auto* id = innermost(map.relationships)) {
+        return Declared { Declared::What::Relationship, *id };
+    }
+    if (const auto* id = innermost(map.elements)) {
+        return Declared { Declared::What::Element, *id };
+    }
+    if (const auto* id = innermost(map.views)) {
+        return Declared { Declared::What::View, *id };
     }
     return std::nullopt;
 }

@@ -27,7 +27,7 @@ const root = fileURLToPath(new URL('../..', import.meta.url));
 const dist = join(root, 'src/apps/web/dist');
 const images = join(root, 'docs/guide/images');
 
-/** The size of the app's window, in CSS pixels. */
+/** The size of the app's window, in CSS pixels, for a scene that names no `size` of its own. */
 const VIEWPORT = { width: 1000, height: 620 };
 /** Device pixels per CSS pixel: sharp on a high-density screen. */
 const SCALE = 2;
@@ -80,10 +80,55 @@ async function serveFromDisk(context, base) {
   });
 }
 
+/**
+ * Draws a numbered disc over each control a scene's `labels` name, for a page that explains them
+ * by number. The discs belong to the picture, not to the app: they lie over its page and take no
+ * clicks.
+ */
+async function label(page, labels) {
+  const discs = [];
+  for (const [index, { on, x = 0.5, y = 0.5 }] of labels.entries()) {
+    const box = await page.locator(on).first().boundingBox();
+    if (!box) {
+      throw new Error(`label ${index + 1} is on ${on}, which the picture does not show`);
+    }
+    const left = box.x + box.width * x;
+    const top = box.y + box.height * y;
+    const { width, height } = page.viewportSize();
+    if (left < 0 || top < 0 || left > width || top > height) {
+      throw new Error(`label ${index + 1} on ${on} is outside the window`);
+    }
+    discs.push({ number: index + 1, left, top });
+  }
+  await page.evaluate((placed) => {
+    for (const { number, left, top } of placed) {
+      const disc = document.createElement('div');
+      disc.textContent = String(number);
+      Object.assign(disc.style, {
+        position: 'fixed',
+        left: `${left}px`,
+        top: `${top}px`,
+        width: '32px',
+        height: '32px',
+        transform: 'translate(-50%, -50%)',
+        borderRadius: '50%',
+        background: '#b3261e',
+        color: '#fff',
+        font: '700 19px/32px Inter, sans-serif',
+        textAlign: 'center',
+        boxShadow: '0 0 0 2px #fff, 0 1px 6px rgb(0 0 0 / 40%)',
+        pointerEvents: 'none',
+        zIndex: '2147483647',
+      });
+      document.body.append(disc);
+    }
+  }, discs);
+}
+
 /** One scene's picture, as PNG bytes. */
 async function take(browser, base, scene) {
   const context = await browser.newContext({
-    viewport: VIEWPORT,
+    viewport: scene.size ?? VIEWPORT,
     deviceScaleFactor: SCALE,
     colorScheme: 'light',
     reducedMotion: 'reduce',
@@ -92,6 +137,14 @@ async function take(browser, base, scene) {
   });
   try {
     await serveFromDisk(context, base);
+    // Each scene opens the app in a fresh browser, as a newcomer does, and the app offers a
+    // newcomer the tour once, in a bar along the bottom. The pictures show the app as it is on
+    // any later visit: here the tour has been offered already (the web app's tutorial-record.ts).
+    await context.addInitScript(() => {
+      if (localStorage.getItem('diadraw.onboarding') === null) {
+        localStorage.setItem('diadraw.onboarding', '{"offered":true}');
+      }
+    });
     const page = await context.newPage();
     // A control a scene cannot find is a scene to fix, not one to wait half a minute for.
     page.setDefaultTimeout(10_000);
@@ -116,11 +169,20 @@ async function take(browser, base, scene) {
       // A control by its automation id (tools/automation/ids.json): the `id` attribute, which
       // Playwright was told below is this app's test id.
       await scene.steps?.({ page, control: (id) => page.getByTestId(id).first() });
+      if (scene.labels) {
+        await label(page, scene.labels);
+      }
       await page.evaluate(() => document.fonts.ready);
       // Two frames, so what the last step changed is drawn.
       await page.evaluate(
         () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
       );
+      // The app's messages over the canvas: a picture of a mistake would teach it. They are drawn
+      // with the diagram, before the text pane has marked and counted the errors.
+      const message = page.locator('.messages .error').first();
+      if (await message.count()) {
+        throw new Error(`the app shows an error: ${(await message.textContent())?.trim()}`);
+      }
     } catch (error) {
       // What the app threw is the likely cause of a wait that ran out: say it with the error.
       const cause = thrown.length ? `; the app threw: ${thrown.join('; ')}` : '';

@@ -12,6 +12,8 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "diadraw/base/js_regex.hpp"
@@ -256,14 +258,102 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
     const Json* composites = m.get("composites");
     const Json* kinds = m.get("kinds");
     const Json* fragments = m.get("fragments");
+    // The library's kinds by name, the first of a name as Json::get finds it: a walk up the kinds
+    // looks one up at every step, and a manifest's object is a list.
+    std::unordered_map<std::string_view, const Json*> kind_named;
+    for (const auto& [id, k] : members(kinds)) {
+        kind_named.emplace(id, &k);
+    }
+    // The kinds a kind, or a shape that draws a kind, is built on, the nearest first, up to one
+    // met already: a kind built on itself is an error of its own.
+    auto kinds_above = [&](const Json& entry) {
+        std::vector<const Json*> bases;
+        std::unordered_set<const Json*> seen { &entry };
+        const Json* at = &entry;
+        while (true) {
+            const std::string* up = string_of(at->get("kind"));
+            const auto named = up ? kind_named.find(*up) : kind_named.end();
+            const Json* parent = named == kind_named.end() ? nullptr : named->second;
+            if (!parent || !parent->is_object() || !seen.insert(parent).second) {
+                break;
+            }
+            bases.push_back(parent);
+            at = parent;
+        }
+        return bases;
+    };
+    // The compartments of the kind a shape draws and of the kinds above it, worked out once for
+    // each kind that shapes draw: a set of icons has many shapes of one kind.
+    std::unordered_map<const Json*, std::set<std::string, std::less<>>> compartments_from;
+    auto compartments_above_shape = [&](const Json& shape) -> const auto& {
+        static const std::set<std::string, std::less<>> kNone;
+        const std::string* drawn = string_of(shape.get("kind"));
+        const auto named = drawn ? kind_named.find(*drawn) : kind_named.end();
+        if (named == kind_named.end()) {
+            return kNone;
+        }
+        const auto [at, added] = compartments_from.try_emplace(named->second);
+        if (added) {
+            for (const Json* parent : kinds_above(shape)) {
+                const Json* theirs = parent->get("compartments");
+                if (!theirs || !theirs->is_array()) {
+                    continue;
+                }
+                for (const Json& e : theirs->as_array()) {
+                    if (const std::string* n = compartment_entry_name(e)) {
+                        at->second.insert(*n);
+                    }
+                }
+            }
+        }
+        return at->second;
+    };
     for (const auto& [id, s] : members(shapes)) {
+        const std::string path = "shapes." + id;
         if (!kShapeId.test(id)) {
-            error("Shape name \"" + id + "\" is not an identifier", "shapes." + id);
+            error("Shape name \"" + id + "\" is not an identifier", path);
         }
         if (!js_truthy(&s) || !(s.is_object() || s.is_array())) {
-            error("A shape is an object", "shapes." + id);
+            error("A shape is an object", path);
         } else if (!js_truthy(s.get("svg")) && !js_truthy(s.get("base"))) {
-            warn("Shape has neither svg nor base; it draws as a box", "shapes." + id);
+            warn("Shape has neither svg nor base; it draws as a box", path);
+        }
+        // A shape that draws a kind is a kind too, with the facts it declares and those of the
+        // kind it draws (element_fact_specs): its facts are checked as a kind's are.
+        const Json* facts = s.is_object() ? s.get("facts") : nullptr;
+        if (!facts || facts->is_null()) {
+            continue;
+        }
+        check_facts(facts, path);
+        // The shape is a kind when it says which kind it draws and no kind has its name: a kind
+        // of the name is what a reference means (LibrarySet::kind_base). Nothing reads the facts
+        // of a shape that is no kind, which the author is told once the shape declares any.
+        const bool declares = !members(facts).empty();
+        if (const auto same = kind_named.find(id);
+            same != kind_named.end() && same->second->is_object()) {
+            if (declares) {
+                warn("A kind has this shape's name, and the name means the kind, so the "
+                     "shape's facts are not read: declare them on the kind",
+                    path + ".facts");
+            }
+            continue;
+        }
+        if (!js_truthy(s.get("kind"))) {
+            if (declares) {
+                warn("A shape with facts needs a kind: without one no element is declared with "
+                     "the shape",
+                    path + ".facts");
+            }
+            continue;
+        }
+        // `name "text"` is a compartment's line or a text fact, never both: as for a kind below.
+        const auto& compartments_above = compartments_above_shape(s);
+        for (const auto& [fact, _] : members(facts)) {
+            if (compartments_above.contains(fact)) {
+                error("\"" + fact
+                        + "\" is a compartment of the kind it draws, so it cannot name a fact too",
+                    path + ".facts." + fact);
+            }
         }
     }
     static const std::set<std::string, std::less<>> kThemeKeys(
@@ -540,9 +630,9 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                         path + ".kind");
                 } else {
                     // Up the library's own kinds: one that comes back here is a cycle.
-                    const Json* at = own;
-                    for (std::size_t steps = members(kinds).size();
-                        at && at->is_object() && steps > 0; --steps) {
+                    // One among them that leaves this kind out is reported on those in it.
+                    std::unordered_set<const Json*> seen;
+                    for (const Json* at = own; at && at->is_object() && seen.insert(at).second;) {
                         const std::string* up = string_of(at->get("kind"));
                         if (!up || up->empty()) {
                             break;
@@ -589,10 +679,10 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
         if (js_truthy(k.get("width")) != js_truthy(k.get("height"))) {
             error("width and height go together", path);
         }
-        // Outside a notation, `attached` and `hidden` are reported as a notation's drawing below.
-        static constexpr std::array<std::string_view, 6> kFlags { "hideName", "kindLabel", "closed",
-            "canContain", "attached", "hidden" };
-        for (std::string_view key : std::span(kFlags).first(in_notation ? 6 : 4)) {
+        // Outside a notation, the last three are reported as a notation's drawing below.
+        static constexpr std::array<std::string_view, 7> kFlags { "hideName", "kindLabel", "closed",
+            "canContain", "attached", "hidden", "listed" };
+        for (std::string_view key : std::span(kFlags).first(in_notation ? 7 : 4)) {
             if (const Json* v = k.get(key);
                 v && !v->is_null() && !v->is_bool() && !(in_notation && kinds_own(key))) {
                 error(std::string(key) + " must be true or false", path + "." + std::string(key));
@@ -618,7 +708,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
         }
         // Where a notation draws the kind's elements: the library's own drawing is the model's.
         if (!in_notation) {
-            for (const char* key : { "attached", "hidden", "keyArea" }) {
+            for (const char* key : { "attached", "hidden", "listed", "keyArea" }) {
                 if (const Json* v = k.get(key); v && !v->is_null()) {
                     error("`" + std::string(key)
                             + "` is a notation's drawing: set it under notations.<name>.kinds."
@@ -806,19 +896,15 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
         }
         check_kind(k, k, id, path, false);
         check_facts(k.get("facts"), path);
+        // The kinds it is built on, the nearest first: a kind built on itself is an error reported
+        // above.
+        const std::vector<const Json*> bases = kinds_above(k);
         // `name "text"` is a compartment's line or a text fact by what the kind declares, with the
         // kinds it is built on: never both. Reported on the kind that declares the second of the
         // two.
         {
             std::set<std::string, std::less<>> facts_above, compartments_above;
-            const Json* at = &k;
-            for (std::size_t steps = kinds && kinds->is_object() ? members(kinds).size() : 0;
-                steps > 0; --steps) {
-                const std::string* up = string_of(at->get("kind"));
-                const Json* parent = up ? kinds->get(*up) : nullptr;
-                if (!parent || !parent->is_object() || parent == &k || parent == at) {
-                    break;
-                }
+            for (const Json* parent : bases) {
                 for (const auto& [fact, _] : members(parent->get("facts"))) {
                     facts_above.insert(fact);
                 }
@@ -830,7 +916,6 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                         }
                     }
                 }
-                at = parent;
             }
             const Json* facts = k.get("facts");
             if (const Json* list = k.get("compartments"); list && list->is_array()) {
@@ -853,38 +938,66 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                 }
             }
         }
-        // A compartment the kinds it is built on already declare, warned about once and naming the
-        // direct base, as the lowering does for a document's kind. Bounded by the number of kinds,
-        // so a cycle ends.
-        if (const Json* list = k.get("compartments");
-            list && list->is_array() && kinds && kinds->is_object()) {
-            std::set<std::string, std::less<>> inherited;
-            const Json* at = &k;
-            for (std::size_t steps = members(kinds).size(); steps > 0; --steps) {
-                const std::string* up = string_of(at->get("kind"));
-                const Json* parent = up ? kinds->get(*up) : nullptr;
-                // parent == at: a kind built on its own name, an error reported above.
-                if (!parent || !parent->is_object() || parent == &k || parent == at) {
-                    break;
-                }
-                if (const Json* theirs = parent->get("compartments");
-                    theirs && theirs->is_array()) {
-                    for (const Json& e : theirs->as_array()) {
-                        if (const std::string* n = compartment_entry_name(e)) {
-                            inherited.insert(*n);
-                        }
-                    }
-                }
-                at = parent;
-            }
+        // Its compartments against those of the kinds it is built on, as the lowering checks a
+        // document's kind (check_declared_compartments).
+        bool corner_above = false; // whether one of theirs is in the corner
+        if (const Json* list = k.get("compartments"); list && list->is_array()) {
             const std::string* base = string_of(k.get("kind"));
-            for (std::size_t i = 0; base && i < list->as_array().size(); ++i) {
-                if (const std::string* entry = compartment_entry_name(list->as_array()[i]);
-                    entry && inherited.contains(*entry)) {
-                    warn("Compartment \"" + *entry + "\" is already declared by \"" + *base
-                            + "\"; remove it here",
-                        path + ".compartments." + std::to_string(i));
+            const std::vector<KindCompartment> inherited = manifest_compartments(bases);
+            std::unordered_map<std::string_view, const KindCompartment*> by_name;
+            const KindCompartment* corner = nullptr;
+            for (const KindCompartment& c : inherited) {
+                by_name.emplace(c.name, &c);
+                if (!corner && c.corner) {
+                    corner = &c;
                 }
+            }
+            corner_above = corner != nullptr;
+            for (std::size_t i = 0; i < list->as_array().size(); ++i) {
+                const auto c = manifest_compartment(list->as_array()[i]);
+                if (!c) {
+                    continue; // an error below
+                }
+                const std::string where = path + ".compartments." + std::to_string(i);
+                const std::string named = "Compartment \"" + c->name + "\"";
+                const auto found = by_name.find(c->name);
+                const KindCompartment* had = found == by_name.end() ? nullptr : found->second;
+                if (had && base && !c->has_options()) {
+                    warn(
+                        named + " is already declared by \"" + *base + "\"; remove it here", where);
+                }
+                if (c->corner && corner && corner->name != c->name) {
+                    error("Only one compartment goes in the corner, and \"" + corner->name
+                            + "\" of a kind it is built on is there; remove the placement here",
+                        where + ".placement");
+                    continue;
+                }
+                // What the corner does not draw: what this entry says, or what it moves there.
+                const bool there = had && had->corner;
+                if (!c->corner && !there) {
+                    continue;
+                }
+                const bool had_title = had && !there && had->title;
+                const bool had_keep = had && !there && had->keep_empty;
+                const bool title = c->title ? !c->title->empty() : had_title;
+                const bool keep = c->keep_empty.value_or(had_keep);
+                if (!title && !keep) {
+                    continue;
+                }
+                // Taken away where the base gives it, and not written otherwise.
+                std::vector<std::string> fix;
+                if (title) {
+                    fix.push_back(had_title ? "set title to \"\"" : "remove title");
+                }
+                if (keep) {
+                    fix.push_back(had_keep ? "set keepEmpty to false" : "remove keepEmpty");
+                }
+                warn(named + " is drawn in the corner, which shows its lines alone, without "
+                        + (title && keep ? "a title or keepEmpty"
+                                : title  ? "a title"
+                                         : "keepEmpty")
+                        + ": " + fix.front() + (fix.size() > 1 ? " and " + fix.back() : ""),
+                    where);
             }
         }
         if (const Json* list = k.get("compartments"); list && !list->is_null()) {
@@ -893,7 +1006,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                 continue;
             }
             std::set<std::string, std::less<>> names;
-            bool corner = false;
+            bool corner = false; // a second one is reported above where a base has one there
             for (std::size_t i = 0; i < list->as_array().size(); ++i) {
                 const Json& entry = list->as_array()[i];
                 const std::string at = path + ".compartments." + std::to_string(i);
@@ -928,7 +1041,7 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                         error("placement must be \"corner\", or left out for a compartment under "
                               "the name",
                             at + ".placement");
-                    } else if (std::exchange(corner, true)) {
+                    } else if (!corner_above && std::exchange(corner, true)) {
                         error("Only one compartment goes in the corner", at + ".placement");
                     }
                 }
@@ -987,8 +1100,21 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
             }
         }
     };
+    // The compartments the library's kinds declare, for the `row` of a notation's line.
+    std::set<std::string, std::less<>> compartment_names;
+    for (const auto& [_, kind] : members(m.get("kinds"))) {
+        const Json* list = kind.is_object() ? kind.get("compartments") : nullptr;
+        if (list && list->is_array()) {
+            for (const Json& entry : list->as_array()) {
+                if (const std::string* declared = compartment_entry_name(entry)) {
+                    compartment_names.insert(*declared);
+                }
+            }
+        }
+    }
     // The keys a relationship kind's drawing takes besides its style and fact looks, in the kind or
-    // in a notation's drawing of it: Chen's participation, a line drawn as a node, a nested source.
+    // in a notation's drawing of it: Chen's participation, a line drawn as a node or a nested
+    // source.
     auto check_line_drawing = [&](const Json& r, const std::string& path) {
         for (const char* key : { "participation", "nest" }) {
             if (const Json* v = r.get(key); v && !v->is_null() && !v->is_bool()) {
@@ -1058,6 +1184,15 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
             error("participationEnd is \"source\" or \"target\"", path + ".participationEnd");
         }
         check_fact_looks(r, r, path, kLineKeys, "relationship");
+        // The compartment of its source that may name its target too.
+        if (const Json* row = r.get("row"); row && !row->is_null()) {
+            const std::string* compartment = string_of(row);
+            if (!compartment || !compartment_names.contains(*compartment)) {
+                error("row names the compartment of its source that can name its target, which a "
+                      "kind of this library must declare",
+                    path + ".row");
+            }
+        }
         for (const char* key : { "participation", "node", "nest" }) {
             if (const Json* v = r.get(key); v && !v->is_null()) {
                 error("`" + std::string(key)
@@ -1168,6 +1303,12 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
         notations && !notations->is_null() && !notations->is_object()) {
         error("notations must be an object", "notations");
     }
+    std::set<std::string_view> kinds_with_row;
+    for (const auto& [kind, r] : members(m.get("relationships"))) {
+        if (r.is_object() && js_truthy(r.get("row"))) {
+            kinds_with_row.insert(kind);
+        }
+    }
     for (const auto& [id, n] : members(m.get("notations"))) {
         std::string path = "notations." + id;
         if (!kShapeId.test(id)) {
@@ -1196,6 +1337,23 @@ std::vector<ManifestIssue> validate_manifest(const Json& m)
                         + "\" (a notation has label, description, kinds and relationships)",
                     path + "." + key);
             }
+        }
+        // A row needs both: a kind drawn as rows, and the compartment a line's row is in. A line
+        // is drawn one way.
+        const bool lists = std::ranges::any_of(members(n.get("kinds")), [](const auto& drawing) {
+            return drawing.second.is_object() && js_truthy(drawing.second.get("listed"));
+        });
+        for (const auto& [kind, drawing] : members(n.get("relationships"))) {
+            for (const char* other : { "node", "nest" }) {
+                if (lists && drawing.is_object() && js_truthy(drawing.get(other))
+                    && kinds_with_row.contains(kind)) {
+                    warn("A line is drawn one way: as a row, or by " + std::string(other),
+                        path + ".relationships." + kind + "." + other);
+                }
+            }
+        }
+        if (lists && kinds_with_row.empty()) {
+            warn("A kind is listed, but no relationship kind has a row to list it in", path);
         }
         for (const char* group : { "kinds", "relationships" }) {
             const Json* own = m.get(group);

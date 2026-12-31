@@ -4,6 +4,7 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
@@ -18,34 +19,11 @@ namespace dd {
 
 namespace {
 
-    /// Whether a kind or tag selector picks an element, each element kind's lineage worked out
-    /// once.
-    class Picker {
-    public:
-        Picker(const Model& model, const KindBaseResolver& library)
-            : model_(model)
-            , library_(library)
-        {
-        }
-
-        [[nodiscard]] bool operator()(const KindSelector& by, const Element& e)
-        {
-            if (!by.kind) {
-                return by.matches(e);
-            }
-            auto it = lineages_.find(e.kind);
-            if (it == lineages_.end()) {
-                it = lineages_.emplace(e.kind, kind_lineage(model_.kinds, e.kind, library_)).first;
-            }
-            return by.matches(e, it->second);
-        }
-
-    private:
-        const Model& model_;
-        const KindBaseResolver& library_;
-        std::unordered_map<std::string, std::vector<std::string>, StringHash, std::equal_to<>>
-            lineages_;
-    };
+    /// Whether the selector picks `e`, by its kind or one it is built on, and by its tag.
+    bool picks_element(const KindTable& kinds, const KindSelector& by, const Element& e)
+    {
+        return by.kind ? by.matches(e, kinds.lineage(e.kind)) : by.matches(e);
+    }
 
     /// The nearest element around another, at any depth, that passes `test`; null when none does.
     /// The answers on the way up are kept, so asking about every element walks each part of the
@@ -53,12 +31,16 @@ namespace {
     /// outlive it, and `test` must keep giving the same answers.
     template <class Test> class Enclosing {
     public:
+        /// Prepares to look for the nearest ancestor that `test` accepts.
         Enclosing(const Model& model, Test test)
             : model_(model)
             , test_(std::move(test))
         {
         }
 
+        /// The nearest element above `e` that passes the test, or nullptr. Remembers the answer for
+        /// every element on the way, so asking about each element of a model takes time in their
+        /// number.
         [[nodiscard]] const Element* operator()(const Element& e)
         {
             path_.clear();
@@ -99,17 +81,17 @@ namespace {
 
     /// What a view's `exclude` takes, told for each element the view would hold (`ask`): what its
     /// selectors pick among those and the elements they are inside. The rest of the model does not
-    /// matter to the view, and is not looked at. The model, the view, `picks` and `alone` must
+    /// matter to the view, and is not looked at. The model, the view, `kinds` and `alone` must
     /// outlive it; the sets hold views of the model's ids.
     class Excluding {
     public:
         /// `alone` are the elements that go without what is inside them
         /// (ViewResolver::own_elements), and `in_scope` what `*` picks.
-        Excluding(const Model& model, const View& view, Picker& picks,
+        Excluding(const Model& model, const View& view, const KindTable& kinds,
             const std::unordered_set<std::string_view>& alone,
             const std::vector<const Element*>& in_scope)
             : model_(model)
-            , picks_(picks)
+            , table_(kinds)
             , alone_(alone)
         {
             bool scope_named = false; // once, however many `*` there are
@@ -134,7 +116,7 @@ namespace {
         {
             bool any = named_.contains(e.id);
             for (auto& k : kinds_) {
-                if ((any && k.used) || !picks_(k.by, e)) {
+                if ((any && k.used) || !picks_element(table_, k.by, e)) {
                     continue;
                 }
                 any = true;
@@ -180,6 +162,7 @@ namespace {
 
         /// Whether a kind or tag selector has taken nothing of what was asked about.
         [[nodiscard]] bool any_idle() const { return idle_ > 0; }
+        /// Adds the selectors by kind or tag that picked nothing to `out`.
         void append_idle_to(std::vector<ViewMembers::Idle>& out) const
         {
             for (const auto& k : kinds_) {
@@ -232,7 +215,7 @@ namespace {
         }
 
         const Model& model_;
-        Picker& picks_;
+        const KindTable& table_;
         const std::unordered_set<std::string_view>& alone_;
         std::unordered_set<std::string_view> named_;
         std::vector<ByKind> kinds_;
@@ -247,48 +230,28 @@ namespace {
 
 } // namespace
 
-bool KindCheck::operator()(const Element& e)
-{
-    auto it = kinds_.find(e.kind);
-    if (it == kinds_.end()) {
-        const auto lineage = kind_lineage(model_.kinds, e.kind, library_);
-        it = kinds_.emplace(e.kind, std::any_of(lineage.begin(), lineage.end(), std::ref(test_)))
-                 .first;
-    }
-    return it->second;
-}
-
 std::vector<const Element*> ViewResolver::selector_candidates() const
 {
     std::vector<const Element*> out;
     if (view_.scope) {
         for (const auto& e : model_.elements) {
-            if (e.parent && *e.parent == *view_.scope
-                && !is_port_kind(model_.kinds, e.kind, library_)) {
+            if (e.parent && *e.parent == *view_.scope && !kinds_.is_port(e.kind)) {
                 out.push_back(&e);
             }
         }
         return out;
     }
     out.reserve(model_.elements.size());
-    if (!library_.closed) {
-        for (const auto& e : model_.elements) {
-            out.push_back(&e);
-        }
-        return out;
-    }
-    KindCheck closed(
-        model_, library_, [this](const std::string& kind) { return library_.is_closed(kind); });
+    auto closed = [this](const Element& e) { return kinds_.is_closed(e.kind); };
     // Most documents have no closed element, and then nothing is hidden; this costs one lookup per
     // element, each kind's answer kept.
-    if (std::none_of(model_.elements.begin(), model_.elements.end(),
-            [&](const Element& e) { return closed(e); })) {
+    if (std::none_of(model_.elements.begin(), model_.elements.end(), closed)) {
         for (const auto& e : model_.elements) {
             out.push_back(&e);
         }
         return out;
     }
-    Enclosing closed_round(model_, std::ref(closed));
+    Enclosing closed_round(model_, closed);
     for (const auto& e : model_.elements) {
         if (!closed_round(e)) {
             out.push_back(&e);
@@ -299,7 +262,7 @@ std::vector<const Element*> ViewResolver::selector_candidates() const
 
 const Element* ViewResolver::neighbour_shown(const ElementId& scope, const Element& e) const
 {
-    if (!e.parent || !is_port_kind(model_.kinds, e.kind, library_)) {
+    if (!e.parent || !kinds_.is_port(e.kind)) {
         return &e;
     }
     const Element* owner = model_.elements.find(*e.parent);
@@ -349,9 +312,8 @@ std::unordered_map<std::string_view, const Element*> ViewResolver::covered_inclu
         own = selector_candidates();
     }
     const std::vector<const Element*>& in_scope = candidates ? *candidates : own;
-    Picker picks(model_, library_);
     const auto alone = own_elements();
-    Excluding excluding(model_, view_, picks, alone, in_scope);
+    Excluding excluding(model_, view_, kinds_, alone, in_scope);
     Enclosing taken_round(model_, [&](const Element& e) { return excluding.takes_inside(e); });
     for (const auto& s : view_.include) {
         if (const Element* e = model_.elements.find(s)) {
@@ -368,7 +330,7 @@ std::unordered_map<std::string_view, const Element*> ViewResolver::covered_inclu
         // Stops at the first element it picks that stays, most often the first of all.
         const Element* round = nullptr;
         const bool all_go = std::all_of(in_scope.begin(), in_scope.end(), [&](const Element* e) {
-            if (!picks(*by, *e) || excluding.picks(*e)) {
+            if (!picks_element(kinds_, *by, *e) || excluding.picks(*e)) {
                 return true;
             }
             const Element* taken = taken_round(*e);
@@ -380,12 +342,6 @@ std::unordered_map<std::string_view, const Element*> ViewResolver::covered_inclu
         }
     }
     return out;
-}
-
-const KindBaseResolver& ViewResolver::no_library()
-{
-    static const KindBaseResolver none;
-    return none;
 }
 
 bool ViewResolver::brings_neighbours() const
@@ -453,21 +409,25 @@ bool is_step_word(std::string_view word)
     return std::find(std::begin(kWords), std::end(kWords), word) != std::end(kWords);
 }
 
+bool is_orphan_constraint(const SequenceItem& step, const std::set<std::string, std::less<>>& names)
+{
+    if (const auto* t = std::get_if<SequenceTime>(&step)) {
+        return !names.contains(t->message);
+    }
+    if (const auto* d = std::get_if<SequenceDuration>(&step)) {
+        return !names.contains(d->from) || !names.contains(d->to);
+    }
+    if (const auto* o = std::get_if<SequenceOrder>(&step)) {
+        return !names.contains(o->before) || !names.contains(o->after);
+    }
+    return false;
+}
+
 void drop_orphan_constraints(
     std::vector<SequenceItem>& steps, const std::set<std::string, std::less<>>& names)
 {
-    std::erase_if(steps, [&](const SequenceItem& item) {
-        if (const auto* t = std::get_if<SequenceTime>(&item)) {
-            return !names.contains(t->message);
-        }
-        if (const auto* d = std::get_if<SequenceDuration>(&item)) {
-            return !names.contains(d->from) || !names.contains(d->to);
-        }
-        if (const auto* o = std::get_if<SequenceOrder>(&item)) {
-            return !names.contains(o->before) || !names.contains(o->after);
-        }
-        return false;
-    });
+    std::erase_if(
+        steps, [&](const SequenceItem& item) { return is_orphan_constraint(item, names); });
     for (auto& item : steps) {
         if (auto* f = std::get_if<SequenceFrame>(&item)) {
             for (auto& section : f->sections) {
@@ -554,7 +514,6 @@ ViewMembers ViewResolver::members() const
     ViewMembers out;
     const std::vector<const Element*> in_scope = selector_candidates();
     const bool neighbours = brings_neighbours();
-    Picker picks(model_, library_);
     NameSet included;
     bool scope_included = false; // once, however many `*` there are
     for (const auto& s : view_.include) {
@@ -569,7 +528,7 @@ ViewMembers ViewResolver::members() const
         } else if (auto by = parse_kind_selector(s)) {
             bool any = false;
             for (const Element* e : in_scope) {
-                if (picks(*by, *e)) {
+                if (picks_element(kinds_, *by, *e)) {
                     included.insert(e->id);
                     any = true;
                 }
@@ -618,8 +577,7 @@ ViewMembers ViewResolver::members() const
         std::vector<std::string_view> owners, stand_ins;
         for (const auto& id : included) {
             const Element* e = model_.elements.find(id);
-            if (!e || !e->parent || included.contains(*e->parent)
-                || !is_port_kind(model_.kinds, e->kind, library_)) {
+            if (!e || !e->parent || included.contains(*e->parent) || !kinds_.is_port(e->kind)) {
                 continue;
             }
             if (participant.contains(id)) {
@@ -645,7 +603,7 @@ ViewMembers ViewResolver::members() const
         std::vector<std::string_view> ports;
         for (const auto& e : model_.elements) {
             if (e.parent && included.contains(*e.parent) && !included.contains(e.id)
-                && is_port_kind(model_.kinds, e.kind, library_)) {
+                && kinds_.is_port(e.kind)) {
                 ports.push_back(e.id);
             }
         }
@@ -667,7 +625,7 @@ ViewMembers ViewResolver::members() const
     // `exclude` takes from everything the view would hold, the parents too.
     const std::unordered_set<std::string_view> alone
         = view_.exclude.empty() ? std::unordered_set<std::string_view> { } : own_elements();
-    Excluding excluding(model_, view_, picks, alone, in_scope);
+    Excluding excluding(model_, view_, kinds_, alone, in_scope);
     if (!view_.exclude.empty()) {
         for (const auto& id : included) {
             if (const Element* e = model_.elements.find(id)) {
@@ -704,7 +662,7 @@ ViewMembers ViewResolver::members() const
         std::vector<std::string_view> lone;
         for (const auto& id : included) {
             const Element* e = model_.elements.find(id);
-            if (!e || !e->parent || !is_port_kind(model_.kinds, e->kind, library_)) {
+            if (!e || !e->parent || !kinds_.is_port(e->kind)) {
                 continue;
             }
             if (included.contains(*e->parent) && !out.outlines.contains(*e->parent)) {
@@ -720,8 +678,7 @@ ViewMembers ViewResolver::members() const
         // A sequence has a lifeline for each participant; a port no step names is not one.
         std::erase_if(included, [&](const std::string& id) {
             const Element* e = model_.elements.find(id);
-            return e && e->parent && is_port_kind(model_.kinds, e->kind, library_)
-                && !participant.contains(id);
+            return e && e->parent && kinds_.is_port(e->kind) && !participant.contains(id);
         });
     }
     out.shown = std::move(included);
@@ -732,7 +689,7 @@ PortsByOwner ViewResolver::ports_by_owner() const
 {
     PortsByOwner out;
     for (const auto& e : model_.elements) {
-        if (e.parent && is_port_kind(model_.kinds, e.kind, library_)) {
+        if (e.parent && kinds_.is_port(e.kind)) {
             out[*e.parent].push_back(&e);
         }
     }
@@ -754,10 +711,9 @@ std::vector<ViewMembers::Idle> ViewResolver::idle_selectors(
         own = selector_candidates();
     }
     const std::vector<const Element*>& in_scope = candidates ? *candidates : own;
-    Picker picks(model_, library_);
     auto none_picks = [&](const KindSelector& by, const std::vector<const Element*>& among) {
-        return std::none_of(
-            among.begin(), among.end(), [&](const Element* e) { return picks(by, *e); });
+        return std::none_of(among.begin(), among.end(),
+            [&](const Element* e) { return picks_element(kinds_, by, *e); });
     };
     // An include selector picks from the scope, as `members` has it.
     for (const auto& s : view_.include) {
@@ -785,7 +741,7 @@ std::vector<ViewMembers::Idle> ViewResolver::idle_selectors(
             std::copy_if(
                 in_scope.begin(), in_scope.end(), std::back_inserter(held), [&](const Element* e) {
                     return std::any_of(include_by.begin(), include_by.end(),
-                        [&](const KindSelector& by) { return picks(by, *e); });
+                        [&](const KindSelector& by) { return picks_element(kinds_, by, *e); });
                 });
         }
     }
@@ -804,8 +760,8 @@ std::vector<ViewMembers::Idle> ViewResolver::idle_selectors(
     // And the owner of a port it holds without it, as `members` adds it. In a sequence the port
     // stands for its owner, unless a step names it.
     const Scenario* sequence = drawn_scenario();
-    if (std::any_of(held.begin(), held.end(),
-            [&](const Element* e) { return is_port_kind(model_.kinds, e->kind, library_); })) {
+    if (std::any_of(
+            held.begin(), held.end(), [&](const Element* e) { return kinds_.is_port(e->kind); })) {
         std::unordered_set<std::string_view> ids;
         for (const Element* e : held) {
             ids.insert(e->id);
@@ -817,7 +773,7 @@ std::vector<ViewMembers::Idle> ViewResolver::idle_selectors(
         for (std::size_t i = 0, n = held.size(); i < n; ++i) {
             const Element* e = held[i];
             const Element* owner = e->parent && !ids.contains(*e->parent)
-                    && !participant.contains(e->id) && is_port_kind(model_.kinds, e->kind, library_)
+                    && !participant.contains(e->id) && kinds_.is_port(e->kind)
                 ? model_.elements.find(*e->parent)
                 : nullptr;
             if (owner && sequence) {
@@ -828,7 +784,7 @@ std::vector<ViewMembers::Idle> ViewResolver::idle_selectors(
         }
     }
     const std::unordered_set<std::string_view> alone = own_elements();
-    Excluding open(model_, view_, picks, alone, in_scope);
+    Excluding open(model_, view_, kinds_, alone, in_scope);
     // Each owner's ports, gathered when they are first needed.
     PortsByOwner own_ports;
     auto ports_of = [&](std::string_view owner) -> std::span<const Element* const> {
@@ -973,6 +929,185 @@ Result<ResolvedView> resolve_view(
     return ViewResolver(model, *view, library).resolve();
 }
 
+namespace {
+
+    /// Whether parse_kind_selector reads it, without making the parts.
+    bool is_kind_selector(std::string_view s)
+    {
+        constexpr std::string_view kTag = "tag:";
+        if (s.starts_with(kTag)) {
+            return true;
+        }
+        if (!s.starts_with("kind:")) {
+            return false;
+        }
+        const std::size_t space = s.find(' ');
+        return space == std::string_view::npos || s.substr(space + 1).starts_with(kTag);
+    }
+
+} // namespace
+
+bool has_selectors(const LayoutHint& hint)
+{
+    if (const auto* align = std::get_if<AlignHint>(&hint)) {
+        return std::ranges::any_of(align->elements, is_kind_selector);
+    }
+    const auto* end = std::get_if<PinEndHint>(&hint);
+    return end && std::ranges::any_of(end->elements, is_kind_selector);
+}
+
+bool can_line_up(const std::vector<Selector>& elements)
+{
+    return elements.size() > 1 || (elements.size() == 1 && is_kind_selector(elements.front()));
+}
+
+HintNames::HintNames(const Model& model, const KindTable& kinds, const ViewMembers& members,
+    const std::vector<LayoutHint>& hints)
+    : model_(model)
+    , kinds_(kinds)
+    , members_(members)
+    , hints_(hints)
+{
+    for (std::size_t i = 0; i < hints.size() && !spent_; ++i) {
+        if (!has_selectors(hints[i])) {
+            continue;
+        }
+        if (auto by_name = name(hints[i])) {
+            named_.emplace(i, std::move(*by_name));
+        }
+    }
+}
+
+const std::vector<const Element*>* HintNames::picked(const Selector& selector) const
+{
+    const auto it = picked_.find(selector);
+    return it == picked_.end() ? nullptr : &it->second;
+}
+
+const LayoutHint* HintNames::named(std::size_t index) const
+{
+    if (!has_selectors(hints_[index])) {
+        return &hints_[index];
+    }
+    const auto it = named_.find(index);
+    return it == named_.end() ? nullptr : &it->second;
+}
+
+void HintNames::index()
+{
+    if (std::exchange(indexed_, true)) {
+        return;
+    }
+    for (const Element& e : model_.elements) {
+        if (!members_.shown.contains(e.id) || members_.outlines.contains(e.id)
+            || members_.ports.contains(e.id)) {
+            continue;
+        }
+        placed_.push_back(&e);
+        for (const std::string& tag : e.tags) {
+            auto& tagged = by_tag_[tag];
+            if (tagged.empty() || tagged.back() != &e) { // a tag may be given twice
+                tagged.push_back(&e);
+            }
+        }
+    }
+}
+
+bool HintNames::within_work(std::size_t steps)
+{
+    spent_ = spent_ || steps > work_;
+    work_ -= std::min(steps, work_);
+    return !spent_;
+}
+
+const std::vector<const Element*>& HintNames::look_for(const Selector& selector)
+{
+    const auto [kept, fresh] = picked_.try_emplace(selector);
+    std::vector<const Element*>& out = kept->second;
+    const auto by = fresh ? parse_kind_selector(selector) : std::nullopt;
+    if (!by) {
+        return out;
+    }
+    index();
+    const auto tagged = by->tag ? by_tag_.find(*by->tag) : by_tag_.end();
+    if (by->tag && tagged == by_tag_.end()) {
+        return out;
+    }
+    const auto& among = by->tag ? tagged->second : placed_;
+    if (within_work(among.size())) {
+        std::ranges::copy_if(among, std::back_inserter(out),
+            [&](const Element* e) { return picks_element(kinds_, *by, *e); });
+    } else {
+        picked_.erase(kept);
+        static const std::vector<const Element*> none;
+        return none;
+    }
+    return out;
+}
+
+std::optional<LayoutHint> HintNames::name(const LayoutHint& hint)
+{
+    const auto* align = std::get_if<AlignHint>(&hint);
+    const std::vector<Selector>& list
+        = align ? align->elements : std::get<PinEndHint>(hint).elements;
+    // Views of the model's ids and of the hint's.
+    std::vector<std::string_view> ids;
+    std::unordered_set<std::string_view> seen, written;
+    for (const Selector& s : list) {
+        if (!is_kind_selector(s)) {
+            written.insert(s);
+            if (seen.insert(s).second) {
+                ids.push_back(s);
+            }
+            continue;
+        }
+        const auto& picks = look_for(s);
+        spent_ = spent_ || picks.size() > left_;
+        if (spent_) {
+            return std::nullopt;
+        }
+        left_ -= picks.size();
+        for (const Element* e : picks) {
+            if (seen.insert(e->id).second) {
+                ids.push_back(e->id);
+            }
+        }
+    }
+    if (align) {
+        // A step up looks an id up, which takes as long as the id.
+        constexpr std::size_t kIdPart = 16;
+        std::size_t steps = 0;
+        std::unordered_set<std::string_view> round_written;
+        for (std::string_view id : written) {
+            const Element* e = model_.elements.find(id);
+            // One already there has what is round it there too.
+            while (e && e->parent && round_written.insert(*e->parent).second) {
+                steps += 1 + e->parent->size() / kIdPart;
+                e = model_.elements.find(*e->parent);
+            }
+        }
+        Enclosing in_line(model_, [&](const Element& e) {
+            steps += 1 + e.id.size() / kIdPart;
+            return seen.contains(e.id) && (written.contains(e.id) || !round_written.contains(e.id));
+        });
+        std::erase_if(ids, [&](std::string_view id) {
+            if (written.contains(id)) {
+                return false;
+            }
+            const Element* e = model_.elements.find(id);
+            return round_written.contains(id) || (e && in_line(*e));
+        });
+        if (!within_work(steps)) {
+            return std::nullopt;
+        }
+    }
+    std::vector<Selector> names(ids.begin(), ids.end());
+    if (align) {
+        return AlignHint { std::move(names), align->axis };
+    }
+    return PinEndHint { std::move(names), std::get<PinEndHint>(hint).end };
+}
+
 ResolvedView ViewResolver::resolve() const
 {
     ViewMembers members = this->members();
@@ -983,6 +1118,25 @@ ResolvedView ViewResolver::resolve() const
 
     ResolvedView out;
     out.view = view_;
+    if (std::ranges::any_of(view_.hints, has_selectors)) {
+        out.view.hints.clear();
+        const HintNames names(model_, kinds_, members, view_.hints);
+        for (std::size_t i = 0; i < view_.hints.size(); ++i) {
+            const LayoutHint& written = view_.hints[i];
+            if (!has_selectors(written)) {
+                out.view.hints.push_back(written);
+                continue;
+            }
+            const LayoutHint* hint = names.named(i);
+            const auto* align = hint ? std::get_if<AlignHint>(hint) : nullptr;
+            if (hint
+                && (align ? can_line_up(align->elements)
+                          : !std::get<PinEndHint>(*hint).elements.empty())) {
+                out.written_hints.emplace_back(out.view.hints.size(), written);
+                out.view.hints.push_back(*hint);
+            }
+        }
+    }
     if (scenario && !on_boxes) {
         out.sequence = scenario->steps;
     }
@@ -991,20 +1145,12 @@ ResolvedView ViewResolver::resolve() const
     out.themes = model_.themes;
     out.kinds = model_.kinds;
     out.libraries = model_.libraries;
-    // Elements of a declared kind take what it comes down to, worked out once per kind.
-    struct Drawn {
-        std::vector<std::string> declared_kinds;
-        std::string kind;
-        std::optional<std::string> shape;
-        std::vector<std::string> compartments; // the order the declared kinds give them
-    };
-    std::unordered_map<std::string, Drawn, StringHash, std::equal_to<>> drawn;
     // Only the rules that give a shape are looked at for it, and most documents have none.
     const bool any_shape_rule = std::any_of(model_.styles.begin(), model_.styles.end(),
         [](const StyleRule& r) { return r.style.find("shape"); });
     std::optional<RuleIndex> rules;
     if (any_shape_rule) {
-        rules.emplace(model_.styles, model_.kinds, library_);
+        rules.emplace(model_.styles, kinds_);
     }
     const bool c4 = model_.uses_c4(); // only then can an element be a c4 instance
     InstanceTargets targets;
@@ -1012,7 +1158,6 @@ ResolvedView ViewResolver::resolve() const
         if (!included.count(e.id)) {
             continue;
         }
-        Element& added = out.elements.emplace_back(e);
         for (const Fact& f : e.facts) {
             if (f.value_kind == FactValueKind::Element) {
                 for (const auto& id : f.values) {
@@ -1024,36 +1169,30 @@ ResolvedView ViewResolver::resolve() const
                 }
             }
         }
-        if (c4 && draw_as_its_instance(model_, rules ? &*rules : nullptr, targets, added)) {
+        // Most are drawn as written, and are the model's own. Of the others the view has a copy.
+        const Element* instance_of = c4 ? model_.c4_instance_target(e) : nullptr;
+        const std::string* shape = rules && !instance_of ? rule_shape(*rules, e) : nullptr;
+        // `declared_kinds` is never stored in a model; one that has it is taken as already drawn.
+        const DeclaredKind* declared
+            = instance_of || !e.declared_kinds.empty() ? nullptr : kinds_.declared(e.kind);
+        if (!instance_of && !shape && !declared) {
+            out.elements.push_back(model_.elements.get(e.id));
             continue;
         }
-        if (rules) {
-            apply_rule_shape(*rules, added);
+        Element added = e;
+        if (instance_of) {
+            draw_as_its_instance(
+                model_, kinds_, rules ? &*rules : nullptr, targets, *instance_of, added);
         }
-        if (model_.kinds.empty() || !added.declared_kinds.empty()) {
-            continue;
+        if (shape) {
+            added.shape = *shape;
         }
-        auto it = drawn.find(added.kind);
-        if (it == drawn.end()) {
-            Element bare;
-            bare.kind = added.kind;
-            apply_declared_kind(model_.kinds, bare);
-            std::vector<std::string> order = declared_compartments(model_.kinds, added.kind);
-            it = drawn
-                     .emplace(added.kind,
-                         Drawn { std::move(bare.declared_kinds), std::move(bare.kind),
-                             std::move(bare.shape), std::move(order) })
-                     .first;
+        // Elements of a declared kind take what it comes down to.
+        if (declared) {
+            added.take_compartments(kinds_.compartments(added.kind));
+            apply_declared_kind(*declared, added);
         }
-        if (it->second.declared_kinds.empty()) {
-            continue; // not a declared kind
-        }
-        added.declared_kinds = it->second.declared_kinds;
-        added.kind = it->second.kind;
-        if (!added.shape) {
-            added.shape = it->second.shape;
-        }
-        added.order_compartments(it->second.compartments);
+        out.elements.push_back(std::move(added));
     }
 
     out.ports = std::move(members.ports); // only `shown` and `outlines` are read below
@@ -1062,13 +1201,13 @@ ResolvedView ViewResolver::resolve() const
 
     if (on_boxes) {
         // On the boxes, the scenario's messages are the lines (views_dynamic.cpp), and no other.
-        out.relationships = scenario_message_lines(model_, members, *scenario).lines;
+        out.relationships.append(scenario_message_lines(model_, members, *scenario).lines);
     } else {
         auto lines = drawn_lines(model_, members);
         out.relationships.reserve(lines.size());
         for (auto& line : lines) {
             if (!line.implied) {
-                out.relationships.push_back(*line.relationship);
+                out.relationships.push_back(model_.relationships.get(line.relationship->id));
                 continue;
             }
             Relationship lifted = *line.relationship;
@@ -1100,10 +1239,9 @@ ResolvedView ViewResolver::resolve() const
             if (!line || line->source.relationship || line->target.relationship) {
                 continue;
             }
-            auto shown = std::find_if(out.relationships.begin(), out.relationships.end(),
-                [&](const Relationship& r) { return r.id == cut->relationship; });
+            auto shown = std::ranges::find(out.relationships, cut->relationship, &Relationship::id);
             if (shown != out.relationships.end()) {
-                out.connectors.push_back({ std::move(*shown), cut->label, true, true });
+                out.connectors.push_back({ *shown, cut->label, true, true });
                 out.relationships.erase(shown);
                 continue;
             }
@@ -1193,21 +1331,23 @@ ResolvedView ViewResolver::resolve() const
     // the document's theme decides: a view's own is colours and fonts for that view.
     if (is_drawio_theme(model_.theme, model_.themes)) {
         // With the rules naming drawn lines.
-        ImportedLooks looks(out.styles, model_.kinds, library_);
-        // The own style is taken out first: the call reads the item's other members.
-        for (auto& e : out.elements) {
-            std::optional<Style> own = std::move(e.style);
-            e.style = looks.look(e, std::move(own));
-        }
-        auto line = [&](Relationship& r) {
-            std::optional<Style> own = std::move(r.style);
-            r.style = looks.look(r, std::move(own));
+        ImportedLooks looks(out.styles, model_.kinds, kinds_.library());
+        // An item whose look is what it had stays the model's.
+        auto restyle = [&](auto& items) {
+            for (std::size_t i = 0; i < items.size(); ++i) {
+                std::optional<Style> look = looks.look(items[i], items[i].style);
+                const std::optional<Style>& own = items[i].style;
+                // In their order too, which is the order they are written out in.
+                if (look.has_value() != own.has_value()
+                    || (look && !std::ranges::equal(*look, *own))) {
+                    items.update(i, [&](auto& item) { item.style = std::move(look); });
+                }
+            }
         };
-        for (auto& r : out.relationships) {
-            line(r);
-        }
+        restyle(out.elements);
+        restyle(out.relationships);
         for (auto& c : out.connectors) {
-            line(c.relationship);
+            c.relationship.style = looks.look(c.relationship, c.relationship.style);
         }
     }
 

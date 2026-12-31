@@ -17,7 +17,7 @@ model {
 ```
 
 A relationship kind brings its notation with it, as in `book -[uml:inherits]-> item` (see
-[Relationship kinds](../dsl/styles-and-themes.md#relationship-kinds)). This page is for every
+[Relationship kinds](../dsl/relationship-kinds.md)). This page is for every
 other line.
 
 ## Picking them in the app

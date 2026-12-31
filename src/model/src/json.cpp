@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <unordered_map>
 
 #include "diadraw/base/overloaded.hpp"
 
@@ -16,10 +17,12 @@ namespace {
 
     template <class E, std::size_t N> struct EnumNames {
         std::array<std::string_view, N> names;
+        /// The word for `e`.
         [[nodiscard]] std::string_view name(E e) const
         {
             return names[static_cast<std::size_t>(e)];
         }
+        /// The value that the word `s` stands for, if any.
         [[nodiscard]] std::optional<E> parse(std::string_view s) const
         {
             for (std::size_t i = 0; i < N; ++i) {
@@ -33,7 +36,8 @@ namespace {
 
     constexpr EnumNames<Direction, 4> kDirection { kDirectionNames };
     constexpr EnumNames<Placement, 4> kPlacement { { "below", "above", "left-of", "right-of" } };
-    constexpr EnumNames<Axis, 2> kAxis { { "horizontal", "vertical" } };
+    constexpr EnumNames<Axis, 3> kAxis { { "horizontal", "vertical", "across" } };
+    constexpr EnumNames<FlowEnd, 2> kFlowEnd { { "first", "last" } };
     constexpr EnumNames<FactValueKind, 3> kFactValueKind { { "word", "text", "element" } };
     constexpr EnumNames<Aggregation, 3> kAggregation { { "none", "shared", "composite" } };
     constexpr EnumNames<MessageStyle, 3> kMessageStyle { kMessageStyleNames };
@@ -46,6 +50,7 @@ namespace {
     // ── Writing
     // ────────────────────────────────────────────────────────────────────────────────────
 
+    /// A JSON array of strings.
     Json strings(const std::vector<std::string>& v)
     {
         Json out = Json::array();
@@ -55,6 +60,7 @@ namespace {
         return out;
     }
 
+    /// A JSON object of the pairs, in their order.
     Json string_map(const StringMap& m)
     {
         Json out = Json::object();
@@ -64,8 +70,10 @@ namespace {
         return out;
     }
 
+    /// `{ x, y }`.
     Json point(const Point& p) { return Json(Json::Object { { "x", p.x }, { "y", p.y } }); }
 
+    /// Sets `key` when there is a value; a missing one is left out, not written as null.
     void set_opt(Json& j, const char* key, const std::optional<std::string>& v)
     {
         if (v) {
@@ -73,6 +81,7 @@ namespace {
         }
     }
 
+    /// One end of a line: an element or another line.
     Json endpoint(const Endpoint& e)
     {
         Json j = Json::object();
@@ -83,6 +92,7 @@ namespace {
         return j;
     }
 
+    /// A view's `layout`.
     Json layout_options(const LayoutOptions& l)
     {
         Json j = Json::object();
@@ -94,6 +104,7 @@ namespace {
         return j;
     }
 
+    /// An `import` of a library.
     Json library_use(const LibraryUse& u)
     {
         Json j(Json::Object { { "name", u.name }, { "range", u.range }, { "alias", u.alias } });
@@ -108,6 +119,7 @@ namespace {
     /// as absent; a wrong type is an error.
     class Reader {
     public:
+        /// Reads `j`, which must be an object. `what` names it in errors.
         Reader(const Json& j, std::string what)
             : j_(j)
             , what_(std::move(what))
@@ -117,9 +129,12 @@ namespace {
             }
         }
 
+        /// Whether nothing was wrong so far.
         [[nodiscard]] bool ok() const { return !error_; }
+        /// The first thing that was wrong. There must be one.
         [[nodiscard]] Error error() const { return *error_; }
 
+        /// The string `key`; a problem when it is missing.
         std::string str(const char* key)
         {
             auto v = opt_str(key);
@@ -129,6 +144,7 @@ namespace {
             return v.value_or("");
         }
 
+        /// The string `key`, if it is there; a problem when it is not a string.
         std::optional<std::string> opt_str(const char* key)
         {
             const Json* v = field(key);
@@ -142,6 +158,7 @@ namespace {
             return v->as_string();
         }
 
+        /// The number `key`; a problem when it is missing.
         double num(const char* key)
         {
             auto v = opt_num(key);
@@ -151,6 +168,7 @@ namespace {
             return v.value_or(0);
         }
 
+        /// The number `key`, if it is there; a problem when it is not a number.
         std::optional<double> opt_num(const char* key)
         {
             const Json* v = field(key);
@@ -164,6 +182,7 @@ namespace {
             return v->as_number();
         }
 
+        /// The index `key`, if it is there: a whole number from 0.
         std::optional<std::size_t> opt_index(const char* key)
         {
             auto v = opt_num(key);
@@ -178,6 +197,7 @@ namespace {
             return static_cast<std::size_t>(*v);
         }
 
+        /// The boolean `key`; a problem when it is missing.
         bool boolean(const char* key)
         {
             auto v = opt_bool(key);
@@ -187,6 +207,7 @@ namespace {
             return v.value_or(false);
         }
 
+        /// The boolean `key`, if it is there; a problem when it is not a boolean.
         std::optional<bool> opt_bool(const char* key)
         {
             const Json* v = field(key);
@@ -200,6 +221,7 @@ namespace {
             return v->as_bool();
         }
 
+        /// The array of strings `key`, empty when it is missing.
         std::vector<std::string> strings(const char* key)
         {
             std::vector<std::string> out;
@@ -217,6 +239,7 @@ namespace {
             return out;
         }
 
+        /// The object of strings `key`, if it is there.
         std::optional<StringMap> opt_map(const char* key)
         {
             const Json* v = field(key);
@@ -249,6 +272,7 @@ namespace {
             return v;
         }
 
+        /// The object `key`, or nullptr when it is missing or, which is a problem, something else.
         const Json* object(const char* key)
         {
             const Json* v = field(key);
@@ -259,6 +283,8 @@ namespace {
             return v;
         }
 
+        /// The word `key` as the value it stands for, if it is there; a problem when it is no such
+        /// word.
         template <class E, std::size_t N>
         std::optional<E> opt_enum(const char* key, const EnumNames<E, N>& names)
         {
@@ -273,19 +299,21 @@ namespace {
             return e;
         }
 
+        /// The word `key` as the value it stands for, or `fallback` when it is missing.
         template <class E, std::size_t N>
         E enumeration(const char* key, const EnumNames<E, N>& names, E fallback)
         {
             return opt_enum(key, names).value_or(fallback);
         }
 
-        /// Carries an error from a nested reader or result.
-        void problem(std::string message)
+        /// Records what is wrong with this object, unless something already was.
+        void problem(const std::string& message)
         {
             if (!error_) {
                 error_ = Error { what_ + " " + message };
             }
         }
+        /// Takes over an error found while reading a part of this object.
         void nested(const Error& e)
         {
             if (!error_) {
@@ -294,6 +322,7 @@ namespace {
         }
 
     private:
+        /// The member `key` as it is, or nullptr.
         const Json* field(const char* key) const { return j_.is_object() ? j_.get(key) : nullptr; }
 
         const Json& j_;
@@ -301,6 +330,7 @@ namespace {
         std::optional<Error> error_;
     };
 
+    /// A point under the name `what`, if it is there.
     std::optional<Point> read_point(Reader& r, const Json* j, const char* what)
     {
         if (!j) {
@@ -315,6 +345,7 @@ namespace {
         return out;
     }
 
+    /// One end of a line under the name `what`; a problem when it is missing.
     Endpoint read_endpoint(Reader& r, const Json* j, const char* what)
     {
         if (!j) {
@@ -337,6 +368,7 @@ namespace {
         return out;
     }
 
+    /// What a line's end says: role, multiplicity, navigability and so on.
     RelationshipEnd read_end_fields(Reader& e)
     {
         RelationshipEnd out;
@@ -349,6 +381,7 @@ namespace {
         return out;
     }
 
+    /// The same from the object `j` under the name `what`, or nothing said when it is missing.
     RelationshipEnd read_end(Reader& r, const Json* j, const char* what)
     {
         if (!j) {
@@ -379,6 +412,7 @@ namespace {
         return out;
     }
 
+    /// The facts of an element or a line.
     Facts read_facts(Reader& r)
     {
         Facts out;
@@ -676,6 +710,10 @@ Json to_json(const LayoutHint& hint)
                 return Json(Json::Object { { "kind", "direction" }, { "element", h.element },
                     { "direction", kDirection.name(h.direction) } });
             },
+            [](const PinEndHint& h) {
+                return Json(Json::Object { { "kind", "pinEnd" },
+                    { "elements", strings(h.elements) }, { "end", kFlowEnd.name(h.end) } });
+            },
         },
         hint);
 }
@@ -716,6 +754,8 @@ Result<LayoutHint> hint_from_json(const Json& j)
     } else if (kind == "direction") {
         hint = DirectionHint { r.str("element"),
             r.enumeration("direction", kDirection, Direction::Down) };
+    } else if (kind == "pinEnd") {
+        hint = PinEndHint { r.strings("elements"), r.enumeration("end", kFlowEnd, FlowEnd::First) };
     } else if (r.ok()) {
         r.problem("has unknown kind \"" + kind + "\"");
     }
@@ -903,6 +943,8 @@ Result<SequenceItem> sequence_item_from_json(const Json& j)
 
 // ── Decorations ────────────────────────────────────────────────────────────────────────────────
 
+std::optional<Placement> placement_named(std::string_view side) { return kPlacement.parse(side); }
+
 Json to_json(const Decoration& d)
 {
     Json j(Json::Object { { "kind", kDecorationKind.name(d.kind) } });
@@ -976,6 +1018,9 @@ Result<Decoration> decoration_from_json(const Json& j)
     // The text writes an arrow by its ends, so one without both has no way to be written.
     if (d.kind == DecorationKind::Arrow && (!d.from || !d.to)) {
         return fail("An arrow decoration needs both its ends, \"from\" and \"to\"");
+    }
+    if (d.kind != DecorationKind::Arrow && (d.from || d.to)) {
+        return fail("Only an arrow decoration has ends, \"from\" and \"to\"");
     }
     return d;
 }
@@ -1122,7 +1167,25 @@ Json to_json(const KindDef& k)
         j.set("style", string_map(k.style));
     }
     if (!k.compartments.empty()) {
-        j.set("compartments", strings(k.compartments));
+        // A compartment that is only named is its name, as in a library's manifest.
+        Json compartments = Json::array();
+        for (const auto& c : k.compartments) {
+            if (!c.has_options()) {
+                compartments.push(c.name);
+                continue;
+            }
+            Json cj = Json::object();
+            cj.set("name", c.name);
+            set_opt(cj, "title", c.title);
+            if (c.keep_empty) {
+                cj.set("keepEmpty", *c.keep_empty);
+            }
+            if (c.corner) {
+                cj.set("placement", "corner");
+            }
+            compartments.push(std::move(cj));
+        }
+        j.set("compartments", std::move(compartments));
     }
     set_opt(j, "importedFrom", k.imported_from);
     return j;
@@ -1137,13 +1200,38 @@ Result<KindDef> kind_from_json(const Json& j)
     k.shape = r.opt_str("shape");
     k.style = r.opt_map("style").value_or(Style { });
     k.imported_from = r.opt_str("importedFrom");
-    // Names the DSL can write back as `compartment name`, each once.
-    for (auto& name : r.strings("compartments")) {
-        if (!is_compartment_name(name)) {
-            r.problem("\"compartments\" holds a name no compartment can have: \"" + name + "\"");
-        } else if (std::find(k.compartments.begin(), k.compartments.end(), name)
-            == k.compartments.end()) {
-            k.compartments.push_back(std::move(name));
+    // Names the DSL can write back as `compartment name`, each once: the last one wins, as there.
+    std::unordered_map<std::string, std::size_t> places;
+    if (const Json* list = r.array("compartments")) {
+        for (const auto& item : list->as_array()) {
+            CompartmentDef def;
+            if (item.is_string()) {
+                def.name = item.as_string();
+            } else {
+                Reader c(item, "compartment");
+                def.name = c.str("name");
+                def.title = c.opt_str("title");
+                def.keep_empty = c.opt_bool("keepEmpty");
+                if (const auto placement = c.opt_str("placement")) {
+                    def.corner = *placement == "corner";
+                    if (!def.corner) {
+                        c.problem("\"placement\" is \"corner\", or left out");
+                    }
+                }
+                if (!c.ok()) {
+                    r.nested(c.error());
+                    continue;
+                }
+            }
+            if (!is_compartment_name(def.name)) {
+                r.problem(
+                    "\"compartments\" holds a name no compartment can have: \"" + def.name + "\"");
+            } else if (const auto [at, added] = places.try_emplace(def.name, k.compartments.size());
+                added) {
+                k.compartments.push_back(std::move(def));
+            } else {
+                k.compartments[at->second] = std::move(def);
+            }
         }
     }
     if (!r.ok()) {
@@ -1219,6 +1307,8 @@ Result<Scenario> scenario_from_json(const Json& j)
     return s;
 }
 
+/// Everything in the model, with elements, lines, groups and views as objects by id, in the model's
+/// order.
 Json to_json(const Model& m)
 {
     Json elements = Json::object(), relationships = Json::object(), groups = Json::object(),
@@ -1423,6 +1513,33 @@ namespace {
         }
     }
 
+    /// Writes the lists of an order that say something, as `order`.
+    void write_order(Json& j, const op::ModelOrder& order)
+    {
+        Json lists = Json::object();
+        for (const auto& [key, ids] : { std::pair { "elements", &order.elements },
+                 std::pair { "lines", &order.lines }, std::pair { "groups", &order.groups } }) {
+            if (!ids->empty()) {
+                lists.set(key, strings(*ids));
+            }
+        }
+        if (!lists.as_object().empty()) {
+            j.set("order", std::move(lists));
+        }
+    }
+
+    /// Reads what write_order writes; an error when it is not that.
+    std::optional<Error> read_order(Reader& r, op::ModelOrder& order)
+    {
+        const Json* lists = r.object("order");
+        if (!lists) {
+            return std::nullopt;
+        }
+        Reader ro(*lists, "order");
+        order = { ro.strings("elements"), ro.strings("lines"), ro.strings("groups") };
+        return ro.ok() ? std::nullopt : std::optional(ro.error());
+    }
+
     /// Reads what write_renames writes; the error of the first rename that cannot be read.
     std::optional<Error> read_renames(Reader& r,
         std::map<RelationshipId, RelationshipId>& relationships, std::map<GroupId, GroupId>& groups)
@@ -1447,6 +1564,7 @@ namespace {
 
 } // namespace
 
+/// One case for each operation: its `type` and its fields.
 Json to_json(const Operation& operation)
 {
     return std::visit(
@@ -1473,12 +1591,14 @@ Json to_json(const Operation& operation)
                 Json j(Json::Object { { "type", "moveElement" }, { "id", o.id } });
                 set_opt(j, "parent", o.parent);
                 set_opt(j, "before", o.before);
+                set_opt(j, "after", o.after);
                 set_opt(j, "group", o.group);
                 write_renames(j, o.relationships, o.groups);
                 if (!o.lines.empty()) {
                     j.set("lines", strings(o.lines));
                 }
                 set_opt(j, "afterLine", o.after_line);
+                set_opt(j, "afterGroup", o.after_group);
                 return j;
             },
             [](const op::UpdateElement& o) {
@@ -1527,6 +1647,30 @@ Json to_json(const Operation& operation)
             [](const op::RemoveGroup& o) {
                 return Json(Json::Object { { "type", "removeGroup" }, { "id", o.id } });
             },
+            [](const op::GroupElements& o) {
+                Json j(Json::Object { { "type", "groupElements" }, { "group", to_json(o.group) },
+                    { "elements", strings(o.elements) } });
+                if (!o.nested.empty()) {
+                    j.set("nested", strings(o.nested));
+                }
+                write_renames(j, o.relationships, o.groups);
+                write_order(j, o.order);
+                return j;
+            },
+            [](const op::Ungroup& o) {
+                Json j(Json::Object { { "type", "ungroup" }, { "ids", strings(o.ids) } });
+                write_renames(j, o.relationships, o.groups);
+                if (o.emptied) {
+                    j.set("emptied", true);
+                }
+                return j;
+            },
+            [](const op::RenameGroup& o) {
+                Json j(
+                    Json::Object { { "type", "renameGroup" }, { "id", o.id }, { "name", o.name } });
+                write_renames(j, { }, o.groups);
+                return j;
+            },
             [](const op::AddView& o) {
                 return Json(Json::Object { { "type", "addView" }, { "view", to_json(o.view) } });
             },
@@ -1536,6 +1680,10 @@ Json to_json(const Operation& operation)
             [](const op::RenameView& o) {
                 return Json(
                     Json::Object { { "type", "renameView" }, { "id", o.id }, { "to", o.to } });
+            },
+            [](const op::MoveView& o) {
+                return Json(
+                    Json::Object { { "type", "moveView" }, { "id", o.id }, { "past", o.past } });
             },
             [](const op::ReplaceView& o) {
                 return Json(
@@ -1642,9 +1790,30 @@ Json to_json(const Operation& operation)
             [](const op::RemoveTheme& o) {
                 return Json(Json::Object { { "type", "removeTheme" }, { "name", o.name } });
             },
+            [](const op::RenameTheme& o) {
+                return Json(
+                    Json::Object { { "type", "renameTheme" }, { "name", o.name }, { "to", o.to } });
+            },
             [](const op::UpdateTheme& o) {
                 return Json(
                     Json::Object { { "type", "updateTheme" }, { "theme", to_json(o.theme) } });
+            },
+            [](const op::AddKind& o) {
+                Json j(Json::Object { { "type", "addKind" }, { "kind", to_json(o.kind) } });
+                if (o.index) {
+                    j.set("index", *o.index);
+                }
+                return j;
+            },
+            [](const op::RemoveKind& o) {
+                return Json(Json::Object { { "type", "removeKind" }, { "name", o.name } });
+            },
+            [](const op::RenameKind& o) {
+                return Json(
+                    Json::Object { { "type", "renameKind" }, { "name", o.name }, { "to", o.to } });
+            },
+            [](const op::UpdateKind& o) {
+                return Json(Json::Object { { "type", "updateKind" }, { "kind", to_json(o.kind) } });
             },
             [](const op::AddScenario& o) {
                 return Json(Json::Object {
@@ -1668,6 +1837,7 @@ Json to_json(const Operation& operation)
         static_cast<const Operation::variant&>(operation));
 }
 
+/// The reverse of to_json: picks the operation by its `type`, then reads its fields.
 Result<Operation> operation_from_json(const Json& j)
 {
     Reader r(j, "operation");
@@ -1726,6 +1896,8 @@ Result<Operation> operation_from_json(const Json& j)
         }
         o.lines = r.strings("lines");
         o.after_line = r.opt_str("afterLine");
+        o.after_group = r.opt_str("afterGroup");
+        o.after = r.opt_str("after");
         if (!r.ok()) {
             return r.error();
         }
@@ -1810,6 +1982,46 @@ Result<Operation> operation_from_json(const Json& j)
         }
         return Operation { op::RemoveGroup { std::move(id) } };
     }
+    if (type == "groupElements") {
+        auto g = nested("group", group_from_json);
+        if (!g) {
+            return g.error();
+        }
+        op::GroupElements o { std::move(*g), r.strings("elements"), r.strings("nested"), { }, { },
+            { } };
+        if (auto failed = read_renames(r, o.relationships, o.groups)) {
+            return *failed;
+        }
+        if (auto failed = read_order(r, o.order)) {
+            return *failed;
+        }
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { std::move(o) };
+    }
+    if (type == "ungroup") {
+        op::Ungroup o { r.strings("ids"), { }, { } };
+        if (auto failed = read_renames(r, o.relationships, o.groups)) {
+            return *failed;
+        }
+        o.emptied = r.opt_bool("emptied").value_or(false);
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { std::move(o) };
+    }
+    if (type == "renameGroup") {
+        op::RenameGroup o { r.str("id"), r.str("name"), { } };
+        std::map<RelationshipId, RelationshipId> none; // no line's id says a group's name
+        if (auto failed = read_renames(r, none, o.groups)) {
+            return *failed;
+        }
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { std::move(o) };
+    }
     if (type == "addView" || type == "replaceView") {
         auto v = nested("view", view_from_json);
         if (!v) {
@@ -1834,6 +2046,13 @@ Result<Operation> operation_from_json(const Json& j)
             return r.error();
         }
         return Operation { op::RenameView { std::move(id), std::move(to) } };
+    }
+    if (type == "moveView") {
+        op::MoveView o { r.str("id"), r.str("past") };
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { std::move(o) };
     }
     if (type == "setSelectors") {
         op::SetSelectors o { r.str("view"), r.strings("include"), r.strings("exclude") };
@@ -2030,6 +2249,20 @@ Result<Operation> operation_from_json(const Json& j)
         }
         return Operation { std::move(o) };
     }
+    if (type == "addKind" || type == "updateKind") {
+        auto k = nested("kind", kind_from_json);
+        if (!k) {
+            return k.error();
+        }
+        if (type == "updateKind") {
+            return Operation { op::UpdateKind { std::move(*k) } };
+        }
+        op::AddKind o { std::move(*k), r.opt_index("index") };
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { std::move(o) };
+    }
     if (type == "addScenario" || type == "replaceScenario") {
         auto s = nested("scenario", scenario_from_json);
         if (!s) {
@@ -2047,12 +2280,35 @@ Result<Operation> operation_from_json(const Json& j)
         }
         return Operation { op::RemoveScenario { std::move(id) } };
     }
+    if (type == "removeKind") {
+        auto name = r.str("name");
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { op::RemoveKind { std::move(name) } };
+    }
+    if (type == "renameKind") {
+        auto name = r.str("name");
+        auto to = r.str("to");
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { op::RenameKind { std::move(name), std::move(to) } };
+    }
     if (type == "removeTheme") {
         auto name = r.str("name");
         if (!r.ok()) {
             return r.error();
         }
         return Operation { op::RemoveTheme { std::move(name) } };
+    }
+    if (type == "renameTheme") {
+        auto name = r.str("name");
+        auto to = r.str("to");
+        if (!r.ok()) {
+            return r.error();
+        }
+        return Operation { op::RenameTheme { std::move(name), std::move(to) } };
     }
     if (type == "batch") {
         op::Batch batch;

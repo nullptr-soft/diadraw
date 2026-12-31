@@ -155,6 +155,7 @@ namespace {
         return tertiary;
     }
 
+    /// The direction of an automatic layout, which runs down when it does not say.
     Direction rank_direction(const std::optional<std::string>& v)
     {
         std::string r = v ? *v : "TopBottom";
@@ -226,7 +227,11 @@ Workspace parse_json(std::string_view text, ModelBuilder& b)
         el->description = str(field(&e, "description"));
         el->technology = str(field(&e, "technology"));
         el->tags = tags_of(field(&e, "tags"));
-        el->properties = extra.properties ? *extra.properties : std::move(props);
+        if (extra.properties) {
+            el->properties = *extra.properties;
+        } else {
+            el->properties = std::move(props);
+        }
         el->group = str(field(&e, "group"));
         el->parent = extra.parent;
         el->environment = extra.environment;

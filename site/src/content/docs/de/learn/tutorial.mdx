@@ -1,0 +1,97 @@
+---
+title: Tutorial
+description: Baue Schritt für Schritt das Diagramm eines Onlineshops, von zwei Kästen bis zu mehreren Ansichten, Stilen und einem Sequenzdiagramm.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import TryIt from '../../../../components/TryIt.astro';
+import step1 from '../../../../tutorial/01-first-diagram.draw?raw';
+import step2 from '../../../../tutorial/02-relationships.draw?raw';
+import step3 from '../../../../tutorial/03-inside.draw?raw';
+import step4 from '../../../../tutorial/04-layout.draw?raw';
+import step5 from '../../../../tutorial/05-style.draw?raw';
+import step6 from '../../../../tutorial/06-sequence.draw?raw';
+
+In diesem Tutorial beschreibst du einen kleinen Onlineshop: wer ihn nutzt, woraus er besteht und wie eine Bestellung durch ihn läuft. Unterwegs begegnest du allem, woraus ein DiaDraw-Dokument besteht: dem Modell, Ansichten, Layouthinweisen, Stilen und Sequenzdiagrammen.
+
+Jeder Schritt zeigt das ganze Dokument. **Diesen Schritt in DiaDraw öffnen** lädt es in die App, damit du mitmachen, es ändern und sehen kannst, was passiert.
+
+Um denselben Shop mit der Maus zu zeichnen, nimm das [Tutorial auf der Zeichenfläche](../canvas-tutorial/).
+
+## 1. Zwei Kästen und eine Linie
+
+Ein Dokument hat ein `model`, das sagt, was es gibt, und eine oder mehrere Ansichten, je ein `view`, die sagen, was gezeichnet wird.
+
+<TryIt code={step1} name="01-first-diagram" views={['context']} />
+
+- `customer = person "Customer"` deklariert ein Element: einen Bezeichner (`customer`), eine Art (`person`) und eine Beschriftung. Die Art bestimmt, wie es gezeichnet wird.
+- `customer -> shop "buys from"` ist eine Beziehung mit einer Beschriftung.
+- `view context { include * }` zeichnet jedes Element des Modells.
+
+## 2. Mehr über Beziehungen
+
+Elemente und Beziehungen nehmen weitere Einzelheiten auf: eine `description`, einen `classifier` (was etwas ist oder womit es gebaut ist, gezeichnet als `[React]`) und Tags mit `tag`, nach denen du später gestalten kannst.
+
+<TryIt code={step2} name="02-relationships" views={['context']} />
+
+- `->` ist eine durchgezogene Linie und `->>` eine asynchrone, gestrichelte; `<->` zeigt in beide Richtungen.
+- `layout direction right` ordnet das Diagramm von links nach rechts an. Ohne diese Zeile wird eine Ansicht von oben nach unten angeordnet.
+
+## 3. Ein Blick ins Innere
+
+Der Shop besteht aus Teilen. Gib ihm einen Block mit den Elementen darin und füge eine zweite Ansicht hinzu, die sie zeigt.
+
+<TryIt code={step3} name="03-inside" views={['context', 'containers']} />
+
+- Elemente lassen sich verschachteln. In `shop { … }` heißt die Web-App einfach `web`; außerhalb heißt sie `shop.web`.
+- `view containers of shop` ist auf den Shop beschränkt.
+- `include **` nimmt die untergeordneten Elemente des Shops, zeichnet den Shop als Umriss um sie und fügt die Nachbarn hinzu, deren Linien hineinführen: `customer` und `payments`.
+- `include *` nähme nur die untergeordneten Elemente.
+- Die Ansicht `context` zeigt den Shop weiterhin als einen Kasten. Linien zu `shop.web` und `shop.api` führen dort zum Shop, das Bild bleibt also richtig, wenn du Einzelheiten ergänzt.
+
+Welche Ansicht gezeichnet wird, wählst du in der Liste der Ansichten am rechten Ende der Leiste über der Zeichenfläche.
+
+<Aside type="tip">
+  Beide Ansichten werden aus demselben Modell gezeichnet. Änderst du die Beschriftung von **Web
+  app** in der einen, ändert sie sich in der anderen.
+</Aside>
+
+## 4. Das Layout steuern
+
+DiaDraw platziert die Kästen für dich. Willst du etwas woanders haben, gibst du statt Koordinaten einen Hinweis. So bleibt das Diagramm ordentlich, wenn es wächst.
+
+<TryIt code={step4} name="04-layout" views={['containers']} />
+
+- `pin db below api` und `pin payments right of api` setzen ein Element neben ein anderes.
+- `spacing 60` schafft mehr Platz zwischen den Ebenen.
+- Ziehst du einen Kasten auf der Zeichenfläche, wird eine Zeile `pin … at` für dich geschrieben; halte dabei die Wahltaste (Alt) gedrückt, um stattdessen einen Hinweis wie diese zu schreiben.
+
+Zu anderen Diagrammen passen andere Layouts: `tree`, `grid`, `radial`, `force` und `fixed` für von Hand gezeichnete. [Das Kapitel über Layouts](../../guide/layouts/) erklärt, wann welches passt.
+
+## 5. Das Aussehen anpassen
+
+Designs und Stilblöcke ändern das Aussehen eines ganzen Dokuments, und Notizen, Text und Rahmen erläutern eine Ansicht, ohne dem Modell etwas hinzuzufügen.
+
+<TryIt code={step5} name="05-style" views={['containers']} />
+
+- `theme dark` zeichnet jede Ansicht auf dunklem Grund. Eingebaut sind auch `default`, `mono`, `ocean`, `blueprint` und ein Dutzend weitere, und du kannst ein eigenes deklarieren.
+- `style container { … }` gestaltet jedes Element einer Art und `style tag "external" { … }` alles mit diesem Tag.
+- `text`, `note` und `box … around` gehören zur Ansicht, die Ansicht `context` bleibt also übersichtlich.
+
+## 6. Mit einem Sequenzdiagramm einen Ablauf erzählen
+
+Ein Szenario im Modell enthält die Schritte einer Interaktion, und eine Ansicht `of` dieses Szenarios zeichnet sie als Sequenzdiagramm: die Teilnehmer als Lebenslinien und die Nachrichten von oben nach unten.
+
+<TryIt code={step6} name="06-sequence" views={['checkout']} />
+
+- `->` ist ein Aufruf, `->>` eine asynchrone Nachricht und `-->` eine Antwort.
+- `activate` und `deactivate` zeichnen einen Aktivierungsbalken; `alt`, `opt`, `loop`, `par` und die übrigen Rahmen gruppieren Nachrichten.
+- Ein Szenario ist keine Beziehung: Dieselben Teilnehmer können in vielen Szenarien vorkommen, und die Beziehungen bleiben eine Zusammenfassung, wer mit wem spricht.
+- Die Ansicht zeichnet jeden Teilnehmer, den die Schritte nennen, in der Reihenfolge, in der sie ihn zuerst nennen, und nummeriert die Nachrichten (`autonumber`).
+- `include` würde nur die Teilnehmer zeichnen, die es aufzählt, und `order` würde die Lebenslinien in eine andere Reihenfolge bringen.
+
+## Wie geht es weiter?
+
+- Teile das Diagramm mit einem Link oder exportiere es als SVG, PNG, PDF, draw.io oder BPMN: **Share link** und **Export** sind in der oberen Leiste.
+- Lies das [Editor-Handbuch](../../guide/), um zu erfahren, wofür jede Funktion da ist, und die [DSL-Referenz](../../language/) für jede Anweisung.
+- Sag uns auf der Seite [Feedback](../../about/feedback/), was du denkst.

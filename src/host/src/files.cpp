@@ -63,24 +63,34 @@ std::optional<std::string> read_file(const std::string& path, std::size_t limit)
     return out;
 }
 
+std::optional<fs::path> path_beneath(const fs::path& folder, const fs::path& path)
+{
+    std::error_code ec;
+    const fs::path base = fs::canonical(folder, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    fs::path real = fs::canonical(path, ec);
+    if (ec) {
+        return std::nullopt;
+    }
+    // Part by part, the drive first: no relative path leads from one drive to another, and a text
+    // that starts with `..` may be an ordinary name.
+    if (std::ranges::mismatch(base, real).in1 != base.end()) {
+        return std::nullopt;
+    }
+    return real;
+}
+
 std::optional<fs::path> file_beneath(const fs::path& folder, std::string_view asset)
 {
     const fs::path relative = utf8_path(asset).lexically_normal();
     if (relative.empty() || relative.has_root_path() || *relative.begin() == "..") {
         return std::nullopt;
     }
+    auto file = path_beneath(folder, folder / relative);
     std::error_code ec;
-    const fs::path base = fs::canonical(folder, ec);
-    if (ec) {
-        return std::nullopt;
-    }
-    fs::path file = fs::canonical(base / relative, ec);
-    if (ec || !fs::is_regular_file(file, ec)) {
-        return std::nullopt;
-    }
-    // Part by part, the drive first: no relative path leads from one drive to another, and a text
-    // that starts with `..` may be an ordinary name.
-    if (std::ranges::mismatch(base, file).in1 != base.end()) {
+    if (!file || !fs::is_regular_file(*file, ec)) {
         return std::nullopt;
     }
     return file;

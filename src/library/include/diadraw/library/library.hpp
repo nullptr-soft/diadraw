@@ -36,10 +36,19 @@ struct Version {
     std::vector<std::variant<double, std::string>> pre;
 };
 
+/// Reads a version such as `1.2.3` or `v1.2.3-rc.1`, or nothing when it is not one.
 std::optional<Version> parse_version(std::string_view text);
+/// Whether the text is a full version.
 bool is_version(std::string_view text);
+/// Orders two versions as semver does: below, at or above zero as `a` comes before, with or after
+/// `b`.
 int compare_versions(const Version& a, const Version& b);
+/// Whether the text is a range that `satisfies` can test, such as `^1.2` or `>=1 <3 || 5.x`.
 bool is_valid_range(std::string_view range);
+/// Whether a version is in a range, by any of the alternatives between `||` that can be read. A
+/// version that cannot be read never fits. An alternative that cannot be read is skipped, so a
+/// range that is_valid_range refuses can still fit. A prerelease fits only an alternative that
+/// names a prerelease of the same major.minor.patch.
 bool satisfies(std::string_view version, std::string_view range);
 /// The highest version satisfying the range.
 std::optional<std::string> max_satisfying(
@@ -56,6 +65,7 @@ struct ManifestIssue {
     std::optional<std::string> path;
 };
 
+/// Whether the text can name a library: lowercase, as npm names packages, with or without a scope.
 bool is_library_name(std::string_view name);
 /// Checks a manifest (source or built); returns every problem rather than stopping at one.
 std::vector<ManifestIssue> validate_manifest(const Json& manifest);
@@ -70,11 +80,13 @@ struct LicenseCheck {
     LicenseStatus status;
     std::string reason;
 };
+/// The status as JSON writes it, such as `allowed`.
 const char* to_string(LicenseStatus status);
 /// Licences a library may carry and still be shipped with DiaDraw. `check_license` also allows two
 /// vendor exceptions that are not on this list: the built-in gcp library's Google Cloud icons and
 /// the built-in aws library's AWS architecture icons.
 const std::vector<std::string>& allowed_licenses();
+/// Whether a library with this manifest may be shipped with DiaDraw, by its licence, and why.
 LicenseCheck check_license(const Json& manifest);
 
 // ── kind facts ─────────────────────────────────────────────────────────────────────────────────
@@ -187,7 +199,10 @@ struct BuildResult {
 /// files read, and the whole checked (structure, fragments, licence).
 BuildResult build_bundle(const Json& manifest, const FileReader& read);
 /// Parses a built library (the JSON text of a bundle); nullopt when it is not one.
-std::optional<Json> parse_bundle(std::string_view text);
+[[nodiscard]] std::optional<Json> parse_bundle(std::string_view text);
+/// Why parse_bundle does not read text that is a bundle by its format: the first error of its
+/// manifest, as `path: message`. Nothing for a bundle it reads, and for text that is no bundle.
+[[nodiscard]] std::optional<std::string> bundle_fault(std::string_view text);
 /// Canonical JSON for a bundle (`JSON.stringify(bundle, null, 1)` and a newline): what integrity
 /// hashes cover.
 std::string serialize_bundle(const Json& bundle);
@@ -231,14 +246,20 @@ struct ResolvedLibrary {
 
 class LibrarySet {
 public:
+    /// A set with no libraries.
     LibrarySet();
+    /// A set of these libraries. When two have one alias, the later one is found by it.
     explicit LibrarySet(std::vector<ResolvedLibrary> libraries);
 
+    /// The libraries, as they were given.
     [[nodiscard]] const std::vector<ResolvedLibrary>& libraries() const { return libraries_; }
+    /// The aliases the document gives its libraries.
     [[nodiscard]] std::vector<std::string> aliases() const;
+    /// The manifest of the library with this alias, or nullptr.
     [[nodiscard]] const Json* library(std::string_view alias) const;
     /// Art for `alias:shape`; nullopt for base shapes and unknown references.
     [[nodiscard]] std::optional<Art> art(std::string_view ref, int depth = 0) const;
+    /// Whether a drawing is found for the reference.
     [[nodiscard]] bool has(std::string_view ref) const { return art(ref).has_value(); }
     /// The element kind `alias:kind` a library adds; nullopt for built-in kinds and unknown ones.
     /// A shape whose manifest entry names a `kind` is a kind as well, drawn with that shape.
@@ -277,12 +298,15 @@ public:
     [[nodiscard]] std::optional<std::string> theme_problem(std::string_view ref) const;
     /// Every library theme, as `alias:name`.
     [[nodiscard]] std::vector<std::string> theme_refs() const;
+    /// A function that finds the set's themes. It holds a copy of the set, so it may outlive this
+    /// one.
     [[nodiscard]] ThemeResolver theme_resolver() const;
     /// The relationship kind `alias:kind` a library adds (`-[uml:inherits]->`): the style its
     /// notation draws with. Nullopt for unknown ones.
     /// With `notation` (`alias:name`), the style that notation of its library draws it with.
     [[nodiscard]] std::optional<Style> relationship_kind(
         std::string_view ref, std::string_view notation = { }) const;
+    /// Whether the reference names a relationship kind of a library.
     [[nodiscard]] bool has_relationship_kind(std::string_view ref) const
     {
         return relationship_entry(ref) != nullptr;
@@ -308,6 +332,8 @@ public:
     /// Every library relationship kind, as `alias:name` and its label, in library and manifest
     /// order.
     [[nodiscard]] std::vector<std::pair<std::string, std::string>> relationship_kinds() const;
+    /// A function that finds the set's relationship kinds. It holds a copy of the set, as
+    /// theme_resolver's does.
     [[nodiscard]] RelationshipKindResolver relationship_kind_resolver() const;
     /// The notation `alias:name` a library declares (`notation er:chen` in a view); nullopt for
     /// unknown ones.
@@ -324,11 +350,13 @@ public:
     [[nodiscard]] KindBaseResolver kind_bases() const;
     /// Shapes, kinds, themes and relationship kinds together, what sessions and the renderer take.
     [[nodiscard]] LibraryArt renderer() const;
+    /// Everything of the libraries that can be put on a canvas, for a palette to list.
     [[nodiscard]] std::vector<PaletteItem> palette() const;
     /// The palette items an element can be declared as: the libraries' kinds, and their shapes that
     /// say which kind they draw (`bpmn:user_task`), a shape left out when a kind has its name.
     [[nodiscard]] static std::vector<PaletteItem> kind_items(
         const std::vector<PaletteItem>& palette);
+    /// A library's fragment, a ready piece of a diagram, or nullptr.
     [[nodiscard]] const Json* fragment(std::string_view alias, std::string_view id) const;
     /// A fragment's text with its placeholders filled.
     [[nodiscard]] std::optional<std::string> expand(std::string_view alias, std::string_view id,
@@ -369,6 +397,7 @@ private:
     std::shared_ptr<KindCache> kind_cache_; // made with the set; null only in a moved-from one
 };
 
+/// A palette item as JSON, as the apps get it.
 Json to_json(const PaletteItem& item);
 
 /// A `shape alias.x` or `= alias.x` whose library is used but has no such shape or kind, in an
@@ -397,6 +426,7 @@ struct UnknownReference {
     /// `style_rule` the rule's index in its `rules`.
     std::optional<std::size_t> theme { };
     std::string theme_name { };
+    /// The problem in words, for a diagnostic.
     [[nodiscard]] std::string message() const
     {
         if (!note.empty()) {
@@ -431,6 +461,7 @@ struct KindMiss {
     };
     Why why = Why::Unknown;
     std::string now;
+    /// Whether it is an error. All others are warnings.
     [[nodiscard]] bool error() const { return why == Why::Renamed; }
     /// What to say of `ref` (`alias:id`) on the element `element`, or as the base of `kind
     /// declared` (`element` empty then).
@@ -448,7 +479,8 @@ struct KindMiss {
 /// built in (dsl::ParseOptions), sharing `set`; nullopt when every library is built in, as
 /// lowering knows those. A host parses a document again with them once it has resolved its
 /// libraries, and then need not report LibraryCheck::fact_problems.
-[[nodiscard]] std::optional<dsl::ParseOptions> parse_options(std::shared_ptr<const LibrarySet> set);
+[[nodiscard]] std::optional<dsl::ParseOptions> parse_options(
+    const std::shared_ptr<const LibrarySet>& set);
 
 /// What each fact of `specs` takes, for an inspector's hint: `trigger: none, message or timer;
 /// note: a text in quotes; by: an element`. Empty for none.
@@ -476,9 +508,19 @@ struct ElementFactChoices {
     bool operator==(const ElementFactChoices&) const = default;
 };
 
+/// One entry of a manifest kind's `compartments`, a name or an object, and what it says; nothing
+/// for one no compartment can be called.
+[[nodiscard]] std::optional<CompartmentDef> manifest_compartment(const Json& entry);
+
+/// The compartments of a manifest's kind, given its entry and then those of the kinds it is built
+/// on, the nearest first. The furthest's come first; a kind that repeats one keeps its place and
+/// changes only what it says of it, as a document's kind does (declared_compartment_defs).
+[[nodiscard]] std::vector<KindCompartment> manifest_compartments(
+    std::span<const Json* const> kind_and_bases);
+
 /// The compartments of the kind `id` of a library's manifest (or of the kind a shape `id` draws),
 /// those of the manifest's kinds it is built on first; nothing when the manifest has no such kind.
-[[nodiscard]] std::optional<std::vector<std::string>> manifest_kind_compartments(
+[[nodiscard]] std::optional<std::vector<KindCompartment>> manifest_kind_compartments(
     const Json& manifest, std::string_view id);
 
 /// The compartments an element of `kind` may have lines in: those of the declared kinds it is
@@ -503,6 +545,8 @@ struct ElementFactChoices {
 /// returns.
 class LibraryCheck {
 public:
+    /// A check of `model` against `set`, both held by reference (see above for when the set may be
+    /// a temporary).
     explicit LibraryCheck(const Model& model, const LibrarySet& set)
         : model_(model)
         , set_(set)
@@ -518,6 +562,7 @@ public:
     /// the item of its id, every library of the set checked (built-in ones too), and a fact named
     /// like a style key reported as the look it is.
     [[nodiscard]] std::vector<FactProblem> edited_fact_problems(const Element& edited) const;
+    /// The same for a line.
     [[nodiscard]] std::vector<FactProblem> edited_fact_problems(const Relationship& edited) const;
 
     /// The facts of `element`'s kind (element_fact_specs) that name one element, each with its
@@ -562,6 +607,7 @@ struct LockedLibrary {
 struct Lockfile {
     std::map<std::string, LockedLibrary, std::less<>> libraries;
 };
+/// Reads a lockfile, or nothing when it is not one of the version DiaDraw writes.
 std::optional<Lockfile> parse_lockfile(std::string_view text);
 
 struct UnresolvedLibrary {

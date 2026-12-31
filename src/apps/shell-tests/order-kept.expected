@@ -1,0 +1,14 @@
+ok   select db
+ok   reorder up
+--- text
+model {
+  db = database "Orders"
+  api = container "API"
+}
+
+view main {
+  include **
+  order db api
+}
+--- status
+Moved “Orders” up in the text; this view keeps it where it was

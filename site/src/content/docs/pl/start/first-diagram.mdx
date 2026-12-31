@@ -1,0 +1,69 @@
+---
+title: Pierwsze kroki
+description: Otwórz DiaDraw, narysuj pierwszy diagram i poznaj aplikację.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import AppLink from '../../../../components/AppLink.astro';
+
+DiaDraw działa w przeglądarce. Nie musisz niczego instalować ani zakładać konta: diagramy pozostają na Twoim komputerze, dopóki ich nie udostępnisz.
+
+<AppLink>Otwórz DiaDraw</AppLink>
+
+## Twój pierwszy diagram
+
+<Steps>
+
+1. Otwórz aplikację. Po lewej jest tekst, a obok niego płótno; oba pokazują ten sam dokument.
+
+   ![Aplikacja zaraz po otwarciu: dokument powitalny jako tekst po lewej i jako diagram na płótnie](../../../../assets/docs/guide/images/first-open.png)
+
+2. Zastąp tekst takim:
+
+   ```diadraw example
+   model {
+     customer = person "Customer"
+     shop = system "Shop"
+     customer -> shop "buys from"
+   }
+
+   view context {
+     include *
+   }
+   ```
+
+   Diagram pojawia się na płótnie już podczas pisania.
+
+3. Przeciągnij prostokąt **Shop**. W widoku pojawi się wiersz `pin shop at …`: płótno zmienia tekst, a właśnie tekst zapisuje DiaDraw.
+
+4. Kliknij dwukrotnie prostokąt, aby zmienić jego etykietę. Enter kończy, a Shift+Enter zaczyna nowy wiersz.
+
+</Steps>
+
+Każda zmiana na płótnie przepisuje tylko ten fragment tekstu, którego dotyczy.
+
+Błąd jest podkreślony w tekście, a wiersz nad płótnem podaje, na czym polega i w którym wierszu się znajduje. Reszta dokumentu jest nadal rysowana.
+
+## Jak poruszać się po aplikacji
+
+[Przegląd aplikacji](../tour/) nazywa części okna na obrazku i mówi, gdzie otworzyć, zapisać, zaimportować, wyeksportować i udostępnić diagram.
+
+<Aside type="tip">
+  W [samouczku](../../learn/tutorial/) krok po kroku zbudujesz kompletny diagram, a w [dokumentacji
+  języka](../../language/) znajdziesz opis każdej instrukcji.
+</Aside>
+
+## Inne sposoby korzystania z DiaDraw
+
+Wszędzie działa ten sam silnik, więc plik `.draw` wygląda tak samo w każdym z tych miejsc:
+
+| Gdzie                 | Co dostajesz                                                                                                                                                                       |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aplikacja na komputer | Aplikacja na macOS, Windows i Linux, z systemowymi menu, oknami i plikami                                                                                                          |
+| VS Code               | Rozszerzenie z podświetlaniem, serwerem językowym silnika i podglądem na żywo. Zobacz [DiaDraw w VS Code](../../integrations/vscode/)                                              |
+| Markdown              | Bloki ` ```diadraw ` rysowane w witrynach z dokumentacją. Zobacz [Diagramy w Markdownie](../../integrations/markdown/)                                                             |
+| Confluence            | Diagramy na stronach Confluence. Zobacz [Diagramy w Confluence](../../integrations/confluence/)                                                                                    |
+| Wiersz poleceń        | `diadraw render`, `check`, `format`, `strip` i `import`, do skryptów i CI. Zobacz [Wiersz poleceń](../../integrations/command-line/)                                               |
+| Agenci AI             | `diadraw mcp` pozwala Claude Code, Claude Desktop i innym agentom sprawdzać i renderować diagramy oraz oglądać wynik. Zobacz [Rysowanie z agentami AI](../../integrations/agents/) |
+
+Strona [Instalacja DiaDraw](../install/) mówi, skąd wziąć aplikację na komputer i narzędzie wiersza poleceń oraz jak zbudować pozostałe ze źródeł.

@@ -52,6 +52,11 @@ struct Theme {
     std::string label_text = "#1f2937";
 };
 
+/// The furthest a negative `spacingTop`, `spacingLeft`, … moves a label that is off a corner of its
+/// shape.
+constexpr double kMaxOutdent = 10000;
+
+/// The built-in light theme, which others start from.
 const Theme& default_theme();
 /// A built-in theme by name (`default`, `dark`, `mono`, `ocean`, …), or null.
 const Theme* find_theme(std::string_view name);
@@ -174,6 +179,26 @@ struct KindCompartment {
     bool operator==(const KindCompartment&) const = default;
 };
 
+/// A compartment as an element's box draws it. Its name and title are the kind's own strings.
+struct DrawnCompartment {
+    std::string_view name;
+    std::string_view title; ///< empty for none
+    bool keep_empty = false;
+    bool corner = false;
+};
+
+/// The compartments of a library kind with those the document's kinds built on it declare over them
+/// (Element::kind_compartments, each name once): one it has keeps its place and takes the options
+/// they give, and the others follow. One goes in the corner, the first; another is drawn under the
+/// name. The result points into both lists.
+[[nodiscard]] std::vector<DrawnCompartment> drawn_compartments(
+    std::span<const KindCompartment> library, std::span<const CompartmentDef> declared);
+/// Those of them that concern `element`: the library kind's, the declared ones it has lines in and
+/// those drawn without any. An element costs what it draws, not what its kinds declare.
+/// The result points into `library` and the element's kind_compartments.
+[[nodiscard]] std::vector<DrawnCompartment> drawn_compartments(
+    std::span<const KindCompartment> library, const Element& element);
+
 /// An element kind a library adds (`x = alias:kind`): how its elements look unless they say
 /// otherwise. Hosts resolve kinds through the libraries a document uses, like shapes.
 struct KindArt {
@@ -234,6 +259,10 @@ struct KindArt {
     bool attached = false;
     /// Its elements are not drawn (`hidden`): Barker's category sets, whose subtypes nest instead.
     bool hidden = false;
+    /// Its elements are drawn as rows in the elements that lines go to them from (`listed`), each
+    /// in the compartment its line's kind says (LineNotation::row): the interfaces a component
+    /// provides and requires.
+    bool listed = false;
     /// A table kind's key area (`keyArea`): the rows stating this fact come first, above a line,
     /// as IDEF1X draws an entity's primary key.
     std::optional<std::string> key_area;
@@ -268,8 +297,8 @@ struct NotationArt {
     /// it presets are the relationship kind's own, whatever the notation.
     LineNotationResolver line_notations;
     /// Whether its drawing changes which elements and lines a view draws, or where, or gives them
-    /// facts (`attached`, `hidden`, `keyArea`, `node`, `nest`, or a look for a fact a relationship
-    /// kind's `targetFacts` gives): see draw_in_notation.
+    /// facts (`attached`, `hidden`, `listed`, `keyArea`, `node`, `nest`, or a look for a fact a
+    /// relationship kind's `targetFacts` gives): see draw_in_notation.
     bool redraws = false;
 };
 
@@ -318,12 +347,39 @@ struct LibraryArt {
 /// notation_art): a line kind drawn as a node between its ends (`node`, Chen's diamond), an element
 /// kind drawn outside its parent and joined to it by a line (`attached`, Chen's attribute ovals),
 /// a line's source drawn inside its target and the line not drawn (`nest`, Barker's subtypes), a
-/// kind left out (`hidden`), the rows of a table's key area first (`keyArea`), and a fact a line
-/// gives its target (`targetFacts`: an identifying line's weak entity). What it adds has ids and
+/// kind left out (`hidden`), an element and the lines to it drawn as rows in the elements they come
+/// from (`listed` and `row`, a component's interfaces), the rows of a table's key area first
+/// (`keyArea`), and a fact a line gives its target (`targetFacts`: an identifying line's weak
+/// entity). What it adds has ids and
 /// kinds for which drawn_only() holds. Nothing changes for a view without a notation, or with one
 /// that does not draw in these ways (notation_redraws). Hosts call it after resolving the view,
 /// before layout and rendering.
+///
+/// In every view, with a notation or without one, it draws a name once (draw_names_once).
 void draw_in_notation(ResolvedView& view, const LibraryArt& art);
+
+/// The names that lines draw beside elements that write them too: a component's `provided
+/// "IOrders"` where its `uml:provides` line goes to the ball named IOrders.
+class DrawnNames {
+public:
+    /// A line from `source` (or from its port) to `target`, whose kind names its target in
+    /// `compartment` (LineNotation::row).
+    void add(const Element& source, std::string_view compartment, const Element& target);
+    [[nodiscard]] bool empty() const { return names_.empty(); }
+    /// The compartments of `e` without those names, or nothing when it writes none of them. One
+    /// left without lines is left out.
+    [[nodiscard]] std::optional<std::vector<Compartment>> without(const Element& e) const;
+
+private:
+    using Names = std::set<std::string, std::less<>>;
+    /// By the element's id, then the compartment.
+    std::map<std::string, std::map<std::string, Names, std::less<>>, std::less<>> names_;
+};
+
+/// Takes out of each compartment of the view's elements the names its own lines draw (DrawnNames),
+/// so an interface that is written and joined by a line is drawn once. A scenario's view is left as
+/// it is.
+void draw_names_once(ResolvedView& view, const LineNotationResolver& line_notations);
 
 /// Whether `id` names an element or line draw_in_notation added (it starts with `~`, which no
 /// document can write): the canvas cannot move, edit or select it as part of the model.
@@ -373,6 +429,7 @@ std::string relationship_notation(const Relationship& r, const std::vector<KindD
 /// otherwise. Nullopt when there is nothing to write.
 std::optional<std::string> relationship_classifier_line(
     const Relationship& r, std::string_view notation);
+/// The same, with the notation worked out from the document's kinds and libraries.
 std::optional<std::string> relationship_classifier_line(const Relationship& r,
     const std::vector<KindDef>& kinds, const std::optional<std::vector<LibraryUse>>& libraries);
 
@@ -399,13 +456,21 @@ KindBaseResolver kind_bases(const KindResolver& library);
 /// (`uml:class`, see KindArt::notation), else the kind as written.
 const std::string& notation_of(const Element& element, const std::optional<KindArt>& kind);
 const std::string& notation_of(const Element&, std::optional<KindArt>&&) = delete; // would dangle
+/// The same, looking the element's kind up in the libraries.
 std::string notation_of(const Element& element, const KindResolver& library);
 /// Whether `element` is drawn with a body apart from its header or tab, which its `bodyFill`
 /// colours: a frame, a swimlane, or, when it `holds` others, a UML kind drawn as a container (a
-/// package's folder, a node's or a state's box). `element` is as resolve_view gives it: with the
+/// package's folder, a node's or a state's box) or an element of any kind with compartment lines,
+/// drawn as a frame headed by them. `element` is as resolve_view gives it: with the
 /// shape its style blocks give it and its declared kind applied (its library kind is looked up
-/// here).
-bool takes_body_fill(const Element& element, bool holds, const KindResolver& library);
+/// here); `declared_kinds` are the document's.
+bool takes_body_fill(const Element& element, bool holds, const std::vector<KindDef>& declared_kinds,
+    const KindResolver& library);
+/// Whether `element` draws its compartment lines once it has some: always, unless it `holds` others
+/// and is drawn as a table, a frame, a lane or a loop, or with a look of its own. (A row of a table
+/// draws none, which this cannot tell.) `element` and `declared_kinds` are as for takes_body_fill.
+[[nodiscard]] bool shows_compartment_lines(const Element& element, bool holds,
+    const std::vector<KindDef>& declared_kinds, const KindResolver& library);
 /// The base shape an element's outline is, for edge clipping and exporters: its base shape, or for
 /// a library shape the outline of the kind it draws (`bpmn:start_event` is an `ellipse`).
 /// `element` is as written; `kind` is its library_kind, or nothing when the caller has not looked
@@ -506,6 +571,13 @@ std::string shape_svg(const std::string& shape, const Box& b, const std::string&
 /// widths by default, which the default theme draws in.
 double text_width(std::string_view text, double font_size, Face face = Face::Inter);
 
+/// The fontStyle bits of each code point of `name` that the style key fontRuns (`count:bits,…`,
+/// counting code points, line breaks too) gives; empty when the runs are malformed or do not add up
+/// to the name.
+[[nodiscard]] std::vector<int> font_run_bits(std::string_view runs, std::string_view name);
+/// The fontStyle bits of each line of a name that the style key lineFontStyles (`0,1`) gives.
+[[nodiscard]] std::vector<int> line_font_styles(std::string_view styles);
+
 /// The limits a flowchart loop drawn on `box` has round its body: the begin limit at its top and
 /// the end limit at its bottom, centred, each as wide as `name` needs at `font_size` and no wider
 /// than the loop.
@@ -518,11 +590,12 @@ std::vector<std::string> wrap_text(
     std::string_view content, double width, double font_size, Face face = Face::Inter);
 
 /// Node and label sizes that match how `render_svg` draws them.
-Measure create_measure(
-    const Theme& theme = default_theme(), ShapeResolver shapes = { }, KindResolver kinds = { });
+Measure create_measure(const Theme& theme = default_theme(), const ShapeResolver& shapes = { },
+    const KindResolver& kinds = { });
 
 /// An element as a library kind draws it: the kind's shape when the element has none.
 Element with_kind(const Element& element, const std::optional<KindArt>& kind);
+/// The same, looking the element's kind up in the libraries.
 Element with_kind(const Element& element, const KindResolver& kinds);
 
 /// The lines a view draws to an interface drawn as a ball or a socket: any that provides it (a
@@ -546,6 +619,7 @@ struct SvgScene {
     std::map<std::string, InterfaceSides, std::less<>> interface_symbols;
 };
 
+/// Draws a laid-out view as SVG, without the outer `<svg>` element.
 SvgScene render_scene(
     const ResolvedView& view, const Geometry& geometry, const RenderOptions& options = { });
 /// A standalone SVG document.

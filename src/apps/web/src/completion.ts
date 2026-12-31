@@ -1,24 +1,28 @@
 /**
  * Completion in the text pane: CodeMirror's list, filled and opened by the core's controller
- * (dd::complete::Completer, through the WebAssembly module) that the native apps use too, so the
- * list opens after `:` `.` `=` `[` `"`, a space or a word's first letter when anything fits,
- * filters as typing goes on and closes when the caret leaves the word, the same way in every app.
- * The items keep the core's order (CodeMirror neither filters nor sorts them). Ctrl+Space opens it
- * (⌥Esc too on macOS, as the native app has it); Enter or Tab accepts, Esc closes.
+ * (dd::complete::Completer, through the WebAssembly module), so the list opens after `:` `.` `=`
+ * `[` `"`, a space or a word's first letter when anything fits, filters as typing goes on and
+ * closes when the caret leaves the word. The items keep the core's order (CodeMirror neither
+ * filters nor sorts them). Ctrl+Space opens it (⌥Esc too on macOS, where the system can take
+ * Ctrl+Space to switch the input source); Enter or Tab accepts, Esc closes.
+ *
+ * The keys that open and close the list are bound here and not left to CodeMirror, as the
+ * controller has to hear of them when they are pressed: `showCompletions` is that command for the
+ * menu.
  */
 import {
   acceptCompletion,
   autocompletion,
   closeCompletion,
+  completionKeymap,
   completionStatus,
   pickedCompletion,
   startCompletion,
   type Completion,
-  type CompletionContext,
   type CompletionResult,
 } from '@codemirror/autocomplete';
-import { Prec, type Extension, type Transaction } from '@codemirror/state';
-import { EditorView, keymap } from '@codemirror/view';
+import { Facet, Prec, type Extension, type Transaction } from '@codemirror/state';
+import { type Command, EditorView, keymap } from '@codemirror/view';
 import type { CompletionItem, CompletionList, CompletionState } from '@diadraw/wasm';
 
 /**
@@ -59,6 +63,10 @@ const TYPES: Readonly<Record<string, string>> = {
 
 const MATCHES = new WeakMap<Completion, readonly number[]>();
 
+/**
+ * One completion for the editor, from what the core offers. A snippet leaves its first field
+ * selected.
+ */
 function option(item: CompletionItem): Completion {
   const field = item.field;
   const c: Completion = {
@@ -102,19 +110,24 @@ function typed(tr: Transaction): string | undefined {
   return PAIRS.has(inserted) ? inserted[0] : inserted;
 }
 
+/** The command of the editor's completion extension that opens the list at the caret. */
+const show = Facet.define<Command>();
+
+/**
+ * Ctrl+Space and the menu's Show completions: opens the list at the caret whatever was typed.
+ * False in an editor without `completion`, and before the app has a session.
+ */
+export const showCompletions: Command = (view) => view.state.facet(show)[0]?.(view) ?? false;
+
 /** The completion extension; `driver` is the app's session, undefined before one is open. */
 export function completion(driver: () => CompletionDriver | undefined): Extension {
   let state: CompletionState = { open: false };
 
-  const source = (context: CompletionContext): CompletionResult | null => {
+  // What the controller's list holds now. The keys below and the listener keep `state`, so however
+  // CodeMirror comes to ask (a key, a letter, the end of a composition), it reads the same list.
+  const source = (): CompletionResult | null => {
     const d = driver();
-    if (!d) {
-      return null;
-    }
-    if (context.explicit) {
-      state = d.invoke(context.pos);
-    }
-    if (!state.open) {
+    if (!d || !state.open) {
       return null;
     }
     const list = d.list();
@@ -172,21 +185,49 @@ export function completion(driver: () => CompletionDriver | undefined): Extensio
     }
   });
 
+  // The controller opens its list when the key is pressed, and CodeMirror asks the source for it a
+  // moment later: a letter typed meanwhile filters that list. Where nothing fits, the key is taken
+  // all the same, and a list that shows closes.
+  const open: Command = (view) => {
+    const d = driver();
+    if (!d) {
+      return false;
+    }
+    state = d.invoke(view.state.selection.main.head);
+    if (state.open) {
+      return startCompletion(view);
+    }
+    closeCompletion(view);
+    return true;
+  };
+
+  // Esc closes the controller's list too, also one CodeMirror hid at a caret move inside the word,
+  // or the list would be back at the word's next letter. With nothing to close, the key goes on.
+  const close: Command = (view) => {
+    driver()?.close();
+    state = { open: false };
+    return closeCompletion(view);
+  };
+
   return [
-    autocompletion({ override: [source] }),
+    show.of(open),
+    // CodeMirror's own completion keys are turned off for the whole editor (the setting of any
+    // `autocompletion` counts, the text pane's basicSetup included): they come before the keys
+    // below and would open and close CodeMirror's list without the controller.
+    autocompletion({ override: [source], defaultKeymap: false }),
     follow,
     Prec.highest(
       keymap.of([
+        // CodeMirror's keys, with the two commands that the controller has to hear of.
+        ...completionKeymap.map((binding) =>
+          binding.run === startCompletion
+            ? { ...binding, run: open }
+            : binding.run === closeCompletion
+              ? { ...binding, run: close }
+              : binding,
+        ),
         { key: 'Tab', run: acceptCompletion },
-        { mac: 'Alt-Escape', run: startCompletion },
-        {
-          key: 'Escape',
-          run: () => {
-            driver()?.close();
-            state = { open: false };
-            return false; // CodeMirror closes its list
-          },
-        },
+        { mac: 'Alt-Escape', run: open },
       ]),
     ),
     EditorView.focusChangeEffect.of((_state, focusing) => {

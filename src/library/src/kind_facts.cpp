@@ -9,8 +9,11 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "c4.hpp"
@@ -44,21 +47,47 @@ namespace {
         }
     }
 
-    /// The facts of the manifest entry `alias:id` in `member` (`kinds`, `shapes` or
-    /// `relationships`).
-    std::vector<FactSpec> entry_facts(
-        const LibraryLookup& library, std::string_view ref, const char* member)
+    /// The facts of the library relationship kind `alias:id`.
+    std::vector<FactSpec> relationship_entry_facts(
+        const LibraryLookup& library, std::string_view ref)
     {
         auto parts = split_ref(ref);
         if (!parts || !library) {
             return { };
         }
         const Json* lib = library(parts->first);
-        const Json* entries = lib ? lib->get(member) : nullptr;
-        const Json* entry
-            = entries && entries->is_object() ? entries->get(std::string(parts->second)) : nullptr;
+        const Json* entries = lib ? lib->get("relationships") : nullptr;
+        const Json* entry = entries && entries->is_object() ? entries->get(parts->second) : nullptr;
         return entry && entry->is_object() ? read_fact_specs(entry->get("facts"))
                                            : std::vector<FactSpec> { };
+    }
+
+    /// The facts of the library kind `alias:id`: those of the kind of that name, or without one
+    /// those of the shape that says which kind it draws (`team:store`). A kind wins over a shape of
+    /// its name, and a shape with no `kind` is no kind, as LibrarySet::kind_base and
+    /// manifest_kind_compartments read the reference: `lib build` warns at the facts of a shape
+    /// that is not a kind.
+    std::vector<FactSpec> kind_entry_facts(const LibraryLookup& library, std::string_view ref)
+    {
+        auto parts = split_ref(ref);
+        if (!parts || !library) {
+            return { };
+        }
+        const Json* lib = library(parts->first);
+        if (!lib) {
+            return { };
+        }
+        const Json* kinds = lib->get("kinds");
+        if (const Json* k = kinds && kinds->is_object() ? kinds->get(parts->second) : nullptr;
+            k && k->is_object()) {
+            return read_fact_specs(k->get("facts"));
+        }
+        const Json* shapes = lib->get("shapes");
+        const Json* shape = shapes && shapes->is_object() ? shapes->get(parts->second) : nullptr;
+        if (!shape || !shape->is_object() || !js_truthy(shape->get("kind"))) {
+            return { };
+        }
+        return read_fact_specs(shape->get("facts"));
     }
 
     /// The first library kind in a lineage whose library `library` finds: its alias, or empty.
@@ -204,9 +233,7 @@ std::vector<FactSpec> element_fact_specs(const std::vector<KindDef>& kinds, std:
 {
     std::vector<FactSpec> out;
     for (const auto& k : kind_lineage(kinds, kind, bases)) {
-        // A library kind, or a library shape that says which kind it draws (`team.store`).
-        add_specs(out, entry_facts(library, k, "kinds"));
-        add_specs(out, entry_facts(library, k, "shapes"));
+        add_specs(out, kind_entry_facts(library, k));
     }
     return out;
 }
@@ -216,7 +243,7 @@ std::vector<FactSpec> relationship_fact_specs(const Model& model, const Relation
 {
     if (relationship.kind) {
         const std::string root = relationship_kind_root(model.kinds, *relationship.kind);
-        return entry_facts(library, root, "relationships");
+        return relationship_entry_facts(library, root);
     }
     const Element* source = model.elements.find(relationship.source.element);
     if (!source) {
@@ -246,6 +273,7 @@ namespace {
     /// depend on the item: a BPMN document has many items of a few kinds.
     class FactChecker {
     public:
+        /// What to check with, all of which must outlive this. The problems are added to `out`.
         FactChecker(const Model& model, const LibraryLookup& library, const KindBaseResolver& bases,
             const std::function<bool(std::string_view alias)>& skip, std::vector<FactProblem>& out)
             : model_(model)
@@ -267,6 +295,7 @@ namespace {
         /// Values the caller has reported as quoted otherwise than the kind takes.
         void misquoted(const MisquotedValue& m) { misquoted_ = &m; }
 
+        /// Checks the facts of an element against those its kind declares.
         void element(const Element& e)
         {
             if (e.facts.empty()) {
@@ -280,6 +309,8 @@ namespace {
             }
         }
 
+        /// Checks the facts of a line against those its kind declares, or for a plain line, those
+        /// its source's library does.
         void relationship(const Relationship& r)
         {
             if (r.facts.empty()) {
@@ -307,8 +338,8 @@ namespace {
             std::string note; // after an unknown fact's message
         };
 
-        // Whether to check an item whose kind's lineage is `lineage`: one from a library `library`
-        // finds and `skip` does not skip, or, without `skip`, one from no library at all.
+        /// Whether to check an item whose kind's lineage is `lineage`: one from a library `library`
+        /// finds and `skip` does not skip, or, without `skip`, one from no library at all.
         bool checked(std::span<const std::string> lineage) const
         {
             std::string_view any = any_library_alias(lineage);
@@ -321,6 +352,7 @@ namespace {
             return !(skip_ && skip_(any));
         }
 
+        /// What to check the elements of a kind against, worked out once for each kind.
         const Entry& element_entry(const std::string& kind)
         {
             auto it = elements_.find(kind);
@@ -336,6 +368,7 @@ namespace {
             return elements_.emplace(kind, std::move(e)).first->second;
         }
 
+        /// The same for the lines of a kind.
         const Entry& relationship_entry(const std::string& kind)
         {
             auto it = relationships_.find(kind);
@@ -347,13 +380,13 @@ namespace {
             const std::string lineage[] = { root };
             e.checked = checked(lineage);
             if (e.checked) {
-                e.specs = entry_facts(library_, root, "relationships");
+                e.specs = relationship_entry_facts(library_, root);
             }
             e.what = kind == kAsyncKind ? "An async line (->>)" : "Relationship kind " + kind;
             return relationships_.emplace(kind, std::move(e)).first->second;
         }
 
-        // A plain line takes the `plainRelationship` facts of its source's library.
+        /// A plain line takes the `plainRelationship` facts of its source's library.
         const Entry& plain_entry(const std::string& source_kind)
         {
             auto it = plain_.find(source_kind);
@@ -374,6 +407,8 @@ namespace {
             return plain_.emplace(source_kind, std::move(e)).first->second;
         }
 
+        /// Checks an item's facts one by one against its kind's: the names, the number of values
+        /// and the values.
         void check(const std::string& owner, bool relationship, const Facts& facts,
             const Entry& entry, const std::optional<ElementId>& scope)
         {
@@ -489,7 +524,7 @@ namespace {
             }
         }
 
-        // The facts of an item whose kind's facts are not known, for looks alone.
+        /// The facts of an item whose kind's facts are not known, for looks alone.
         void check_looks(const std::string& owner, bool relationship, const Facts& facts)
         {
             for (std::size_t i = 0; i < facts.size(); ++i) {
@@ -500,6 +535,7 @@ namespace {
             }
         }
 
+        /// The problem's words for a fact that is really a look, with the fact as it was written.
         static std::string fact_look_message(
             const std::string& owner, bool relationship, const Fact& f)
         {
@@ -578,7 +614,7 @@ void keep_counted_values(Model& model, std::span<const FactProblem> problems)
     }
 }
 
-std::optional<dsl::ParseOptions> parse_options(std::shared_ptr<const LibrarySet> set)
+std::optional<dsl::ParseOptions> parse_options(const std::shared_ptr<const LibrarySet>& set)
 {
     if (!set || std::ranges::all_of(set->libraries(), [](const ResolvedLibrary& l) {
             return builtin_bundle(l.use.name);
@@ -725,18 +761,11 @@ std::string_view table_drawn(
         }
         return { };
     };
-    const KindDef* step = find_kind(kinds, kind);
-    // Bounded: a cycle of kinds is reported elsewhere.
-    for (std::size_t n = 0; step && n <= kinds.size(); ++n) {
-        if (step->shape) {
-            return as_table(*step->shape);
-        }
-        if (!step->base) {
-            return { };
-        }
-        step = find_kind(kinds, *step->base);
+    const std::optional<DeclaredKind> declared = declared_kind(kinds, kind);
+    if (declared && declared->shape) {
+        return as_table(*declared->shape);
     }
-    const std::string root = kind_root(kinds, kind);
+    const std::string& root = declared && declared->kind ? *declared->kind : kind;
     if (root.find(':') == std::string::npos || !library_kinds) {
         return { };
     }
@@ -752,7 +781,57 @@ std::string_view table_drawn(
     return art->shape ? as_table(*art->shape) : std::string_view { };
 }
 
-std::optional<std::vector<std::string>> manifest_kind_compartments(
+std::optional<CompartmentDef> manifest_compartment(const Json& entry)
+{
+    const std::string* name = compartment_entry_name(entry);
+    if (!name || !is_compartment_name(*name)) {
+        return std::nullopt;
+    }
+    CompartmentDef c;
+    c.name = *name;
+    if (entry.is_object()) {
+        if (const std::string* title = string_of(entry.get("title"))) {
+            c.title = *title;
+        }
+        if (const Json* keep = entry.get("keepEmpty"); keep && keep->is_bool()) {
+            c.keep_empty = keep->as_bool();
+        }
+        const std::string* placement = string_of(entry.get("placement"));
+        c.corner = placement && *placement == "corner";
+    }
+    return c;
+}
+
+std::vector<KindCompartment> manifest_compartments(std::span<const Json* const> kind_and_bases)
+{
+    std::vector<KindCompartment> out;
+    std::unordered_map<std::string, std::size_t> places;
+    for (const Json* kind : std::views::reverse(kind_and_bases)) {
+        const Json* list = kind->get("compartments");
+        if (!list || !list->is_array()) {
+            continue;
+        }
+        for (const Json& entry : list->as_array()) {
+            const auto said = manifest_compartment(entry);
+            if (!said) {
+                continue;
+            }
+            const auto [place, added] = places.try_emplace(said->name, out.size());
+            if (added) {
+                out.push_back({ said->name, std::nullopt, false, false });
+            }
+            KindCompartment& c = out[place->second];
+            if (said->title) {
+                c.title = said->title->empty() ? std::nullopt : said->title;
+            }
+            c.keep_empty = said->keep_empty.value_or(c.keep_empty);
+            c.corner = c.corner || said->corner;
+        }
+    }
+    return out;
+}
+
+std::optional<std::vector<KindCompartment>> manifest_kind_compartments(
     const Json& manifest, std::string_view id)
 {
     const Json* found = manifest.get("kinds");
@@ -767,35 +846,24 @@ std::optional<std::vector<std::string>> manifest_kind_compartments(
         k = drawn && kinds ? kinds->get(*drawn) : nullptr;
         // One that draws a built-in kind (c4's `person`) has none, as that kind has none.
         if (drawn && (!k || !k->is_object()) && kind_shape(*drawn)) {
-            return std::vector<std::string> { };
+            return std::vector<KindCompartment> { };
         }
         if (!k || !k->is_object()) {
             return std::nullopt;
         }
     }
-    // Up the kinds it is built on, then each one's compartments from the top down; one repeated
-    // keeps the base's place, as LibrarySet::kind has it. Bounded, so a cycle ends.
+    // Up the kinds it is built on, as LibrarySet::kind goes, up to one met already.
     std::vector<const Json*> line { k };
-    for (std::size_t steps = kinds->as_object().size(); steps > 0; --steps) {
+    std::unordered_set<const Json*> seen { k };
+    while (true) {
         const std::string* up = string_of(line.back()->get("kind"));
         const Json* parent = up ? kinds->get(*up) : nullptr;
-        if (!parent || !parent->is_object() || std::ranges::find(line, parent) != line.end()) {
+        if (!parent || !parent->is_object() || !seen.insert(parent).second) {
             break;
         }
         line.push_back(parent);
     }
-    std::vector<std::string> out;
-    for (auto it = line.rbegin(); it != line.rend(); ++it) {
-        if (const Json* list = (*it)->get("compartments"); list && list->is_array()) {
-            for (const Json& entry : list->as_array()) {
-                if (const std::string* name = compartment_entry_name(entry); name
-                    && is_compartment_name(*name) && std::ranges::find(out, *name) == out.end()) {
-                    out.push_back(*name);
-                }
-            }
-        }
-    }
-    return out;
+    return manifest_compartments(line);
 }
 
 std::optional<std::vector<std::string>> kind_compartments(
@@ -828,11 +896,13 @@ std::optional<std::vector<std::string>> kind_compartments(
         return std::nullopt;
     }
     std::vector<std::string> names;
+    std::unordered_set<std::string> had;
     for (const auto& c : art->compartments) {
         names.push_back(c.name);
+        had.insert(c.name);
     }
     for (auto& name : out) {
-        if (std::find(names.begin(), names.end(), name) == names.end()) {
+        if (had.insert(name).second) {
             names.push_back(std::move(name));
         }
     }

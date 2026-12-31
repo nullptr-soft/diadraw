@@ -1,19 +1,9 @@
-# Generated from docs/ and the plugin's skill by scripts/sync-docs.mjs before every build.
-src/content/docs/reference/dsl/
-src/content/docs/reference/grammar.md
-src/content/docs/reference/libraries.md
-src/content/docs/reference/guide/*.md
-src/content/docs/credits.md
-src/content/docs/agents.md
-src/content/docs/agents/
-src/content/docs/*/reference/dsl/
-src/content/docs/*/reference/grammar.md
-src/content/docs/*/reference/libraries.md
-src/content/docs/*/reference/guide/*.md
-src/content/docs/*/credits.md
-src/content/docs/*/agents.md
-src/content/docs/*/agents/
+# Copied from docs/ and the plugin's skill by scripts/sync-docs.mjs before every build. The pages
+# written for the site are .mdx files.
+src/content/docs/**/*.md
 # The guide's pictures (docs/guide/images/), copied by scripts/sync-docs.mjs.
 src/assets/docs/
 # Rendered from src/tutorial/ by scripts/render-tutorial.mjs.
 public/tutorial/
+# The built-in libraries' kinds, drawn by scripts/render-kinds.mjs.
+public/kinds/

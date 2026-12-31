@@ -3,7 +3,16 @@
 
 #include "diadraw/dsl/patch.hpp"
 
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "diadraw/base/text.hpp"
+#include "diadraw/dsl/json.hpp"
 #include "diadraw/dsl/print.hpp"
+#include "diadraw/model/json.hpp"
 #include "helpers.hpp"
 
 namespace patch_test {
@@ -202,6 +211,365 @@ TEST(UpdateSource, AppliesBatchesAndCreatesAModelBlockWhenThereIsNone)
     EXPECT_TRUE((r.source == "model {\n  a = process\n  b = process\n  a -> b\n}\n\n// empty\n"));
 }
 
+// The model does not have the lines with an error, so written anew the text would lose them.
+TEST(UpdateSource, AnEditThatAddsAnErrorBesideAnotherIsRefused)
+{
+    const std::string source = "// Shop\nmodel {\n  a = process // one\n  b = process\n"
+                               "  zed -> b // no zed yet\n}\nview v {\n  note m \"M\" // why\n"
+                               "  m -> cache // no cache yet\n  b -> memo // nor a memo\n}\n";
+    const auto r = parse(source);
+    for (const auto& [op, why] : {
+             std::pair { Operation { op::RemoveElement { "b" } },
+                 "while line 10 has an error: \"memo\" names no note" },
+             std::pair { Operation { op::Batch {
+                             { op::RemoveDecoration { "v", 0 }, op::RemoveElement { "a" } } } },
+                 "while line 9 has an error: \"cache\" names no note" },
+         }) {
+        const auto update = update_source(source, op, &r);
+        ASSERT_FALSE(update.ok()) << why;
+        EXPECT_NE(update.error().message.find(why), std::string::npos) << update.error().message;
+    }
+    // One that no such line names goes, and nothing else does.
+    const auto update = test::ok(update_source(source, op::RemoveElement { "a" }, &r));
+    EXPECT_TRUE(update.minimal);
+    std::string expected = source;
+    expected.erase(expected.find("  a = process // one\n"), 21);
+    EXPECT_EQ(update.source, expected);
+}
+
+TEST(UpdateSource, AnEditWithoutAPatchIsRefusedBesideAnError)
+{
+    const std::string source
+        = "// Shop\nmodel {\n  a = process // one\n  zed -> a // no zed yet\n}\n";
+    const auto r = parse(source);
+    const auto update = update_source(source, op::AddGroup { { "G", "G", { } } }, &r);
+    ASSERT_FALSE(update.ok());
+    EXPECT_TRUE(has(update.error().message,
+        "The text could not keep this edit while line 4 has an error: Unknown element \"zed\""))
+        << update.error().message;
+}
+
+// The name of what is removed can be in the message of an error that is not in the way.
+TEST(UpdateSource, ARefusalNamesTheErrorToMend)
+{
+    const std::string source = "model {\n  a = container\n  b = process\n  zed -> b\n}\nview v {\n"
+                               "  note m \"M\" below a\n  m -> cache\n}\n";
+    const auto r = parse(source);
+    const auto update = update_source(source, op::RemoveElement { "a" }, &r);
+    ASSERT_FALSE(update.ok());
+    EXPECT_TRUE(has(update.error().message, "while line 8 has an error: \"cache\" names no note"))
+        << update.error().message;
+}
+
+// What the text says once the name is there comes with it, and nothing is written but the edit.
+TEST(UpdateSource, AnEditThatMendsALineKeepsIt)
+{
+    const std::string head = "// Shop\nmodel {\n  a = process // one\n  b = process\n";
+    const std::string view = "}\nview v {\n  include * // all\n  note m \"M\"\n";
+    for (const auto& [in_model, in_view] : {
+             std::pair { "  zed -> b // waits\n", "" },
+             std::pair { "  zed -> b\n  b -> zed \"back\" // waits\n", "  m -> zed // too\n" },
+             std::pair { "", "  pin zed below a // waits\n" },
+             std::pair { "", "  exclude zed // waits\n" },
+             std::pair { "  c = process in zed // waits\n", "" },
+             std::pair { "  c = process on zed // waits\n", "" },
+             std::pair { "  s = scenario {\n    a -> b\n    zed -> b // waits\n  }\n", "" },
+             std::pair { "", "}\nview w of zed { // waits\n" },
+         }) {
+        const std::string source = head + in_model + view + in_view + "}\n";
+        const auto r = parse(source);
+        ASSERT_GT(std::ranges::count(r.diagnostics, Severity::Error, &Diagnostic::severity), 0)
+            << source;
+        const auto update = test::ok(
+            update_source(source, op::AddElement { make_element("zed", "process") }, &r));
+        EXPECT_TRUE(update.minimal) << source;
+        std::string expected = source;
+        expected.insert(expected.find(view), "  zed = process\n");
+        EXPECT_EQ(update.source, expected);
+        EXPECT_EQ(print(update.model), print(parse(update.source).model));
+        EXPECT_TRUE(update.model
+            != test::apply_ok(r.model, op::AddElement { make_element("zed", "process") }))
+            << source;
+    }
+}
+
+// A line that comes to life takes an id or an index of those after it: a later step that goes by
+// one would change the wrong line.
+TEST(UpdateSource, AStepAfterALineIsMendedDoesNotTakeItForAnother)
+{
+    const std::string source
+        = "// Shop\nmodel {\n  a = process\n  b = process\n  zed -> b // waits\n"
+          "  a -> b // one\n}\nview v {\n  include *\n  pin zed below b // waits\n"
+          "  pin a above b // two\n}\n";
+    const auto r = parse(source);
+    const op::AddElement add { make_element("zed", "process") };
+    // What goes by a name is right.
+    const auto pinned = test::ok(update_source(source,
+        op::Batch { { add, op::AddHint { "v", PinHint { "b", Placement::RightOf, "a" }, { } } } },
+        &r));
+    EXPECT_TRUE(pinned.minimal);
+    EXPECT_TRUE(has(pinned.source, "  pin a above b // two\n  pin b right of a\n"))
+        << pinned.source;
+    EXPECT_TRUE(has(pinned.source, "zed -> b // waits\n")) << pinned.source;
+    for (const Operation& next : { Operation { op::RemoveHint { "v", 0 } },
+             Operation { op::SetRelationshipLabel { "a->b", "x" } } }) {
+        EXPECT_FALSE(update_source(source, op::Batch { { add, next } }, &r).ok());
+        // The other way round, each is written before the lines come to life.
+        const auto update = test::ok(update_source(source, op::Batch { { next, add } }, &r));
+        EXPECT_TRUE(update.minimal);
+        EXPECT_TRUE(has(update.source, "// waits\n  a -> b")) << update.source;
+        EXPECT_TRUE(has(update.source, "  pin zed below b // waits\n")) << update.source;
+    }
+}
+
+TEST(UpdateSource, RemovingAllThatAViewIncludesChangesOnlyItsLine)
+{
+    const std::string model = "// Shop\nmodel {\n  a = process // one\n  b = process\n}\n";
+    const std::string scenario = "// Shop\nmodel {\n  a = process // one\n  b = process\n  s = "
+                                 "scenario {\n    a -> a\n  }\n}\n";
+    for (const auto& [head, before, after] : {
+             std::tuple { model, "view v {\n  include b // just b\n}\n",
+                 "view v {\n  include * // just b\n}\n" },
+             std::tuple { model,
+                 "view v { // v\n  include b\n  include b // twice\n  exclude b\n}\n",
+                 "view v { // v\n  include *\n}\n" },
+             std::tuple { model, "view v {\n  include a // a\n  include b // b\n}\n",
+                 "view v {\n  include a // a\n}\n" },
+             // A name with an error stays, as it is not `b`.
+             std::tuple { model, "view v {\n  include a\n  exclude b zed // z\n}\n",
+                 "view v {\n  include a\n  exclude zed // z\n}\n" },
+             // A scenario's view without one shows the elements of its steps.
+             std::tuple { scenario, "view v of s {\n  include b // b\n  autonumber // n\n}\n",
+                 "view v of s {\n  autonumber // n\n}\n" },
+         }) {
+        const std::string source = head + before;
+        const auto update = test::ok(update_source(source, op::RemoveElement { "b" }));
+        EXPECT_TRUE(update.minimal) << source;
+        std::string expected = head + after;
+        expected.erase(expected.find("  b = process\n"), 14);
+        EXPECT_EQ(update.source, expected);
+    }
+}
+
+TEST(UpdateSource, RemovingWhatOthersNameChangesOnlyThem)
+{
+    const std::string source = R"(// Shop
+model {
+  a = process // one
+  b = process // two
+  g = process in b a // member
+  a -> g "x" in b // line
+  s = scenario "S" { // steps
+    a -> b "one"
+    a -> g "two"
+  }
+  t = scenario { // others
+    a -> g // stays
+  }
+}
+view v {
+  include * // all
+}
+)";
+    const auto update = test::ok(update_source(source, op::RemoveElement { "b" }));
+    EXPECT_TRUE(update.minimal);
+    EXPECT_EQ(update.source, R"(// Shop
+model {
+  a = process // one
+  g = process in a // member
+  a -> g "x" // line
+  s = scenario "S" { // steps
+    a -> g "two"
+  }
+  t = scenario { // others
+    a -> g // stays
+  }
+}
+view v {
+  include * // all
+}
+)");
+}
+
+TEST(UpdateSource, StepsThatGoLeaveTheOthersAsWritten)
+{
+    const std::string source = R"(model {
+  a = process
+  b = process
+  c = process
+  s = scenario "S" { // steps
+    // First.
+    a   ->   c "one" // stays
+    alt "ok" { // frame
+      a -> b "two" // goes
+      coregion over b { // goes
+        c -> b // goes
+        a -> b
+      }
+      /* Last. */ c -> a "three"
+    }
+    a -> zed // waits
+    note "N" over b
+  }
+}
+)";
+    const auto r = parse(source);
+    const auto update = test::ok(update_source(source, op::RemoveElement { "b" }, &r));
+    EXPECT_TRUE(update.minimal);
+    EXPECT_EQ(update.source, R"(model {
+  a = process
+  c = process
+  s = scenario "S" { // steps
+    // First.
+    a   ->   c "one" // stays
+    alt "ok" { // frame
+      /* Last. */ c -> a "three"
+    }
+    a -> zed // waits
+  }
+}
+)");
+}
+
+// The steps with an error are not in the model, so the scenario is not printed without them.
+TEST(UpdateSource, AScenarioWithAnErrorIsNotPrintedAnew)
+{
+    const std::string source
+        = "model {\n  a = process\n  b = process x\n  s = scenario {\n    a -> b\n"
+          "    a -> zed // waits\n    a -> a\n  }\n}\n";
+    const auto r = parse(source);
+    Scenario turned = *r.model.scenarios.find("s");
+    std::ranges::reverse(turned.steps);
+    const auto update = update_source(source, op::ReplaceScenario { turned }, &r);
+    ASSERT_FALSE(update.ok());
+    // The scenario's own error is in the way, not the first of the text.
+    EXPECT_TRUE(has(update.error().message, "while line 6 has an error: Unknown element \"zed\""))
+        << update.error().message;
+}
+
+// An edit rewrites the lines that name what it is about, and what is wrong on one stays on it.
+TEST(UpdateSource, ALineWithAnErrorKeepsItWhenWhatItNamesGoes)
+{
+    auto text = [](const std::string& in_model, const std::string& in_view) {
+        return "model {\n  a = process\n  b = process\n  sys = system {\n    c = container\n  }\n"
+            + in_model + "}\nview v {\n" + in_view + "}\n";
+    };
+    for (const auto& [gone, in_model, in_view] : {
+             std::tuple { "b", "  g = process in b zed // member\n", "" },
+             std::tuple { "b", "  a -> a in b zed // line\n", "" },
+             std::tuple { "sys", "", "  include a sys.*\n" },
+             std::tuple { "sys", "", "  include *\n  exclude a sys.*\n" },
+             std::tuple { "sys", "", "  include sys.*\n" },
+             std::tuple { "sys", "", "  include sys.** // all\n" },
+             std::tuple { "sys", "", "  include *\n  align a b sys.* row\n" },
+         }) {
+        const std::string source = text(in_model, in_view);
+        const auto r = parse(source);
+        ASSERT_EQ(std::ranges::count(r.diagnostics, Severity::Error, &Diagnostic::severity), 1)
+            << source;
+        const auto update = update_source(source, op::RemoveElement { gone }, &r);
+        if (update.ok()) {
+            // Written, with the error where it was.
+            EXPECT_TRUE(update->minimal) << source;
+            EXPECT_EQ(std::ranges::count(
+                          update->result.diagnostics, Severity::Error, &Diagnostic::severity),
+                1)
+                << update->source;
+            EXPECT_FALSE(update->result.model.elements.contains(gone));
+        } else {
+            EXPECT_TRUE(has(update.error().message, " has an error: ")) << update.error().message;
+        }
+    }
+    // Only the name goes from a list of names.
+    const std::string source = text("", "  include b zed // waits\n");
+    const auto update = test::ok(update_source(source, op::RemoveElement { "b" }));
+    EXPECT_TRUE(has(update.source, "  include zed // waits\n")) << update.source;
+}
+
+// A line that says again what the edit takes away does not bring it back.
+TEST(UpdateSource, WhatIsWrittenTwiceDoesNotComeBack)
+{
+    const std::string source = "model {\n  a = process // first\n  b = process\n"
+                               "  a = process \"again\" // dup\n  r = a -> b // one\n"
+                               "  r = b -> a // two\n}\nview v {\n  include *\n}\n";
+    const auto r = parse(source);
+    for (const Operation& op :
+        { Operation { op::RemoveElement { "a" } }, Operation { op::RemoveRelationship { "r" } },
+            Operation { op::ChangeElementId { "a", "q", { }, { }, { } } } }) {
+        const auto update = update_source(source, op, &r);
+        ASSERT_FALSE(update.ok()) << update->source;
+        EXPECT_TRUE(has(update.error().message, "already exists")) << update.error().message;
+    }
+    const std::string notes
+        = "model {\n  a = process\n}\nview v {\n  note m \"One\"\n  note m \"Two\"\n}\n";
+    const auto n = parse(notes);
+    ASSERT_EQ(n.model.views.find("v")->decorations.size(), 1U);
+    const auto update = update_source(notes, op::RemoveDecoration { "v", 0 }, &n);
+    ASSERT_FALSE(update.ok()) << update->source;
+    EXPECT_TRUE(has(update.error().message, "Duplicate decoration")) << update.error().message;
+}
+
+// One error less elsewhere does not make up for a new one.
+TEST(UpdateSource, AnErrorThatGoesDoesNotHideOneThatComes)
+{
+    const std::string source = "model {\n  a = container {\n    zed -> b\n  }\n  b = process\n}\n"
+                               "view v {\n  note m \"M\" below a\n  m -> b\n  m -> a\n}\n";
+    const auto r = parse(source);
+    const auto removed = test::ok(update_source(source, op::RemoveElement { "a" }, &r));
+    EXPECT_TRUE(removed.minimal);
+    EXPECT_EQ(removed.source, "model {\n  b = process\n}\nview v {\n}\n");
+
+    const std::string waits = "model {\n  a = container {\n    zed -> b\n  }\n  b = process\n}\n"
+                              "view v {\n  note m \"M\" below a\n  m -> cache\n}\n";
+    const auto w = parse(waits);
+    const auto update = update_source(waits, op::RemoveElement { "a" }, &w);
+    if (update.ok()) {
+        EXPECT_TRUE(has(update->source, "  m -> cache\n")) << update->source;
+        EXPECT_EQ(
+            std::ranges::count(update->result.diagnostics, Severity::Error, &Diagnostic::severity),
+            1);
+    }
+}
+
+// A line with an error moves with the element it is in, and is the same line there.
+TEST(UpdateSource, ALineWithAnErrorMovesWithItsBlock)
+{
+    const std::string source = "model {\n  a = container {\n    b = process\n"
+                               "    b -> zed // waits\n  }\n  c = system {\n  }\n}\n";
+    const auto r = parse(source);
+    const auto update = test::ok(
+        update_source(source, op::MoveElement { "a", ElementId("c"), { }, { }, { }, { } }, &r));
+    EXPECT_TRUE(update.minimal);
+    EXPECT_TRUE(has(update.source, "      b -> zed // waits\n")) << update.source;
+}
+
+// What an edit is about can lose its error: the edit replaces what is wrong.
+TEST(UpdateSource, AnEditReplacesWhatIsWrongWithWhatItIsAbout)
+{
+    const std::string source = "model {\n  a = system\n  e = process on zed // z\n}\n";
+    const auto r = parse(source);
+    ASSERT_EQ(std::ranges::count(r.diagnostics, Severity::Error, &Diagnostic::severity), 1);
+    Element e = *r.model.elements.find("e");
+    e.on = "a";
+    const auto update = test::ok(update_source(source, op::UpdateElement { e }, &r));
+    EXPECT_TRUE(update.minimal);
+    EXPECT_TRUE(has(update.source, "  e = process on a // z\n")) << update.source;
+}
+
+// The error about a missing `}` stands at the end of the text, wherever that is.
+TEST(UpdateSource, ATextThatIsNotClosedTakesEdits)
+{
+    const std::string source = "model {\n  a = process // one\n  b = process\n";
+    const auto r = parse(source);
+    const auto update = test::ok(update_source(source, op::RemoveElement { "b" }, &r));
+    EXPECT_TRUE(update.minimal);
+    EXPECT_EQ(update.source, "model {\n  a = process // one\n");
+    const std::string between = "model {\n  a = process // one\nview v {\n  include *\n}\n";
+    const auto open = parse(between);
+    const auto renamed = test::ok(update_source(between, op::RenameView { "v", "w" }, &open));
+    EXPECT_TRUE(has(renamed.source, "view w {\n")) << renamed.source;
+}
+
 TEST(UpdateSource, FallsBackToReprintingWhenAPatchCannotExpressTheChange)
 {
     auto r = update(op::AddGroup { { "G", "G", { } } }, "model {\n  a = process\n}\n");
@@ -309,7 +677,7 @@ view v {
 view w { include * }
 )";
 
-    Operation remove_both(std::string view = "v")
+    Operation remove_both(const std::string& view = "v")
     {
         return op::Batch { { op::RemoveHint { view, 1 }, op::RemoveHint { view, 0 } } };
     }
@@ -399,6 +767,112 @@ TEST(UpdateSource, RewritesAScenarioInPlaceAtItsIndentation)
         << r.source;
     EXPECT_TRUE(r.model.scenarios.find("shop.buy")->steps == buy.steps);
     EXPECT_TRUE(has(r.source, "  hi = scenario {\n    a -> shop.b \"hi\"\n  }\n"));
+}
+
+TEST(UpdateSource, RetitlesAScenarioAndLeavesTheRestOfItAsWritten)
+{
+    const std::string source = "model {\n  a = person\n  b = system\n"
+                               "  hi  =  scenario /* c */ \"Hi\"   { // first\n"
+                               "    a  ->  b   \"hi\" // wide\n\n    // later\n  }\n"
+                               "  bare = scenario{\n    a -> b \"x\"\n  } // bare\n"
+                               "  none = scenario\n}\n";
+    const auto titled = [&](const std::string& id, const std::string& name) {
+        Scenario s = *parse(source).model.scenarios.find(id);
+        s.name = name;
+        auto r = update(op::ReplaceScenario { std::move(s) }, source);
+        EXPECT_TRUE(r.minimal);
+        EXPECT_EQ(r.model.scenarios.find(id)->name, name);
+        return r.source;
+    };
+    const auto with = [&](std::string_view was, std::string_view now) {
+        std::string out = source;
+        return out.replace(out.find(was), was.size(), now);
+    };
+    EXPECT_EQ(titled("hi", "Say \"hi\"\nagain"), with("\"Hi\"", R"("Say \"hi\"\nagain")"));
+    // Its own name is the title of one that writes none.
+    EXPECT_EQ(titled("hi", "hi"), with(" \"Hi\"", ""));
+    EXPECT_EQ(titled("bare", "Bare one"), with("scenario{", "scenario \"Bare one\"{"));
+    EXPECT_EQ(titled("none", "None"), with("none = scenario", "none = scenario \"None\""));
+}
+
+TEST(UpdateSource, RemovesAScenarioWithTheSpaceItLeaves)
+{
+    const std::string source = "// Top.\n\nview login of login {\n}\n\nmodel {\n  a = person\n"
+                               "  b = system\n\n  login = scenario {\n    a -> b \"x\"\n  }\n\n"
+                               "  a -> b\n}\n\n// Kept.\nview v {\n}\n\nview again of login {\n}\n";
+    EXPECT_EQ(update(op::RemoveScenario { "login" }, source).source,
+        "// Top.\n\nmodel {\n  a = person\n  b = system\n\n  a -> b\n}\n\n"
+        "// Kept.\nview v {\n}\n");
+}
+
+TEST(UpdateSource, RemovesTheLastStatementsWithTheirBlankLines)
+{
+    for (const std::string br : { "\n", "\r\n" }) {
+        const auto text = [&](std::string s) {
+            for (std::size_t at = 0; (at = s.find('\n', at)) != std::string::npos;) {
+                s.replace(at, 1, br);
+                at += br.size();
+            }
+            return s;
+        };
+        const std::string source = text("model {\n  a = person\n\n  hi = scenario {\n    a -> a "
+                                        "\"x\"\n  }\n}\n\nview v {\n}\n\nview one of hi {\n}\n\n\n"
+                                        "view two of hi {\n}\n");
+        EXPECT_EQ(update(op::RemoveScenario { "hi" }, source).source,
+            text("model {\n  a = person\n}\n\nview v {\n}\n"));
+        EXPECT_EQ(update(op::RemoveView { "v" }, source).source,
+            text("model {\n  a = person\n\n  hi = scenario {\n    a -> a \"x\"\n  }\n}\n\n"
+                 "view one of hi {\n}\n\n\nview two of hi {\n}\n"));
+    }
+}
+
+TEST(UpdateSource, RefusesToRemoveAScenarioThatHoldsMoreThanTheModelReads)
+{
+    // Its `}` is missing, so it takes in the statement after it.
+    const std::string open = "model {\n  a = person\n  hi = scenario {\n    a -> a \"x\"\n\n"
+                             "  c = person // keep me\n}\n\nview w {\n  include *\n}\n";
+    EXPECT_FALSE(update_source(open, op::RemoveScenario { "hi" }));
+    // An error somewhere else is no reason.
+    const std::string elsewhere = "model {\n  a = person\n  b = = person\n  hi = scenario {\n"
+                                  "    a -> a \"x\"\n  }\n}\n";
+    const auto removed = update_source(elsewhere, op::RemoveScenario { "hi" });
+    ASSERT_TRUE(removed);
+    EXPECT_TRUE(removed->minimal);
+    EXPECT_EQ(removed->source, "model {\n  a = person\n  b = = person\n}\n");
+}
+
+TEST(UpdateSource, RefusesToRemoveAScenarioWithAViewThatTakesInWhatFollows)
+{
+    const std::string model
+        = "model {\n  a = person\n  b = = person\n  hi = scenario {\n    a -> a \"x\"\n  }\n}\n\n";
+    // The message names a line of the view, not line 3, the first with an error.
+    for (const auto& [view, line] : std::vector<std::pair<std::string, std::string>> {
+             { "view v of hi {\n  note n {\n\nview w {\n  include a\n}\n", "line 10 " },
+             { "view v of hi {\n  include a\n\nfoo bar baz\nqux = 1\n", "line 12 " } }) {
+        const auto refused = update_source(model + view, op::RemoveScenario { "hi" });
+        ASSERT_FALSE(refused);
+        EXPECT_NE(refused.error().message.find(line), std::string::npos) << refused.error().message;
+    }
+}
+
+TEST(UpdateSource, RemovesAViewWithAnErrorAlongWithItsScenario)
+{
+    const std::string source = "model {\n  a = person\n  b = = person\n  hi = scenario {\n"
+                               "    a -> a \"x\"\n  }\n}\n\n";
+    for (const std::string line : { "include nosuch", "include .a.", "a -[x b", "note n { }" }) {
+        const auto removed = update_source(
+            source + "view v of hi {\n  " + line + "\n}\n", op::RemoveScenario { "hi" });
+        ASSERT_TRUE(removed) << line;
+        EXPECT_EQ(removed->source, "model {\n  a = person\n  b = = person\n}\n") << line;
+    }
+}
+
+TEST(UpdateSource, RemovesAStyleWithItsBlankLineWhateverTheLineBreaks)
+{
+    EXPECT_EQ(update(op::RemoveStyleRule { 0 },
+                  "model {\r\n}\r\n\r\nstyle person { bold true }\r\n\r\nview v {\r\n}\r\n")
+                  .source,
+        "model {\r\n}\r\n\r\nview v {\r\n}\r\n");
 }
 
 TEST(UpdateSource, RemovesAScenarioWithTheViewsThatDrawIt)
@@ -545,6 +1019,331 @@ TEST(UpdateSource, ADecorationsAnchorThatStaysIsKeptAsWritten)
         << named.source;
 }
 
+TEST(UpdateSource, ADecorationsNamesThatStayAreKeptAsWritten)
+{
+    const std::string source = "model {\n  shop = system {\n    api = container\n    db = "
+                               "container\n    web = container\n  }\n}\n\nview v of shop {\n"
+                               "  include *\n  note memo \"N\" right of api\n"
+                               "  box \"B\" around api db\n  memo -> api\n}\n";
+    const auto line = [&](std::size_t index, const Decoration& d) {
+        const auto r = update(op::ReplaceDecoration { "v", index, d }, source);
+        EXPECT_TRUE(r.minimal);
+        std::size_t from = r.source.find("  include *\n") + 12;
+        for (std::size_t i = 0; i < index; ++i) {
+            from = r.source.find('\n', from) + 1;
+        }
+        return r.source.substr(from, r.source.find('\n', from) - from);
+    };
+    // Another side of the same element, and another element.
+    Decoration note { DecorationKind::Note, "memo", "N", Placement::Below, "shop.api" };
+    EXPECT_EQ(line(0, note), "  note memo \"N\" below api");
+    note.reference = "shop.db";
+    EXPECT_EQ(line(0, note), "  note memo \"N\" below shop.db");
+    // One more in a box, and one fewer.
+    Decoration box { DecorationKind::Box, std::nullopt, "B" };
+    box.around = { "shop.api", "shop.db", "shop.web" };
+    EXPECT_EQ(line(1, box), "  box \"B\" around api db shop.web");
+    box.around = { "shop.db" };
+    EXPECT_EQ(line(1, box), "  box \"B\" around db");
+    // The ends of an arrow that gets a name.
+    Decoration arrow { DecorationKind::Arrow, "see" };
+    arrow.from = DecorationEnd { "memo", true };
+    arrow.to = DecorationEnd { "shop.api", false };
+    EXPECT_EQ(line(2, arrow), "  see = memo -> api");
+}
+
+TEST(UpdateSource, ADecorationsLookIsPatchedEntryByEntry)
+{
+    const auto patched = [](std::string_view look, const Style& style) {
+        const auto r = update(
+            [&] {
+                Decoration note { DecorationKind::Note, "memo", "N", Placement::Below, "a" };
+                note.style = style;
+                return op::ReplaceDecoration { "v", 0, note };
+            }(),
+            "model {\n  a = process\n}\n\nview v {\n  include *\n  note memo \"N\" below a "
+                + std::string(look) + "\n}\n");
+        EXPECT_TRUE(r.minimal);
+        const std::size_t from = r.source.find("below a") + 7;
+        return std::string(trim(r.source.substr(from, r.source.rfind("\n}") - from)));
+    };
+    Style style;
+    style.set("fill", "#fee2e2");
+    style.set("bold", "1");
+    constexpr std::string_view kLook = "{ // warm\n    fill \"#fff\" // paper\n    bold true\n  }";
+    EXPECT_EQ(
+        patched(kLook, style), "{ // warm\n    fill \"#fee2e2\" // paper\n    bold true\n  }");
+    // A key more, and one fewer.
+    style.set("opacity", "50");
+    EXPECT_EQ(patched(kLook, style),
+        "{ // warm\n    fill \"#fee2e2\" // paper\n    bold true\n    opacity 50\n  }");
+    style.erase("bold");
+    EXPECT_EQ(patched("{ fill \"#fff\"  bold true }", style), "{ fill \"#fee2e2\"  opacity 50 }");
+    // Of a key said twice the last one counts; a line the note does not take stays as written.
+    EXPECT_EQ(patched("{ fill \"#fff\" fill \"#eee\" }", style),
+        "{ fill \"#fff\" fill \"#fee2e2\" opacity 50 }");
+    EXPECT_EQ(
+        patched("{\n    fill \"#fff\"\n    opasity 20 // later\n    // bold true\n  }", style),
+        "{\n    fill \"#fee2e2\"\n    opasity 20 // later\n    // bold true\n    opacity 50\n  }");
+    // The look goes with its last entry, but not a comment of its own.
+    EXPECT_EQ(patched("{ fill \"#fff\" } // c", { }), "// c");
+    EXPECT_EQ(patched("{\n    fill \"#fff\" // paper\n  }", { }), "");
+    EXPECT_EQ(
+        patched("{\n    fill \"#fff\"\n    // bold true\n  }", { }), "{\n    // bold true\n  }");
+    EXPECT_EQ(patched("{ }", style), "{ fill \"#fee2e2\" opacity 50 }");
+}
+
+TEST(UpdateSource, AFontStyleInADecorationsLookIsPatchedWithBoldAndItalic)
+{
+    const auto patched = [](std::string_view look, const Style& style) {
+        Decoration note { DecorationKind::Note, std::nullopt, "N", Placement::Below, "a" };
+        note.style = style;
+        const auto r = update(op::ReplaceDecoration { "v", 0, note },
+            "model {\n  a = process\n}\n\nview v {\n  note \"N\" below a " + std::string(look)
+                + "\n}\n");
+        EXPECT_TRUE(r.minimal);
+        const std::size_t from = r.source.find("below a") + 7;
+        return std::string(trim(r.source.substr(from, r.source.rfind("\n}") - from)));
+    };
+    Style style;
+    style.set("fill", "#eee");
+    style.set("bold", "1");
+    // `fontStyle 1` says bold: it stays while the font does.
+    constexpr std::string_view kLook
+        = "{\n    fill \"#fff\"\n    fontStyle 1 // heading\n    // no frame\n  }";
+    EXPECT_EQ(patched(kLook, style),
+        "{\n    fill \"#eee\"\n    fontStyle 1 // heading\n    // no frame\n  }");
+    style.set("italic", "1");
+    EXPECT_EQ(patched(kLook, style),
+        "{\n    fill \"#eee\"\n    bold true\n    italic true // heading\n    // no frame\n  }");
+    style.erase("bold");
+    EXPECT_EQ(
+        patched("{ fontStyle 5 bold true fill \"#fff\" }", style), "{ italic true fill \"#eee\" }");
+    style.erase("italic");
+    EXPECT_EQ(patched(kLook, style), "{\n    fill \"#eee\"\n    // no frame\n  }");
+}
+
+TEST(UpdateSource, ALookThatGrowsTooLongForItsLineTakesALineForEachKey)
+{
+    const std::string head
+        = "  note memo \"A fairly long remark about this thing here\" right of a ";
+    const auto source = [&](std::string_view look) {
+        return "model {\n  a = process\n}\n\nview v {\n" + head + std::string(look) + "\n}\n";
+    };
+    Decoration note { DecorationKind::Note, "memo", "A fairly long remark about this thing here",
+        Placement::RightOf, "a" };
+    note.style = Style { };
+    note.style->set("fill", "#ffffff");
+    note.style->set("stroke", "#000000");
+    note.style->set("dashed", "1");
+    const op::ReplaceDecoration dash { "v", 0, note };
+    EXPECT_EQ(update(dash, source("{ fill \"#ffffff\" stroke \"#000000\" } // c")).source,
+        source("{\n    fill \"#ffffff\"\n    stroke \"#000000\"\n    dashed true\n  } // c"));
+    // One long already stays on its line while no key is added.
+    note.style->set("fill", "#eeeeee");
+    note.style->erase("dashed");
+    EXPECT_EQ(update(op::ReplaceDecoration { "v", 0, note },
+                  source("{ fill \"#ffffff\" stroke \"#000000\" }"))
+                  .source,
+        source("{ fill \"#eeeeee\" stroke \"#000000\" }"));
+    // A comment in it would be lost.
+    EXPECT_EQ(update(dash, source("{ fill \"#ffffff\" /* c */ stroke \"#000000\" }")).source,
+        source("{ fill \"#ffffff\" /* c */ stroke \"#000000\" dashed true }"));
+}
+
+TEST(UpdateSource, OnlyThePartOfADecorationThatChangesIsRewritten)
+{
+    const std::string source = R"(model {
+  a = process
+  b = process
+  c = process
+}
+
+view v {
+  include *
+  note memo "N" // the text
+    // why it is here
+    right of a   // t1
+    { fill "#fff" }
+  x  =  memo->a{ dashed false } // t2
+  box  frame /* PCI */ "B"  around a /* one */  b
+}
+)";
+    const auto decorations = parse(source).model.views.find("v")->decorations;
+    const auto edited
+        = [&](std::size_t index, const auto& change,
+              std::initializer_list<std::pair<std::string_view, std::string_view>> expected) {
+              Decoration d = decorations[index];
+              change(d);
+              const auto r = update(op::ReplaceDecoration { "v", index, d }, source);
+              EXPECT_TRUE(r.minimal);
+              std::string text = source;
+              for (const auto& [from, to] : expected) {
+                  text.replace(text.find(from), from.size(), to);
+              }
+              EXPECT_EQ(r.source, text);
+              EXPECT_EQ(apply_edits(source, r.edits), r.source);
+          };
+    edited(0, [](Decoration& d) { d.style->set("fill", "#eee"); }, { { "#fff", "#eee" } });
+    edited(0, [](Decoration& d) { d.style.reset(); }, { { "    { fill \"#fff\" }\n", "" } });
+    edited(0, [](Decoration& d) { d.text = "M"; }, { { "\"N\"", "\"M\"" } });
+    edited(
+        0, [](Decoration& d) { d.placement = Placement::Above; }, { { "right of a", "above a" } });
+    edited(0,
+        [](Decoration& d) {
+            d.placement.reset();
+            d.reference.reset();
+        },
+        { { "right of a   ", "" } });
+    edited(0, [](Decoration& d) { d.name = "m"; }, { { "memo \"", "m \"" }, { "memo->", "m->" } });
+    edited(1, [](Decoration& d) { d.name.reset(); }, { { "x  =  ", "" } });
+    edited(1, [](Decoration& d) { d.name = "y"; }, { { "x  =", "y  =" } });
+    edited(1, [](Decoration& d) { d.to->id = "b"; }, { { "->a", "->b" } });
+    edited(1, [](Decoration& d) { d.style->set("dashed", "1"); }, { { "false", "true" } });
+    edited(1, [](Decoration& d) { d.style.reset(); }, { { "{ dashed false }", "" } });
+    edited(2, [](Decoration& d) { d.name.reset(); }, { { "  frame", "" } });
+    edited(2, [](Decoration& d) { d.text.reset(); }, { { " \"B\"", "" } });
+    edited(2,
+        [](Decoration& d) {
+            d.text.reset();
+            d.name.reset();
+            d.style = Style { };
+            d.style->set("fill", "red");
+        },
+        { { "  frame", "" }, { " \"B\"", "" }, { "  b\n", "  b { fill red }\n" } });
+    edited(2, [](Decoration& d) { d.around = { "b" }; }, { { "around a", "around" } });
+    edited(2, [](Decoration& d) { d.around = { "a" }; }, { { "  b\n", "\n" } });
+    edited(2, [](Decoration& d) { d.around = { "a", "b", "c" }; }, { { "  b\n", "  b c\n" } });
+    edited(2, [](Decoration& d) { d.around = { "a", "c" }; }, { { "  b\n", " c\n" } });
+    edited(2, [](Decoration& d) { d.around = { "c" }; }, { { "a /* one */  b", "c" } });
+    edited(2, [](Decoration& d) { d.around = { "b", "a" }; },
+        { { "around a", "around" }, { "  b\n", "  b a\n" } });
+}
+
+TEST(UpdateSource, ADecorationsSizeIsAPartOfItsLine)
+{
+    const std::string source = R"(model {
+  a = process
+}
+
+view v {
+  include *
+  note "N"  right of  a /* beside */ // t1
+  note "M" at 10, 20  /* wide */ size 200, 80 { bold true } // t2
+}
+)";
+    const auto decorations = parse(source).model.views.find("v")->decorations;
+    const auto edited
+        = [&](std::size_t index, const auto& change, std::string_view from, std::string_view to) {
+              Decoration d = decorations[index];
+              change(d);
+              const auto r = update(op::ReplaceDecoration { "v", index, d }, source);
+              EXPECT_TRUE(r.minimal);
+              std::string text = source;
+              text.replace(text.find(from), from.size(), to);
+              EXPECT_EQ(r.source, text);
+          };
+    const auto size = [](double width, double height) {
+        return [=](Decoration& d) {
+            d.width = width;
+            d.height = height;
+        };
+    };
+    edited(0, size(160, 60), "of  a", "of  a size 160, 60");
+    edited(1, size(160, 60), "200, 80", "160, 60");
+    edited(1, [](Decoration& d) { d.at = Point { 30, 40 }; }, "10, 20", "30, 40");
+    edited(
+        1,
+        [](Decoration& d) {
+            d.width.reset();
+            d.height.reset();
+        },
+        " size 200, 80", "");
+    edited(
+        1,
+        [](Decoration& d) {
+            d.at.reset();
+            d.placement = Placement::Below;
+            d.reference = "a";
+        },
+        "at 10, 20", "below a");
+}
+
+// A size without its numbers ends with its word, not at the next statement.
+TEST(UpdateSource, ASizeHalfTypedStaysOnItsLine)
+{
+    for (const std::string line : { "legend size", "note \"N\" size", "note \"N\" below a size 200",
+             "text \"T\" at 1, 2 size 200,", "note \"N\" size 0, 80" }) {
+        const std::string head = "model {\n  a = process\n}\n\nview v {\n  include *\n  ";
+        const std::string tail = " // why\n\n  // next\n  note \"M\"\n}\n";
+        const auto decorations = parse(head + line + tail).model.views.find("v")->decorations;
+        ASSERT_EQ(decorations.size(), 2u) << line;
+        Decoration sized = decorations[0];
+        sized.width = 160;
+        sized.height = 60;
+        const auto r = update(op::ReplaceDecoration { "v", 0, sized }, head + line + tail);
+        EXPECT_EQ(r.source, head + line.substr(0, line.find(" size")) + " size 160, 60" + tail);
+        const std::string rest
+            = head.substr(0, head.size() - 2) + tail.substr(tail.find("\n\n") + 1);
+        EXPECT_EQ(update(op::RemoveDecoration { "v", 0 }, head + line + tail).source, rest) << line;
+    }
+    // With the element it is beside.
+    const std::string source = "model {\n  a = process\n  b = process\n}\n\nview v {\n  include *\n"
+                               "  note \"N\" below b size // why\n\n  // next\n  note \"M\"\n}\n";
+    EXPECT_EQ(update(op::RemoveElement { "b" }, source).source,
+        "model {\n  a = process\n}\n\nview v {\n  include *\n\n  // next\n  note \"M\"\n}\n");
+}
+
+// Whatever a decoration becomes, its line says that and nothing else.
+TEST(UpdateSource, ADecorationBecomesAnyOther)
+{
+    for (const DecorationKind kind :
+        { DecorationKind::Note, DecorationKind::Legend, DecorationKind::Box }) {
+        const bool box = kind == DecorationKind::Box;
+        std::vector<Decoration> shapes;
+        for (int bits = 0; bits < 24; ++bits) {
+            Decoration d { kind };
+            if (kind == DecorationKind::Note) {
+                d.text = "N";
+            }
+            if ((bits & 1) != 0) {
+                d.name = "spacing"; // a word of the view's other statements
+            }
+            if ((bits & 2) != 0) {
+                d.style = Style { };
+                d.style->set("fill", "#fee");
+            }
+            const int place = bits / 8;
+            if (box && place == 0) {
+                d.around = { "a" };
+            } else if (place == 1 && !box) {
+                d.placement = Placement::LeftOf;
+                d.reference = "a";
+            } else if (place == 2 || box) {
+                d.at = Point { 10, 20 };
+            }
+            if (((bits & 4) != 0 || box) && d.around.empty()) {
+                d.width = 200;
+                d.height = 80;
+            }
+            shapes.push_back(d);
+        }
+        for (const Decoration& before : shapes) {
+            const std::string line = print_decoration(before);
+            const std::string source
+                = "model {\n  a = process\n}\n\nview v {\n  include *\n  // c\n  " + line
+                + " // t\n  size a 200, 90\n}\n";
+            for (const Decoration& after : shapes) {
+                const auto r = update(op::ReplaceDecoration { "v", 0, after }, source);
+                std::string expected = source;
+                expected.replace(expected.find(line), line.size(), print_decoration(after));
+                ASSERT_EQ(r.source, expected);
+                ASSERT_TRUE(r.minimal);
+            }
+        }
+    }
+}
+
 TEST(UpdateSource, ADecorationAddedBeforeAnotherGoesAboveItsComments)
 {
     auto added
@@ -580,6 +1379,25 @@ TEST(UpdateSource, RemovesAnEmptyGroupBlockWithItsComments)
         "model {\n  s = system {\n    a = process\n    group \"G\" {\n    }\n  }\n}\n");
     EXPECT_TRUE(nested.minimal);
     EXPECT_EQ(nested.source, "model {\n  s = system {\n    a = process\n  }\n}\n");
+}
+
+TEST(UpdateSource, IsJsonWithTheModelAndASessionsUpdateWithoutIt)
+{
+    const std::string before = "model {\n  a = process \"\u00c4\"\n  b = process\n}\n";
+    const auto r = update(op::RenameElement { "b", "B" }, before);
+    const Json whole = to_json(r, before);
+    const Json session = session_update_json(r, before);
+    ASSERT_TRUE(whole.get("model"));
+    EXPECT_EQ(whole.get("model")->dump(), dd::to_json(r.model).dump());
+    EXPECT_FALSE(session.get("model"));
+    for (const char* key : { "source", "edits", "minimal", "diagnostics" }) {
+        ASSERT_TRUE(session.get(key)) << key;
+        EXPECT_EQ(session.get(key)->dump(), whole.get(key)->dump()) << key;
+    }
+    // Offsets count UTF-16 units: the letter before the edit is two bytes and one unit.
+    ASSERT_EQ(r.edits.size(), 1u);
+    EXPECT_EQ(session.get("edits")->as_array().front().get("from")->as_number(),
+        static_cast<double>(r.edits.front().from - 1));
 }
 
 } // namespace patch_test

@@ -172,6 +172,7 @@ namespace {
         return c.name.size();
     }).name.size();
 
+    /// The value of a hexadecimal digit of either case, or -1 for any other character.
     constexpr int hex_digit(char c)
     {
         if (c >= '0' && c <= '9') {

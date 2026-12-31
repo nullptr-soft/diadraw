@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "diadraw/dsl/parse.hpp"
@@ -53,7 +54,7 @@ namespace {
 
     const Fact* fact(const Element& e, const std::string& name) { return find_fact(e.facts, name); }
 
-    const Element& element(const Model& model, const std::string& id)
+    const Element& element(const Model& model, std::string_view id)
     {
         const Element* e = model.elements.find(id);
         EXPECT_TRUE(e) << id;

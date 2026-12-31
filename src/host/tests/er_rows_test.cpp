@@ -4,8 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/library/builtin.hpp"
@@ -57,6 +59,19 @@ TEST(ErRows, AnAttributeGoesIntoTheSelectedEntityAndBesideTheSelectedAttribute)
     EXPECT_EQ(row_parent(session, "er:attribute", std::nullopt), std::nullopt);
     // Another kind is not a row: an entity added with an entity selected goes beside it.
     EXPECT_EQ(row_parent(session, "er:entity", "customer"), std::nullopt);
+}
+
+TEST(ErRows, AnEntityGoesInAGroupAndItsAttributesDoNot)
+{
+    editor::Session session = session_for(kEntities);
+    const std::string view = first_view(session);
+    const auto row = session.group(view, { { "customer.id" }, { } }, "Keys");
+    ASSERT_FALSE(row);
+    EXPECT_EQ(row.error().message, "A table keeps its rows: select the table instead");
+    const auto made = session.group(view, { { "customer", "customer.id", "order" }, { } }, "Shop");
+    ASSERT_TRUE(made) << made.error().message;
+    EXPECT_NE(
+        session.source().find("  group \"Shop\" {\n    customer = er:entity"), std::string::npos);
 }
 
 TEST(AddParent, APortGoesOnTheSelectedElementAndBesideTheSelectedPort)
@@ -135,6 +150,171 @@ TEST(ErRows, ALineBetweenEntitiesRelatesThemAndOneToARelationshipTakesPart)
     EXPECT_NE(text.find("customer -> step"), std::string::npos) << text;
     text = applied(text, doc, doc.connect("customer.id", "order"));
     EXPECT_NE(text.find("customer.id -> order"), std::string::npos) << text;
+}
+
+namespace {
+
+    /// An entity with four attributes, in the order they are declared, and a process beside it.
+    constexpr const char* kAttributes = R"(import "er"
+
+model {
+  customer = er:entity "Customer" {
+    // the key
+    id = er:attribute key true
+    name = er:attribute   // as typed
+    address = er:attribute
+    street = er:attribute
+  }
+  step = process
+}
+)";
+
+    /// The rows drawn in `session`'s first view, from the top.
+    std::vector<ElementId> rows_drawn(editor::Session& session)
+    {
+        const auto drawing = session.render(first_view(session));
+        if (!drawing) {
+            return { };
+        }
+        const Geometry& geometry = drawing->geometry;
+        std::vector<ElementId> rows;
+        for (const auto& [row, table] : geometry.row_tables) {
+            rows.push_back(row);
+        }
+        std::ranges::sort(
+            rows, { }, [&](const ElementId& id) { return geometry.nodes.find(id)->y; });
+        return rows;
+    }
+
+    /// Moves `id` one place `way` in the text; its id then, or "" when it cannot go that way.
+    ElementId reordered(editor::Session& session, const ElementId& id, editor::Reorder way)
+    {
+        const auto done = session.reorder(first_view(session), id, way);
+        EXPECT_TRUE(done) << done.error().message;
+        if (!done || !*done) {
+            return "";
+        }
+        EXPECT_TRUE((*done)->update.minimal);
+        return (*done)->id;
+    }
+
+} // namespace
+
+TEST(ErRows, ARowMovesUpAndDownInItsTable)
+{
+    editor::Session session = session_for(kAttributes);
+    using enum editor::Reorder;
+    EXPECT_EQ(rows_drawn(session),
+        (std::vector<ElementId> {
+            "customer.id", "customer.name", "customer.address", "customer.street" }));
+    EXPECT_EQ(session.reorders(first_view(session), "customer.id"),
+        (std::vector<editor::Reorder> { Down }));
+    EXPECT_EQ(session.reorders(first_view(session), "customer.name"),
+        (std::vector<editor::Reorder> { Up, Down, In }));
+    EXPECT_EQ(reordered(session, "customer.name", Up), "customer.name");
+    EXPECT_NE(session.source().find("Customer\" {\n    name = er:attribute   // as typed\n"
+                                    "    // the key\n    id = er:attribute key true\n    address"),
+        std::string::npos)
+        << session.source();
+    EXPECT_EQ(rows_drawn(session),
+        (std::vector<ElementId> {
+            "customer.name", "customer.id", "customer.address", "customer.street" }));
+    EXPECT_EQ(reordered(session, "customer.name", Down), "customer.name");
+    EXPECT_EQ(session.source(), kAttributes);
+    EXPECT_EQ(reordered(session, "customer.street", Down), "");
+}
+
+TEST(ErRows, ARowGoesIntoTheOneAboveItAndOutAgain)
+{
+    editor::Session session = session_for(kAttributes);
+    using enum editor::Reorder;
+    EXPECT_EQ(reordered(session, "customer.street", Out), ""); // in the table itself
+    EXPECT_EQ(reordered(session, "customer.street", In), "customer.address.street");
+    EXPECT_NE(session.source().find(
+                  "    address = er:attribute {\n      street = er:attribute\n    }\n  }\n"),
+        std::string::npos)
+        << session.source();
+    // The next one goes in after it, and is where it was when it comes out: after its row.
+    EXPECT_EQ(reordered(session, "customer.name", Down), "customer.name");
+    EXPECT_EQ(reordered(session, "customer.name", In), "customer.address.name");
+    EXPECT_EQ(rows_drawn(session),
+        (std::vector<ElementId> { "customer.id", "customer.address", "customer.address.street",
+            "customer.address.name" }));
+    EXPECT_EQ(session.reorders(first_view(session), "customer.address.name"),
+        (std::vector<editor::Reorder> { Up, In, Out }));
+    EXPECT_EQ(reordered(session, "customer.address", Up), "customer.address");
+    EXPECT_EQ(reordered(session, "customer.address.name", Out), "customer.name");
+    EXPECT_EQ(rows_drawn(session),
+        (std::vector<ElementId> {
+            "customer.address", "customer.address.street", "customer.name", "customer.id" }));
+    EXPECT_NE(session.source().find("    }\n    name = er:attribute   // as typed\n"
+                                    "    // the key\n    id = er:attribute key true\n  }\n"),
+        std::string::npos)
+        << session.source();
+}
+
+// The body that a row got when the other went in goes with it, unless it holds something else.
+TEST(ErRows, ARowThatComesOutLeavesNoEmptyBody)
+{
+    editor::Session session = session_for(kAttributes);
+    using enum editor::Reorder;
+    ASSERT_EQ(reordered(session, "customer.address", In), "customer.name.address");
+    EXPECT_EQ(reordered(session, "customer.name.address", Out), "customer.address");
+    EXPECT_EQ(session.source(), kAttributes);
+
+    const auto commented = [](std::string_view middle) {
+        return "import \"er\"\n\nmodel {\n  t = er:entity {\n    a = er:attribute {\n"
+            + std::string(middle) + "    }\n  }\n}\n";
+    };
+    editor::Session kept
+        = session_for(commented("      // Its parts.\n\n      b = er:attribute\n").c_str());
+    ASSERT_EQ(reordered(kept, "t.a.b", Out), "t.b");
+    EXPECT_NE(kept.source().find("    a = er:attribute {\n      // Its parts.\n    }\n"
+                                 "    b = er:attribute\n  }\n"),
+        std::string::npos)
+        << kept.source();
+}
+
+// Its row, whatever stands between that and the next one.
+TEST(ErRows, ARowComesOutRightAfterItsRow)
+{
+    editor::Session session = session_for(R"(import "er"
+
+model {
+  t = er:entity {
+    n = er:attribute {
+      s = er:attribute
+      p = er:attribute
+    }   // composite
+    // --- the rest ---
+
+    a = er:attribute
+  }
+}
+)");
+    ASSERT_EQ(reordered(session, "t.n.s", editor::Reorder::Out), "t.s");
+    EXPECT_NE(session.source().find("      p = er:attribute\n    }   // composite\n"
+                                    "    s = er:attribute\n    // --- the rest ---\n\n    a ="),
+        std::string::npos)
+        << session.source();
+}
+
+TEST(ErRows, ARowGoesIntoOneThatCanHoldIt)
+{
+    editor::Session session = session_for(R"(import "er"
+
+model {
+  a = er:entity {
+    note = text
+    key = er:attribute
+  }
+}
+)");
+    EXPECT_TRUE(session.reorders(first_view(session), "a").empty());
+    for (const editor::Reorder way : session.reorders(first_view(session), "a.key")) {
+        EXPECT_NE(way, editor::Reorder::In);
+        EXPECT_NE(way, editor::Reorder::Out);
+    }
 }
 
 } // namespace er_rows_test

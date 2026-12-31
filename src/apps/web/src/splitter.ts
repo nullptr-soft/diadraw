@@ -33,6 +33,7 @@ export function paneRange(
   return { min, max: Math.max(min, width + Math.max(0, canvasWidth - canvasMin)) };
 }
 
+/** A width kept within a range, in whole pixels. */
 export function clamp(width: number, range: Range): number {
   return Math.round(Math.min(range.max, Math.max(range.min, width)));
 }

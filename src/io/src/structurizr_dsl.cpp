@@ -30,11 +30,14 @@ namespace {
         std::optional<std::string> file;
     };
 
+    /// Whether `s` starts with `p`.
     bool starts_with(std::string_view s, std::string_view p) { return s.substr(0, p.size()) == p; }
+    /// Whether `s` ends with `p`.
     bool ends_with(std::string_view s, std::string_view p)
     {
         return s.size() >= p.size() && s.substr(s.size() - p.size()) == p;
     }
+    /// Whether the character is an ASCII letter, a digit or an underscore.
     bool is_word(char c)
     {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
@@ -50,7 +53,7 @@ namespace {
         return ws;
     }
 
-    /// A line terminator for JavaScript's `.`: \n, \r, U+2028, U+2029.
+    /// A line terminator, which JavaScript's dot does not match: `\n`, `\r`, U+2028 and U+2029.
     bool line_terminator_at(std::string_view s, std::size_t i)
     {
         if (s[i] == '\n' || s[i] == '\r') {
@@ -59,7 +62,7 @@ namespace {
         return s.compare(i, 3, "\xE2\x80\xA8") == 0 || s.compare(i, 3, "\xE2\x80\xA9") == 0;
     }
 
-    /// `s` without trailing JavaScript whitespace (`s.replace(/\s*$/, '')`).
+    /// `s` without trailing JavaScript whitespace (``s.replace(/\s*$/, '')``).
     std::string_view js_trim_end(std::string_view s)
     {
         std::string_view t = js_trim(s);
@@ -283,6 +286,7 @@ namespace {
         return out;
     }
 
+    /// The type of element a keyword declares, or nothing.
     std::optional<ElementType> element_type(std::string_view word)
     {
         static const std::map<std::string, ElementType, std::less<>> kTypes {
@@ -297,6 +301,7 @@ namespace {
         return it == kTypes.end() ? std::nullopt : std::optional<ElementType>(it->second);
     }
 
+    /// The type of view a keyword declares, or nothing.
     std::optional<ViewType> view_type(std::string_view word)
     {
         static const std::map<std::string, ViewType, std::less<>> kTypes {
@@ -323,6 +328,7 @@ namespace {
         std::vector<std::string> order;
         std::map<std::string, V, std::less<>> values;
 
+        /// Sets the value of a key.
         void set(const std::string& k, V v)
         {
             auto it = values.find(k);
@@ -333,11 +339,13 @@ namespace {
                 it->second = std::move(v);
             }
         }
+        /// The value of a key, or nullptr.
         [[nodiscard]] const V* get(std::string_view k) const
         {
             auto it = values.find(k);
             return it == values.end() ? nullptr : &it->second;
         }
+        /// Whether the key has a value.
         [[nodiscard]] bool has(std::string_view k) const { return values.find(k) != values.end(); }
     };
 
@@ -386,6 +394,7 @@ namespace {
         ElementFrame, GroupFrame, EnvironmentFrame, ViewFrame, ParallelFrame, StyleFrame,
         PropertiesFrame, RelationshipFrame, ArchetypesFrame, ArchetypeFrame, PerspectivesFrame>;
 
+    /// The text of the tokens from `from` on, with `sep` between them.
     std::string join_tokens(const std::vector<Token>& t, std::size_t from, const char* sep = " ")
     {
         std::string out;
@@ -415,6 +424,8 @@ namespace {
         /// The line that asked for more than was left.
         std::optional<int> spent_at { };
 
+        /// Takes `cost` from what is left. False when there is not enough, and from then on always,
+        /// so that the import stops in one place.
         [[nodiscard]] bool spend(std::size_t cost, int line)
         {
             if (!spent_at && cost <= left) {

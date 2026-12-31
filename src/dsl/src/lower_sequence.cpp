@@ -13,7 +13,7 @@
 namespace dd::dsl::lowering {
 
 std::vector<SequenceItem> Lowering::sequence_items(
-    const Node& body, const std::vector<std::string>& scope)
+    const Node& body, const std::vector<std::string>& scope, std::vector<StepSource>& written)
 {
     std::vector<SequenceItem> items;
     auto refs = [&](const Node& n) -> std::optional<std::vector<ElementId>> {
@@ -46,6 +46,8 @@ std::vector<SequenceItem> Lowering::sequence_items(
         return true;
     };
     for (const auto& item : body.children) {
+        std::vector<std::vector<StepSource>> sections; // of a frame or a coregion
+        std::optional<Span> head; // of a frame
         switch (item.type) {
         case NodeType::Message: {
             if (auto m = message(item, scope)) {
@@ -78,7 +80,8 @@ std::vector<SequenceItem> Lowering::sequence_items(
             }
             // The steps in it are on its lifeline: message() checks each against it.
             std::optional<ElementId> outer = std::exchange(coregion_on_, (*ids)[0]);
-            std::vector<SequenceItem> steps = sequence_items(*inner, scope);
+            std::vector<SequenceItem> steps
+                = sequence_items(*inner, scope, sections.emplace_back());
             coregion_on_ = std::move(outer);
             items.emplace_back(SequenceCoregion { (*ids)[0], std::move(steps) });
             break;
@@ -208,10 +211,14 @@ std::vector<SequenceItem> Lowering::sequence_items(
             const bool one_section = frame.frame == FrameKind::Neg
                 || frame.frame == FrameKind::Assert || frame.frame == FrameKind::Ignore
                 || frame.frame == FrameKind::Consider;
+            head = span(*kind);
             std::optional<std::string> pending;
             for (const auto& c : item.children) {
                 if (c.type == NodeType::Label) {
                     pending = unquote(text(c));
+                    if (frame.sections.empty()) {
+                        head->to = span(c).to;
+                    }
                 } else if (c.type == NodeType::Else) {
                     pending.reset();
                     if (one_section) {
@@ -224,7 +231,8 @@ std::vector<SequenceItem> Lowering::sequence_items(
                     if (one_section && !frame.sections.empty()) {
                         continue; // reported at its else
                     }
-                    frame.sections.push_back({ pending, sequence_items(c, scope) });
+                    frame.sections.push_back(
+                        { pending, sequence_items(c, scope, sections.emplace_back()) });
                     pending.reset();
                 }
             }
@@ -233,6 +241,9 @@ std::vector<SequenceItem> Lowering::sequence_items(
         }
         default:
             break;
+        }
+        if (items.size() > written.size()) {
+            written.push_back({ span(item), head, std::move(sections) });
         }
     }
     return items;

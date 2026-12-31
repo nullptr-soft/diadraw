@@ -36,6 +36,7 @@ export interface Session {
   close(): Promise<void>;
 }
 
+/** A way to run scenarios in one kind of app. */
 export interface Adapter {
   /** `web`, `web-in-process`, `tauri-in-process`, … */
   readonly platform: string;

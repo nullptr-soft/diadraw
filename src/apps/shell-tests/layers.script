@@ -1,0 +1,23 @@
+# A box goes in the last layer, and choosing it again takes that back.
+select cache
+layer last
+layer last
+# Two boxes in one layer: the pin that says otherwise goes.
+select api
+add-select mail
+layer same
+# Every element with a tag that the selected one has.
+select orders
+layer last store
+# The selected one leaves the line by its name, and the others stay.
+layer release
+undo
+# The layout places the selected ones.
+select mail
+layer release
+# Nothing places it any more, one box is in no layer with others, and a line has no layer.
+layer release
+layer same
+select api->cache
+layer first
+undo

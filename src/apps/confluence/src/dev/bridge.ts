@@ -5,6 +5,7 @@
  */
 const KEY = 'diadraw-confluence-dev-config';
 
+/** The configuration that Save wrote, or null when there is none. */
 function stored(): unknown {
   try {
     return JSON.parse(localStorage.getItem(KEY) ?? 'null');

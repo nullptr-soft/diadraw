@@ -1,32 +1,47 @@
 # Alignment guides
 
-While you drag a box, it lines up with the boxes around it. When its left edge, its centre or its
-right edge comes within a few pixels of another box's left edge, centre or right edge, it snaps
-onto that line, and the same goes for its top, middle and bottom. A thin rose line then runs
-between the boxes it lines up with, a little past each end, with a small cross where each box
-meets it, so you can see which boxes it matched. Several lines can show at once: a box as wide as
-the one above it lines up on the left, the centre and the right.
+While you drag a box, it lines up with the boxes around it. It snaps onto a line of another box
+when it comes within 6 pixels of it:
 
-Letting go writes the lined-up position, as any move does (`pin db at 300, 80`). See
-[Moving boxes](moving.md).
+| The dragged box's               | Snaps onto another box's        |
+| ------------------------------- | ------------------------------- |
+| Left edge, centre or right edge | Left edge, centre or right edge |
+| Top, middle or bottom           | Top, middle or bottom           |
 
-Guides work for every plain drag in every view, except a sequence view's lifelines and a box on its
-way into or out of a container, which the layout places there (a `layout fixed` view shows them):
+A thin rose line then runs between the boxes it lines up with, a little past each end. A small
+cross marks where each box meets the line, so you can see which boxes it matched.
 
-- **One box** lines up by its own outline (the outline of its turned shape, when it is turned).
-- **Several selected boxes**, or a group, line up by the box around all of them. They never line
-  up with each other, since they move together.
-- **A note, a text, a legend or a box `at` a place** lines up with the boxes and the other
-  decorations.
-- **A box dragged inside its container** can line up with the container's own edges, which
-  is how you give a child the same margin as its neighbours. A box never lines up with what is
-  inside it.
+- Several lines can show at once: a box as wide as the one above it lines up on the left, the
+  centre and the right.
+- The reach is the same on screen at every zoom.
+- Letting go writes the lined-up position, as any move does (`pin db at 300, 80`). See
+  [Moving boxes](moving.md).
 
-Ports, rows of a table and boxes drawn on another box's edge or on a line are not lined up with;
-they move with what they belong to.
+## What lines up with what
 
-The reach is the same on screen at every zoom: 6 pixels. Option-drag (Alt on Windows and Linux),
-which places the box by its neighbours, does not snap to guides: the layout decides where it goes.
+| You drag                                       | It lines up                                                              |
+| ---------------------------------------------- | ------------------------------------------------------------------------ |
+| One box                                        | By its own outline, or the outline of its turned shape when it is turned |
+| Several selected boxes, or a group             | By the box around all of them                                            |
+| A note, a text, a legend or a box `at` a place | With the boxes and the other decorations                                 |
+| A box inside its container                     | With the container's own edges too                                       |
+
+- Boxes that move together never line up with each other.
+- Lining a box up with its container's edges is how you give it the same margin as its
+  neighbours.
+- A box never lines up with what is inside it.
+- Ports, rows of a table and boxes drawn on another box's edge or on a line are not lined up
+  with. They move with what they belong to.
+
+## When there are no guides
+
+Guides work for every plain drag in every view, except these:
+
+| The drag                                           | What places the box instead                           |
+| -------------------------------------------------- | ----------------------------------------------------- |
+| A lifeline of a sequence view                      | The order of the lifelines                            |
+| A box on its way into or out of a container        | The layout. A `layout fixed` view shows guides for it |
+| A drag with Option held (Alt on Windows and Linux) | The layout, which places the box by its neighbours    |
 
 ## With the grid
 
@@ -39,6 +54,6 @@ other one. Lining up with a box that is off the grid puts yours off the grid on 
 Hold Command (Ctrl on Windows and Linux) while you drag to drop a box exactly where you let go,
 lined up with neither the guides nor the grid.
 
-To turn guides off for good, choose **View ▸ Snap to guides**. Like the grid, it is a
-setting of the app, not of the drawing: it writes nothing into your text. DiaDraw remembers this choice
-when you restart. Guides are on by default.
+To turn guides off for good, choose **View ▸ Snap to guides**. Like the grid, it is a setting of
+the app, not of the drawing: it writes nothing into your text, and DiaDraw remembers it when you
+restart. Guides are on until you turn them off.

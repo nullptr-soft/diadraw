@@ -10,6 +10,7 @@ interface PropertyRow {
   value: string;
 }
 
+/** The rows for a `key=value` text. */
 const rowsOf = (text: string): PropertyRow[] =>
   propertyRows(text).map(([key, value]) => ({ key, value }));
 
@@ -29,6 +30,7 @@ export class PropertiesControl extends LitFieldControl {
     this.rows = [];
   }
 
+  /** The properties as `key=value` text, one for each line. */
   override get value(): string {
     return super.value;
   }
@@ -50,6 +52,7 @@ export class PropertiesControl extends LitFieldControl {
     this.classList.add('dd-props');
   }
 
+  /** Draws a row for each property and the button that adds one. */
   protected override render() {
     return html`<div
         class="dd-rows"
@@ -104,10 +107,12 @@ export class PropertiesControl extends LitFieldControl {
     return propertyText(this.rows.map((r) => [r.key, r.value] as const));
   }
 
+  /** Writes the rows as the field's text. */
   #write(): void {
     this.commit(this.#text());
   }
 
+  /** Writes the rows when a cell was changed. */
   #changed(e: Event): void {
     e.stopPropagation();
     if (!this.reverting) {
@@ -115,6 +120,10 @@ export class PropertiesControl extends LitFieldControl {
     }
   }
 
+  /**
+   * The keys of a cell: Enter writes the table, and Escape puts the whole table back as the field's
+   * text has it.
+   */
   #keydown(e: KeyboardEvent): void {
     const cell = e.target as HTMLElement;
     if (e.key === 'Enter') {
@@ -129,6 +138,7 @@ export class PropertiesControl extends LitFieldControl {
     }
   }
 
+  /** Adds an empty row, with the focus in its key. */
   async #add(): Promise<void> {
     const row = { key: '', value: '' };
     this.rows = [...this.rows, row];
@@ -136,6 +146,7 @@ export class PropertiesControl extends LitFieldControl {
     this.querySelector<HTMLInputElement>('.dd-row:last-child .dd-prop-key')?.focus();
   }
 
+  /** Removes a row. */
   #remove(row: PropertyRow): void {
     this.rows = this.rows.filter((r) => r !== row);
     this.#write();

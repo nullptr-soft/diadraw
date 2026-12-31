@@ -13,6 +13,7 @@ export interface BlockOptions {
   readonly view?: string | undefined;
 }
 
+/** The drawing of a block, or why there is none. */
 export type BlockResult =
   | { readonly ok: true; readonly svg: string; readonly view: string }
   | { readonly ok: false; readonly message: string; readonly diagnostics: readonly Diagnostic[] };

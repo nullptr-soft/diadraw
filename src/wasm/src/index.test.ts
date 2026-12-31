@@ -30,6 +30,18 @@ describe('@diadraw/wasm', () => {
     expect(glue).not.toMatch(/\bnew Function\b|(?<![.\w])eval\(/);
   });
 
+  it("gives a kind's compartments their names, and those with options as objects", () => {
+    const { model } = dd.parse(
+      'kind k = process {\n  compartment a "A" { keepEmpty true }\n  compartment b\n' +
+        '  compartment c "" { placement corner }\n}\n',
+    );
+    expect(model.kinds?.[0]?.compartments).toEqual([
+      { name: 'a', title: 'A', keepEmpty: true },
+      'b',
+      { name: 'c', title: '', placement: 'corner' },
+    ]);
+  });
+
   it('parses, and prints text that parses back to the same model', () => {
     const source = corpus('c4-02-banking.draw');
     const parsed = dd.parse(source);
@@ -47,6 +59,59 @@ describe('@diadraw/wasm', () => {
     expect(dd.formatSource(source, { indentSize: 4 })).toBe(
       'model {\n    // "😀"\n    a = process\n}\n',
     );
+  });
+
+  it('removes import properties, with edits in UTF-16 offsets', () => {
+    const source = 'model {\n  a = process "😀" prop "drawio.id" "2" prop "owner" "ops"\n}\n';
+    const { edits, removed } = dd.removeImportProperties(source);
+    expect(removed).toBe(1);
+    expect(edits).toHaveLength(1);
+    const [edit] = edits;
+    expect(source.slice(0, edit!.from) + edit!.insert + source.slice(edit!.to)).toBe(
+      'model {\n  a = process "😀" prop "owner" "ops"\n}\n',
+    );
+    expect(dd.removeImportProperties('model {\n}\n')).toEqual({ edits: [], removed: 0 });
+  });
+
+  describe('exportPdf', () => {
+    const inter = readFileSync(new URL('../../../assets/fonts/Inter.ttc', import.meta.url));
+    const svg = (label: string) =>
+      dd.renderSvg(
+        dd.parse(`model {\n  a = process "${label}"\n}\nview v { include * }\n`).model,
+        'v',
+      );
+    const latin1 = (bytes: Uint8Array) => Buffer.from(bytes).toString('latin1');
+
+    it('writes a page for each view, and asks the host for what it cannot draw', async () => {
+      const drawn: string[] = [];
+      const pdf = await dd.exportPdf([svg('Замовлення'), svg('订单')], {
+        inter,
+        draw: async (picture) => {
+          drawn.push(picture.svg);
+          return { width: 2, height: 1, data: new Uint8ClampedArray(8).fill(200) };
+        },
+      });
+      expect(latin1(pdf)).toMatch(/^%PDF-1\.4.*\/Count 2 .*%%EOF\n$/s);
+      expect(latin1(pdf)).toContain('+Inter-SemiBold');
+      expect(latin1(pdf)).toContain('/Subtype /Image');
+      expect(drawn).toHaveLength(1);
+      expect(drawn[0]).toContain('订单');
+    });
+
+    it('draws what it can where the host draws no picture', async () => {
+      const pdf = await dd.exportPdf([svg('订单')], { inter, draw: async () => undefined });
+      expect(latin1(pdf)).not.toContain('/Subtype /Image');
+    });
+
+    it('throws why it cannot', async () => {
+      const draw = () => Promise.reject(new Error('no canvas'));
+      await expect(dd.exportPdf([], { inter, draw })).rejects.toThrow(DiaDrawError);
+      await expect(dd.exportPdf(['<svg/>'], { inter, draw })).rejects.toThrow(DiaDrawError);
+      await expect(
+        dd.exportPdf([svg('a')], { inter: new Uint8Array([1, 2]), draw }),
+      ).rejects.toThrow('font');
+      await expect(dd.exportPdf([svg('订单')], { inter, draw })).rejects.toThrow('no canvas');
+    });
   });
 
   it('groups elements before lines when asked', () => {
@@ -91,6 +156,7 @@ describe('@diadraw/wasm', () => {
       patched = patched.slice(0, e.from) + e.insert + patched.slice(e.to);
     }
     expect(patched).toBe(ours.source);
+    expect(ours.model.elements.b?.name).toBe('Bé');
   });
 
   it('refuses invalid operations with a DiaDrawError', () => {
@@ -134,7 +200,7 @@ describe('Session', () => {
     const s = dd.createSession(SOURCE);
     const b = s.render('v').nodes.b!;
     const moved = s.drop('v', 'c', { ...b, x: b.x + 400 });
-    expect(moved?.source).toContain('align b c horizontally');
+    expect(moved?.source).toContain('  align b c\n');
     const created = s.create('decision');
     expect(created.id).toBe('decision1');
     expect(s.connect('decision1', 'b', 'back').source).toContain('decision1 -> b "back"');
@@ -144,6 +210,75 @@ describe('Session', () => {
     expect(s.state().views.map((v) => v.id)).toEqual(['v']);
     s.dispose();
     expect(() => s.state()).toThrow(DiaDrawError);
+  });
+
+  it('says which line the parts a notation draws are of', () => {
+    const s = dd.createSession(`import "er"
+model {
+  a = er:entity "A" {
+    id = er:attribute "Id" key true
+  }
+  b = er:entity "B"
+  owns = a -[er:relates]-> b "owns"
+}
+view v {
+  include *
+  notation er:chen
+}
+`);
+    const { ends } = s.render('v');
+    const parts = Object.entries(ends).map(([id, { partOf }]) => [id, partOf]);
+    expect(Object.fromEntries(parts)).toEqual({
+      '~owns:source': 'owns',
+      '~owns:target': 'owns',
+      '~a.id': '',
+    });
+    expect(() => s.connect('b', { relationship: '~a.id' })).toThrow(/the text has nothing there/);
+    expect(s.connect('b', { relationship: '~owns:source' }).source).toContain('\n  b -> owns\n');
+    expect(() => s.reconnect('b->owns', 'source', { relationship: '~owns:target' })).toThrow(
+      /two ends of a line cannot be on the same line/,
+    );
+    s.dispose();
+  });
+
+  it('ends a line on a line, which takes a name when it has none', () => {
+    const s = dd.createSession(`model {
+  a = process
+  b = process
+  c = process
+  a -> b "calls"
+  known = b -> a
+  c -> a
+}
+view v {
+  include *
+}
+`);
+    const update = s.connect('c', { relationship: 'a->b' }, 'checks');
+    expect(update.source).toContain('  calls = a -> b "calls"\n');
+    expect(update.source).toContain('  c -> calls "checks"\n');
+    expect(update.minimal).toBe(true);
+    expect(update.renamedLines).toEqual([{ from: 'a->b', to: 'calls' }]);
+    // Each end is on an element or on a line.
+    expect(s.render('v').ends['c->calls']).toEqual({
+      source: 'c',
+      target: '',
+      targetLine: 'calls',
+    });
+    expect(s.render('v').ends['c->a']).toEqual({ source: 'c', target: 'a' });
+    const moved = s.reconnect('c->a', 'target', { relationship: 'known' });
+    expect(moved?.id).toBe('c->known');
+    expect(moved?.update.renamedLines).toBeUndefined();
+    expect(s.source).toContain('  c -> known\n');
+    expect(s.reconnect('c->known', 'target', { relationship: 'known' })).toBeUndefined();
+    expect(s.reconnect('c->known', 'target', 'a')?.id).toBe('c->a');
+    const before = s.source;
+    expect(() => s.connect('c', { relationship: 'gone' })).toThrow(/not found/);
+    expect(() => s.reconnect('calls', 'source', { relationship: 'c->calls' })).toThrow(
+      /cannot end on itself or on a line that ends on it/,
+    );
+    expect(s.source).toBe(before);
+    s.dispose();
   });
 
   it('lists the decorations drawn, moves them and removes them', () => {
@@ -161,6 +296,27 @@ describe('Session', () => {
     expect(s.source).toContain('  note "On A" at 120, -40 // why\n');
     expect(s.moveDecoration('v', 1, { x: 0, y: 0 })).toBeUndefined();
     expect(() => s.moveDecoration('v', 7, { x: 0, y: 0 })).toThrow(DiaDrawError);
+    // A corner dragged: its size, and its corner while it is at a point.
+    s.resizeDecoration('v', 0, { x: 100, y: -40, width: 180.4, height: 60 });
+    expect(s.source).toContain('  note "On A" at 100, -40 size 180, 60 // why\n');
+    expect(s.render('v').decorations.map((d) => d.pinned)).toEqual([true, false, false]);
+    // Dropped on an element, its size stays.
+    s.attachDecoration('v', 0, 'b', 'right-of');
+    expect(s.source).toContain('  note "On A" right of b size 180, 60 // why\n');
+    expect(s.render('v').decorations[0]).toMatchObject({
+      pinned: false,
+      follows: ['b'],
+      box: { width: 180, height: 60 },
+    });
+    expect(s.attachDecoration('v', 0, 'b', 'right-of')).toBeUndefined();
+    expect(() => s.attachDecoration('v', 0, 'nope', 'below')).toThrow(DiaDrawError);
+    expect(() => s.attachDecoration('v', 0, 'b', 'over' as 'below')).toThrow(DiaDrawError);
+    s.fitDecoration('v', 0);
+    expect(s.source).toContain('  note "On A" right of b // why\n');
+    expect(s.fitDecoration('v', 0)).toBeUndefined();
+    s.resizeDecoration('v', 2, { x: 0, y: 0, width: 240, height: 120 });
+    expect(s.source).toContain('  legend size 240, 120\n');
+    expect(s.resizeDecoration('v', 1, { x: 0, y: 0, width: 9, height: 9 })).toBeUndefined();
     const removed = s.remove({ elements: [], relationships: [], decorations: [2, 1] }, 'v');
     expect(removed?.minimal).toBe(true);
     expect(s.source).not.toContain('legend');
@@ -187,6 +343,21 @@ describe('Session', () => {
     expect(s.render('v').edges.pay!.points[1]).toEqual({ x: 100, y: 120 });
     s.reroute('v', 'pay', []);
     expect(s.source).not.toContain('route');
+    s.fixEnd('v', 'pay', 'target', { x: 0, y: 0.25 });
+    expect(s.source).toContain('route pay to 0, 0.25\n}');
+    expect(s.fixEnd('v', 'pay', 'target', { x: 0, y: 0.25 })).toBeUndefined();
+    expect(() => s.fixEnd('v', 'pay', 'source', { x: 2, y: 0 })).toThrow(DiaDrawError);
+    s.fixEnd('v', 'pay', 'target', undefined);
+    expect(s.source).not.toContain('route');
+    expect(s.render('v').outlines).toEqual({});
+    expect(s.render('v').placedEnds).toEqual({});
+    // An end at a port, and both of a line that starts on a line, have no place to fix.
+    const placed = dd.createSession(
+      'model {\n  a = process {\n    p = port\n  }\n  d = decision\n  x = a.p -> d\n  z = a -> d\n  y = z -> d\n}\n\nview v {\n  include *\n  layout fixed\n}\n',
+    );
+    expect(placed.render('v').placedEnds).toEqual({ x: ['source'], y: ['source', 'target'] });
+    expect(placed.render('v').outlines).toEqual({ d: 'rhombus' });
+    placed.dispose();
     // Views laid out automatically keep only the size.
     const laidOut = dd.createSession(SOURCE);
     laidOut.resize('v', 'b', { x: 0, y: 0, width: 90, height: 40 });
@@ -224,6 +395,78 @@ describe('Session', () => {
     expect(unnamed.id).toBe('b->c');
     expect(unnamed.update?.source).toContain('  b ->> c "next"\n');
     s.dispose();
+  });
+
+  it('says what the text declares at an offset, and where, without parsing again', () => {
+    const text =
+      '// 😀\r\nmodel {\r\n  app = system {\r\n    child = container\r\n    db = container\r\n    child -> db "Ä"\r\n  }\r\n}\r\nview v {\r\n  include *\r\n}\r\n';
+    const s = dd.createSession(text);
+    const at = (what: string) => s.declaredAt(text.indexOf(what));
+    expect(at('container')).toEqual({ element: 'app.child' });
+    expect(at('system')).toEqual({ element: 'app' });
+    expect(at('"Ä"')).toEqual({ line: 'app.child->app.db' });
+    expect(at('include')).toEqual({ view: 'v' });
+    expect(s.declaredAt(0)).toEqual({});
+    expect([-1, Number.NaN, Infinity].map((offset) => s.declaredAt(offset))).toEqual([{}, {}, {}]);
+    expect(s.sourceMap()).toEqual(dd.parse(text).sourceMap);
+    // After a change, of the new text.
+    s.setSource(text.replace('// 😀\r\n', ''));
+    expect(s.sourceMap()).toEqual(dd.parse(s.source).sourceMap);
+    s.dispose();
+  });
+
+  it('says where the style blocks and the theme statements are', () => {
+    // The emoji is two UTF-16 units, and the offsets count them.
+    const text =
+      '// 😀\ntheme dark\nstyle database {\n  fill teal\n}\nstyle tag "old" { dashed true }\n' +
+      'model { a = database tag "old" }\nview plain { include * }\n' +
+      'view light {\n  include *\n  theme default\n}\n';
+    const { model, sourceMap, diagnostics } = dd.parse(text);
+    expect(diagnostics).toEqual([]);
+    const at = (span: { from: number; to: number } | undefined) =>
+      span && text.slice(span.from, span.to);
+    expect(at(sourceMap.theme)).toBe('theme dark');
+    // One entry per rule of the model, in its order.
+    expect(model.styles?.map((rule) => rule.kind ?? rule.tag)).toEqual(['database', 'old']);
+    expect(sourceMap.styles?.map((s) => [at(s.decl), at(s.selector), at(s.body)])).toEqual([
+      ['style database {\n  fill teal\n}', 'database', '{\n  fill teal\n}'],
+      ['style tag "old" { dashed true }', 'tag "old"', '{ dashed true }'],
+    ]);
+    expect(at(sourceMap.views.light?.theme)).toBe('theme default');
+    expect(sourceMap.views.plain).toBeDefined();
+    expect(sourceMap.views.plain?.theme).toBeUndefined();
+    // A session says the same of its text.
+    const s = dd.createSession(text);
+    expect(s.sourceMap()).toEqual(sourceMap);
+    s.dispose();
+    // A document without them has no such keys.
+    const plain = dd.parse('model { a = process }\nview v { include * }\n').sourceMap;
+    expect(plain.styles).toBeUndefined();
+    expect(plain.theme).toBeUndefined();
+  });
+
+  it('says where each step of a scenario is, those in a frame too', () => {
+    // The emoji is two UTF-16 units, and the offsets count them.
+    const text =
+      '// 😀\nmodel {\n  a = person\n  b = system\n  s = scenario {\n    a -> b "one"\n' +
+      '    opt "late" {\n      b --> a "two"\n    }\n  }\n  t = scenario { }\n}\nview v of s { }\n';
+    const { model, sourceMap, diagnostics } = dd.parse(text);
+    expect(diagnostics).toEqual([]);
+    const at = (span: { from: number; to: number } | undefined) =>
+      span && text.slice(span.from, span.to);
+    const steps = sourceMap.scenarios?.s?.steps;
+    expect(steps).toHaveLength(model.scenarios?.[0]?.steps.length ?? 0);
+    expect(steps?.map((step) => at(step.decl))).toEqual([
+      'a -> b "one"',
+      'opt "late" {\n      b --> a "two"\n    }',
+    ]);
+    expect(steps?.map((step) => at(step.head))).toEqual([undefined, 'opt "late"']);
+    expect(steps?.[0]?.sections).toBeUndefined();
+    expect(steps?.[1]?.sections?.map((s) => s.map((step) => at(step.decl)))).toEqual([
+      ['b --> a "two"'],
+    ]);
+    expect(sourceMap.scenarios?.t).toBeDefined();
+    expect(sourceMap.scenarios?.t?.steps).toBeUndefined();
   });
 
   it('renames an element and every reference to it', () => {
@@ -268,6 +511,94 @@ describe('Session', () => {
     s.dispose();
   });
 
+  it('moves an element into a group and out again', () => {
+    const text =
+      'model {\n  group "Backend" {\n    api = container\n    db = database\n  }\n  user = person\n  mail = container // ours\n}\n\nview v {\n  include *\n  pin mail right of user\n}\n';
+    const s = dd.createSession(text);
+    const box = { x: 0, y: 0, width: 100, height: 60 };
+    expect(s.render('v').groups).toMatchObject([
+      { id: 'Backend', parent: null, elements: ['api', 'db'], members: ['api', 'db'] },
+    ]);
+    const into = s.regroup('v', 'mail', 'Backend', box);
+    expect(into?.id).toBe('mail');
+    // The layout places it in the group.
+    expect(into?.update.source).toBe(
+      text
+        .replace('  mail = container // ours\n', '')
+        .replace('    db = database\n', '    db = database\n    mail = container // ours\n')
+        .replace('  pin mail right of user\n', ''),
+    );
+    expect(s.state().model.elements.mail?.group).toBe('Backend');
+    const out = s.regroup('v', 'mail', undefined, box);
+    expect(out?.update.source).toContain('  }\n  mail = container // ours\n  user = person\n');
+    expect(s.state().model.elements.mail?.group).toBeUndefined();
+    expect(() => s.regroup('v', 'mail', 'nobody', box)).toThrow(DiaDrawError);
+    // The last one to leave takes the group with it.
+    s.regroup('v', 'api', undefined, box);
+    s.regroup('v', 'db', undefined, box);
+    expect(s.source).not.toContain('group');
+    s.dispose();
+  });
+
+  it('moves an element by one place in the text, and a row into another', () => {
+    const text =
+      'import "er"\n\nmodel {\n  a = process // first\n  b = process\n  t = er:entity {\n    id = er:attribute\n    name = er:attribute\n  }\n}\n\nview v {\n  include **\n}\n';
+    const s = dd.createSession(text);
+    s.render('v');
+    expect(s.reorders('v', 'a')).toEqual(['down']);
+    expect(s.reorders('v', 'b')).toEqual(['up', 'down']);
+    expect(s.reorders('v', 'nobody')).toEqual([]);
+    expect(s.reorder('v', 'a', 'up')).toBeUndefined();
+    const down = s.reorder('v', 'a', 'down');
+    expect(down?.id).toBe('a');
+    expect(down?.update.source).toBe(
+      text.replace(
+        '  a = process // first\n  b = process\n',
+        '  b = process\n  a = process // first\n',
+      ),
+    );
+    expect(down?.update.minimal).toBe(true);
+    expect(s.reorders('v', 't.name')).toEqual(['up', 'in']);
+    expect(s.reorder('v', 't.name', 'in')?.id).toBe('t.id.name');
+    expect(s.reorders('v', 't.id.name')).toEqual(['out']);
+    expect(s.reorder('v', 't.id.name', 'out')?.id).toBe('t.name');
+    expect(() => s.reorder('v', 'a', 'sideways' as 'up')).toThrow(/not a way to move/);
+    s.dispose();
+  });
+
+  it('groups shapes, renames the group and dissolves it', () => {
+    const text =
+      'model {\n  user = person\n  api = container // ours\n  mail = container\n  db = database\n}\n\nview v {\n  include *\n  pin mail right of api\n}\n';
+    const s = dd.createSession(text);
+    s.render('v');
+    const made = s.group('v', { elements: ['api', 'db'], relationships: [] }, 'Backend');
+    expect(made.id).toBe('Backend');
+    expect(made.update.source).toBe(
+      text
+        .replace('  api', '  group "Backend" {\n    api')
+        .replace(' // ours\n', ' // ours\n    db = database\n  }\n')
+        .replace('  mail = container\n  db = database\n', '  mail = container\n'),
+    );
+    expect(s.state().model.elements.api?.group).toBe('Backend');
+    expect(s.sourceMap().groups.Backend?.label).toBeDefined();
+    expect(s.render('v').groups).toMatchObject([{ id: 'Backend', members: ['api', 'db'] }]);
+
+    const named = s.renameGroup('Backend', 'Stores');
+    expect(named.id).toBe('Stores');
+    expect(named.update?.source).toContain('  group "Stores" {\n');
+    expect(s.renameGroup('Stores', 'Stores')).toEqual({ id: 'Stores', update: undefined });
+    expect(() => s.renameGroup('Stores', '')).toThrow(/needs a title/);
+    expect(() => s.renameGroup('nobody', 'A')).toThrow(DiaDrawError);
+
+    const both = { elements: ['user', 'api'], relationships: [] };
+    expect(() => s.group('v', both, 'A')).toThrow(/not in the same group/);
+    const gone = s.ungroup({ elements: [], relationships: [], groups: ['Stores'] });
+    expect(gone.source).toContain('  api = container // ours\n  db = database\n  mail = ');
+    expect(s.state().model.groups).toEqual({});
+    expect(() => s.ungroup(both)).toThrow(/Select a group/);
+    s.dispose();
+  });
+
   it('says which inspector fields an edit would refuse, changing nothing', () => {
     const text =
       'model {\n  shop = system {\n    web = container\n    db = container\n  }\n  me = person\n  buys = me -> shop.web\n  me -> shop.db\n}\n';
@@ -302,6 +633,29 @@ describe('Session', () => {
     s.dispose();
   });
 
+  it('says why a decoration cannot have a name, and renames one with its arrows', () => {
+    const s = dd.createSession(
+      'model {\n  a = process\n}\nview v {\n  include *\n  note n "Hi" below a\n  text t "T"\n  n -> a\n}\n',
+    );
+    expect(s.decorationNameProblem('v', 0, 'n')).toBeUndefined();
+    expect(s.decorationNameProblem('v', 0, 'm')).toBeUndefined();
+    expect(s.decorationNameProblem('v', 0, 't')).toMatch(/already has a decoration named "t"/);
+    expect(s.decorationNameProblem('v', 0, 'a')).toMatch(/is the element "a"/);
+    expect(s.decorationNameProblem('v', 0, '2nd')).toMatch(/is not a name/);
+    expect(s.decorationNameProblem('v', 0, '')).toMatch(/An arrow ends at "n"/);
+    expect(s.decorationNameProblem('v', 1, '')).toBeUndefined();
+    expect(s.decorationNameProblem('v', 9, 'x')).toBeUndefined();
+    const [note] = s.state().model.views.v!.decorations!;
+    s.apply({
+      type: 'replaceDecoration',
+      view: 'v',
+      index: 0,
+      decoration: { ...note!, name: 'm' },
+    });
+    expect(s.source).toContain('  note m "Hi" below a\n  text t "T"\n  m -> a\n');
+    s.dispose();
+  });
+
   it('names a line for its style from its label, else its ends', () => {
     const s = dd.createSession(
       'model {\n  a = process\n  b = process\n  a <-> b "operations"\n  b -> a\n}\n',
@@ -333,8 +687,36 @@ describe('Session', () => {
     expect(s.renameView('default', 'default')).toBeUndefined();
     expect(s.renameView('default', 'main')?.source).toContain('view main {');
     expect(s.state().views.map((v) => v.id)).toEqual(['main', 'second']);
+    // The scenario's view is not in the text, so it has no place to move to.
+    s.addScenario('login', 'main');
+    expect(s.state().views.map((v) => [v.id, v.implied])).toEqual([
+      ['login', true],
+      ['main', undefined],
+      ['second', undefined],
+    ]);
+    const moved = s.moveView('second', 'main');
+    expect(moved.minimal).toBe(true);
+    expect(moved.source.indexOf('view second')).toBeLessThan(moved.source.indexOf('view main'));
+    expect(s.state().views.map((v) => v.id)).toEqual(['login', 'second', 'main']);
+    expect(() => s.moveView('login', 'main')).toThrow(DiaDrawError);
     expect(s.removeView('second').source).not.toContain('view second');
     expect(() => s.removeView('main')).toThrow(DiaDrawError);
+    s.dispose();
+  });
+
+  it('gives a scenario a title, and removes it with its views', () => {
+    const text = 'model {\n  a = process\n  b = process\n}\n\nview main {\n}\n';
+    const s = dd.createSession(text);
+    s.addScenario('flow', 'main');
+    const titled = s.setScenarioTitle('flow', ' The flow ');
+    expect(titled?.minimal).toBe(true);
+    expect(titled?.source).toContain('  flow = scenario "The flow" {\n');
+    expect(s.setScenarioTitle('flow', 'The flow')).toBeUndefined();
+    expect(s.setScenarioTitle('flow', '')?.source).toContain('  flow = scenario {\n');
+    expect(() => s.setScenarioTitle('nope', 'x')).toThrow(DiaDrawError);
+    expect(s.removeScenario('flow').source).toBe(text);
+    expect(s.state().views.map((v) => v.id)).toEqual(['main']);
+    expect(() => s.removeScenario('flow')).toThrow(DiaDrawError);
     s.dispose();
   });
 
@@ -566,6 +948,49 @@ describe('import, export and libraries', () => {
     s.dispose();
   });
 
+  it('says what a draw.io file leaves out', () => {
+    const source = (inside: string) =>
+      `import "uml"\nmodel {\n  shop = uml:component "Shop" provided "IOrders" {\n${inside}  }\n}\nview main {\n  include *\n}\n`;
+    const notes = (text: string) => {
+      const s = dd.createSession(text);
+      const found: string[] = [];
+      dd.exportDrawio(dd.parse(text).model, [s.exportPage('main')], (note) => found.push(note));
+      s.dispose();
+      return found;
+    };
+    expect(notes(source('    cart = uml:component "Cart"\n'))).toEqual([
+      expect.stringContaining('the interfaces listed by "Shop" are left out'),
+    ]);
+    expect(notes(source(''))).toEqual([]);
+  });
+
+  it('draws the interfaces a component provides as rows, and exports their balls', () => {
+    const source = `import "uml"
+model {
+  shop = uml:component "Shop"
+  orders = uml:interface "IOrders"
+  shop -[uml:provides]-> orders
+}
+view main {
+  include *
+  notation uml:interfacelists
+}
+`;
+    const s = dd.createSession(source);
+    const drawn = s.render('main');
+    expect(drawn.elements).toEqual(['shop']);
+    expect(drawn.listed).toEqual(['orders']);
+    expect(drawn.relationships).toEqual([]);
+    const { id } = s.addInterface('shop', false, 'main');
+    expect(s.render('main').listed).toEqual([id, 'orders'].sort());
+    const page = s.exportPage('main');
+    const notes: string[] = [];
+    const xml = dd.exportDrawio(dd.parse(source).model, [page], (note) => notes.push(note));
+    expect(xml).toContain('shape=lollipop');
+    expect(notes).toEqual([expect.stringContaining('without `notation uml:interfacelists`')]);
+    s.dispose();
+  });
+
   it('offers the palette of the libraries a model uses and draws their shapes', () => {
     const { model } = dd.parse('import "bpmn" as bpmn\nmodel {\n  t = bpmn:usertask\n}\n');
     const palette = dd.palette(model);
@@ -655,6 +1080,8 @@ describe('events', () => {
     expect(Object.keys(heard[0]!.state.model.elements)).toEqual(['a', 'b', 'c']);
     expect(heard[1]!.update).toEqual(update);
     expect(heard[1]!.state.model.relationships['a->c']).toBeDefined();
+    // The model comes once, with the state.
+    expect(update).not.toHaveProperty('model');
     expect(refreshed).toBe(1);
     s.dispose();
   });

@@ -1,0 +1,97 @@
+---
+title: Samouczek
+description: Zbuduj krok po kroku diagram sklepu internetowego, od dwóch prostokątów po kilka widoków, style i diagram sekwencji.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import TryIt from '../../../../components/TryIt.astro';
+import step1 from '../../../../tutorial/01-first-diagram.draw?raw';
+import step2 from '../../../../tutorial/02-relationships.draw?raw';
+import step3 from '../../../../tutorial/03-inside.draw?raw';
+import step4 from '../../../../tutorial/04-layout.draw?raw';
+import step5 from '../../../../tutorial/05-style.draw?raw';
+import step6 from '../../../../tutorial/06-sequence.draw?raw';
+
+W tym samouczku opiszesz mały sklep internetowy: kto z niego korzysta, z czego się składa i jak przechodzi przez niego zamówienie. Po drodze poznasz wszystko, z czego składa się dokument DiaDraw: model, widoki, wskazówki dla układu, style i diagramy sekwencji.
+
+Każdy krok pokazuje cały dokument. **Otwórz ten krok w DiaDraw** wczytuje go do aplikacji, więc możesz śledzić przykład, zmieniać go i patrzeć, co się dzieje.
+
+Aby narysować ten sam sklep myszą, przejdź [samouczek na płótnie](../canvas-tutorial/).
+
+## 1. Dwa prostokąty i linia
+
+Dokument ma `model`, który mówi, co istnieje, i jeden lub więcej widoków `view`, które mówią, co narysować.
+
+<TryIt code={step1} name="01-first-diagram" views={['context']} />
+
+- `customer = person "Customer"` deklaruje element: identyfikator (`customer`), rodzaj (`person`) i etykietę. O sposobie rysowania decyduje rodzaj.
+- `customer -> shop "buys from"` to relacja z etykietą.
+- `view context { include * }` rysuje wszystkie elementy modelu.
+
+## 2. Więcej o relacjach
+
+Elementy i relacje przyjmują dodatkowe szczegóły: opis `description`, klasyfikator `classifier` (czym coś jest lub z czego jest zbudowane, rysowany jako `[React]`) oraz znaczniki `tag`, według których później nadasz styl.
+
+<TryIt code={step2} name="02-relationships" views={['context']} />
+
+- `->` to linia ciągła, a `->>` asynchroniczna, kreskowana; `<->` wskazuje w obie strony.
+- `layout direction right` układa diagram od lewej do prawej. Bez tego wiersza widok układa się z góry na dół.
+
+## 3. Zajrzyj do środka
+
+Sklep składa się z części. Dodaj mu blok z elementami w środku i drugi widok, który je pokaże.
+
+<TryIt code={step3} name="03-inside" views={['context', 'containers']} />
+
+- Elementy można zagnieżdżać. Wewnątrz `shop { … }` aplikacja internetowa to po prostu `web`; na zewnątrz to `shop.web`.
+- Zakresem `view containers of shop` jest sklep.
+- `include **` bierze elementy podrzędne sklepu, rysuje sklep jako obrys wokół nich i dodaje sąsiadów, których linie do niego prowadzą: `customer` i `payments`.
+- `include *` wzięłoby same elementy podrzędne.
+- Widok `context` nadal pokazuje sklep jako jeden prostokąt. Linie do `shop.web` i `shop.api` prowadzą w nim do sklepu, więc ten obraz pozostaje poprawny, gdy dodajesz szczegóły.
+
+Widok do narysowania wybierz z listy widoków na prawym końcu paska nad płótnem.
+
+<Aside type="tip">
+  Oba widoki powstają z tego samego modelu. Zmień etykietę **Web app** w jednym, a zmieni się w
+  drugim.
+</Aside>
+
+## 4. Pokieruj układem
+
+DiaDraw rozmieszcza prostokąty za Ciebie. Gdy chcesz mieć coś w innym miejscu, podajesz wskazówkę zamiast współrzędnych, więc diagram pozostaje uporządkowany, gdy rośnie.
+
+<TryIt code={step4} name="04-layout" views={['containers']} />
+
+- `pin db below api` i `pin payments right of api` umieszczają jeden element obok drugiego.
+- `spacing 60` daje więcej miejsca między warstwami.
+- Przeciągnięcie prostokąta na płótnie zapisuje za Ciebie wiersz `pin … at`; przytrzymaj przy tym Option (Alt), aby zapisać taką wskazówkę jak te.
+
+Do innych diagramów pasują inne układy: `tree`, `grid`, `radial`, `force` oraz `fixed` do diagramów rysowanych ręcznie. [Rozdział o układach](../../guide/layouts/) wyjaśnia, kiedy użyć którego.
+
+## 5. Nadaj mu własny wygląd
+
+Motywy i bloki stylu zmieniają wygląd całego dokumentu, a notatki, tekst i ramki opatrują widok komentarzem, nie dodając niczego do modelu.
+
+<TryIt code={step5} name="05-style" views={['containers']} />
+
+- `theme dark` rysuje wszystkie widoki na ciemnym tle. Wbudowane są też `default`, `mono`, `ocean`, `blueprint` i kilkanaście innych, a możesz zadeklarować własny.
+- `style container { … }` nadaje styl wszystkim elementom danego rodzaju, a `style tag "external" { … }` wszystkiemu z tym znacznikiem.
+- `text`, `note` i `box … around` należą do widoku, więc widok `context` pozostaje czysty.
+
+## 6. Opowiedz historię diagramem sekwencji
+
+Scenariusz w modelu przechowuje kroki jednej interakcji, a widok `of` tego scenariusza rysuje je jako diagram sekwencji: uczestników jako linie życia, a komunikaty od góry do dołu.
+
+<TryIt code={step6} name="06-sequence" views={['checkout']} />
+
+- `->` to wywołanie, `->>` komunikat asynchroniczny, a `-->` odpowiedź.
+- `activate` i `deactivate` rysują pasek aktywacji; `alt`, `opt`, `loop`, `par` i pozostałe ramki grupują komunikaty.
+- Scenariusz nie jest relacją: ci sami uczestnicy mogą występować w wielu scenariuszach, a relacje pozostają podsumowaniem tego, kto z kim rozmawia.
+- Widok rysuje wszystkich uczestników wymienionych w krokach, w kolejności, w jakiej pojawiają się po raz pierwszy, i numeruje komunikaty (`autonumber`).
+- `include` rysowałoby tylko wymienionych w nim uczestników, a `order` ustawiłoby linie życia w innej kolejności.
+
+## Co dalej?
+
+- Udostępnij diagram linkiem albo wyeksportuj go do SVG, PNG, PDF, draw.io lub BPMN: **Share link** i **Export** są na górnym pasku.
+- W [przewodniku po edytorze](../../guide/) przeczytasz, do czego służy każda funkcja, a w [dokumentacji DSL](../../language/) znajdziesz każdą instrukcję.
+- Napisz, co myślisz, na stronie [Opinie](../../about/feedback/).

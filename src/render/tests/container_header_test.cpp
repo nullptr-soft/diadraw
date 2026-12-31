@@ -291,6 +291,143 @@ view default {
     }
 }
 
+TEST(ContainerHeader, ALabelOffACornerIsAlignedInABoxOfTheShapesSizeThere)
+{
+    // draw.io's component frame: the label is off the top left corner, and negative spacings bring
+    // it back over the shape. Its text ends 100 right of the corner and 40 below it.
+    const Model m = test::parse_clean(R"(model {
+  shop = system "Shop" tag "left"
+  off = system "Off" tag "right"
+}
+style tag "left" {
+  labelPosition left
+  verticalLabelPosition top
+  align right
+  verticalAlign bottom
+  spacingRight -100
+  spacingBottom -40
+}
+style tag "right" {
+  labelPosition right
+  verticalLabelPosition bottom
+  align left
+  verticalAlign top
+}
+view v {
+  include *
+  layout fixed
+  pin shop at 0, 0 size 300, 200
+  pin off at 500, 0 size 80, 40
+}
+)")
+                        .model;
+    const ResolvedView view = test::ok(resolve_view(m, "v"));
+    const Geometry g = test::ok(layout(view, create_measure()));
+    const std::string svg = render_svg(view, g, { });
+    const Box* shop = g.nodes.find("shop");
+    const Box* off = g.nodes.find("off");
+    ASSERT_TRUE(shop && off);
+    const auto name = test::text_box(svg, "shop", 4);
+    ASSERT_TRUE(name) << svg;
+    EXPECT_NEAR(name->x + name->width, shop->x + 100, 8) << svg;
+    EXPECT_NEAR(name->y + name->height, shop->y + 40, 8) << svg;
+    const auto beside = test::text_box(svg, "off", 3);
+    ASSERT_TRUE(beside) << svg;
+    EXPECT_NEAR(beside->x, off->x + off->width, 8) << svg;
+    EXPECT_NEAR(beside->y, off->y + off->height, 8) << svg;
+    // On the canvas, so not in the white of text on the fill.
+    EXPECT_EQ(test::item_svg(svg, "dd-node", "off").find("fill=\"#ffffff\""), std::string::npos)
+        << svg;
+}
+
+TEST(ContainerHeader, ANegativeSpacingLeavesALabelInItsShape)
+{
+    // Only a label off a corner moves by one: inside, the text would leave the fill it is read on.
+    auto drawn = [](const char* spacing) {
+        const Model m = test::parse_clean(
+            std::string("model {\n  a = system \"A\"\n}\nstyle a {\n  align left\n  spacingLeft ")
+            + spacing + "\n}\nview v {\n  include *\n}\n")
+                            .model;
+        const ResolvedView view = test::ok(resolve_view(m, "v"));
+        return render_svg(view, test::ok(layout(view, create_measure())), { });
+    };
+    EXPECT_EQ(drawn("-120"), drawn("0"));
+}
+
+TEST(ContainerHeader, ASideTakesANameFromUnderItsKindsShapeNotToTheCorner)
+{
+    // The uml library puts an accept time event's name below it, as a declared kind may:
+    // `labelPosition` alone still means beside it, level with its middle. With both keys said the
+    // name is off the corner, though one says what the kind does.
+    for (const char* kind : { "uml:accepttime", "clock" }) {
+        for (const bool both : { false, true }) {
+            const Model m = test::parse_clean(std::string(R"(import "uml"
+kind clock = system { verticalLabelPosition bottom }
+model {
+  t = )") + kind + R"( "Every hour" tag "right"
+}
+style tag "right" {
+  labelPosition right
+  verticalAlign )"
+                + (both ? "top\n  verticalLabelPosition bottom" : "middle") + R"(
+}
+view v {
+  include *
+}
+)")
+                                .model;
+            const Geometry g = test::layout_with_libraries(m, "v");
+            const auto name = test::text_box(test::render_with_libraries(m, "v"), "t", 10);
+            const Box* box = g.nodes.find("t");
+            ASSERT_TRUE(name && box);
+            if (both) {
+                EXPECT_GE(name->y, box->y + box->height) << kind;
+            } else {
+                EXPECT_GE(name->x, box->x + box->width) << kind;
+                EXPECT_NEAR(middle(*name), box->y + box->height / 2, 2) << kind;
+            }
+        }
+    }
+}
+
+TEST(ContainerHeader, ASideInAThemeOrAKindCountsAsInAStyleBlock)
+{
+    struct Case {
+        const char* before; // the model's kind and theme
+        const char* kind;
+        bool corner;
+    };
+    for (const Case& c : {
+             Case { "theme x\ntheme x { style tag \"r\" { labelPosition right\n"
+                    "verticalLabelPosition bottom } }",
+                 "uml:accepttime", true },
+             Case { "theme x\ntheme x { style tag \"r\" { labelPosition right } }",
+                 "uml:accepttime", false },
+             Case { "theme x\ntheme x { style uml:accepttime { labelPosition right } }",
+                 "uml:accepttime", false },
+             Case { "theme x\ntheme x { style uml:accepttime { labelPosition right\n"
+                    "verticalLabelPosition bottom } }",
+                 "uml:accepttime", true },
+             Case { "kind clock = uml:accepttime { labelPosition right }", "clock", false },
+             Case { "kind below = system { verticalLabelPosition bottom }\n"
+                    "kind clock = below { labelPosition right }",
+                 "clock", false },
+             Case { "kind clock = system { labelPosition right\nverticalLabelPosition bottom }",
+                 "clock", true },
+         }) {
+        const Model m
+            = test::parse_clean(std::string("import \"uml\"\n") + c.before + "\nmodel {\n  t = "
+                + c.kind + " \"Every hour\" tag \"r\"\n}\nview v {\n  include *\n}\n")
+                  .model;
+        const Geometry g = test::layout_with_libraries(m, "v");
+        const auto name = test::text_box(test::render_with_libraries(m, "v"), "t", 10);
+        const Box* box = g.nodes.find("t");
+        ASSERT_TRUE(name && box) << c.before;
+        const double below = box->y + box->height;
+        EXPECT_EQ(middle(*name) > below, c.corner) << c.before;
+    }
+}
+
 TEST(ContainerHeader, AnEmptySwimlaneIsCentredAcrossItsHeaderAndDescribedInItsBody)
 {
     const Model m = test::parse_clean(R"(kind partition = group { shape swimlane }
@@ -444,7 +581,7 @@ view v {
   layout fixed
   pin plan at 0, 0 size 640, 400
   pin plan.stage at 40, 60 size 360, 240
-  pin plan.stage.task at 100, 120 size 100, 80
+  pin plan.stage.task at 60, 60 size 100, 80
 }
 )")
                            .model;
@@ -489,11 +626,11 @@ view v {
   pin p at 0, 0 size 300, 200
   pin p.a at 50, 60 size 100, 60
   pin env at 400, 0 size 300, 200
-  pin env.b at 450, 60 size 100, 60
+  pin env.b at 50, 60 size 100, 60
   pin docs at 800, 0 size 300, 200
-  pin docs.c at 850, 60 size 100, 60
+  pin docs.c at 50, 60 size 100, 60
   pin q at 0, 300 size 300, 200
-  pin q.d at 50, 360 size 100, 60
+  pin q.d at 50, 60 size 100, 60
 }
 )")
                           .model;

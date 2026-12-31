@@ -24,9 +24,9 @@ using drawio_uml::Values;
 /// bool). The importer turns it into the model's `Fact`.
 using NamedValue = std::pair<std::string, std::string>;
 
-/// Whether a vertex style is one of draw.io's BPMN shapes (`mxgraph.bpmn.*`). A page that has one
-/// is a BPMN page, where pools, lanes, data stores, annotations, groups and envelopes are read as
-/// the bpmn library's kinds too.
+/// Whether a vertex style is one of draw.io's BPMN shapes (their names start `mxgraph.bpmn`). A
+/// page that has one is a BPMN page, where pools, lanes, data stores, annotations, groups and
+/// envelopes are read as the bpmn library's kinds too.
 [[nodiscard]] bool is_bpmn_shape(const Values& style);
 
 /// Where a vertex sits, as far as these rules look at it.
@@ -105,6 +105,7 @@ struct Choreography {
 [[nodiscard]] bool is_choreography(
     const Values& container, const std::vector<const Values*>& children);
 
+/// Reads that container as a choreography activity.
 [[nodiscard]] Choreography choreography(
     const Values& container, const Values& task, const std::vector<Band>& bands);
 

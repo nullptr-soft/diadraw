@@ -25,7 +25,9 @@ that shifts when another line changes, which principle 5 rules out.
   edit did not touch goes against "a canvas edit that rewrites lines it did not change"
   (principle 5), but the other way leaves a route that reads as an error, or as another line; the
   name is the smaller change, and it is written once. A selection and the last layout follow the
-  lines whose ids move (`SourceUpdate::renamed_lines`).
+  lines whose ids move (`SourceUpdate::renamed_lines`). A line that another line is dropped on
+  takes its name in the same way
+  ([a line can be named where an element is](a-line-can-be-named-where-an-element-is.md)).
 - **Errors say what to write.** A `#n` names the line it meant: its name when it has one, else the
   name print would give it (`second = a -> b`, then `route second`).
 - **How it works.** The parser still reads `#n` so that the error can say what to write, and

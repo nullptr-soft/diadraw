@@ -35,9 +35,9 @@
 
 namespace {
 
-// The host layer keeps process-wide state (the library cache and draw.io's stencil index, loaded on
-// first use), and so does the PNG backend's font cache; worker threads load this addon into the
-// same process, so calls that resolve libraries, draw or import take this lock.
+/// The host layer keeps process-wide state (the library cache and draw.io's stencil index, loaded
+/// on first use), and so does the PNG backend's font cache; worker threads load this addon into the
+/// same process, so calls that resolve libraries, draw or import take this lock.
 std::mutex& host_mutex()
 {
     static std::mutex m;
@@ -46,6 +46,7 @@ std::mutex& host_mutex()
 
 // ── Arguments ───────────────────────────────────────────────────────────────────────────────────
 
+/// Argument `i` as a string. Throws a TypeError that names it for anything else.
 std::string string_arg(const Napi::CallbackInfo& info, std::size_t i, const char* name)
 {
     if (info.Length() <= i || !info[i].IsString()) {
@@ -54,6 +55,7 @@ std::string string_arg(const Napi::CallbackInfo& info, std::size_t i, const char
     return info[i].As<Napi::String>().Utf8Value();
 }
 
+/// Argument `i` as a number. Throws a TypeError that names it for anything else.
 double number_arg(const Napi::CallbackInfo& info, std::size_t i, const char* name)
 {
     if (info.Length() <= i || !info[i].IsNumber()) {
@@ -80,6 +82,7 @@ std::string text_or_bytes_arg(const Napi::CallbackInfo& info, std::size_t i, con
     throw Napi::TypeError::New(info.Env(), std::string(name) + " must be a string or a Uint8Array");
 }
 
+/// The value of a result, or its error thrown as a JavaScript error.
 template <class T> T unwrap(Napi::Env env, dd::Result<T> r)
 {
     if (!r) {
@@ -88,6 +91,7 @@ template <class T> T unwrap(Napi::Env env, dd::Result<T> r)
     return std::move(*r);
 }
 
+/// Argument `i` as a model, from its JSON.
 dd::Model model_arg(const Napi::CallbackInfo& info, std::size_t i)
 {
     auto json = unwrap(info.Env(), dd::Json::parse(string_arg(info, i, "model")));
@@ -157,6 +161,7 @@ Document load_document(
 
 // ── Exports ─────────────────────────────────────────────────────────────────────────────────────
 
+/// `version()`: the version of the core.
 Napi::Value version(const Napi::CallbackInfo& info)
 {
     return Napi::String::New(info.Env(), dd_version());
@@ -347,6 +352,7 @@ Napi::Value import_diagram(const Napi::CallbackInfo& info)
     });
 }
 
+/// Puts the functions into the module when Node loads it.
 Napi::Object init(Napi::Env env, Napi::Object exports)
 {
     exports.Set("version", Napi::Function::New(env, version, "version"));

@@ -18,5 +18,5 @@ view main {
   pin shop.web at 30, 60 size 110, 60
   pin shop.db at 180, 60 size 110, 60
   pin edge at 420, 0 size 320, 240
-  pin edge.cdn at 450, 60 size 110, 60
+  pin edge.cdn at 30, 60 size 110, 60
 }

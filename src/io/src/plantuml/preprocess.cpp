@@ -435,7 +435,7 @@ namespace {
             auto product = [&]() -> Value {
                 Value v = primary();
                 while (is("*") || is("/")) {
-                    std::string op = tokens[pos++];
+                    const std::string& op = tokens[pos++];
                     double r = primary().number();
                     v = Value::of(op == "*" ? v.number() * r : v.number() / r);
                 }
@@ -444,7 +444,7 @@ namespace {
             auto sum = [&]() -> Value {
                 Value v = product();
                 while (is("+") || is("-")) {
-                    std::string op = tokens[pos++];
+                    const std::string& op = tokens[pos++];
                     Value r = product();
                     if (op == "+") {
                         if (v.num && r.num) {

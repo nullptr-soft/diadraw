@@ -8,17 +8,35 @@ export const menuCommands = [
   'connectShapes',
   'editLabel',
   'sizeToFit',
+  'layer',
   'reverseConnection',
   'deleteSelection',
   'removeFromView',
+  'groupSelection',
+  'ungroup',
+  'moveUp',
+  'moveDown',
+  'moveIn',
+  'moveOut',
   'selectAll',
   'fitView',
   ...connectionCommands,
 ] as const;
 
+/** The way each command moves the selected element in the text. */
+const WAYS = { moveUp: 'up', moveDown: 'down', moveIn: 'in', moveOut: 'out' } as const;
+
+/** A command of the canvas menu that is not one of the shape commands. */
 export type MenuCommand = (typeof menuCommands)[number];
 
+/**
+ * The kind of selection, which decides the commands the menu offers. Any group or decoration,
+ * elements together with relationships, or more than one relationship is `mixed`.
+ */
 function selectionKind({ elements, relationships, groups, decorations }: Selection) {
+  if (groups?.length === 1 && !decorations?.length && !elements.length && !relationships.length) {
+    return 'group';
+  }
   if (groups?.length || decorations?.length || (elements.length && relationships.length)) {
     return 'mixed';
   }
@@ -38,6 +56,9 @@ export function mountCanvasMenu(
   send: (type: string, data?: object) => void,
 ) {
   let interfaces: readonly string[] = [];
+  /** Whether the canvas draws the element as a table's row. */
+  const isRow = (id: string | undefined) =>
+    id !== undefined && !!canvas.view && Object.hasOwn(canvas.view.rowTables, id);
   function refresh() {
     const line = canvas.selection.relationships[0];
     canvas.dataset.vscodeContext = JSON.stringify({
@@ -47,6 +68,10 @@ export function mountCanvasMenu(
       diadrawConnectors: !!line && !!canvas.view?.edges[`connector:source:${line}`],
       diadrawSelection: selectionKind(canvas.selection),
       diadrawShapes: holdsShapes(canvas.selection),
+      diadrawGroups: !!canvas.selection.groups?.length,
+      diadrawElements: canvas.selection.elements.length > 0,
+      diadrawRow: isRow(canvas.selection.elements[0]),
+      diadrawInnerRow: isRow(canvas.view?.parents[canvas.selection.elements[0] ?? '']),
     });
   }
   // Leave the native editing menu in the inline label field.
@@ -75,14 +100,22 @@ export function mountCanvasMenu(
       const id = item?.getAttribute('data-id');
       const line = item?.classList.contains('dd-edge');
       const selected = canvas.selection;
-      if (id && (line ? selected.relationships : selected.elements).includes(id)) {
+      const group = canvas.groupUnder(event);
+      if (
+        group !== undefined
+          ? selected.groups?.includes(group)
+          : id && (line ? selected.relationships : selected.elements).includes(id)
+      ) {
         return;
       }
       canvas.selectedStep = undefined;
-      canvas.selection = {
-        elements: id && !line ? [id] : [],
-        relationships: id && line ? [id] : [],
-      };
+      canvas.selection =
+        group !== undefined
+          ? { elements: [], relationships: [], groups: [group] }
+          : {
+              elements: id && !line ? [id] : [],
+              relationships: id && line ? [id] : [],
+            };
       canvas.dispatchEvent(
         new CustomEvent('dd-select', { detail: { selection: canvas.selection } }),
       );
@@ -120,13 +153,18 @@ export function mountCanvasMenu(
         }
         break;
       case 'editLabel':
-        if (kind === 'element' || kind === 'relationship') {
+        if (kind === 'element' || kind === 'relationship' || kind === 'group') {
           canvas.editLabel();
         }
         break;
       case 'sizeToFit':
         if (kind === 'element' || kind === 'elements') {
           send('edit', { action: 'fit', detail: { ids: selection.elements } });
+        }
+        break;
+      case 'layer':
+        if (selection.elements.length) {
+          send('layer', { ids: selection.elements });
         }
         break;
       case 'deleteSelection':
@@ -137,6 +175,24 @@ export function mountCanvasMenu(
       case 'removeFromView':
         if (holdsShapes(selection)) {
           send('edit', { action: 'remove-from-view', detail: { selection } });
+        }
+        break;
+      case 'groupSelection':
+        if (holdsShapes(selection)) {
+          send('edit', { action: 'group', detail: { selection } });
+        }
+        break;
+      case 'ungroup':
+        if (selection.groups?.length) {
+          send('edit', { action: 'ungroup', detail: { selection } });
+        }
+        break;
+      case 'moveUp':
+      case 'moveDown':
+      case 'moveIn':
+      case 'moveOut':
+        if (kind === 'element') {
+          send('edit', { action: 'reorder', detail: { id, way: WAYS[action] } });
         }
         break;
       case 'reverseConnection':

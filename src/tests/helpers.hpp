@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "diadraw/base/json.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/layout/layout.hpp"
 #include "diadraw/library/library.hpp"
@@ -91,6 +92,29 @@ inline dsl::ParseResult parse_clean(std::string_view source)
         ADD_FAILURE() << d.line << ":" << d.column << " " << d.message;
     }
     return r;
+}
+
+/// The text that a `{ from, to }` span of a source map's JSON covers in `text`, where every
+/// offset is `shift` less than its byte (the count of bytes before it that UTF-16 does not
+/// count). A span that is missing, or that does not lie in the text, gives words that no text
+/// under test is, so a regression fails the comparison and does not crash the test.
+inline std::string span_text(std::string_view text, const Json* span, std::size_t shift = 0)
+{
+    const Json* begin = span ? span->get("from") : nullptr;
+    const Json* end = span ? span->get("to") : nullptr;
+    // An end that is no number is no span either: `as_number` would throw.
+    if (!begin || !end || !begin->is_number() || !end->is_number()) {
+        return "(no span)";
+    }
+    const double from = begin->as_number();
+    const double to = end->as_number();
+    // Written so that a NaN fails each test.
+    if (!(from >= 0) || !(to >= from)
+        || !(to + static_cast<double>(shift) <= static_cast<double>(text.size()))) {
+        return "(out of range)";
+    }
+    const auto first = static_cast<std::size_t>(from) + shift;
+    return std::string(text.substr(first, static_cast<std::size_t>(to) + shift - first));
 }
 
 /// The lines of an element's compartment `name`, empty when it has none.
@@ -192,16 +216,13 @@ inline Model build(std::initializer_list<Operation> ops)
 {
     Model m;
     for (const auto& op : ops) {
-        m = ok(apply_operation(m, op)).model;
+        m = ok(apply_operation(m, op));
     }
     return m;
 }
 
-/// Applies an operation that must succeed.
-inline ApplyResult apply_ok(const Model& m, const Operation& op)
-{
-    return ok(apply_operation(m, op));
-}
+/// The model after an operation that must succeed.
+inline Model apply_ok(const Model& m, const Operation& op) { return ok(apply_operation(m, op)); }
 
 /// The error message of an operation that must fail.
 inline std::string apply_error(const Model& m, const Operation& op)

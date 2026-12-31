@@ -21,6 +21,7 @@ import {
   propertyText,
   styleKeys,
   styleControlValue,
+  styleTarget,
   styleValue,
   withOtherStyle,
   withStyleSetting,
@@ -81,10 +82,15 @@ export class ColorControl extends LitFieldControl {
     this.classList.add('dd-color');
   }
 
+  /** Marks the control as unset, for its look. */
   protected override willUpdate(): void {
     this.toggleAttribute('data-unset', !this.text);
   }
 
+  /**
+   * Draws the colour well, the button that clears it, and the popup with the swatches or the custom
+   * picker.
+   */
   protected override render() {
     const color = normalizedColor(this.text);
     const inherited = this.text ? undefined : normalizedColor(this.inherited);
@@ -219,6 +225,7 @@ export class ColorControl extends LitFieldControl {
     </div>`;
   }
 
+  /** Takes a colour from the popup and closes it. */
   #pick(color: string): void {
     this.#popup.value?.hidePopover();
     this.commit(color);
@@ -287,6 +294,7 @@ export class ColorControl extends LitFieldControl {
     };
   }
 
+  /** Starts a drag in the square of the custom picker, at the colour pressed. */
   #pressSquare(e: PointerEvent): void {
     if (e.button !== 0) {
       return;
@@ -296,6 +304,7 @@ export class ColorControl extends LitFieldControl {
     this.#pointAt(e.clientX, e.clientY);
   }
 
+  /** Goes on with that drag. */
   #dragSquare(e: PointerEvent): void {
     if ((e.currentTarget as HTMLElement).hasPointerCapture?.(e.pointerId)) {
       this.#pointAt(e.clientX, e.clientY);
@@ -411,10 +420,11 @@ function groupedOptions(
 const SPIN_BUTTONS = 20;
 
 /**
- * `<dd-style-editor target="elements|relationships">`: a look (`k=v;…` as text) as a control
- * per key the renderer knows (colour wells, number fields, check boxes, pop-ups, bold, italic
- * and underline) and an Other field for the keys it has no control for. Every control writes one
- * key and leaves the rest of the text as it was.
+ * `<dd-style-editor target="elements|relationships|note|text|box|legend|arrow">`: a look (`k=v;…`
+ * as text) as a control per key the renderer knows (colour wells, number fields, check boxes,
+ * pop-ups, bold, italic and underline) and an Other field for the keys it has no control for (a
+ * decoration has none of those). Every control writes one key and leaves the rest of the text as
+ * it was.
  */
 export class StyleEditor extends LitFieldControl {
   static override properties: PropertyDeclarations = {
@@ -425,7 +435,7 @@ export class StyleEditor extends LitFieldControl {
     inherited: { attribute: false },
   };
 
-  /** What the style is for, as the attribute says: `relationships`, or elements. */
+  /** What the style is for, as the attribute says (`styleTarget`). */
   declare target: string;
   declare origins: Record<string, string> | undefined;
   resetValue: ((key: string) => string | undefined) | undefined;
@@ -447,8 +457,9 @@ export class StyleEditor extends LitFieldControl {
     this.inherited = {};
   }
 
+  /** What the style is for: elements, relationships, or a kind of decoration. */
   get #target(): StyleTarget {
-    return this.target === 'relationships' ? 'relationships' : 'elements';
+    return styleTarget(this.target);
   }
 
   override connectedCallback(): void {
@@ -479,6 +490,10 @@ export class StyleEditor extends LitFieldControl {
     return true;
   }
 
+  /**
+   * Draws a row for each key of the style, by section, leaving out a marker's fill where the marker
+   * can't be filled. Elements and relationships also get a field for the keys without a control.
+   */
   protected override render() {
     const rows: unknown[] = [];
     let section = '';
@@ -503,14 +518,14 @@ export class StyleEditor extends LitFieldControl {
       rows.push(
         html`<span
           class="dd-key"
-          title="In the text: ${k.key}"
+          title="In the text: ${k.dsl ?? k.key}"
           ?data-port-only=${k.portOnly}
           ?data-body-only=${k.bodyOnly}
           ?hidden=${hidden}
-          >${k.label}${this.#target === 'elements' ? html`<small>${own ? 'Override' : (this.origins?.[k.key] ?? this.origins?.default ?? 'Inherited')}</small>` : nothing}</span
+          >${k.label}${this.#target !== 'relationships' ? html`<small>${own ? 'Override' : (this.origins?.[k.key] ?? this.origins?.default ?? 'Inherited')}</small>` : nothing}</span
         >`,
       );
-      if (this.#target === 'elements') {
+      if (this.#target !== 'relationships') {
         rows.push(
           html`<div
             class="style-value"
@@ -572,14 +587,18 @@ export class StyleEditor extends LitFieldControl {
         @keydown=${this.#keydown}
       >
         ${rows}
-        <span class="dd-key">Other</span
-        ><input
-          data-key=""
-          class="dd-other"
-          spellcheck="false"
-          placeholder="shadow=1;whiteSpace=wrap"
-          .value=${live(this.shown('.dd-other', otherStyle(this.text, this.#target)))}
-        />
+        ${
+          this.#target === 'elements' || this.#target === 'relationships'
+            ? html`<span class="dd-key">Other</span
+                ><input
+                  data-key=""
+                  class="dd-other"
+                  spellcheck="false"
+                  placeholder="shadow=1;whiteSpace=wrap"
+                  .value=${live(this.shown('.dd-other', otherStyle(this.text, this.#target)))}
+                />`
+            : nothing
+        }
       </div>
       <button
         type="button"
@@ -591,6 +610,10 @@ export class StyleEditor extends LitFieldControl {
       </button>`;
   }
 
+  /**
+   * The control of one key: a colour well, a number, a checkbox, a list, or toggles for a font
+   * style.
+   */
   #control(k: StyleKey) {
     const value = styleControlValue(this.text, k) ?? '';
     switch (k.control) {
@@ -630,7 +653,7 @@ export class StyleEditor extends LitFieldControl {
       case 'fontStyle': {
         const bits = fontStyleBits(value);
         return html`<span class="dd-toggles" data-key=${k.key}
-          >${FONT_STYLES.map(
+          >${FONT_STYLES.filter((f) => ((k.bits ?? 7) & f.bit) !== 0).map(
             (f) =>
               html`<button
                 type="button"
@@ -639,8 +662,8 @@ export class StyleEditor extends LitFieldControl {
                 aria-label=${f.name}
                 @click=${() =>
                   this.#set(
-                    'fontStyle',
-                    String(fontStyleBits(styleValue(this.text, 'fontStyle') ?? '') ^ f.bit),
+                    k.key,
+                    String(fontStyleBits(styleControlValue(this.text, k) ?? '') ^ f.bit),
                   )}
               >
                 ${f.icon}
@@ -651,11 +674,13 @@ export class StyleEditor extends LitFieldControl {
     }
   }
 
+  /** Writes one key into the style. */
   #set(key: string, value: string): void {
     const spec = styleKeys(this.#target).find((k) => k.key === key)!;
     this.commit(withStyleSetting(this.text, spec, value));
   }
 
+  /** Writes what a control was changed to. */
   #changed(e: Event): void {
     e.stopPropagation();
     if (this.reverting) {
@@ -696,6 +721,7 @@ export class StyleEditor extends LitFieldControl {
     input.value = input.placeholder;
   };
 
+  /** Escape puts back what a field had. */
   #keydown(e: KeyboardEvent): void {
     if (e.key !== 'Escape' || !(e.target instanceof HTMLInputElement)) {
       return;
@@ -741,6 +767,7 @@ export class StyleBlocksControl extends LitFieldControl {
     this.blocks = [];
   }
 
+  /** The style blocks as text, one for each line. */
   override get value(): string {
     return super.value;
   }
@@ -765,6 +792,10 @@ export class StyleBlocksControl extends LitFieldControl {
     this.classList.add('dd-blocks');
   }
 
+  /**
+   * Draws each block, with its style editor when it is open and its keys when it is closed, and the
+   * button that adds one.
+   */
   protected override render() {
     return html`<datalist id=${this.#list}>
         ${this.selectors.map((s) => html`<option value=${s}></option>`)}
@@ -835,6 +866,7 @@ export class StyleBlocksControl extends LitFieldControl {
     );
   }
 
+  /** Writes the blocks as the field's text. */
   #write(): void {
     const text = this.#text();
     // A block once written is no longer fresh: emptying its keys leaves it, as one read from the
@@ -847,6 +879,7 @@ export class StyleBlocksControl extends LitFieldControl {
     this.commit(text);
   }
 
+  /** Changes what a block applies to. */
   #selector(e: Event, block: Block): void {
     e.stopPropagation();
     const selector = (e.target as HTMLInputElement).value.trim();
@@ -858,6 +891,7 @@ export class StyleBlocksControl extends LitFieldControl {
     this.#write();
   }
 
+  /** Changes the style of a block. */
   #style(e: Event, block: Block): void {
     if (e.target !== e.currentTarget) {
       return;
@@ -868,6 +902,7 @@ export class StyleBlocksControl extends LitFieldControl {
     this.#write();
   }
 
+  /** The keys of a selector: Enter applies it, and Escape puts back what it was. */
   #keydown(e: KeyboardEvent, block: Block): void {
     const input = e.target as HTMLInputElement;
     if (e.key === 'Enter') {
@@ -881,12 +916,14 @@ export class StyleBlocksControl extends LitFieldControl {
     }
   }
 
+  /** Adds an empty block, open, with the focus in its selector. */
   async #add(): Promise<void> {
     this.blocks = [...this.blocks, { selector: '', style: '', open: true, fresh: true }];
     await this.updateComplete;
     this.querySelector<HTMLInputElement>('.dd-block:last-child .dd-selector')?.focus();
   }
 
+  /** Removes a block. */
   #remove(block: Block): void {
     this.blocks = this.blocks.filter((b) => b !== block);
     this.#write();
@@ -929,6 +966,7 @@ export class ThemeKeysControl extends LitFieldControl {
     this.classList.add('dd-theme-keys');
   }
 
+  /** Draws a control for each key of the theme. */
   protected override render() {
     const rows = propertyRows(this.text);
     const valueFor = (k: string) => rows.find(([key]) => key === k)?.[1] ?? '';
@@ -959,6 +997,7 @@ export class ThemeKeysControl extends LitFieldControl {
     </div>`;
   }
 
+  /** Writes the key that was changed; an empty one is removed. */
   #changed(e: Event): void {
     e.stopPropagation();
     if (this.reverting) {
@@ -984,6 +1023,7 @@ export class ThemeKeysControl extends LitFieldControl {
     this.commit(propertyText(rows));
   }
 
+  /** The keys of a field: Enter applies it, and Escape puts back what it had. */
   #keydown(e: KeyboardEvent): void {
     if (!(e.target instanceof HTMLInputElement)) {
       return;

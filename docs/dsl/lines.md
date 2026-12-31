@@ -5,22 +5,19 @@ the words that come next. So a line means the same thing whatever is written aro
 person wrote it or the canvas did, and an error stays on the line that has it.
 
 This page explains each rule with examples. The short form is in
-[Lexical rules and grammar](syntax.md#lines-and-statements). In this page a _line_ is a line of
-text. Elsewhere in the docs a relationship is often called a line too, because it is drawn as one.
+[Lexical rules and grammar](syntax.md#lines-and-statements).
 
-The rules, in short:
+In this page a _line_ is a line of text. Elsewhere in the docs a relationship is often called a
+line too, because it is drawn as one.
 
-1. [A statement ends with its line.](#1-a-statement-ends-with-its-line) Blank lines and lines
-   holding only comments don't end it.
-2. [A line indented deeper continues the statement.](#2-a-deeper-line-continues-the-statement)
-   Any other line starts a new statement. A tab and a space each count as one column.
-3. [A `{` opens a block, and each line inside it is a statement of its own.](#3-blocks) A line
-   that starts with `{` continues the statement above it, at any indentation.
-4. [A line holds one statement.](#4-one-statement-to-a-line) The exception is a look's
-   `key value` entries.
-5. [A block string is one string.](#5-a-block-string-is-one-string)
-6. [Lists, an end's facts and the steps that end in a name end with their line.](#6-what-ends-with-its-line)
-   On its line, every word after `include` or `exclude` is a name.
+| Rule | In short                                                                                                                                                                      |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1    | [A statement ends with its line.](#1-a-statement-ends-with-its-line) Blank lines and lines holding only comments don't end it                                                 |
+| 2    | [A line indented deeper continues the statement.](#2-a-deeper-line-continues-the-statement) Any other line starts a new statement. A tab and a space each count as one column |
+| 3    | [A `{` opens a block, and each line inside it is a statement of its own.](#3-blocks) A line that starts with `{` continues the statement above it, at any indentation         |
+| 4    | [A line holds one statement.](#4-one-statement-to-a-line) The exception is a look's `key value` entries                                                                       |
+| 5    | [A block string is one string.](#5-a-block-string-is-one-string)                                                                                                              |
+| 6    | [Lists, an end's facts and the steps that end in a name end with their line.](#6-what-ends-with-its-line) On its line, every word after `include` or `exclude` is a name      |
 
 ## 1. A statement ends with its line
 
@@ -109,8 +106,10 @@ model {
 ### Tabs and spaces
 
 A tab counts as one column, and so does a space. An editor may draw a tab as wide as four spaces,
-but the rules still count one column for it. So in this text, where the first line inside the
-block is indented with one tab and the second with two spaces, the second line is the deeper one:
+but the rules still count one column for it.
+
+So in this text, where the first line inside the block is indented with one tab and the second
+with two spaces, the second line is the deeper one. `→` stands for a tab and `·` for a space:
 
 ```
 model {
@@ -119,9 +118,9 @@ model {
 }
 ```
 
-(`→` stands for a tab and `·` for a space.) Indent with tabs or with spaces, not both. When the
-lines an error compares mix them, the error says so: "a tab counts as one column, as a space does".
-[Format Document](../guide/formatting.md) indents every line the same way.
+Indent with tabs or with spaces, not both. When the lines an error compares mix them, the error
+says so: "a tab counts as one column, as a space does". [Format source](../guide/formatting.md)
+indents every line the same way.
 
 ## 3. Blocks
 
@@ -247,9 +246,8 @@ goes on a line of its own".
 ## 5. A block string is one string
 
 A block string, between `"""` and `"""`, is one string. Its lines are part of the string, not lines
-of the statement, so their indentation doesn't matter to the line rules. (The indentation the lines
-share is dropped from the text, and the rest is kept; see [Strings](syntax.md#lexical-rules).) The
-statement goes on after the closing `"""`:
+of the statement, so their indentation doesn't matter to the line rules. The statement goes on
+after the closing `"""`:
 
 ```
 model {
@@ -261,121 +259,43 @@ Takes orders
 }
 ```
 
-`tag "core"` is indented under `api = …`, so it is a clause of `api`. A block string without its
-closing `"""` is an error: `Unclosed block string: end it with """`.
+`tag "core"` is indented under `api = …`, so it is a clause of `api`.
+
+The indentation the string's lines share is dropped from the text, and the rest is kept: see
+[Block strings](syntax.md#block-strings). A block string without its closing `"""` is an error:
+`Unclosed block string: end it with """`.
 
 ## 6. What ends with its line
 
-Inside a statement, some clauses take any number of words. These end with their line, so the
-words on the next line are never read as more of them:
+Inside a statement, these end with their line: a list of names, an end's facts, a step that ends
+in a name, and the name after `on`.
 
-- a list of names: after `include`, `exclude`, `align`, `order`, `around`, `over` and `in`
-- an end's facts, after `source` or `target`
-- a step that ends in a name: `activate`, `deactivate`, `destroy`, `time … at`,
-  `duration … from … to` and `… before …`
-- the name after `on`
-
-Because of this, `source`, `target`, `on`, `in` and an end's facts are clauses on a line that
-continues a statement, and names on a line of their own. So an element may be named `source` or
-`in`, and a line that starts with that name starts a statement about it.
-
-A line that continues the statement goes on with its next clause. Here the list after `align` ends
-with its line, and the indented line goes on with `align`'s next clause, `horizontally`:
-
-```
-view v {
-  include *
-  align customer shop
-    horizontally
-}
-```
-
-An end's facts work the same way. Each end takes a line of its own:
-
-```
-import "uml"
-
-model {
-  loan = uml:class "Loan"
-  item = uml:class "Item"
-  loan -[uml:associates]-> item "of"
-    source multiplicity "0..*" qualifier "copy: Int"
-    target navigable
-}
-```
-
-So a list can't go on over lines. Names after `include`, `exclude`, `align`, `order` or `around`
-written on the next line are an error, which says to write them on the list's line:
-
-```
-view v {
-  include api
-    web                        // error: a list of names ends with its line
-}
-```
-
-Write a long list as several statements instead. `include` and `exclude` may be written as many
-times as needed:
-
-```
-view v {
-  include customer shop
-  include payments warehouse
-}
-```
-
-The other clauses that end with their line have errors of their own:
-
-- a group after `in`, or a name after `on`, on the next line:
-  `"ops" is no clause of this declaration: a clause has a value on its line`
-- an end's fact on the next line, for example:
-  `` `navigable` says what a line says about one of its ends, on that end's line ``
-- a step's participant on the next line: `Expected a participant on the same line`
-- the message a `time … at`, `duration … from … to` or `… before …` step names, on the next line:
-  `Expected a message's name on the same line`
-- a name after `over`, in a note or a ref, on the next line:
-  `a line indented under a statement goes on with it`
-
-### Every word after `include` or `exclude` is a name
-
-On its line, every word after `include` or `exclude` is a name (or a `tag "…"` selector, which
-[joins the name before it](views-and-scenarios.md#views-and-selectors)). So
-`include api layout web` lists three elements, one of them named `layout`. If no element has that
-name, the error says to start `layout` on a line of its own:
-
-```
-view v {
-  include api layout direction right   // error: start layout on a line of its own
-}
-```
-
-The other lists also end at their own words, on the same line: `align`'s at `horizontally` or
-`vertically`, `around`'s at `style`, and `in`'s at the next clause's word.
+[What ends with its line](line-ends.md) has each of them, with examples and the errors. It also
+has the rule for
+[words after `include` or `exclude`](line-ends.md#every-word-after-include-or-exclude-is-a-name).
 
 ## Formatting
 
-[Format Document](../guide/formatting.md) follows these rules. It indents a line that continues a
-statement one step deeper than the statement, except a line that starts with `{`, which it puts at
-the statement's indentation. A comment on a line of its own is indented like the statement on the
-line below it, or like the block's statements when it comes just before a `}`. Format never moves
-a line from one statement to another. Text that has mistakes in it is formatted too, except that
-where indenting it would change what it says, every line keeps the indentation you gave it.
+[Format source](../guide/formatting.md), which VS Code calls Format Document, follows these rules,
+and never moves a line from one statement to another. [Formatting](syntax.md#formatting) says how
+it indents a line that continues a statement, a line that starts with `{` and a comment.
+
+Text that has mistakes in it is formatted too. Where indenting it would change what it says, every
+line keeps the indentation you gave it.
 
 ## The errors, in short
 
-| What was written                                                                      | What the error says                                         |
-| ------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| A clause at the statement's indentation                                               | a clause goes on a line indented under its statement        |
-| A statement indented under another, or a line indented under a block's `}`            | a line indented under a statement goes on with it           |
-| Two statements on one line                                                            | a line holds one statement                                  |
-| A `style` rule after a theme entry or another style rule on its line                  | a style rule goes on a line of its own                      |
-| A clause under a statement written after `{` on its line                              | a statement after a { on its line ends with that line       |
-| Names after `include`, `exclude`, `align`, `order` or `around` on the next line       | a list of names ends with its line                          |
-| An element named like a view keyword, not declared, in an `include` or `exclude` list | start layout on a line of its own (after "Unknown element") |
-| A step's participant on the next line                                                 | Expected a participant on the same line                     |
-| The message a step names, on the next line                                            | Expected a message's name on the same line                  |
-| A block nested more than 500 levels deep                                              | Blocks can be nested at most 500 levels deep                |
-| A block string without its closing `"""`                                              | Unclosed block string: end it with """                      |
-| Indentation that mixes tabs and spaces (with one of the above)                        | a tab counts as one column, as a space does                 |
+| What was written                                                           | What the error says                                   |
+| -------------------------------------------------------------------------- | ----------------------------------------------------- |
+| A clause at the statement's indentation                                    | a clause goes on a line indented under its statement  |
+| A statement indented under another, or a line indented under a block's `}` | a line indented under a statement goes on with it     |
+| Two statements on one line                                                 | a line holds one statement                            |
+| A `style` rule after a theme entry or another style rule on its line       | a style rule goes on a line of its own                |
+| A clause under a statement written after `{` on its line                   | a statement after a { on its line ends with that line |
+| A block nested more than 500 levels deep                                   | Blocks can be nested at most 500 levels deep          |
+| A block string without its closing `"""`                                   | Unclosed block string: end it with """                |
+| Indentation that mixes tabs and spaces (with one of the above)             | a tab counts as one column, as a space does           |
 
-More about the diagnostics is in [References, diagnostics and round trip](references-and-diagnostics.md).
+The errors of rule 6 are in [What ends with its line](line-ends.md#the-errors-in-short).
+
+More about the diagnostics is in [Diagnostics](diagnostics.md).

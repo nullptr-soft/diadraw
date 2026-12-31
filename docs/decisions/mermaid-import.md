@@ -25,9 +25,8 @@
   inside a body as a stereotype, `note for A "…"`, `RelIndex` as `Rel`) and PlantUML's parser
   does the rest. A class diagram then has the same uml kinds, members, associations and
   multiplicities a PlantUML file gets; a C4 diagram the same kinds, boundaries and, for
-  `C4Dynamic`, numbered steps. A state diagram's transitions become `uml:transition` and a
-  `<<choice>>` `uml:decision`, where the PlantUML import still writes plain lines with an open
-  arrow and a `decision`; changing that for PlantUML is its own change. A `--` between a composite
+  `C4Dynamic`, numbered steps. A state diagram's transitions are `uml:transition` and a
+  `<<choice>>` `uml:decision`, as in a PlantUML file. A `--` between a composite
   state's concurrent regions is reported, and the regions are drawn as one state's contents.
 - **An ER diagram is the er library's kinds.** An entity holds its attributes as `er:attribute`
   elements, the type as the classifier and the comment as the description; `PK` is `key`, `FK`

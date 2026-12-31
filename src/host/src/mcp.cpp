@@ -11,6 +11,7 @@
 
 #include "diadraw/base/js_regex.hpp"
 #include "diadraw/base/text.hpp"
+#include "diadraw/dsl/import_properties.hpp"
 #include "diadraw/dsl/notation_check.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/export/export.hpp"
@@ -68,6 +69,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
 
     // ── JSON helpers ─────────────────────────────────────────────────────────────────────────────
 
+    /// A JSON-RPC answer.
     Json response(const Json& id, Json result)
     {
         Json out = Json::object();
@@ -77,6 +79,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
         return out;
     }
 
+    /// A JSON-RPC answer that says what went wrong.
     Json error_response(const Json& id, int code, std::string message)
     {
         Json error = Json::object();
@@ -89,6 +92,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
         return out;
     }
 
+    /// An argument that is a string, or nullptr.
     const std::string* string_arg(const Json& args, std::string_view key)
     {
         return string_of(args.get(key));
@@ -103,6 +107,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
         return p;
     }
 
+    /// The JSON Schema of an object with these properties, and no others.
     Json schema(Json properties, std::vector<std::string> required = { })
     {
         Json s = Json::object();
@@ -119,6 +124,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
         return s;
     }
 
+    /// A tool as `tools/list` describes it.
     Json tool(const char* name, const char* title, const char* description, Json input_schema,
         bool read_only)
     {
@@ -149,6 +155,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
         return p;
     }
 
+    /// The answer to `tools/list`.
     Json tools_list()
     {
         Json tools = Json::array();
@@ -201,6 +208,17 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
                 "Returns a DiaDraw document in canonical form (DiaDraw's own layout of the text). "
                 "Refuses a "
                 "document with errors.",
+                schema(std::move(p)), false));
+        }
+        {
+            Json p = document_props("DiaDraw document (.draw)");
+            p.set("write",
+                prop("boolean", "With `path`, rewrite the file without those properties."));
+            tools.push(tool("strip", "Remove import properties",
+                "Returns a DiaDraw document without the properties an import wrote for its own "
+                "format: every `drawio.*` one and `structurizr.style`. For a diagram that will be "
+                "edited as DiaDraw and not sent back to draw.io, whose export reads most "
+                "`drawio.*`. Its other text stays as written.",
                 schema(std::move(p)), false));
         }
         {
@@ -266,6 +284,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
 
     // ── tool results ─────────────────────────────────────────────────────────────────────────────
 
+    /// A piece of text in a tool's answer.
     Json text_content(std::string text)
     {
         Json c = Json::object();
@@ -274,6 +293,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
         return c;
     }
 
+    /// A PNG image in a tool's answer.
     Json image_content(std::string_view png)
     {
         Json c = Json::object();
@@ -283,6 +303,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
         return c;
     }
 
+    /// The answer of a tool. `error` says that it failed, which the model reads as an answer too.
     Json tool_result(Json content, bool error = false)
     {
         Json out = Json::object();
@@ -293,6 +314,7 @@ Work in a loop: write the document, call `check` until it reports no errors, cal
         return out;
     }
 
+    /// The answer of a tool that is one text.
     Json text_result(std::string text, bool error = false)
     {
         Json content = Json::array();
@@ -328,6 +350,7 @@ namespace {
 
     class Tools {
     public:
+        /// The tools of a server with these options, which must outlive this.
         explicit Tools(const McpOptions& options)
             : options_(options)
         {
@@ -398,6 +421,8 @@ namespace {
             return text_result(text + "\n");
         }
 
+        /// Draws a view and answers with it as PNG or SVG, or with its summary alone, and writes it
+        /// to a file when asked.
         Json render(const Json& args) const
         {
             auto doc = load(args, "untitled.draw");
@@ -520,6 +545,7 @@ namespace {
             return tool_result(std::move(content));
         }
 
+        /// Formats a document, and writes it back to its file when asked.
         Json format(const Json& args) const
         {
             auto doc = load(args, "untitled.draw");
@@ -550,6 +576,36 @@ namespace {
             return text_result(std::move(text));
         }
 
+        /// Takes the import properties out of a document, and writes it back to its file when
+        /// asked.
+        Json strip(const Json& args) const
+        {
+            auto doc = load(args, "untitled.draw");
+            if (!doc) {
+                return text_result(doc.error().message, true);
+            }
+            const Json* write = args.get("write");
+            const bool rewrite = write && write->is_bool() && write->as_bool();
+            if (rewrite && !doc->on_disk) {
+                return text_result("`write` needs `path`", true);
+            }
+            const auto removal = dsl::remove_import_properties(doc->source);
+            std::string text = dsl::apply_edits(doc->source, removal.edits);
+            std::string summary = removed_properties_text(removal.removed) + "\n";
+            if (rewrite && removal.removed > 0) {
+                if (!write_file(doc->file, text)) {
+                    return text_result("cannot write " + doc->file, true);
+                }
+                summary += "wrote " + doc->file + "\n";
+            }
+            Json content = Json::array();
+            content.push(text_content(std::move(text)));
+            content.push(text_content(std::move(summary)));
+            return tool_result(std::move(content));
+        }
+
+        /// Turns a diagram of another format into a DiaDraw document, and writes it to a file when
+        /// asked.
         Json import(const Json& args) const
         {
             auto doc = load(args, "untitled");
@@ -604,6 +660,8 @@ namespace {
             return tool_result(std::move(content));
         }
 
+        /// Lists the language's words, such as kinds, shapes and themes, or with `library` what
+        /// that library has. `search` keeps those that match.
         Json reference(const Json& args) const
         {
             const std::string* search = string_arg(args, "search");
@@ -732,6 +790,7 @@ namespace {
             return text_result(std::move(out));
         }
 
+        /// Lists the example documents, or gives one by its name.
         Json examples(const Json& args) const
         {
             if (const std::string* name = string_arg(args, "name")) {
@@ -763,9 +822,10 @@ namespace {
         Json (Tools::*run)(const Json&) const;
     };
     constexpr ToolEntry kToolTable[] = { { "check", &Tools::check }, { "render", &Tools::render },
-        { "format", &Tools::format }, { "import", &Tools::import },
+        { "format", &Tools::format }, { "strip", &Tools::strip }, { "import", &Tools::import },
         { "reference", &Tools::reference }, { "examples", &Tools::examples } };
 
+    /// The tool with this name, or nullptr.
     const ToolEntry* find_tool(std::string_view name)
     {
         auto it = std::ranges::find(kToolTable, name, &ToolEntry::name);

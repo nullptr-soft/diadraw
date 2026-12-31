@@ -950,7 +950,7 @@ TEST(Parse, KeepsTheOperationsOfItsModelOnlyWhenAsked)
     auto kept = parse(source, options);
     Model built;
     for (const auto& op : kept.operations) {
-        ASSERT_TRUE(apply_in_place(built, op, Inverse::Discarded).ok());
+        ASSERT_TRUE(apply_in_place(built, op).ok());
     }
     EXPECT_EQ(built.elements.keys(), (Ids { "a", "b" }));
     EXPECT_EQ(built.relationships.keys(), (Ids { "a->b" }));
@@ -965,6 +965,144 @@ TEST(Parse, KeepsTheOperationsOfItsModelOnlyWhenAsked)
         options);
     EXPECT_EQ(asked, 1);
     EXPECT_EQ(with_libraries.operations.size(), kept.operations.size());
+}
+
+TEST(Parse, WhatIsDeclaredAtAnOffset)
+{
+    using What = Declared::What;
+    const std::string source = kShop;
+    const SourceMap map = parse(source).source_map;
+    auto at = [&](std::string_view text) {
+        EXPECT_NE(source.find(text), std::string::npos) << text;
+        return declared_at(map, source.find(text));
+    };
+
+    // An element, the innermost one, from its first character to just past its last.
+    EXPECT_EQ(at("customer = person"), (Declared { What::Element, "customer" }));
+    EXPECT_EQ(at("shop = system"), (Declared { What::Element, "shop" }));
+    EXPECT_EQ(at("container \"Web"), (Declared { What::Element, "shop.web" }));
+    const Span web = map.elements.at("shop.web").decl;
+    EXPECT_EQ(declared_at(map, web.from), (Declared { What::Element, "shop.web" }));
+    EXPECT_EQ(declared_at(map, web.to), (Declared { What::Element, "shop.web" }));
+    EXPECT_EQ(declared_at(map, web.to + 1), (Declared { What::Element, "shop" }));
+    // A line, and a view.
+    EXPECT_EQ(at("places order"), (Declared { What::Relationship, "customer->shop.web" }));
+    EXPECT_EQ(at("layout layered"), (Declared { What::View, "checkout" }));
+    // Nothing between the model and the view, nor past the end.
+    EXPECT_EQ(at("model {"), std::nullopt);
+    EXPECT_EQ(declared_at(map, source.size() + 10), std::nullopt);
+
+    // A line declared in an element is found before the element.
+    const std::string nested
+        = "model {\n  shop = system {\n    a = app\n    b = app\n    a -> b\n  }\n}\n";
+    EXPECT_EQ(declared_at(parse(nested).source_map, nested.find("-> b")),
+        (Declared { What::Relationship, "shop.a->shop.b" }));
+}
+
+TEST(Parse, TheSourceMapSaysWhereEachStepOfAScenarioIs)
+{
+    // The `é` is two bytes and one UTF-16 unit, so every offset after it is one less than its byte.
+    const std::string text = "// é\nmodel {\n  a = person\n  b = system\n  s = scenario {\n"
+                             "    a -> b \"one\"\n    alt \"ok\" {\n      b --> a \"two\"\n"
+                             "      opt { a -> b }\n    } else \"no\" { }\n"
+                             "    coregion over a { a -> b \"three\" }\n    note \"done\" over a\n"
+                             "  }\n  t = scenario \"Empty\" { }\n  u = scenario { a -> b }\n}\n";
+    auto r = test::parse_clean(text);
+    const Json map = dsl::source_map_json(r.source_map, text);
+    auto covered = [&](const Json& step) { return test::span_text(text, step.get("decl"), 1); };
+    ASSERT_TRUE(map.get("scenarios"));
+    ASSERT_TRUE(map.get("scenarios")->get("s"));
+    const Json* found = map.get("scenarios")->get("s")->get("steps");
+    ASSERT_TRUE(found);
+    const auto& steps = found->as_array();
+    // One for each step of the model, in its order.
+    ASSERT_TRUE(r.model.scenarios.find("s"));
+    ASSERT_EQ(steps.size(), r.model.scenarios.find("s")->steps.size());
+    ASSERT_EQ(steps.size(), 4u);
+    EXPECT_EQ(covered(steps[0]), "a -> b \"one\"");
+    EXPECT_FALSE(steps[0].get("head"));
+    EXPECT_FALSE(steps[0].get("sections"));
+    EXPECT_EQ(covered(steps[1]),
+        "alt \"ok\" {\n      b --> a \"two\"\n      opt { a -> b }\n    } else \"no\" { }");
+    EXPECT_EQ(covered(steps[3]), "note \"done\" over a");
+    // A frame's head is its operator and its own label, not the label of its `else`.
+    auto head = [&](const Json& step) { return test::span_text(text, step.get("head"), 1); };
+    EXPECT_EQ(head(steps[1]), "alt \"ok\"");
+
+    // A frame has the steps of each section, one without steps too, and a frame in it has its own.
+    ASSERT_TRUE(steps[1].get("sections"));
+    const auto& sections = steps[1].get("sections")->as_array();
+    ASSERT_EQ(sections.size(), 2u);
+    EXPECT_TRUE(sections[1].as_array().empty());
+    const auto& taken = sections[0].as_array();
+    ASSERT_EQ(taken.size(), 2u);
+    EXPECT_EQ(covered(taken[0]), "b --> a \"two\"");
+    EXPECT_EQ(covered(taken[1]), "opt { a -> b }");
+    EXPECT_EQ(head(taken[1]), "opt");
+    ASSERT_TRUE(taken[1].get("sections"));
+    ASSERT_EQ(taken[1].get("sections")->as_array().size(), 1u);
+    ASSERT_EQ(taken[1].get("sections")->as_array()[0].as_array().size(), 1u);
+    EXPECT_EQ(covered(taken[1].get("sections")->as_array()[0].as_array()[0]), "a -> b");
+
+    // A coregion has one section.
+    EXPECT_FALSE(steps[2].get("head"));
+    ASSERT_TRUE(steps[2].get("sections"));
+    ASSERT_EQ(steps[2].get("sections")->as_array().size(), 1u);
+    ASSERT_EQ(steps[2].get("sections")->as_array()[0].as_array().size(), 1u);
+    EXPECT_EQ(covered(steps[2].get("sections")->as_array()[0].as_array()[0]), "a -> b \"three\"");
+
+    // A scenario without steps has no list of them.
+    ASSERT_TRUE(map.get("scenarios")->get("t"));
+    EXPECT_FALSE(map.get("scenarios")->get("t")->get("steps"));
+    ASSERT_TRUE(map.get("scenarios")->get("u"));
+    ASSERT_TRUE(map.get("scenarios")->get("u")->get("steps"));
+    EXPECT_EQ(map.get("scenarios")->get("u")->get("steps")->as_array().size(), 1u);
+
+    // A step that cannot be read is in neither, so the one after it still pairs with its own.
+    const std::string broken = "model {\n  a = person\n  b = system\n  s = scenario {\n"
+                               "    a -> nobody \"lost\"\n    b -> a \"kept\"\n  }\n}\n";
+    auto partly = parse(broken);
+    ASSERT_EQ(partly.diagnostics.size(), 1u);
+    EXPECT_EQ(partly.diagnostics[0].line, 5);
+    ASSERT_TRUE(partly.model.scenarios.find("s"));
+    ASSERT_EQ(partly.model.scenarios.find("s")->steps.size(), 1u);
+    const Json rest = dsl::source_map_json(partly.source_map, broken);
+    ASSERT_TRUE(rest.get("scenarios") && rest.get("scenarios")->get("s")
+        && rest.get("scenarios")->get("s")->get("steps"));
+    const auto& kept = rest.get("scenarios")->get("s")->get("steps")->as_array();
+    ASSERT_EQ(kept.size(), 1u);
+    EXPECT_EQ(test::span_text(broken, kept[0].get("decl")), "b -> a \"kept\"");
+}
+
+TEST(Parse, TheSourceMapLeavesOutAStepThatNamesNoMessageInAFrameToo)
+{
+    // A constraint on a message there is none of is dropped once the whole scenario is read.
+    const std::string text = "model {\n  a = person\n  b = system\n  s = scenario {\n"
+                             "    opt // { \"x\"\n      \"late\" {\n      time \"1s\" at nope\n"
+                             "      a -> b \"kept\"\n    }\n    opt \"none\"\n    { }\n  }\n}\n";
+    auto r = parse(text);
+    ASSERT_EQ(r.diagnostics.size(), 1u);
+    EXPECT_EQ(r.diagnostics[0].line, 7);
+    ASSERT_TRUE(r.model.scenarios.find("s"));
+    const auto& items = r.model.scenarios.find("s")->steps;
+    ASSERT_EQ(items.size(), 2u);
+    const auto* frame = std::get_if<SequenceFrame>(&items[0]);
+    ASSERT_TRUE(frame && frame->sections.size() == 1);
+    EXPECT_EQ(frame->sections[0].items.size(), 1u);
+    const Json map = dsl::source_map_json(r.source_map, text);
+    ASSERT_TRUE(map.get("scenarios") && map.get("scenarios")->get("s")
+        && map.get("scenarios")->get("s")->get("steps"));
+    const auto& steps = map.get("scenarios")->get("s")->get("steps")->as_array();
+    ASSERT_EQ(steps.size(), 2u);
+    // The head ends at the label, whatever a comment before it says, and before a brace on a line
+    // of its own.
+    EXPECT_EQ(test::span_text(text, steps[0].get("head")), "opt // { \"x\"\n      \"late\"");
+    EXPECT_EQ(test::span_text(text, steps[1].get("head")), "opt \"none\"");
+    ASSERT_TRUE(steps[0].get("sections"));
+    ASSERT_EQ(steps[0].get("sections")->as_array().size(), 1u);
+    const auto& taken = steps[0].get("sections")->as_array()[0].as_array();
+    ASSERT_EQ(taken.size(), 1u);
+    EXPECT_EQ(test::span_text(text, taken[0].get("decl")), "a -> b \"kept\"");
 }
 
 } // namespace parse_test

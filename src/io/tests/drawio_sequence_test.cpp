@@ -503,18 +503,17 @@ view v of login {
     // The bar sits in web's lifeline, and the call into it ends on it.
     EXPECT_NE(drawio.find("id=\"web-bar\" value=\"\""), std::string::npos) << drawio;
     EXPECT_NE(drawio.find("vertex=\"1\" parent=\"web\"><mxGeometry"), std::string::npos) << drawio;
-    EXPECT_NE(
-        drawio.find(
-            "value=\"log in\" "
-            "style=\"html=1;verticalAlign=bottom;edgeStyle=sequenceEdgeStyle;endArrow=block;\" "
-            "edge=\"1\" parent=\"1\" source=\"user\" target=\"web-bar\""),
+    EXPECT_NE(drawio.find("value=\"log in\" "
+                          "style=\"html=1;verticalAlign=bottom;edgeStyle=sequenceEdgeStyle;"
+                          "libavoidRouting=0;curved=0;rounded=0;endArrow=block;\" "
+                          "edge=\"1\" parent=\"1\" source=\"user\" target=\"web-bar\""),
         std::string::npos)
         << drawio;
     // A reply is dashed with an open head; a found message starts from a dot at a loose point.
-    EXPECT_NE(
-        drawio.find("value=\"row\" "
-                    "style=\"html=1;verticalAlign=bottom;edgeStyle=sequenceEdgeStyle;dashed=1;"
-                    "endArrow=open;endSize=8;\""),
+    EXPECT_NE(drawio.find("value=\"row\" "
+                          "style=\"html=1;verticalAlign=bottom;edgeStyle=sequenceEdgeStyle;"
+                          "libavoidRouting=0;curved=0;rounded=0;dashed=1;"
+                          "endArrow=open;endSize=8;\""),
         std::string::npos)
         << drawio;
     EXPECT_NE(drawio.find("startArrow=oval;startFill=1;\" edge=\"1\" parent=\"1\" "
@@ -597,7 +596,8 @@ view v of s {
     EXPECT_NE(xml.find("value=\"Log in\""), std::string::npos) << xml;
     // The create is dashed with an open head; the lost message ends in a dot at a loose point.
     EXPECT_NE(xml.find("value=\"make\" "
-                       "style=\"html=1;verticalAlign=bottom;edgeStyle=sequenceEdgeStyle;dashed=1;"),
+                       "style=\"html=1;verticalAlign=bottom;edgeStyle=sequenceEdgeStyle;"
+                       "libavoidRouting=0;curved=0;rounded=0;dashed=1;"),
         std::string::npos)
         << xml;
     EXPECT_NE(xml.find("endArrow=oval;endFill=1;\" edge=\"1\" parent=\"1\" source=\"b"),

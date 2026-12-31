@@ -706,19 +706,12 @@ TEST(Members, DeletingATaskWithWhatSitsOnItInEitherOrder)
         auto op = editor::delete_operation(model, { order, { } });
         ASSERT_TRUE(op);
         auto r = test::apply_ok(model, *op);
-        EXPECT_FALSE(r.model.elements.contains("flow.ship"));
-        EXPECT_FALSE(r.model.elements.contains("flow.late"));
-        // Undo puts back both, the event on its task (a batch's undo may change their order).
-        Model back = test::apply_ok(r.model, r.inverse).model;
-        ASSERT_TRUE(back.elements.contains("flow.ship"));
-        EXPECT_EQ(*back.elements.find("flow.late"), *model.elements.find("flow.late"));
+        EXPECT_FALSE(r.elements.contains("flow.ship"));
+        EXPECT_FALSE(r.elements.contains("flow.late"));
     }
-    // Removing the task alone, undo keeps the order the two were declared in.
-    auto r = test::apply_ok(model, op::RemoveElement { "flow.ship" });
-    EXPECT_EQ(print(test::apply_ok(r.model, r.inverse).model), print(model));
 }
 
-TEST(Members, UndoPutsBackAChildListedBeforeItsParent)
+TEST(Members, RemovesAParentWithAChildListedBeforeIt)
 {
     // A model from JSON may list a child before its parent.
     Model model;
@@ -732,9 +725,7 @@ TEST(Members, UndoPutsBackAChildListedBeforeItsParent)
     model.elements.set(g.id, g);
     model.elements.set(ev.id, ev);
     auto r = test::apply_ok(model, op::RemoveElement { "g" });
-    Model back = test::apply_ok(r.model, r.inverse).model;
-    EXPECT_EQ(back.elements.size(), 3u);
-    EXPECT_EQ(*back.elements.find("g.ev"), ev);
+    EXPECT_TRUE(r.elements.empty());
 }
 
 TEST(Members, AddingAnElementChecksItsOn)
@@ -761,10 +752,10 @@ TEST(Members, RemovedWithEndsOnALoopReadFromJson)
     EXPECT_EQ(model.removed_with("a"), (std::vector<ElementId> { "a", "b" }));
 }
 
-TEST(Members, UndoReportsAParentLoopReadFromJson)
+TEST(Members, RemovesAParentLoopReadFromJson)
 {
-    // No operation makes a parent loop; JSON can. Removing one of it works, and undo says why it
-    // cannot put the loop back, with or without something attached to it.
+    // No operation makes a parent loop; JSON can. Removing one of it takes the loop, with or
+    // without something attached to it.
     for (bool attached : { false, true }) {
         Model model;
         Element x = make_element("x", "system");
@@ -779,8 +770,7 @@ TEST(Members, UndoReportsAParentLoopReadFromJson)
             model.elements.set(ev.id, ev);
         }
         auto r = test::apply_ok(model, op::RemoveElement { "x" });
-        EXPECT_TRUE(r.model.elements.empty());
-        EXPECT_TRUE(test::contains(test::apply_error(r.model, r.inverse), "not found")) << attached;
+        EXPECT_TRUE(r.elements.empty()) << attached;
     }
 }
 

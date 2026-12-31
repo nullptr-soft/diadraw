@@ -127,6 +127,16 @@ TEST(Completer, OpensAfterACharacterThatStartsAPartOfAStatement)
     EXPECT_EQ(v.selected(), "container");
 }
 
+TEST(Completer, StaysClosedAtAStringsClosingQuote)
+{
+    View v(kSource, end_of_model(kSource));
+    // Enter after the label ends the line: no list is open to take it.
+    EXPECT_FALSE(v.type("  bot = container \"Bot\""));
+    EXPECT_FALSE(v.enter());
+    EXPECT_TRUE(v.type(" ")); // the clauses, after a space
+    EXPECT_TRUE(has(v.labels(), "description"));
+}
+
 TEST(Completer, OpensAtTheFirstLetterOfAWordOnly)
 {
     View v(kSource, end_of_model(kSource));

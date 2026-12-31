@@ -20,10 +20,12 @@ inline constexpr std::uint32_t kStringPoolChunk = 32768;
 template <const auto& Chunks> struct PoolStr {
     std::uint32_t offset : 24;
     std::uint32_t size : 8;
+    /// The text, which lives as long as the program.
     [[nodiscard]] constexpr std::string_view view() const
     {
         return { Chunks[offset / kStringPoolChunk] + offset % kStringPoolChunk, size };
     }
+    /// Whether the text is empty.
     [[nodiscard]] constexpr bool empty() const { return size == 0; }
 };
 

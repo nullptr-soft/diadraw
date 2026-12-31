@@ -2,456 +2,2168 @@
   "$comment": "Each translation, and the plugin cheat sheet, with the English page it follows and the commit it was last brought up to date with. A translation pull request updates syncedAt; node tools/i18n-status.mjs lists what is behind.",
   "files": {
     "docs/i18n/de/dsl/README.md": {
-      "source": ["docs/dsl.md", "docs/dsl/README.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/README.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/attached-elements.md": {
+      "source": "docs/dsl/attached-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/base-shapes.md": {
+      "source": "docs/dsl/base-shapes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/belonging-to-groups.md": {
+      "source": "docs/dsl/belonging-to-groups.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/boundaries.md": {
+      "source": "docs/dsl/boundaries.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/built-in-library-kinds.md": {
+      "source": "docs/dsl/built-in-library-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/category-sets-and-exclusive-arcs.md": {
+      "source": "docs/dsl/category-sets-and-exclusive-arcs.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/dsl/compartments-and-ends.md": {
-      "source": ["docs/dsl.md", "docs/dsl/compartments-and-ends.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/compartments-and-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/connectors.md": {
+      "source": "docs/dsl/connectors.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/containers.md": {
+      "source": "docs/dsl/containers.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/de/dsl/decoration-arrows.md": {
+      "source": "docs/dsl/decoration-arrows.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/dsl/decorations-and-connectors.md": {
-      "source": ["docs/dsl.md", "docs/dsl/decorations-and-connectors.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/decorations-and-connectors.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/diagnostics.md": {
+      "source": "docs/dsl/diagnostics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/drawio-diagrams.md": {
+      "source": "docs/dsl/drawio-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/element-kinds.md": {
+      "source": "docs/dsl/element-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/element-style-keys.md": {
+      "source": "docs/dsl/element-style-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/dsl/freeform.md": {
-      "source": ["docs/dsl.md", "docs/dsl/freeform.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/freeform.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/gotchas-for-structurizr-users.md": {
+      "source": "docs/dsl/gotchas-for-structurizr-users.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/keywords.md": {
+      "source": "docs/dsl/keywords.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/de/dsl/kind-facts.md": {
+      "source": "docs/dsl/kind-facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/dsl/libraries-and-facts.md": {
-      "source": ["docs/dsl.md", "docs/dsl/libraries-and-facts.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/libraries-and-facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/library-drawings.md": {
+      "source": "docs/dsl/library-drawings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/library-element-kinds.md": {
+      "source": "docs/dsl/library-element-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/line-ends.md": {
+      "source": "docs/dsl/line-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/line-style-keys.md": {
+      "source": "docs/dsl/line-style-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/lines.md": {
+      "source": "docs/dsl/lines.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/models-in-several-files.md": {
+      "source": "docs/dsl/models-in-several-files.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/notations.md": {
+      "source": "docs/dsl/notations.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/pins-inside-a-container.md": {
+      "source": "docs/dsl/pins-inside-a-container.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/dsl/ports-and-groups.md": {
-      "source": ["docs/dsl.md", "docs/dsl/ports-and-groups.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/ports-and-groups.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/predefined-styles.md": {
+      "source": "docs/dsl/predefined-styles.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/provided-and-required-interfaces.md": {
+      "source": "docs/dsl/provided-and-required-interfaces.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
     },
     "docs/i18n/de/dsl/references-and-diagnostics.md": {
-      "source": ["docs/dsl.md", "docs/dsl/references-and-diagnostics.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/references-and-diagnostics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/relationship-ends.md": {
+      "source": "docs/dsl/relationship-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/relationship-kinds.md": {
+      "source": "docs/dsl/relationship-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/removed-property-keys.md": {
+      "source": "docs/dsl/removed-property-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/round-trip-rules.md": {
+      "source": "docs/dsl/round-trip-rules.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/de/dsl/routes.md": {
+      "source": "docs/dsl/routes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/scenarios.md": {
+      "source": "docs/dsl/scenarios.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/dsl/semantics.md": {
-      "source": ["docs/dsl.md", "docs/dsl/semantics.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/semantics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/dsl/styles-and-themes.md": {
-      "source": ["docs/dsl.md", "docs/dsl/styles-and-themes.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/styles-and-themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/dsl/syntax.md": {
-      "source": ["docs/dsl.md", "docs/dsl/syntax.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/syntax.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/turned-elements.md": {
+      "source": "docs/dsl/turned-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/dsl/views-and-scenarios.md": {
-      "source": ["docs/dsl.md", "docs/dsl/views-and-scenarios.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/views-and-scenarios.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/warnings.md": {
+      "source": "docs/dsl/warnings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/what-can-contain-other-elements.md": {
+      "source": "docs/dsl/what-can-contain-other-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/which-style-wins.md": {
+      "source": "docs/dsl/which-style-wins.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/dsl/your-own-kinds.md": {
+      "source": "docs/dsl/your-own-kinds.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/de/dsl/your-own-themes.md": {
+      "source": "docs/dsl/your-own-themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/README.md": {
       "source": "docs/guide/README.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/agents.md": {
       "source": "docs/guide/agents.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/alignment-guides.md": {
+      "source": "docs/guide/alignment-guides.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/annotating-a-view.md": {
+      "source": "docs/guide/annotating-a-view.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/bpmn-diagrams.md": {
+      "source": "docs/guide/bpmn-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/c4-diagrams.md": {
+      "source": "docs/guide/c4-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/canvas-tutorial.md": {
+      "source": "docs/guide/canvas-tutorial.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/cheat-sheet.md": {
+      "source": "docs/guide/cheat-sheet.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/clear-canvas.md": {
+      "source": "docs/guide/clear-canvas.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/cloud-diagrams.md": {
+      "source": "docs/guide/cloud-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/cloud-storage.md": {
       "source": "docs/guide/cloud-storage.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/code.md": {
+      "source": "docs/guide/code.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/command-line.md": {
+      "source": "docs/guide/command-line.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/completion.md": {
+      "source": "docs/guide/completion.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/confluence.md": {
       "source": "docs/guide/confluence.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/element-look.md": {
+      "source": "docs/guide/element-look.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/element-properties.md": {
       "source": "docs/guide/element-properties.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/er-diagrams.md": {
+      "source": "docs/guide/er-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/examples.md": {
       "source": "docs/guide/examples.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/exporting.md": {
+      "source": "docs/guide/exporting.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/feedback.md": {
       "source": "docs/guide/feedback.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/fixed-views.md": {
       "source": "docs/guide/fixed-views.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/flowcharts.md": {
+      "source": "docs/guide/flowcharts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/folding.md": {
+      "source": "docs/guide/folding.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/formatting.md": {
+      "source": "docs/guide/formatting.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/freeform-diagrams.md": {
+      "source": "docs/guide/freeform-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/grid.md": {
       "source": "docs/guide/grid.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/grouping.md": {
+      "source": "docs/guide/grouping.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/help.md": {
+      "source": "docs/guide/help.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/import-export.md": {
+      "source": "docs/guide/import-export.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/import-properties.md": {
+      "source": "docs/guide/import-properties.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/install.md": {
+      "source": "docs/guide/install.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/layouts.md": {
       "source": "docs/guide/layouts.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/line-styles.md": {
       "source": "docs/guide/line-styles.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/markdown.md": {
       "source": "docs/guide/markdown.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/moving.md": {
       "source": "docs/guide/moving.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/notation-check.md": {
+      "source": "docs/guide/notation-check.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/panels.md": {
+      "source": "docs/guide/panels.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/python.md": {
+      "source": "docs/guide/python.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/reconnecting-lines.md": {
+      "source": "docs/guide/reconnecting-lines.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/relationship-ids.md": {
+      "source": "docs/guide/relationship-ids.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/relationship-properties.md": {
+      "source": "docs/guide/relationship-properties.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/relationships.md": {
       "source": "docs/guide/relationships.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/releases.md": {
+      "source": "docs/guide/releases.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/renaming.md": {
+      "source": "docs/guide/renaming.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/resize-and-rotate.md": {
       "source": "docs/guide/resize-and-rotate.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/scenario-steps.md": {
+      "source": "docs/guide/scenario-steps.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/sequence-diagrams.md": {
+      "source": "docs/guide/sequence-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/guide/styles-and-themes.md": {
       "source": "docs/guide/styles-and-themes.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/de/guide/themes.md": {
+      "source": "docs/guide/themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/tour.md": {
+      "source": "docs/guide/tour.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/tutorials.md": {
+      "source": "docs/guide/tutorials.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/uml.md": {
+      "source": "docs/guide/uml.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/de/guide/vscode.md": {
+      "source": "docs/guide/vscode.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/what-a-view-shows.md": {
+      "source": "docs/guide/what-a-view-shows.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/guide/what-is-diadraw.md": {
+      "source": "docs/guide/what-is-diadraw.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/de/libraries.md": {
       "source": "docs/libraries.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/aws.md": {
+      "source": "docs/libraries/aws.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/bpmn.md": {
+      "source": "docs/libraries/bpmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/built-in-libraries.md": {
+      "source": "docs/libraries/built-in-libraries.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/bundles.md": {
+      "source": "docs/libraries/bundles.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/c4.md": {
+      "source": "docs/libraries/c4.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/cmmn.md": {
+      "source": "docs/libraries/cmmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/commands.md": {
+      "source": "docs/libraries/commands.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/dmn.md": {
+      "source": "docs/libraries/dmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/drawio-stencils.md": {
+      "source": "docs/libraries/drawio-stencils.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/er-drawio.md": {
+      "source": "docs/libraries/er-drawio.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/er.md": {
+      "source": "docs/libraries/er.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/facts.md": {
+      "source": "docs/libraries/facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/flowchart.md": {
+      "source": "docs/libraries/flowchart.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/gcp.md": {
+      "source": "docs/libraries/gcp.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/importing.md": {
+      "source": "docs/libraries/importing.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/kind-contents.md": {
+      "source": "docs/libraries/kind-contents.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/kind-looks.md": {
+      "source": "docs/libraries/kind-looks.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/kind-tables.md": {
+      "source": "docs/libraries/kind-tables.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/kind-text.md": {
+      "source": "docs/libraries/kind-text.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/kinds.md": {
+      "source": "docs/libraries/kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/licences.md": {
+      "source": "docs/libraries/licences.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/manifest.md": {
+      "source": "docs/libraries/manifest.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/notation-drawings.md": {
+      "source": "docs/libraries/notation-drawings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/notations.md": {
+      "source": "docs/libraries/notations.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/relationships.md": {
+      "source": "docs/libraries/relationships.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/resolution.md": {
+      "source": "docs/libraries/resolution.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/shapes.md": {
+      "source": "docs/libraries/shapes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/uml.md": {
+      "source": "docs/libraries/uml.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/de/libraries/where-libraries-show-up.md": {
+      "source": "docs/libraries/where-libraries-show-up.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/dsl/README.md": {
-      "source": ["docs/dsl.md", "docs/dsl/README.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/README.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/attached-elements.md": {
+      "source": "docs/dsl/attached-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/base-shapes.md": {
+      "source": "docs/dsl/base-shapes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/belonging-to-groups.md": {
+      "source": "docs/dsl/belonging-to-groups.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/boundaries.md": {
+      "source": "docs/dsl/boundaries.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/built-in-library-kinds.md": {
+      "source": "docs/dsl/built-in-library-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/category-sets-and-exclusive-arcs.md": {
+      "source": "docs/dsl/category-sets-and-exclusive-arcs.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/dsl/compartments-and-ends.md": {
-      "source": ["docs/dsl.md", "docs/dsl/compartments-and-ends.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/compartments-and-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/connectors.md": {
+      "source": "docs/dsl/connectors.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/containers.md": {
+      "source": "docs/dsl/containers.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/fr/dsl/decoration-arrows.md": {
+      "source": "docs/dsl/decoration-arrows.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/dsl/decorations-and-connectors.md": {
-      "source": ["docs/dsl.md", "docs/dsl/decorations-and-connectors.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/decorations-and-connectors.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/diagnostics.md": {
+      "source": "docs/dsl/diagnostics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/drawio-diagrams.md": {
+      "source": "docs/dsl/drawio-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/element-kinds.md": {
+      "source": "docs/dsl/element-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/element-style-keys.md": {
+      "source": "docs/dsl/element-style-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/dsl/freeform.md": {
-      "source": ["docs/dsl.md", "docs/dsl/freeform.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/freeform.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/gotchas-for-structurizr-users.md": {
+      "source": "docs/dsl/gotchas-for-structurizr-users.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/keywords.md": {
+      "source": "docs/dsl/keywords.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/fr/dsl/kind-facts.md": {
+      "source": "docs/dsl/kind-facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/dsl/libraries-and-facts.md": {
-      "source": ["docs/dsl.md", "docs/dsl/libraries-and-facts.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/libraries-and-facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/library-drawings.md": {
+      "source": "docs/dsl/library-drawings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/library-element-kinds.md": {
+      "source": "docs/dsl/library-element-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/line-ends.md": {
+      "source": "docs/dsl/line-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/line-style-keys.md": {
+      "source": "docs/dsl/line-style-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/lines.md": {
+      "source": "docs/dsl/lines.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/models-in-several-files.md": {
+      "source": "docs/dsl/models-in-several-files.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/notations.md": {
+      "source": "docs/dsl/notations.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/pins-inside-a-container.md": {
+      "source": "docs/dsl/pins-inside-a-container.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/dsl/ports-and-groups.md": {
-      "source": ["docs/dsl.md", "docs/dsl/ports-and-groups.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/ports-and-groups.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/predefined-styles.md": {
+      "source": "docs/dsl/predefined-styles.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/provided-and-required-interfaces.md": {
+      "source": "docs/dsl/provided-and-required-interfaces.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
     },
     "docs/i18n/fr/dsl/references-and-diagnostics.md": {
-      "source": ["docs/dsl.md", "docs/dsl/references-and-diagnostics.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/references-and-diagnostics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/relationship-ends.md": {
+      "source": "docs/dsl/relationship-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/relationship-kinds.md": {
+      "source": "docs/dsl/relationship-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/removed-property-keys.md": {
+      "source": "docs/dsl/removed-property-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/round-trip-rules.md": {
+      "source": "docs/dsl/round-trip-rules.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/fr/dsl/routes.md": {
+      "source": "docs/dsl/routes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/scenarios.md": {
+      "source": "docs/dsl/scenarios.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/dsl/semantics.md": {
-      "source": ["docs/dsl.md", "docs/dsl/semantics.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/semantics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/dsl/styles-and-themes.md": {
-      "source": ["docs/dsl.md", "docs/dsl/styles-and-themes.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/styles-and-themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/dsl/syntax.md": {
-      "source": ["docs/dsl.md", "docs/dsl/syntax.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/syntax.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/turned-elements.md": {
+      "source": "docs/dsl/turned-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/dsl/views-and-scenarios.md": {
-      "source": ["docs/dsl.md", "docs/dsl/views-and-scenarios.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/views-and-scenarios.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/warnings.md": {
+      "source": "docs/dsl/warnings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/what-can-contain-other-elements.md": {
+      "source": "docs/dsl/what-can-contain-other-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/which-style-wins.md": {
+      "source": "docs/dsl/which-style-wins.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/dsl/your-own-kinds.md": {
+      "source": "docs/dsl/your-own-kinds.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/fr/dsl/your-own-themes.md": {
+      "source": "docs/dsl/your-own-themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/README.md": {
       "source": "docs/guide/README.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/agents.md": {
       "source": "docs/guide/agents.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/alignment-guides.md": {
+      "source": "docs/guide/alignment-guides.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/annotating-a-view.md": {
+      "source": "docs/guide/annotating-a-view.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/bpmn-diagrams.md": {
+      "source": "docs/guide/bpmn-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/c4-diagrams.md": {
+      "source": "docs/guide/c4-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/canvas-tutorial.md": {
+      "source": "docs/guide/canvas-tutorial.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/cheat-sheet.md": {
+      "source": "docs/guide/cheat-sheet.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/clear-canvas.md": {
+      "source": "docs/guide/clear-canvas.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/cloud-diagrams.md": {
+      "source": "docs/guide/cloud-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/cloud-storage.md": {
       "source": "docs/guide/cloud-storage.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/code.md": {
+      "source": "docs/guide/code.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/command-line.md": {
+      "source": "docs/guide/command-line.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/completion.md": {
+      "source": "docs/guide/completion.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/confluence.md": {
       "source": "docs/guide/confluence.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/element-look.md": {
+      "source": "docs/guide/element-look.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/element-properties.md": {
       "source": "docs/guide/element-properties.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/er-diagrams.md": {
+      "source": "docs/guide/er-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/examples.md": {
       "source": "docs/guide/examples.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/exporting.md": {
+      "source": "docs/guide/exporting.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/feedback.md": {
       "source": "docs/guide/feedback.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/fixed-views.md": {
       "source": "docs/guide/fixed-views.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/flowcharts.md": {
+      "source": "docs/guide/flowcharts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/folding.md": {
+      "source": "docs/guide/folding.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/formatting.md": {
+      "source": "docs/guide/formatting.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/freeform-diagrams.md": {
+      "source": "docs/guide/freeform-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/grid.md": {
       "source": "docs/guide/grid.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/grouping.md": {
+      "source": "docs/guide/grouping.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/help.md": {
+      "source": "docs/guide/help.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/import-export.md": {
+      "source": "docs/guide/import-export.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/import-properties.md": {
+      "source": "docs/guide/import-properties.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/install.md": {
+      "source": "docs/guide/install.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/layouts.md": {
       "source": "docs/guide/layouts.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/line-styles.md": {
       "source": "docs/guide/line-styles.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/markdown.md": {
       "source": "docs/guide/markdown.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/moving.md": {
       "source": "docs/guide/moving.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/notation-check.md": {
+      "source": "docs/guide/notation-check.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/panels.md": {
+      "source": "docs/guide/panels.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/python.md": {
+      "source": "docs/guide/python.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/reconnecting-lines.md": {
+      "source": "docs/guide/reconnecting-lines.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/relationship-ids.md": {
+      "source": "docs/guide/relationship-ids.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/relationship-properties.md": {
+      "source": "docs/guide/relationship-properties.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/relationships.md": {
       "source": "docs/guide/relationships.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/releases.md": {
+      "source": "docs/guide/releases.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/renaming.md": {
+      "source": "docs/guide/renaming.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/resize-and-rotate.md": {
       "source": "docs/guide/resize-and-rotate.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/scenario-steps.md": {
+      "source": "docs/guide/scenario-steps.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/sequence-diagrams.md": {
+      "source": "docs/guide/sequence-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/guide/styles-and-themes.md": {
       "source": "docs/guide/styles-and-themes.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/fr/guide/themes.md": {
+      "source": "docs/guide/themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/tour.md": {
+      "source": "docs/guide/tour.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/tutorials.md": {
+      "source": "docs/guide/tutorials.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/uml.md": {
+      "source": "docs/guide/uml.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/fr/guide/vscode.md": {
+      "source": "docs/guide/vscode.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/what-a-view-shows.md": {
+      "source": "docs/guide/what-a-view-shows.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/guide/what-is-diadraw.md": {
+      "source": "docs/guide/what-is-diadraw.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/fr/libraries.md": {
       "source": "docs/libraries.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/aws.md": {
+      "source": "docs/libraries/aws.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/bpmn.md": {
+      "source": "docs/libraries/bpmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/built-in-libraries.md": {
+      "source": "docs/libraries/built-in-libraries.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/bundles.md": {
+      "source": "docs/libraries/bundles.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/c4.md": {
+      "source": "docs/libraries/c4.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/cmmn.md": {
+      "source": "docs/libraries/cmmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/commands.md": {
+      "source": "docs/libraries/commands.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/dmn.md": {
+      "source": "docs/libraries/dmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/drawio-stencils.md": {
+      "source": "docs/libraries/drawio-stencils.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/er-drawio.md": {
+      "source": "docs/libraries/er-drawio.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/er.md": {
+      "source": "docs/libraries/er.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/facts.md": {
+      "source": "docs/libraries/facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/flowchart.md": {
+      "source": "docs/libraries/flowchart.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/gcp.md": {
+      "source": "docs/libraries/gcp.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/importing.md": {
+      "source": "docs/libraries/importing.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/kind-contents.md": {
+      "source": "docs/libraries/kind-contents.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/kind-looks.md": {
+      "source": "docs/libraries/kind-looks.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/kind-tables.md": {
+      "source": "docs/libraries/kind-tables.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/kind-text.md": {
+      "source": "docs/libraries/kind-text.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/kinds.md": {
+      "source": "docs/libraries/kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/licences.md": {
+      "source": "docs/libraries/licences.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/manifest.md": {
+      "source": "docs/libraries/manifest.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/notation-drawings.md": {
+      "source": "docs/libraries/notation-drawings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/notations.md": {
+      "source": "docs/libraries/notations.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/relationships.md": {
+      "source": "docs/libraries/relationships.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/resolution.md": {
+      "source": "docs/libraries/resolution.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/shapes.md": {
+      "source": "docs/libraries/shapes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/uml.md": {
+      "source": "docs/libraries/uml.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/fr/libraries/where-libraries-show-up.md": {
+      "source": "docs/libraries/where-libraries-show-up.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/dsl/README.md": {
-      "source": ["docs/dsl.md", "docs/dsl/README.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/README.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/attached-elements.md": {
+      "source": "docs/dsl/attached-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/base-shapes.md": {
+      "source": "docs/dsl/base-shapes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/belonging-to-groups.md": {
+      "source": "docs/dsl/belonging-to-groups.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/boundaries.md": {
+      "source": "docs/dsl/boundaries.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/built-in-library-kinds.md": {
+      "source": "docs/dsl/built-in-library-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/category-sets-and-exclusive-arcs.md": {
+      "source": "docs/dsl/category-sets-and-exclusive-arcs.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/dsl/compartments-and-ends.md": {
-      "source": ["docs/dsl.md", "docs/dsl/compartments-and-ends.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/compartments-and-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/connectors.md": {
+      "source": "docs/dsl/connectors.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/containers.md": {
+      "source": "docs/dsl/containers.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/pl/dsl/decoration-arrows.md": {
+      "source": "docs/dsl/decoration-arrows.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/dsl/decorations-and-connectors.md": {
-      "source": ["docs/dsl.md", "docs/dsl/decorations-and-connectors.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/decorations-and-connectors.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/diagnostics.md": {
+      "source": "docs/dsl/diagnostics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/drawio-diagrams.md": {
+      "source": "docs/dsl/drawio-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/element-kinds.md": {
+      "source": "docs/dsl/element-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/element-style-keys.md": {
+      "source": "docs/dsl/element-style-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/dsl/freeform.md": {
-      "source": ["docs/dsl.md", "docs/dsl/freeform.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/freeform.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/gotchas-for-structurizr-users.md": {
+      "source": "docs/dsl/gotchas-for-structurizr-users.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/keywords.md": {
+      "source": "docs/dsl/keywords.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/pl/dsl/kind-facts.md": {
+      "source": "docs/dsl/kind-facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/dsl/libraries-and-facts.md": {
-      "source": ["docs/dsl.md", "docs/dsl/libraries-and-facts.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/libraries-and-facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/library-drawings.md": {
+      "source": "docs/dsl/library-drawings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/library-element-kinds.md": {
+      "source": "docs/dsl/library-element-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/line-ends.md": {
+      "source": "docs/dsl/line-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/line-style-keys.md": {
+      "source": "docs/dsl/line-style-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/lines.md": {
+      "source": "docs/dsl/lines.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/models-in-several-files.md": {
+      "source": "docs/dsl/models-in-several-files.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/notations.md": {
+      "source": "docs/dsl/notations.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/pins-inside-a-container.md": {
+      "source": "docs/dsl/pins-inside-a-container.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/dsl/ports-and-groups.md": {
-      "source": ["docs/dsl.md", "docs/dsl/ports-and-groups.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/ports-and-groups.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/predefined-styles.md": {
+      "source": "docs/dsl/predefined-styles.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/provided-and-required-interfaces.md": {
+      "source": "docs/dsl/provided-and-required-interfaces.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
     },
     "docs/i18n/pl/dsl/references-and-diagnostics.md": {
-      "source": ["docs/dsl.md", "docs/dsl/references-and-diagnostics.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/references-and-diagnostics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/relationship-ends.md": {
+      "source": "docs/dsl/relationship-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/relationship-kinds.md": {
+      "source": "docs/dsl/relationship-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/removed-property-keys.md": {
+      "source": "docs/dsl/removed-property-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/round-trip-rules.md": {
+      "source": "docs/dsl/round-trip-rules.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/pl/dsl/routes.md": {
+      "source": "docs/dsl/routes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/scenarios.md": {
+      "source": "docs/dsl/scenarios.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/dsl/semantics.md": {
-      "source": ["docs/dsl.md", "docs/dsl/semantics.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/semantics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/dsl/styles-and-themes.md": {
-      "source": ["docs/dsl.md", "docs/dsl/styles-and-themes.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/styles-and-themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/dsl/syntax.md": {
-      "source": ["docs/dsl.md", "docs/dsl/syntax.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/syntax.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/turned-elements.md": {
+      "source": "docs/dsl/turned-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/dsl/views-and-scenarios.md": {
-      "source": ["docs/dsl.md", "docs/dsl/views-and-scenarios.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/views-and-scenarios.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/warnings.md": {
+      "source": "docs/dsl/warnings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/what-can-contain-other-elements.md": {
+      "source": "docs/dsl/what-can-contain-other-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/which-style-wins.md": {
+      "source": "docs/dsl/which-style-wins.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/dsl/your-own-kinds.md": {
+      "source": "docs/dsl/your-own-kinds.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/pl/dsl/your-own-themes.md": {
+      "source": "docs/dsl/your-own-themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/README.md": {
       "source": "docs/guide/README.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/agents.md": {
       "source": "docs/guide/agents.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/alignment-guides.md": {
+      "source": "docs/guide/alignment-guides.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/annotating-a-view.md": {
+      "source": "docs/guide/annotating-a-view.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/bpmn-diagrams.md": {
+      "source": "docs/guide/bpmn-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/c4-diagrams.md": {
+      "source": "docs/guide/c4-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/canvas-tutorial.md": {
+      "source": "docs/guide/canvas-tutorial.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/cheat-sheet.md": {
+      "source": "docs/guide/cheat-sheet.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/clear-canvas.md": {
+      "source": "docs/guide/clear-canvas.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/cloud-diagrams.md": {
+      "source": "docs/guide/cloud-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/cloud-storage.md": {
       "source": "docs/guide/cloud-storage.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/code.md": {
+      "source": "docs/guide/code.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/command-line.md": {
+      "source": "docs/guide/command-line.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/completion.md": {
+      "source": "docs/guide/completion.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/confluence.md": {
       "source": "docs/guide/confluence.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/element-look.md": {
+      "source": "docs/guide/element-look.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/element-properties.md": {
       "source": "docs/guide/element-properties.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/er-diagrams.md": {
+      "source": "docs/guide/er-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/examples.md": {
       "source": "docs/guide/examples.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/exporting.md": {
+      "source": "docs/guide/exporting.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/feedback.md": {
       "source": "docs/guide/feedback.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/fixed-views.md": {
       "source": "docs/guide/fixed-views.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/flowcharts.md": {
+      "source": "docs/guide/flowcharts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/folding.md": {
+      "source": "docs/guide/folding.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/formatting.md": {
+      "source": "docs/guide/formatting.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/freeform-diagrams.md": {
+      "source": "docs/guide/freeform-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/grid.md": {
       "source": "docs/guide/grid.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/grouping.md": {
+      "source": "docs/guide/grouping.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/help.md": {
+      "source": "docs/guide/help.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/import-export.md": {
+      "source": "docs/guide/import-export.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/import-properties.md": {
+      "source": "docs/guide/import-properties.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/install.md": {
+      "source": "docs/guide/install.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/layouts.md": {
       "source": "docs/guide/layouts.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/line-styles.md": {
       "source": "docs/guide/line-styles.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/markdown.md": {
       "source": "docs/guide/markdown.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/moving.md": {
       "source": "docs/guide/moving.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/notation-check.md": {
+      "source": "docs/guide/notation-check.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/panels.md": {
+      "source": "docs/guide/panels.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/python.md": {
+      "source": "docs/guide/python.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/reconnecting-lines.md": {
+      "source": "docs/guide/reconnecting-lines.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/relationship-ids.md": {
+      "source": "docs/guide/relationship-ids.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/relationship-properties.md": {
+      "source": "docs/guide/relationship-properties.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/relationships.md": {
       "source": "docs/guide/relationships.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/releases.md": {
+      "source": "docs/guide/releases.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/renaming.md": {
+      "source": "docs/guide/renaming.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/resize-and-rotate.md": {
       "source": "docs/guide/resize-and-rotate.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/scenario-steps.md": {
+      "source": "docs/guide/scenario-steps.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/sequence-diagrams.md": {
+      "source": "docs/guide/sequence-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/guide/styles-and-themes.md": {
       "source": "docs/guide/styles-and-themes.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/pl/guide/themes.md": {
+      "source": "docs/guide/themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/tour.md": {
+      "source": "docs/guide/tour.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/tutorials.md": {
+      "source": "docs/guide/tutorials.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/uml.md": {
+      "source": "docs/guide/uml.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/pl/guide/vscode.md": {
+      "source": "docs/guide/vscode.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/what-a-view-shows.md": {
+      "source": "docs/guide/what-a-view-shows.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/guide/what-is-diadraw.md": {
+      "source": "docs/guide/what-is-diadraw.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/pl/libraries.md": {
       "source": "docs/libraries.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/aws.md": {
+      "source": "docs/libraries/aws.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/bpmn.md": {
+      "source": "docs/libraries/bpmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/built-in-libraries.md": {
+      "source": "docs/libraries/built-in-libraries.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/bundles.md": {
+      "source": "docs/libraries/bundles.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/c4.md": {
+      "source": "docs/libraries/c4.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/cmmn.md": {
+      "source": "docs/libraries/cmmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/commands.md": {
+      "source": "docs/libraries/commands.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/dmn.md": {
+      "source": "docs/libraries/dmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/drawio-stencils.md": {
+      "source": "docs/libraries/drawio-stencils.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/er-drawio.md": {
+      "source": "docs/libraries/er-drawio.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/er.md": {
+      "source": "docs/libraries/er.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/facts.md": {
+      "source": "docs/libraries/facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/flowchart.md": {
+      "source": "docs/libraries/flowchart.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/gcp.md": {
+      "source": "docs/libraries/gcp.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/importing.md": {
+      "source": "docs/libraries/importing.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/kind-contents.md": {
+      "source": "docs/libraries/kind-contents.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/kind-looks.md": {
+      "source": "docs/libraries/kind-looks.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/kind-tables.md": {
+      "source": "docs/libraries/kind-tables.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/kind-text.md": {
+      "source": "docs/libraries/kind-text.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/kinds.md": {
+      "source": "docs/libraries/kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/licences.md": {
+      "source": "docs/libraries/licences.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/manifest.md": {
+      "source": "docs/libraries/manifest.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/notation-drawings.md": {
+      "source": "docs/libraries/notation-drawings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/notations.md": {
+      "source": "docs/libraries/notations.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/relationships.md": {
+      "source": "docs/libraries/relationships.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/resolution.md": {
+      "source": "docs/libraries/resolution.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/shapes.md": {
+      "source": "docs/libraries/shapes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/uml.md": {
+      "source": "docs/libraries/uml.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/pl/libraries/where-libraries-show-up.md": {
+      "source": "docs/libraries/where-libraries-show-up.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/dsl/README.md": {
-      "source": ["docs/dsl.md", "docs/dsl/README.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/README.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/attached-elements.md": {
+      "source": "docs/dsl/attached-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/base-shapes.md": {
+      "source": "docs/dsl/base-shapes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/belonging-to-groups.md": {
+      "source": "docs/dsl/belonging-to-groups.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/boundaries.md": {
+      "source": "docs/dsl/boundaries.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/built-in-library-kinds.md": {
+      "source": "docs/dsl/built-in-library-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/category-sets-and-exclusive-arcs.md": {
+      "source": "docs/dsl/category-sets-and-exclusive-arcs.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/dsl/compartments-and-ends.md": {
-      "source": ["docs/dsl.md", "docs/dsl/compartments-and-ends.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/compartments-and-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/connectors.md": {
+      "source": "docs/dsl/connectors.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/containers.md": {
+      "source": "docs/dsl/containers.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/uk/dsl/decoration-arrows.md": {
+      "source": "docs/dsl/decoration-arrows.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/dsl/decorations-and-connectors.md": {
-      "source": ["docs/dsl.md", "docs/dsl/decorations-and-connectors.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/decorations-and-connectors.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/diagnostics.md": {
+      "source": "docs/dsl/diagnostics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/drawio-diagrams.md": {
+      "source": "docs/dsl/drawio-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/element-kinds.md": {
+      "source": "docs/dsl/element-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/element-style-keys.md": {
+      "source": "docs/dsl/element-style-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/dsl/freeform.md": {
-      "source": ["docs/dsl.md", "docs/dsl/freeform.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/freeform.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/gotchas-for-structurizr-users.md": {
+      "source": "docs/dsl/gotchas-for-structurizr-users.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/keywords.md": {
+      "source": "docs/dsl/keywords.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/uk/dsl/kind-facts.md": {
+      "source": "docs/dsl/kind-facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/dsl/libraries-and-facts.md": {
-      "source": ["docs/dsl.md", "docs/dsl/libraries-and-facts.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/libraries-and-facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/library-drawings.md": {
+      "source": "docs/dsl/library-drawings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/library-element-kinds.md": {
+      "source": "docs/dsl/library-element-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/line-ends.md": {
+      "source": "docs/dsl/line-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/line-style-keys.md": {
+      "source": "docs/dsl/line-style-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/lines.md": {
+      "source": "docs/dsl/lines.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/models-in-several-files.md": {
+      "source": "docs/dsl/models-in-several-files.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/notations.md": {
+      "source": "docs/dsl/notations.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/pins-inside-a-container.md": {
+      "source": "docs/dsl/pins-inside-a-container.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/dsl/ports-and-groups.md": {
-      "source": ["docs/dsl.md", "docs/dsl/ports-and-groups.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/ports-and-groups.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/predefined-styles.md": {
+      "source": "docs/dsl/predefined-styles.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/provided-and-required-interfaces.md": {
+      "source": "docs/dsl/provided-and-required-interfaces.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
     },
     "docs/i18n/uk/dsl/references-and-diagnostics.md": {
-      "source": ["docs/dsl.md", "docs/dsl/references-and-diagnostics.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/references-and-diagnostics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/relationship-ends.md": {
+      "source": "docs/dsl/relationship-ends.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/relationship-kinds.md": {
+      "source": "docs/dsl/relationship-kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/removed-property-keys.md": {
+      "source": "docs/dsl/removed-property-keys.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/round-trip-rules.md": {
+      "source": "docs/dsl/round-trip-rules.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/uk/dsl/routes.md": {
+      "source": "docs/dsl/routes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/scenarios.md": {
+      "source": "docs/dsl/scenarios.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/dsl/semantics.md": {
-      "source": ["docs/dsl.md", "docs/dsl/semantics.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/semantics.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/dsl/styles-and-themes.md": {
-      "source": ["docs/dsl.md", "docs/dsl/styles-and-themes.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/styles-and-themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/dsl/syntax.md": {
-      "source": ["docs/dsl.md", "docs/dsl/syntax.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/syntax.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/turned-elements.md": {
+      "source": "docs/dsl/turned-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/dsl/views-and-scenarios.md": {
-      "source": ["docs/dsl.md", "docs/dsl/views-and-scenarios.md"],
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "source": "docs/dsl/views-and-scenarios.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/warnings.md": {
+      "source": "docs/dsl/warnings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/what-can-contain-other-elements.md": {
+      "source": "docs/dsl/what-can-contain-other-elements.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/which-style-wins.md": {
+      "source": "docs/dsl/which-style-wins.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/dsl/your-own-kinds.md": {
+      "source": "docs/dsl/your-own-kinds.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/uk/dsl/your-own-themes.md": {
+      "source": "docs/dsl/your-own-themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/README.md": {
       "source": "docs/guide/README.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/agents.md": {
       "source": "docs/guide/agents.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/alignment-guides.md": {
+      "source": "docs/guide/alignment-guides.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/annotating-a-view.md": {
+      "source": "docs/guide/annotating-a-view.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/bpmn-diagrams.md": {
+      "source": "docs/guide/bpmn-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/c4-diagrams.md": {
+      "source": "docs/guide/c4-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/canvas-tutorial.md": {
+      "source": "docs/guide/canvas-tutorial.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/cheat-sheet.md": {
+      "source": "docs/guide/cheat-sheet.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/clear-canvas.md": {
+      "source": "docs/guide/clear-canvas.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/cloud-diagrams.md": {
+      "source": "docs/guide/cloud-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/cloud-storage.md": {
       "source": "docs/guide/cloud-storage.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/code.md": {
+      "source": "docs/guide/code.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/command-line.md": {
+      "source": "docs/guide/command-line.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/completion.md": {
+      "source": "docs/guide/completion.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/confluence.md": {
       "source": "docs/guide/confluence.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/element-look.md": {
+      "source": "docs/guide/element-look.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/element-properties.md": {
       "source": "docs/guide/element-properties.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/er-diagrams.md": {
+      "source": "docs/guide/er-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/examples.md": {
       "source": "docs/guide/examples.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/exporting.md": {
+      "source": "docs/guide/exporting.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/feedback.md": {
       "source": "docs/guide/feedback.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/fixed-views.md": {
       "source": "docs/guide/fixed-views.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/flowcharts.md": {
+      "source": "docs/guide/flowcharts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/folding.md": {
+      "source": "docs/guide/folding.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/formatting.md": {
+      "source": "docs/guide/formatting.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/freeform-diagrams.md": {
+      "source": "docs/guide/freeform-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/grid.md": {
       "source": "docs/guide/grid.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/grouping.md": {
+      "source": "docs/guide/grouping.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/help.md": {
+      "source": "docs/guide/help.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/import-export.md": {
+      "source": "docs/guide/import-export.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/import-properties.md": {
+      "source": "docs/guide/import-properties.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/install.md": {
+      "source": "docs/guide/install.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/layouts.md": {
       "source": "docs/guide/layouts.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/line-styles.md": {
       "source": "docs/guide/line-styles.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/markdown.md": {
       "source": "docs/guide/markdown.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/moving.md": {
       "source": "docs/guide/moving.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/notation-check.md": {
+      "source": "docs/guide/notation-check.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/panels.md": {
+      "source": "docs/guide/panels.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/python.md": {
+      "source": "docs/guide/python.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/reconnecting-lines.md": {
+      "source": "docs/guide/reconnecting-lines.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/relationship-ids.md": {
+      "source": "docs/guide/relationship-ids.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/relationship-properties.md": {
+      "source": "docs/guide/relationship-properties.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/relationships.md": {
       "source": "docs/guide/relationships.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/releases.md": {
+      "source": "docs/guide/releases.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/renaming.md": {
+      "source": "docs/guide/renaming.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/resize-and-rotate.md": {
       "source": "docs/guide/resize-and-rotate.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/scenario-steps.md": {
+      "source": "docs/guide/scenario-steps.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/sequence-diagrams.md": {
+      "source": "docs/guide/sequence-diagrams.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/guide/styles-and-themes.md": {
       "source": "docs/guide/styles-and-themes.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/uk/guide/themes.md": {
+      "source": "docs/guide/themes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/tour.md": {
+      "source": "docs/guide/tour.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/tutorials.md": {
+      "source": "docs/guide/tutorials.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/uml.md": {
+      "source": "docs/guide/uml.md",
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
+    },
+    "docs/i18n/uk/guide/vscode.md": {
+      "source": "docs/guide/vscode.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/what-a-view-shows.md": {
+      "source": "docs/guide/what-a-view-shows.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/guide/what-is-diadraw.md": {
+      "source": "docs/guide/what-is-diadraw.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "docs/i18n/uk/libraries.md": {
       "source": "docs/libraries.md",
-      "syncedAt": "2e4c422d998e54d22e0b9e33b67197acb2d6c6cc"
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/aws.md": {
+      "source": "docs/libraries/aws.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/bpmn.md": {
+      "source": "docs/libraries/bpmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/built-in-libraries.md": {
+      "source": "docs/libraries/built-in-libraries.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/bundles.md": {
+      "source": "docs/libraries/bundles.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/c4.md": {
+      "source": "docs/libraries/c4.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/cmmn.md": {
+      "source": "docs/libraries/cmmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/commands.md": {
+      "source": "docs/libraries/commands.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/dmn.md": {
+      "source": "docs/libraries/dmn.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/drawio-stencils.md": {
+      "source": "docs/libraries/drawio-stencils.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/er-drawio.md": {
+      "source": "docs/libraries/er-drawio.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/er.md": {
+      "source": "docs/libraries/er.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/facts.md": {
+      "source": "docs/libraries/facts.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/flowchart.md": {
+      "source": "docs/libraries/flowchart.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/gcp.md": {
+      "source": "docs/libraries/gcp.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/importing.md": {
+      "source": "docs/libraries/importing.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/kind-contents.md": {
+      "source": "docs/libraries/kind-contents.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/kind-looks.md": {
+      "source": "docs/libraries/kind-looks.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/kind-tables.md": {
+      "source": "docs/libraries/kind-tables.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/kind-text.md": {
+      "source": "docs/libraries/kind-text.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/kinds.md": {
+      "source": "docs/libraries/kinds.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/licences.md": {
+      "source": "docs/libraries/licences.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/manifest.md": {
+      "source": "docs/libraries/manifest.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/notation-drawings.md": {
+      "source": "docs/libraries/notation-drawings.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/notations.md": {
+      "source": "docs/libraries/notations.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/relationships.md": {
+      "source": "docs/libraries/relationships.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/resolution.md": {
+      "source": "docs/libraries/resolution.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/shapes.md": {
+      "source": "docs/libraries/shapes.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/uml.md": {
+      "source": "docs/libraries/uml.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
+    },
+    "docs/i18n/uk/libraries/where-libraries-show-up.md": {
+      "source": "docs/libraries/where-libraries-show-up.md",
+      "syncedAt": "108643547a7d9dbcaf4096c95a5fc375e6a06bb2"
     },
     "plugins/diadraw/skills/diadraw/references/dsl.md": {
       "source": ["docs/dsl.md", "docs/dsl"],
-      "syncedAt": "38340ebccd2394bd4c48f7f87922e8de9de0aa6a"
+      "syncedAt": "ce8aeeb67e2ed12854aab7f0b3638ac1eb3f1a1c"
     }
   }
 }

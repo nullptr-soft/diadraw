@@ -5,6 +5,7 @@
 import { loadDiaDraw } from '@diadraw/wasm';
 import { defaultLanguages, hashText, renderBlock, type DiaDraw } from './index.js';
 
+/** Options of `renderDiagrams`. */
 export interface RenderDiagramsOptions {
   /** Where to look for blocks. Default `document`. */
   readonly root?: ParentNode;

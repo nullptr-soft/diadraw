@@ -6,14 +6,41 @@
 #include <algorithm>
 #include <cstddef>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include "diadraw/dsl/print.hpp"
 #include "diadraw/library/builtin.hpp"
 
 namespace dd::dsl::lowering {
+
+namespace {
+
+    /// What a compartment's block takes.
+    const std::vector<std::string>& compartment_option_keys()
+    {
+        static const std::vector<std::string> keys { "keepEmpty", "placement" };
+        return keys;
+    }
+
+    /// What to say of a title in the wrong place: `titled` as it should be written.
+    std::string title_goes_after(const CompartmentDef& titled)
+    {
+        return "A compartment's title goes after its name: write " + print_compartment_def(titled);
+    }
+
+    /// What to say of a second title, when the compartment has `title` where one goes.
+    std::string title_is_there(const std::string& title)
+    {
+        return "A compartment's title goes after its name, where " + quote(title)
+            + " is: delete this one";
+    }
+
+} // namespace
 
 std::string Lowering::written(const Node& node) const
 {
@@ -117,7 +144,11 @@ void Lowering::kind_def(const Node& node)
     }
     NodeTypeSet seen;
     BlockKeys said_keys;
+    std::unordered_map<std::string, std::size_t> compartment_places;
+    // The one the entry before this declares, with the options misplaced after it.
+    std::optional<CompartmentDef> last_compartment;
     for (const auto& item : body->children) {
+        auto after = std::exchange(last_compartment, std::nullopt);
         if (item.type == NodeType::Compartment) {
             const Node* value = item.child(NodeType::Name);
             if (!value) {
@@ -134,12 +165,26 @@ void Lowering::kind_def(const Node& node)
                     "\"" + name
                         + "\" is a word of the language, so it cannot name a compartment; give it "
                           "another name");
-            } else if (std::find(def.compartments.begin(), def.compartments.end(), name)
-                != def.compartments.end()) {
-                report(Severity::Warning, span(item),
-                    "Compartment \"" + name + "\" is declared twice; remove one");
             } else {
-                def.compartments.push_back(std::move(name));
+                CompartmentDef c;
+                c.name = std::move(name);
+                if (const Node* title = item.child(NodeType::Label)) {
+                    c.title = unquote(text(*title->first_child()));
+                }
+                compartment_options(item, c);
+                const auto [place, added]
+                    = compartment_places.try_emplace(c.name, def.compartments.size());
+                last_compartment = c;
+                if (added) {
+                    def.compartments.push_back(std::move(c));
+                    src.compartments.push_back(span(item));
+                } else {
+                    report(Severity::Warning, span(item),
+                        "Compartment \"" + c.name
+                            + "\" is already declared here; the last one wins");
+                    def.compartments[place->second] = std::move(c);
+                    src.compartments[place->second] = span(item);
+                }
             }
             continue;
         }
@@ -171,6 +216,12 @@ void Lowering::kind_def(const Node& node)
             continue;
         }
         std::string k(text(*key));
+        if (k == "title"
+            || std::ranges::find(compartment_option_keys(), k) != compartment_option_keys().end()) {
+            misplaced_compartment_option(item, k, *value, after ? &*after : nullptr);
+            last_compartment = std::move(after); // `compartment risk title "risks" keepEmpty true`
+            continue;
+        }
         if (k == "shape") { // `shape "ellipse"`, quoted, is the shape clause too
             const Node* str = item.child(NodeType::String);
             // Only a name the clause could hold, so the printed `shape name` reads back the same.
@@ -211,10 +262,185 @@ void Lowering::kind_def(const Node& node)
             def.style.set(std::move(k), std::move(*value));
         }
     }
+    src.entries = entries(*body);
     model().kinds.push_back(std::move(def));
-    result_.source_map.kinds.push_back(src);
+    result_.source_map.kinds.push_back(std::move(src));
 }
 
+void Lowering::compartment_options(const Node& item, CompartmentDef& def)
+{
+    const Node* body = item.child(NodeType::StyleBody);
+    if (!body) {
+        return;
+    }
+    BlockKeys said_keys;
+    std::vector<std::pair<std::string, Span>> titles; // written in the block, where none goes
+    for (const Node* decl : body->all(NodeType::StyleDecl)) {
+        const Node* key = decl->child(NodeType::Name);
+        const auto value = decl_value(*decl);
+        if (!key || !value) {
+            continue;
+        }
+        const std::string k(text(*key));
+        if (k == "title") {
+            titles.emplace_back(*value, span(*decl));
+        } else if (k == "keepEmpty") {
+            const Node* word = decl->child(NodeType::Identifier);
+            const std::string_view said = word ? text(*word) : std::string_view { };
+            const bool taken = said == "true" || said == "false";
+            if (!taken) {
+                report(Severity::Warning, span(*key),
+                    "\"keepEmpty\" is on or off: write true or false, not "
+                        + std::string(text(*decl->last_child())));
+            }
+            if (key_wins(said_keys, k, taken, *decl) && taken) {
+                def.keep_empty = said == "true";
+            }
+        } else if (k == "placement") {
+            const bool taken = *value == "corner";
+            if (!taken) {
+                report(Severity::Warning, span(*key),
+                    "A compartment's only placement is corner, not \"" + *value + "\"");
+            }
+            if (key_wins(said_keys, k, taken, *decl) && taken) {
+                def.corner = true;
+            }
+        } else {
+            const auto near = closest(k, compartment_option_keys());
+            report(Severity::Warning, span(*key),
+                "A compartment has no option \"" + k + "\"; "
+                    + (near ? "did you mean " + *near + "?" : "it takes keepEmpty and placement"));
+        }
+    }
+    // Once the options after them are read, so the line to write has those.
+    CompartmentDef titled = def;
+    for (const auto& [title, at] : titles) {
+        if (titled.title) {
+            report(Severity::Error, at, title_is_there(*titled.title));
+        } else {
+            titled.title = title;
+            report(Severity::Error, at, title_goes_after(titled));
+        }
+    }
+}
+
+void Lowering::misplaced_compartment_option(
+    const Node& item, const std::string& key, const std::string& value, CompartmentDef* after)
+{
+    // A kind's entries do not end with their line, so the option in `compartment risk title
+    // "risks"` reads as a key of the kind's own.
+    std::string message;
+    if (key == "title") {
+        if (!after) {
+            message
+                = "\"title\" is no key of a kind; a compartment's title goes after its name, as "
+                  "in compartment risk \"risks\"";
+        } else if (after->title) {
+            message = title_is_there(*after->title);
+        } else {
+            after->title = value;
+            message = title_goes_after(*after);
+        }
+    } else {
+        CompartmentDef example { "risk", std::nullopt, std::nullopt, false };
+        CompartmentDef& def = after ? *after : example;
+        const Node* word = item.child(NodeType::Identifier);
+        const std::string_view said = word ? text(*word) : std::string_view { };
+        if (key == "keepEmpty" && (said == "true" || said == "false")) {
+            def.keep_empty = said == "true";
+        } else if (key == "placement" && value == "corner") {
+            def.corner = true;
+        } else {
+            report(Severity::Error, span(item),
+                key == "keepEmpty"
+                    ? "\"keepEmpty\" goes in a compartment's block and is true or false, as in "
+                      "compartment risk { keepEmpty true }"
+                    : "\"placement\" goes in a compartment's block and is only ever corner, as in "
+                      "compartment risk { placement corner }");
+            return;
+        }
+        message = after
+            ? "A compartment's options go in a block: write " + print_compartment_def(def)
+            : "\"" + key + "\" is no key of a kind; it goes in a compartment's block, as in "
+                + print_compartment_def(def);
+    }
+    report(Severity::Error, span(item), std::move(message));
+}
+
+void Lowering::check_declared_compartments(
+    const KindIndex& kinds, const KindDef& kind, std::span<const Span> at)
+{
+    // The library kind it comes down to, if any.
+    std::string root = kind.base.value_or(std::string());
+    for (std::size_t steps = 0;; ++steps) {
+        const auto up = kinds.find(root);
+        if (up == kinds.end()) {
+            break;
+        }
+        if (up->second == &kind || steps > kinds.size()) {
+            return; // kinds built on each other: an error of its own
+        }
+        root = up->second->base.value_or(std::string());
+    }
+    const std::optional<KindArt> art = known_library_kinds()(root);
+    const std::vector<CompartmentDef> above
+        = declared_compartment_defs(kinds, kind.base.value_or(std::string()));
+    const std::vector<DrawnCompartment> inherited
+        = drawn_compartments(art ? std::span<const KindCompartment>(art->compartments)
+                                 : std::span<const KindCompartment> { },
+            above);
+    std::unordered_map<std::string_view, const DrawnCompartment*> by_name;
+    std::optional<std::string_view> corner; // the one in the corner so far
+    for (const auto& c : inherited) {
+        by_name.emplace(c.name, &c);
+        if (c.corner) {
+            corner = c.name;
+        }
+    }
+    for (std::size_t i = 0; i < kind.compartments.size(); ++i) {
+        const CompartmentDef& c = kind.compartments[i];
+        const auto found = by_name.find(c.name);
+        const DrawnCompartment had = found == by_name.end() ? DrawnCompartment { } : *found->second;
+        const std::string name = "Compartment \"" + c.name + "\"";
+        if (found != by_name.end() && !c.has_options()) {
+            report(Severity::Warning, at[i],
+                name + " is already declared by \"" + kind.base.value_or(std::string())
+                    + "\"; remove it here");
+        }
+        if (c.corner && corner.value_or(c.name) != c.name) {
+            report(Severity::Error, at[i],
+                "Only one compartment goes in the corner, and \"" + std::string(*corner)
+                    + "\" is there: delete the placement of \"" + c.name + "\"");
+            continue;
+        }
+        if (c.corner) {
+            corner = c.name;
+        }
+        // What the corner does not draw: what this line says, or what it moves there.
+        const bool moved = c.corner && !had.corner;
+        const bool title = c.title ? !c.title->empty() : moved && !had.title.empty();
+        const bool keep = c.keep_empty.value_or(moved && had.keep_empty);
+        if ((c.corner || had.corner) && (title || keep)) {
+            CompartmentDef plain = c;
+            if (title) {
+                plain.title = had.title.empty() ? std::nullopt : std::optional<std::string>("");
+            }
+            if (keep) {
+                plain.keep_empty = had.keep_empty ? std::optional<bool>(false) : std::nullopt;
+            }
+            report(Severity::Warning, at[i],
+                name + " is drawn in the corner, which shows its lines alone, without "
+                    + (title && keep ? "a title or keepEmpty"
+                            : title  ? "a title"
+                                     : "keepEmpty")
+                    + ": "
+                    + (had.corner ? "remove it here" // no option shows on one already there
+                                  : "write " + print_compartment_def(plain)));
+        }
+    }
+}
+
+/// The compartments of a kind, looked up once.
 const Lowering::KindCompartments& Lowering::kind_compartments_of(const std::string& kind)
 {
     auto it = kind_compartments_.find(kind);
@@ -236,18 +462,14 @@ KindResolver Lowering::known_library_kinds() const
             return std::nullopt;
         }
         const Json* manifest = known_manifest(std::string_view(ref).substr(0, dot));
-        auto names = manifest
+        auto compartments = manifest
             ? library::manifest_kind_compartments(*manifest, std::string_view(ref).substr(dot + 1))
             : std::nullopt;
-        if (!names) {
+        if (!compartments) {
             return std::nullopt;
         }
         KindArt art { };
-        for (auto& name : *names) {
-            KindCompartment c { };
-            c.name = std::move(name);
-            art.compartments.push_back(std::move(c));
-        }
+        art.compartments = std::move(*compartments);
         return art;
     };
 }
@@ -295,32 +517,25 @@ std::optional<std::string> Lowering::compartment_problem(const std::string& kind
 void Lowering::kind_bases()
 {
     const auto& kinds = result_.model.kinds;
+    const KindIndex index = index_kinds(kinds);
     for (std::size_t i = 0; i < kinds.size(); ++i) {
         const KindDef& k = kinds[i];
+        const bool relationship = is_relationship_kind(index, k.name);
+        if (!k.imported_from && !k.compartments.empty() && !relationship) {
+            check_declared_compartments(index, k, result_.source_map.kinds[i].compartments);
+        }
         const auto& at = result_.source_map.kinds[i].base; // none for an imported kind
         if (!k.base || !at) {
             continue;
         }
         const std::string& base = *k.base;
-        // A compartment its base already has is declared once, there.
-        if (!k.compartments.empty()) {
-            if (auto inherited = kind_compartments(base)) {
-                for (const auto& c : k.compartments) {
-                    if (std::find(inherited->begin(), inherited->end(), c) != inherited->end()) {
-                        report(Severity::Warning, result_.source_map.kinds[i].name,
-                            "Compartment \"" + c + "\" is already declared by \"" + base
-                                + "\"; remove it here");
-                    }
-                }
-            }
-        }
         // `name "text"` is the fact where the kind has one of that name, so such a compartment
         // would never get a line.
         if (!k.compartments.empty()) {
             for (const auto& c : k.compartments) {
-                if (find_fact_spec(element_known(k.name).specs, c)) {
+                if (find_fact_spec(element_known(k.name).specs, c.name)) {
                     report(Severity::Warning, result_.source_map.kinds[i].name,
-                        "Compartment \"" + c + "\" is a fact of \"" + base + "\": `" + c
+                        "Compartment \"" + c.name + "\" is a fact of \"" + base + "\": `" + c.name
                             + " \"…\"` states that fact, so name the compartment otherwise");
                 }
             }
@@ -342,7 +557,7 @@ void Lowering::kind_bases()
             }
             continue;
         }
-        if (is_relationship_kind(kinds, k.name)) {
+        if (relationship) {
             if (k.shape && result_.source_map.kinds[i].shape) {
                 report(Severity::Warning, *result_.source_map.kinds[i].shape,
                     "A relationship kind has no shape");
@@ -375,9 +590,9 @@ void Lowering::kind_bases()
     }
 }
 
-std::string Lowering::builtin_library_of(std::string_view dotted) const
+std::string builtin_library_of(const Model& model, std::string_view dotted)
 {
-    const auto& uses = result_.model.libraries;
+    const auto& uses = model.libraries;
     const auto dot = dotted.find(':');
     if (!uses || dot == std::string_view::npos) {
         return { };
@@ -521,15 +736,7 @@ void Lowering::check_relationship_kind(const std::string& kind, Span at, bool se
 
 bool Lowering::declared_from_library(const KindDef& def) const
 {
-    const auto& kinds = result_.model.kinds;
-    const KindDef* step = &def;
-    for (std::size_t n = 0; n <= kinds.size() && step && step->base; ++n) {
-        if (step->base->find(':') != std::string::npos) {
-            return true;
-        }
-        step = find_kind(kinds, *step->base);
-    }
-    return false;
+    return kind_root(result_.model.kinds, def.name).find(':') != std::string::npos;
 }
 
 } // namespace dd::dsl::lowering

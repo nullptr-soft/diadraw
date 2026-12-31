@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -13,6 +14,8 @@
 #include <vector>
 
 #include "diadraw/base/result.hpp"
+#include "diadraw/base/shared_items.hpp"
+#include "diadraw/base/shared_vector.hpp"
 #include "diadraw/model/model.hpp"
 
 namespace dd {
@@ -29,25 +32,32 @@ struct ResolvedConnector {
     /// The ends the view shows, so the ends that get a connector: both, or one for off-page.
     bool source = true;
     bool target = true;
+    /// Whether only one end is shown, so that its connector leads off the page.
     [[nodiscard]] bool off_page() const { return !source || !target; }
 };
 
 /// The elements and relationships a view shows, ready for layout.
 struct ResolvedView {
+    /// Its hints name elements only: the selectors of an `align` or a `pin … first` or `last` are
+    /// given as the ids they pick, and a hint that picks too few to do anything is left out.
     View view;
-    std::vector<Element> elements;
-    std::vector<Relationship> relationships;
+    /// The hints with selectors as they are written, each with its index in `view.hints`, in that
+    /// order: what is reported is said of these.
+    std::vector<std::pair<std::size_t, LayoutHint>> written_hints;
+    /// The model's own, shared with it, but for those drawn otherwise than written.
+    SharedItems<Element> elements;
+    SharedItems<Relationship> relationships;
     /// Groups that contain at least one visible element, outermost first.
     std::vector<Group> groups;
     /// The theme to draw with: the view's own, else the document's; the default theme when absent.
     std::optional<std::string> theme;
     /// The document's `style` blocks.
-    std::vector<StyleRule> styles;
+    SharedVector<StyleRule> styles;
     /// Themes the document declares.
-    std::vector<ThemeDef> themes;
+    SharedVector<ThemeDef> themes;
     /// Kinds the document declares. The elements of those kinds come as apply_declared_kind gives
     /// them: drawn as the kind they come down to, with the declared kinds in `declared_kinds`.
-    std::vector<KindDef> kinds;
+    SharedVector<KindDef> kinds;
     /// The libraries the document uses, so that a kind's alias can be read as its library names it.
     std::optional<std::vector<LibraryUse>> libraries;
     /// The steps of the scenario the view draws as a sequence (`view … of login`); absent for
@@ -68,6 +78,9 @@ struct ResolvedView {
     /// Elements the view does not draw, by name, for the element facts that name them (a
     /// choreography's `party`): those resolve_view leaves out, and those a notation hides.
     std::map<ElementId, std::string, std::less<>> named_by_facts;
+    /// The elements a notation draws as rows in others (draw_in_notation): the interfaces a
+    /// component lists. The view shows them, though they are not in `elements`.
+    std::set<ElementId, std::less<>> listed;
 };
 
 /// The elements a scenario's steps name (messages, activations, notes and refs), in the
@@ -82,6 +95,10 @@ std::vector<ElementId> sequence_participants(const std::vector<SequenceItem>& st
 /// Whether a scenario line that starts with `word` is read as a step of that kind (`activate`,
 /// `alt`, `before` …), so a message cannot be named `word`.
 [[nodiscard]] bool is_step_word(std::string_view word);
+/// Whether `step` is a time or duration constraint or a general ordering that names a message not
+/// in `names`.
+[[nodiscard]] bool is_orphan_constraint(
+    const SequenceItem& step, const std::set<std::string, std::less<>>& names);
 /// Drops the time and duration constraints and general orderings in `steps` (frames and
 /// coregions included) that name a message not in `names`.
 void drop_orphan_constraints(
@@ -95,6 +112,13 @@ inline constexpr std::string_view kNeighboursSelector = "**";
 {
     return s == "*" || s == kNeighboursSelector;
 }
+
+/// Whether an `align` or a `pin … first` or `last` picks some of its elements by kind or tag.
+[[nodiscard]] bool has_selectors(const LayoutHint& hint);
+
+/// Whether an `align` or `order` list is worth a line: two entries, or one selector, which may pick
+/// several elements.
+[[nodiscard]] bool can_line_up(const std::vector<Selector>& elements);
 
 /// The elements a view holds, as resolve_view draws them.
 struct ViewMembers {
@@ -113,27 +137,6 @@ struct ViewMembers {
     };
     /// Those of `include`, then of `exclude`, in order.
     std::vector<Idle> idle;
-};
-
-/// Whether an element's kind, or a kind it is built on (kind_lineage), passes `test`; each kind's
-/// answer is worked out once. `model` and `library` must outlive it.
-class KindCheck {
-public:
-    KindCheck(const Model& model, const KindBaseResolver& library,
-        std::function<bool(const std::string&)> test)
-        : model_(model)
-        , library_(library)
-        , test_(std::move(test))
-    {
-    }
-
-    [[nodiscard]] bool operator()(const Element& e);
-
-private:
-    const Model& model_;
-    const KindBaseResolver& library_;
-    std::function<bool(const std::string&)> test_;
-    std::unordered_map<std::string, bool, StringHash, std::equal_to<>> kinds_;
 };
 
 /// The ports of each element that has any, in model order, by the owner's id. It holds views of the
@@ -164,28 +167,22 @@ struct DrawnLine {
 [[nodiscard]] std::vector<DrawnLine> drawn_lines(const Model& model, const ViewMembers& members);
 
 /// Works out what one view of a model shows: which elements, what its selectors pick from, which
-/// of them pick nothing, and the whole resolved view. It holds the model, the view and how library
-/// kinds resolve (`library`, for kind_lineage), which all outlive it; it keeps nothing else, so
-/// each call works from the model as it is.
+/// of them pick nothing, and the whole resolved view. It holds the model and the view, which
+/// outlive it, and keeps what the model's kinds are built on (KindTable, with the library kinds of
+/// `library`), so the declared kinds must stay as they are; else each call works from the model as
+/// it is. Not for use from two threads at once.
 class ViewResolver {
 public:
-    explicit ViewResolver(const Model& model, const View& view, const KindBaseResolver& library)
+    /// Prepares to resolve `view` of `model`. Both must outlive this.
+    explicit ViewResolver(const Model& model, const View& view, KindBaseResolver library = { })
         : model_(model)
         , view_(view)
-        , library_(library)
+        , kinds_(model.kinds, std::move(library))
     {
     }
-    /// Without library kinds.
-    explicit ViewResolver(const Model& model, const View& view)
-        : ViewResolver(model, view, no_library())
-    {
-    }
-    // A temporary would dangle (a lambda passed as `library` makes one too).
-    ViewResolver(Model&&, const View&, const KindBaseResolver&) = delete;
-    ViewResolver(const Model&, View&&, const KindBaseResolver&) = delete;
-    ViewResolver(const Model&, const View&, KindBaseResolver&&) = delete;
-    ViewResolver(Model&&, const View&) = delete;
-    ViewResolver(const Model&, View&&) = delete;
+    // A temporary would dangle.
+    ViewResolver(Model&&, const View&, KindBaseResolver = { }) = delete;
+    ViewResolver(const Model&, View&&, KindBaseResolver = { }) = delete;
 
     /// What the view holds, from its include and exclude selectors.
     ///
@@ -227,11 +224,10 @@ public:
         const std::vector<const Element*>* candidates = nullptr) const;
     /// The view resolved: see resolve_view, which fails only for a view the model lacks.
     [[nodiscard]] ResolvedView resolve() const;
+    /// The model's kinds, with what they are built on.
+    [[nodiscard]] const KindTable& kinds() const { return kinds_; }
 
 private:
-    /// No library kinds, made on first use.
-    static const KindBaseResolver& no_library();
-
     /// What stands for the neighbour `e` of `scope` in a view: its owner, when it is a port (it is
     /// drawn on the owner's edge); nothing when that owner is the scope or holds it, since a port
     /// of what holds the scope is no neighbour of it.
@@ -250,7 +246,62 @@ private:
 
     const Model& model_;
     const View& view_;
-    const KindBaseResolver& library_;
+    KindTable kinds_;
+};
+
+/// Turns the selectors of a view's `align` and `pin … first` and `last` hints into the elements
+/// they pick, each selector worked out once however many hints use it, and the hints in the order
+/// they are written, so that every caller finds the same ones past a limit. The model, the kinds,
+/// `members` and the hints must outlive it and stay as they are. Not for use from two threads at
+/// once.
+class HintNames {
+public:
+    /// How many elements the selectors of one view's hints may pick in all. Without a limit, a few
+    /// thousand short lines that each pick a thousand elements would take gigabytes.
+    /// An element counts once for each hint that picks it.
+    static constexpr std::size_t kLimit = 100'000;
+
+    /// How many elements may be looked at in all to find what the hints pick: a selector that picks
+    /// nothing takes as long as one that picks all.
+    static constexpr std::size_t kWork = 1'000'000;
+
+    /// Works out what `hints`, those of a view of `model` with these members, pick.
+    HintNames(const Model& model, const KindTable& kinds, const ViewMembers& members,
+        const std::vector<LayoutHint>& hints);
+
+    /// The elements a selector of the hints picks: those a layout places, at any depth, in model
+    /// order. Not the ports, nor what is drawn as an outline. Null for one that was not looked for,
+    /// past a limit, and for anything else, such as an element's id.
+    [[nodiscard]] const std::vector<const Element*>* picked(const Selector& selector) const;
+    /// The hint at `index` with the ids its selectors pick in their place, each id once; one
+    /// without selectors as it is. In an `align`, a selector picks nothing inside or around another
+    /// element of the line, which cannot be lined up with it. The list may be left with too few
+    /// names to do anything. Null from the first hint with selectors on with which they pick more
+    /// than kLimit elements, or finding them takes more than kWork.
+    [[nodiscard]] const LayoutHint* named(std::size_t index) const;
+
+private:
+    /// Counts `steps` against kWork, and says whether they are within it.
+    [[nodiscard]] bool within_work(std::size_t steps);
+    /// `picked` for a selector, looked for the first time it is met.
+    const std::vector<const Element*>& look_for(const Selector& selector);
+    /// `named` for a hint with selectors.
+    std::optional<LayoutHint> name(const LayoutHint& hint);
+    /// Lists what the view places, all of it and by tag, the first time it is needed.
+    void index();
+
+    const Model& model_;
+    const KindTable& kinds_;
+    const ViewMembers& members_;
+    const std::vector<LayoutHint>& hints_;
+    std::unordered_map<std::size_t, LayoutHint> named_; ///< those with selectors, by index
+    bool indexed_ = false;
+    std::vector<const Element*> placed_;
+    std::unordered_map<std::string_view, std::vector<const Element*>> by_tag_;
+    std::unordered_map<Selector, std::vector<const Element*>> picked_;
+    std::size_t left_ = kLimit;
+    std::size_t work_ = kWork;
+    bool spent_ = false; ///< past a limit
 };
 
 /// Resolves a view's include/exclude selectors against the model (ViewResolver::members).

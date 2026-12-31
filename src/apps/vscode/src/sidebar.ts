@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { Shapes } from './shapes';
 import { sidebarHtml } from './sidebar-html';
 
+/** The preview the sidebar acts on, as it was at `revision`. */
 export interface Target {
   revision: number;
   views: readonly string[];
@@ -27,6 +28,7 @@ export class Sidebar implements vscode.WebviewViewProvider {
     private readonly target: () => Target | undefined,
   ) {}
 
+  /** Tells the sidebar which diagram and views it acts on now. */
   refresh() {
     if (!this.#view?.visible) {
       return;
@@ -42,6 +44,7 @@ export class Sidebar implements vscode.WebviewViewProvider {
     });
   }
 
+  /** Shows the sidebar and puts the cursor in its search field. */
   async focus() {
     this.#focus = true;
     await vscode.commands.executeCommand('diadraw.shapes.focus');
@@ -49,12 +52,17 @@ export class Sidebar implements vscode.WebviewViewProvider {
     this.focusSearch();
   }
 
+  /** Puts the cursor in the search field, if the sidebar is visible and that was asked for. */
   private focusSearch() {
     if (this.#view?.visible && this.#focus) {
       void this.#view.webview.postMessage({ type: 'focus' });
     }
   }
 
+  /**
+   * Called by VS Code when it creates the sidebar's webview: loads its page and answers its
+   * messages.
+   */
   resolveWebviewView(view: vscode.WebviewView) {
     this.#view = view;
     const webview = view.webview;

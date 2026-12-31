@@ -1043,7 +1043,7 @@ TEST(Cost, FlowchartConnectorsAndLoopsImportInLinearTime)
         EXPECT_TRUE(has_drawio_id(few.model, "bi10"));
         EXPECT_EQ(by_drawio_id(import_drawio(loops(2)).model, "b1").kind, "fc:loop");
     }
-    for (auto [name, make] :
+    for (const auto& [name, make] :
         { std::pair { "connectors", std::function<std::string(int)>(connectors) },
             std::pair { "loops", std::function<std::string(int)>(loops) } }) {
         // Steps have names of their own: the builder's numbering of repeated names is not timed

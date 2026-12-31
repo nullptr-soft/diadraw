@@ -1,0 +1,18 @@
+ok   remove-import-properties
+ok   remove-import-properties
+--- text
+// Imported from draw.io 😀
+theme drawio
+
+model {
+  api = process "API" prop "owner" "ops"
+  db = process "DB"
+       // the cell
+  api -> db "reads"
+}
+
+view main {
+  include *
+}
+--- status
+No import properties to remove

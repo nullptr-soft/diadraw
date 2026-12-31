@@ -7,8 +7,13 @@ import type { Adapter } from './adapter.ts';
 import { lineDiff } from './diff.ts';
 import { commandOf, parseScript, type Scenario } from './script.ts';
 
+/**
+ * How a scenario ended. `fail` is a log that differs from the expected one; `error` is a run that
+ * broke.
+ */
 export type Outcome = 'pass' | 'fail' | 'not-runnable' | 'error';
 
+/** The result of one scenario on one platform. */
 export interface ScenarioResult {
   readonly name: string;
   readonly outcome: Outcome;
@@ -35,6 +40,10 @@ export function missingCommands(adapter: Adapter, scenario: Scenario): string[] 
   return [...missing];
 }
 
+/**
+ * Runs a scenario on a freshly opened document and compares its log with the expected one. Never
+ * throws: a broken run is a result too.
+ */
 export async function runScenario(adapter: Adapter, scenario: Scenario): Promise<ScenarioResult> {
   const started = performance.now();
   const seconds = () => Math.round((performance.now() - started) / 100) / 10;

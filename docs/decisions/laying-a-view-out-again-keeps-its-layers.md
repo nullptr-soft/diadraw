@@ -24,6 +24,12 @@
   `tests/stability_test.cpp` the edited layout crosses about 13% more than a fresh layout of the
   edited flow. Revisit the bound (`kStillCrossings`, `kStillSlack` in `layered.cpp`) if crossings
   matter more than stillness.
+- **Nodes that change places in the text do so in their layer.** `Geometry::layers` also has each
+  node's place among those of its level in the text. In the next layout, the fewest nodes whose move
+  explains the new order go in front of those they now precede, or after those they now follow, in
+  the order that the sweeps start from. The others keep the order they had, whatever theirs is in
+  the text. Before, a declaration moved in the text left the picture as it was until the document
+  was opened again.
 - **A level the edit did not change keeps its layers outright.** When the view has the same lines
   as the previous layout and a container's level has the same nodes, its nodes keep their
   previous layers as they are, provided every line still fits them (a line given other ends, or

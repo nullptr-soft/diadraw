@@ -35,7 +35,8 @@ its side a style key, `style a.http { side north }`.
   declared; a view changes it with a `pin`. The other layouts do not reorder boxes for it, and in a
   fixed view two lines may cross where the ports used to follow them.
 - **Importers**: PlantUML's `port`, `portin` and `portout` in a component become children of kind
-  `port`. `port`, `north`, `south`, `east` and `west` are no longer keywords.
+  `port`, and so does a small empty square on a shape's edge on a draw.io page with components.
+  `port`, `north`, `south`, `east` and `west` are no longer keywords.
 - **A port may be unlabelled** (December 2026), as UML allows an unnamed port (UML 2.5.1,
   11.3.4). It is written with an empty label, `p = port ""`, the one way any element is written
   without a label of its own (see [the reference's terms](../dsl/README.md)), and the apps write
@@ -55,5 +56,5 @@ its side a style key, `style a.http { side north }`.
   the name of no port drawn with its name beside it, and warn on every port; before, they moved
   the name of a port with another shape, and a kind's block said nothing while any port had one.
   A library kind built on `port` without a size, and on another shape than `port`, still holds its
-  name, with or without a shape, as [libraries](../libraries.md) say; the warning on its label
-  keys is a false one, as it was before.
+  name, with or without a shape, as [How a kind is drawn](../libraries/kind-looks.md#size) says; the
+  warning on its label keys is a false one, as it was before.

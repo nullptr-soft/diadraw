@@ -17,7 +17,7 @@ using MarkerDefs = std::vector<std::pair<std::string, std::string>>;
 
 /// render_scene for a legend's samples: no background, no item carries the class and id by which
 /// hosts pick the diagram's elements, lines and decorations, and the markers its lines use are
-/// added to `markers` for the diagram's one <defs>, which keeps every id in the document unique.
+/// added to `markers` for the diagram's one `<defs>`, which keeps every id in the document unique.
 [[nodiscard]] std::string render_samples(const ResolvedView& view, const Geometry& geometry,
     const RenderOptions& options, MarkerDefs& markers);
 

@@ -1,0 +1,45 @@
+ok   view main
+ok   move-view down
+views: login people main* shops
+ok   views
+ok   move-view down
+FAIL move-view down
+views: login people shops main*
+ok   views
+ok   move-view up
+views: login people main* shops
+ok   views
+ok   view login
+FAIL move-view up
+ok   view people
+ok   move-view down
+views: login main people* shops
+ok   views
+ok   undo
+views: login people* main shops
+ok   views
+--- text
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  user -> shop "browses"
+  login = scenario "Log in" {
+    user -> shop "signs in"
+  }
+}
+
+// The people only.
+view people {
+  include user
+}
+
+// Everything there is.
+view main {
+  include *
+}
+
+view shops {
+  include shop
+}
+--- status
+

@@ -12,7 +12,6 @@
 namespace engines_test {
 
 using namespace dd;
-using dd::test::inside;
 
 namespace {
 

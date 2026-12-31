@@ -1,0 +1,22 @@
+# The Scenario title field of the Steps panel writes the title and leaves the lines around it.
+view login
+scenario-title Sign in
+scenario-title Sign in
+# An emptied one takes the title out of the text.
+scenario-title
+undo
+view buy
+scenario-title Buy a thing
+# A view that draws no scenario has neither.
+view main
+scenario-title Main
+remove-scenario
+# The scenario goes with both its views, and one undo brings the three back.
+view login
+remove-scenario
+views
+undo
+views
+view again
+remove-scenario
+views

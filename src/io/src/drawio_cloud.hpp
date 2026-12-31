@@ -64,6 +64,7 @@ inline std::vector<std::string_view> lines_of(std::string_view label)
     return out;
 }
 
+/// The lines as one text, with `between` between them. Empty lines at the start add nothing.
 inline std::string joined(std::span<const std::string_view> lines, std::string_view between)
 {
     std::string out;

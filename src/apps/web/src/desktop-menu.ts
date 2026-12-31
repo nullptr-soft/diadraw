@@ -5,8 +5,11 @@
 
 import type { MenuEntry, MenuModel } from './menu-bar';
 import { MENU_TITLES } from './menu-bar';
+import { focused, isTyping, shownKeys } from './shortcuts';
 
+/** Tauri's menu API, which is loaded only in the desktop app. */
 type Tauri = typeof import('@tauri-apps/api/menu');
+/** A native menu item that the app updates. */
 type Item =
   | Awaited<ReturnType<Tauri['MenuItem']['new']>>
   | Awaited<ReturnType<Tauri['CheckMenuItem']['new']>>;
@@ -16,6 +19,16 @@ export type RunAction = (action: string, value: string) => void;
 
 /** The platform, for what its menu bar holds and how it shows shortcuts. */
 export type MenuPlatform = 'mac' | 'windows' | 'linux';
+
+/** The commands for what the canvas has selected, which a field may be about. */
+const ON_SELECTION: ReadonlySet<string> = new Set(['group', 'ungroup', 'layer', 'place-by-layout']);
+
+/**
+ * Whether `action`, chosen in the menu, is to run now. The menu also gets the keys that a field
+ * leaves, and Ctrl+Shift+G typed in a group's title is not for the group.
+ */
+export const runsNow = (action: string): boolean =>
+  !ON_SELECTION.has(action) || !isTyping(focused());
 
 /** The commands whose text editing macOS does through its own Edit menu items. */
 const MAC_EDITING: Readonly<Record<string, 'Cut' | 'Copy' | 'Paste' | 'SelectAll'>> = {
@@ -61,15 +74,22 @@ export function accelerator(key: string | undefined): string | undefined {
     .join('+');
 }
 
+/**
+ * What a native item says. An item ticked as done (a tutorial taken to its end) says so in its
+ * words: a native item with a tick is a switch, which the system flips when it is chosen.
+ */
+export const nativeLabel = (entry: MenuEntry & { kind: 'item' | 'check' | 'radio' }): string =>
+  entry.kind === 'item' && entry.options?.done ? `${entry.label} ✓` : entry.label;
+
 /** What a model's shape is, leaving out what changes from one moment to the next (enabled, ticked). */
 const shape = (models: readonly MenuModel[]): string =>
   JSON.stringify(
     models.map((m) =>
       m.entries.map((e) =>
         e.kind === 'item'
-          ? [e.action, e.label, e.options?.value, e.options?.key]
+          ? [e.action, nativeLabel(e), e.options?.value, e.options?.key]
           : e.kind === 'check'
-            ? [e.action, e.label, e.key]
+            ? [e.action, e.label, e.key, e.options?.value]
             : e.kind === 'radio'
               ? [e.action, e.value, e.label]
               : e.kind === 'submenu'
@@ -79,9 +99,11 @@ const shape = (models: readonly MenuModel[]): string =>
     ),
   );
 
+/** Whether an entry can be chosen. */
 const enabledOf = (e: MenuEntry): boolean =>
   e.kind === 'item' ? !e.options?.disabled : e.kind === 'check' ? !e.disabled : true;
 
+/** Whether an entry is ticked; undefined for one that can't be. */
 const checkedOf = (e: MenuEntry): boolean | undefined =>
   e.kind === 'check' || e.kind === 'radio' ? e.on : undefined;
 
@@ -116,6 +138,10 @@ export class DesktopMenu {
     }
   }
 
+  /**
+   * Applies the newest menus until none are waiting, one update at a time. A failure goes to the
+   * console and ends the run; the next `update` starts another.
+   */
   async #drain(): Promise<void> {
     this.#busy = true;
     try {
@@ -131,6 +157,10 @@ export class DesktopMenu {
     }
   }
 
+  /**
+   * Brings the native menus up to `models`. When the entries are the same, only what is enabled and
+   * ticked changes; otherwise the menus are built again.
+   */
   async #apply(models: readonly MenuModel[]): Promise<void> {
     const next = shape(models);
     if (next !== this.#shape || !this.#menu) {
@@ -148,23 +178,32 @@ export class DesktopMenu {
         if (!entry) {
           return;
         }
-        const enabled = enabledOf(entry);
-        if (enabled !== enabledOf(slot.entry)) {
-          await slot.item.setEnabled(enabled);
-        }
-        const checked = checkedOf(entry);
-        if (
-          checked !== undefined &&
-          checked !== checkedOf(slot.entry) &&
-          'setChecked' in slot.item
-        ) {
-          await slot.item.setChecked(checked);
-        }
+        // Noted before the waits: an item chosen meanwhile is set back to what was last asked.
+        const was = slot.entry;
         slot.entry = entry;
+        try {
+          const enabled = enabledOf(entry);
+          if (enabled !== enabledOf(was)) {
+            await slot.item.setEnabled(enabled);
+          }
+          const checked = checkedOf(entry);
+          if (checked !== undefined && checked !== checkedOf(was) && 'setChecked' in slot.item) {
+            await slot.item.setChecked(checked);
+          }
+        } catch (error) {
+          if (slot.entry === entry) {
+            slot.entry = was; // the next update asks again
+          }
+          throw error;
+        }
       }),
     );
   }
 
+  /**
+   * Builds the native menus and installs them. macOS also gets its own DiaDraw and Window menus,
+   * and its own items for Cut, Copy, Paste and Select All.
+   */
   async #build(models: readonly MenuModel[]): Promise<void> {
     const tauri = await import('@tauri-apps/api/menu');
     const mac = this.#platform === 'mac';
@@ -270,24 +309,41 @@ export class DesktopMenu {
     this.#items = items;
   }
 
+  /**
+   * The native item for an entry. macOS and Linux get its shortcut to act on; Windows only shows
+   * it. Throws for a separator or a submenu.
+   */
   async #item(tauri: Tauri, entry: MenuEntry): Promise<Item> {
     if (entry.kind === 'separator' || entry.kind === 'submenu') {
       throw new Error('not an item');
     }
+    let made: Item | undefined;
     const value =
       entry.kind === 'radio'
         ? entry.value
-        : entry.kind === 'item'
-          ? (entry.options?.value ?? '')
-          : '';
-    const action = () => this.#run(entry.action, value);
+        : // A switch has one too when it is one of several of a command (the Layer menu).
+          (entry.options?.value ?? '');
+    const action = () => {
+      // The system ticks a switch as it is chosen. That is taken back first: when the command
+      // changes nothing, no update would set it right, and an update of its own comes after
+      // (the system takes the calls in the order they are made).
+      const slot = this.#items.find((i) => i.item === made);
+      const checked = slot && checkedOf(slot.entry);
+      if (slot && checked !== undefined && 'setChecked' in slot.item) {
+        void slot.item.setChecked(checked);
+      }
+      this.#run(entry.action, value);
+    };
     const key =
       entry.kind === 'item' ? entry.options?.key : entry.kind === 'check' ? entry.key : undefined;
     // Windows shows the shortcut after a tab and leaves the key to the page, which handles it
     // already: a bound accelerator there would run some commands twice. macOS and Linux send a
     // key to the page first and to the menu only when the page leaves it.
     const windows = this.#platform === 'windows';
-    const text = windows && key ? `${entry.label}\t${key}` : entry.label;
+    const label = nativeLabel(entry);
+    // `&` marks the letter that picks the item, and `&&` is one to read: a tag can hold it.
+    const shown = label.replaceAll('&', '&&');
+    const text = windows && key ? `${shown}\t${shownKeys(key)}` : shown;
     const bound = windows ? undefined : accelerator(key);
     const options = {
       text,
@@ -296,8 +352,10 @@ export class DesktopMenu {
       ...(bound && { accelerator: bound }),
     };
     if (entry.kind === 'check' || entry.kind === 'radio') {
-      return tauri.CheckMenuItem.new({ ...options, checked: entry.on });
+      made = await tauri.CheckMenuItem.new({ ...options, checked: entry.on });
+    } else {
+      made = await tauri.MenuItem.new(options);
     }
-    return tauri.MenuItem.new(options);
+    return made;
   }
 }

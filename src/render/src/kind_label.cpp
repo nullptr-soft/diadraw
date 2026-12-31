@@ -35,7 +35,7 @@ bool add_kind_label(Element& element, const KindArt* kind, bool line)
     if (!element.classifiers.empty()) {
         type += ": " + join(element.classifiers, ", ");
     }
-    element.classifiers.assign(1, std::move(type));
+    element.classifiers.assign(1, type);
     return true;
 }
 

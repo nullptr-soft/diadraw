@@ -29,6 +29,7 @@ namespace {
         std::vector<std::pair<std::string, V>> items;
         std::map<std::string, std::size_t, std::less<>> index;
 
+        /// Sets the value of a key. A key that is already there keeps its place.
         void set(const std::string& key, V value)
         {
             auto it = index.find(key);
@@ -39,11 +40,13 @@ namespace {
             index.emplace(key, items.size());
             items.emplace_back(key, std::move(value));
         }
+        /// The value of a key, or nullptr.
         const V* get(std::string_view key) const
         {
             auto it = index.find(key);
             return it == index.end() ? nullptr : &items[it->second].second;
         }
+        /// Whether the key has a value.
         [[nodiscard]] bool has(std::string_view key) const
         {
             return index.find(key) != index.end();
@@ -66,6 +69,7 @@ namespace {
 
     using Nodes = std::vector<const XmlNode*>;
 
+    /// The text without the spaces around it.
     std::string trimmed(std::string_view s) { return std::string(js_trim(s)); }
 
     /// `n.attrs[key]`, as an optional.
@@ -84,6 +88,8 @@ namespace {
         return std::isnan(d) || d == 0 ? 0 : d;
     }
 
+    /// Whether a BPMN element is one that a diagram draws nothing for, so that leaving it out is
+    /// not reported.
     bool is_non_visual(std::string_view t)
     {
         static const std::set<std::string, std::less<>> kNonVisual { "extensionElements",

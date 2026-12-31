@@ -195,27 +195,57 @@ BuildResult build_bundle(const Json& manifest, const FileReader& read)
     return result;
 }
 
+namespace {
+    /// The JSON of a built library, by its format and the version of it: nothing for other text.
+    std::optional<Json> bundle_json(std::string_view text)
+    {
+        auto value = Json::parse(text);
+        if (!value || !value->is_object()) {
+            return std::nullopt;
+        }
+        const std::string* format = string_of(value->get("format"));
+        const Json* version = value->get("formatVersion");
+        if (!format || *format != "diadraw-library" || !version || !version->is_number()
+            || version->as_number() != 1) {
+            return std::nullopt;
+        }
+        return std::move(*value);
+    }
+
+    /// Whether a bundle with the issue is not read. A theme with errors (one written in an older
+    /// form) leaves the rest of the library usable: LibrarySet::theme_problem reports it where a
+    /// document picks it.
+    bool refuses_bundle(const ManifestIssue& issue)
+    {
+        return issue.error && !(issue.path && issue.path->starts_with("themes."));
+    }
+} // namespace
+
 std::optional<Json> parse_bundle(std::string_view text)
 {
-    auto value = Json::parse(text);
-    if (!value || !value->is_object()) {
+    auto value = bundle_json(text);
+    if (!value) {
         return std::nullopt;
     }
-    const std::string* format = string_of(value->get("format"));
-    const Json* version = value->get("formatVersion");
-    if (!format || *format != "diadraw-library" || !version || !version->is_number()
-        || version->as_number() != 1) {
+    const auto issues = validate_manifest(*value);
+    if (std::any_of(issues.begin(), issues.end(), refuses_bundle)) {
         return std::nullopt;
     }
-    // A theme with errors (one written in an older form) leaves the rest of the library usable:
-    // LibrarySet::theme_problem reports it where a document picks it.
-    auto issues = validate_manifest(*value);
-    if (std::any_of(issues.begin(), issues.end(), [](const ManifestIssue& i) {
-            return i.error && !(i.path && i.path->starts_with("themes."));
-        })) {
+    return value;
+}
+
+std::optional<std::string> bundle_fault(std::string_view text)
+{
+    const auto value = bundle_json(text);
+    if (!value) {
         return std::nullopt;
     }
-    return std::move(*value);
+    const auto issues = validate_manifest(*value);
+    const auto first = std::find_if(issues.begin(), issues.end(), refuses_bundle);
+    if (first == issues.end()) {
+        return std::nullopt;
+    }
+    return first->path ? *first->path + ": " + first->message : first->message;
 }
 
 std::string serialize_bundle(const Json& bundle) { return bundle.dump_pretty(1) + "\n"; }

@@ -1,59 +1,122 @@
 # Modifier les propriétés sur le canevas
 
-Un élément est plus qu’un bloc portant un nom. Son type détermine son apparence ; `classifier` et `description` apportent des précisions, `shape` choisit un contour, les étiquettes le regroupent avec d’autres pour appliquer un style, `style` modifie son aspect et `prop` conserve toute autre information souhaitée :
+Un élément est plus qu’un bloc avec un nom. Son type décide comment il est dessiné, `classifier` et `description` ajoutent des détails, `shape` choisit un contour, les étiquettes le regroupent pour les styles, `style` change son apparence et `prop` conserve tout ce que vous voulez garder avec lui :
 
-```
+```diadraw example
 model {
-  db = database "Orders DB" classifier "Postgres" tag "pii" prop "owner" "Ann"
+  web = container "Web app" classifier "React"
+  db = database "Orders DB" classifier "Postgres" tag "pii" prop "owner" "Ann" description "Orders and their lines."
+  web -> db "writes"
 }
 ```
 
-Vous pouvez tout écrire dans le texte, mais ce n’est pas obligatoire. Sélectionnez un seul élément sur le canevas : ses propriétés apparaissent dans un panneau à côté du canevas, l’inspecteur. Sélectionnez plutôt une seule relation (cliquez sur sa ligne) pour afficher ses propriétés ; voir [Relations](#relations).
+Vous pouvez écrire tout cela dans le texte, mais rien ne vous y oblige. Sélectionnez un élément sur le canevas, et le [panneau Properties](panels.md#le-panneau-properties) à côté du canevas montre ses champs.
 
-## L’inspecteur
+## Ce que montre le panneau
 
-Le panneau des propriétés reste à côté du canevas quelle que soit la sélection : sélectionner un objet ne déplace donc jamais le diagramme. L’inspecteur apparaît lorsqu’un seul élément ou une seule relation est sélectionné. Sans sélection, le panneau présente le [thème et les styles du document](styles-and-themes.md#thème-et-styles-du-document) ; si plusieurs objets sont sélectionnés, il en indique le nombre. Pour un élément, le titre de l’inspecteur est son identifiant.
+| Sélection        | Le panneau montre                                                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rien             | Le document : sa [vue, son thème et ses styles](styles-and-themes.md#le-thème-et-les-styles-du-document), ainsi que le [titre et la description](#le-titre-et-la-description-du-modèle) du modèle |
+| Un élément       | [Les champs de l’élément](#les-champs-dun-élément), sous son libellé, son type et son identifiant                                                                                                 |
+| Une ligne        | [Les champs de la relation](relationship-properties.md)                                                                                                                                           |
+| Une annotation   | [Ses propres champs](annotating-a-view.md#en-modifier-une)                                                                                                                                        |
+| Plusieurs objets | Combien sont sélectionnés, et rien à modifier                                                                                                                                                     |
 
-| Champ                           | Texte écrit                       | Saisie                                                                                                     |
-| ------------------------------- | --------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Kind (type)                     | le type après `=`                 | `container`, `database`, `person`, etc., ou `alias:kind` d’une bibliothèque                                |
-| Name (nom)                      | le libellé entre guillemets       | texte libre ; si le champ est vide, l’identifiant de l’élément sert de nom                                 |
-| Classifiers                     | un `classifier "…"` par entrée    | séparés par des virgules : `entity, Java`                                                                  |
-| Shape (forme)                   | `shape …`                         | forme de base comme `cylinder` ou `hexagon`, ou forme d’une bibliothèque                                   |
-| Tags (étiquettes)               | un `tag "…"` par étiquette        | séparées par des virgules : `external, legacy`                                                             |
-| Description                     | `description "…"`                 | texte libre                                                                                                |
-| Compartments (compartiments)    | une ligne sous la tête par entrée | une entrée par ligne, le mot de son compartiment d’abord : `attribute + id: UUID`, `method + pay()`        |
-| Attached to (attaché à)         | `on …`                            | l’identifiant complet de l’élément auquel celui-ci est attaché, comme la tâche d’un événement de bordure   |
-| In groups (dans les groupes)    | `in …`                            | les identifiants complets des groupes auxquels il appartient, séparés par des virgules : `finance, europe` |
-| Facts (faits)                   | une clause `name value` par ligne | une par ligne, les faits que déclare son type, comme `key true` ; l’indication les énumère                 |
-| Style                           | le bloc `style ID { … }`          | paires `key=value` séparées par `;` : `fill=#dae8fc;stroke=#6c8ebf`                                        |
-| Properties (propriétés)         | un `prop "…" "…"` par clé         | une paire `key=value` par ligne                                                                            |
-| Shared styles (styles partagés) | les blocs `style` applicables     | un `selector: key=value;…` par ligne (voir [Styles et thèmes](styles-and-themes.md))                       |
+Le panneau reste à côté du canevas quelle que soit la sélection : sélectionner ne déplace donc jamais le diagramme.
 
-Dans l’application web, Kind et Shape suggèrent les noms intégrés à mesure que vous tapez. Shape et Style modifient le bloc de style propre à l’élément, celui qui le nomme (`style orders { shape cylinder fill "#fff" }`) : la première modification l’écrit au-dessus du modèle, et vider les deux champs le supprime. Un élément importé de draw.io (avec `prop "drawio.id"`) garde sa forme sur sa déclaration, et son apparence dans les blocs de tag que l’import écrit pour lui, comme `style tag "blue ellipse" { … }` ; la [référence du DSL](../dsl/freeform.md) les énumère.
+## Les champs d’un élément
 
-### Commandes dans les applications macOS, web et Linux
+Les champs sont répartis en quatre sections. **General** et **Appearance** sont ouvertes au départ, et **Layout** et **Advanced** repliées.
 
-Les applications proposent des commandes plutôt que du texte libre pour la plupart des champs ; chacune écrit le texte décrit dans le tableau ci-dessus.
+Cliquez sur le titre d’une section pour l’ouvrir ou la replier. L’application retient les sections que vous avez ouvertes, dans ce navigateur, pour tous les documents. Survolez le titre d’un champ pour voir comment le texte l’appelle.
 
-- **Kind et Shape** sont des listes qui acceptent aussi une valeur saisie au clavier. Kind propose les types intégrés et ceux des bibliothèques du document. Shape propose les formes de base et celles des bibliothèques (vide, il utilise la forme du type).
-- **Classifiers et Tags** sont des champs à jetons : tapez une entrée puis une virgule ; chacun propose les classificateurs ou les étiquettes déjà utilisés dans le document.
-- **Description** grandit avec son texte ; Entrée commence une nouvelle ligne et quitter le champ valide la saisie.
-- **Style** est un éditeur visuel. Pour les éléments, il propose des boutons de couleur pour le fond, le trait et le texte, ainsi que des réglages pour l’épaisseur du trait, les tirets, les angles arrondis, l’opacité, la taille des caractères, le gras, l’italique, le soulignement, l’alignement et la position du libellé. Pour les relations, il règle la couleur du trait, son épaisseur, ses tirets et leur motif (pointillé, tiret-point, etc.), le trait double, le tracé à angle droit, les courbes et les angles arrondis, les extrémités de départ et d’arrivée (flèches, losanges, cercles, barres, pattes d’oie, chacune avec aperçu), leur remplissage, ainsi que la couleur et la taille du libellé. Chaque commande écrit une seule clé sans changer les autres. Rétablir sa valeur par défaut (ou cliquer sur ⓧ à côté d’une couleur) supprime sa clé. Les clés sans commande sont conservées dans **Other**, sous la forme `key=value;…` ; **Clear style** supprime tout le style.
-- Les **boutons de couleur** ouvrent une palette prédéfinie : des gris du blanc au noir, puis des nuances claires, vives et foncées de dix teintes. Choisir les mêmes échantillons permet de garder des couleurs cohérentes entre les éléments et les diagrammes. **Custom…** ouvre le sélecteur de couleurs du système pour toute autre couleur ; **Default** supprime la clé. Les applications macOS, Linux et web proposent les mêmes échantillons.
-- **Properties** est un tableau de clés et de valeurs : modifiez une cellule, ajoutez une ligne avec + ou sélectionnez-en une et supprimez-la avec −.
+### La section General
 
-L’application web diffère sur quelques points : les étiquettes sont des pastilles avec un × pour les retirer (Entrée ou une virgule ajoute l’étiquette saisie ; Retour arrière dans le champ vide retire la dernière). Le triangle à côté du titre de Style replie l’éditeur pour montrer le texte du style. Chaque ligne de propriété possède son propre − et le champ Arrow d’une relation propose trois boutons montrant le trait. Le champ Name d’une relation affiche en grisé l’identifiant dérivé de ses extrémités tant que vous n’avez pas saisi de nom.
+| Champ     | Ce qu’il écrit                  | Comment le remplir                                                                                                                            |
+| --------- | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Label** | Le libellé entre guillemets     | N’importe quel texte. S’il reste vide, le libellé est `""` et le bloc n’a pas de texte à lui ; tapez l’identifiant pour le montrer de nouveau |
+| **Kind**  | Le type après `=`               | `container`, `database`, `person`, … ou l’`alias:kind` d’une bibliothèque                                                                     |
+| **Shape** | `shape …` dans `style ID { … }` | Une forme de base comme `cylinder` ou `hexagon`, ou la forme d’une bibliothèque. Voir [son apparence propre](element-look.md)                 |
 
-L’application Linux (GTK) propose les mêmes commandes, avec quelques différences de présentation : Kind et Shape sont des champs munis d’un bouton ▾ qui liste les choix, regroupés par bibliothèque. Les classificateurs et les étiquettes sont des pastilles avec un × pour les retirer ; le champ en dessous en ajoute un sur Entrée ou virgule (son ▾ liste les classificateurs ou les étiquettes du document). Chaque ligne de propriété possède son propre −. Dans une palette de couleurs, **Custom…** ouvre le sélecteur de couleurs de GNOME.
+**Kind** est une liste où choisir, qui accepte aussi une valeur saisie. Elle contient les types intégrés et ceux des bibliothèques du document.
 
-### Appliquer une modification
+### La section Appearance
 
-Après avoir modifié un champ, appuyez sur Entrée ou passez à un autre champ pour valider. Échap rétablit le champ dans son état initial. Effacer Shape, Description ou Style supprime la propriété correspondante ; effacer Classifiers, Tags ou Properties les supprime toutes.
+**Appearance** est l’apparence propre à l’élément : ses couleurs, son trait, son texte et, pour un port, son côté. [L’apparence d’un élément](element-look.md) décrit ses réglages et son sélecteur de couleurs.
 
-Dans le champ Description, Entrée insère une nouvelle ligne : quittez le champ pour valider (ou appuyez sur ⌘Entrée / Ctrl+Entrée dans l’application web). Dans le tableau des propriétés, Entrée valide la cellule.
+### La section Layout
 
-Le canevas affiche la description sous le nom et les classificateurs, en plus petits caractères, et agrandit la boîte pour la contenir (et l’élargit, jusqu’à 240 px, 320 px pour un losange ou une ellipse, pour les longues lignes). Les lignes plus longues sont renvoyées à la ligne ; les sauts de ligne et les lignes vides sont conservés. Les cercles, les libellés placés hors de la forme (acteurs, `labelPosition`, `verticalLabelPosition`), les dessins au libellé intérieur ou avec leur propre `style` et les éléments dessinés comme cadre autour de leurs enfants n’affichent que le nom. Une description sur plusieurs lignes est écrite dans le texte en chaîne bloc, ligne par ligne, indentée sous l’élément :
+| Champ                            | Ce qu’il écrit                        | Comment le remplir                                                                                         |
+| -------------------------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Direction**, pour un conteneur | `layout of … direction …` dans la vue | Dans quel sens va ce qu’il contient ; voir [Conteneurs](layouts.md#conteneurs)                             |
+| **Attached to**                  | `on …`                                | L’identifiant complet de l’élément auquel celui-ci est attaché, comme la tâche d’un événement de bordure   |
+| **In groups**                    | `in …`                                | Les identifiants complets des groupes auxquels il appartient, séparés par des virgules : `finance, europe` |
+
+### La section Advanced
+
+**Advanced** commence par les échantillons des [styles prédéfinis](styles-and-themes.md#styles-prédéfinis) et se termine par [Shared styles](styles-and-themes.md#les-styles-partagés-dun-élément), les blocs de style qui s’appliquent à l’élément.
+
+| Champ            | Ce qu’il écrit                       | Comment le remplir                                                                                |
+| ---------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| **Id**           | L’identifiant avant `=`              | Un nom comme `orders`. Toutes les références le suivent : voir [Renommer un élément](renaming.md) |
+| **Classifiers**  | Un `classifier "…"` par entrée       | [Des pastilles](#pastilles-et-rangées), comme `entity` et `Java`                                  |
+| **Description**  | `description "…"`                    | N’importe quel texte. Voir [plus bas](#les-descriptions)                                          |
+| **Tags**         | Un `tag "…"` par étiquette           | Des pastilles, comme `external` et `legacy`                                                       |
+| **Facts**        | Une clause `name value` pour chacun  | Un par ligne, les faits que déclare son type, comme `trigger message`                             |
+| **Compartments** | Une ligne sous l’en-tête pour chacun | Un par ligne, d’abord le mot de sa partie du bloc : `attribute + id: UUID`, `method + pay()`      |
+| **Properties**   | Un `prop "…" "…"` par clé            | Une rangée pour chaque clé                                                                        |
+
+L’aide sous **Facts** énumère les faits du type de l’élément.
+
+### Pastilles et rangées
+
+**Classifiers** et **Tags** montrent chaque entrée sous forme de pastille, et **Properties** est un tableau de clés et de valeurs.
+
+| Pour                                       | Faites ceci                                                                                             |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| Ajouter un classificateur ou une étiquette | Tapez le texte, puis appuyez sur Entrée ou sur la virgule. Le champ propose ceux qu’utilise le document |
+| Retirer une entrée                         | Cliquez sur son **×**, ou appuyez sur Retour arrière dans le champ vide pour retirer la dernière entrée |
+| Ajouter une propriété                      | Cliquez sur **+**, puis tapez sa clé et sa valeur                                                       |
+| Changer une propriété                      | Modifiez sa clé ou sa valeur, et appuyez sur Entrée                                                     |
+| Retirer une propriété                      | Cliquez sur son **−**                                                                                   |
+
+## Appliquer une modification
+
+| Champ                                                   | Quand elle s’applique                                                                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Un champ d’une ligne                                    | Quand vous appuyez sur Entrée, ou passez à un autre champ après l’avoir modifié                               |
+| **Label**                                               | De même. Maj+Entrée commence une nouvelle ligne                                                               |
+| **Description**, **Facts**, **Compartments**            | Quand vous quittez le champ, ou appuyez sur Ctrl+Entrée (⌘Entrée sur Mac). Entrée commence une nouvelle ligne |
+| Une liste, une case à cocher, une couleur, une pastille | Aussitôt                                                                                                      |
+
+Échap remet un champ comme il était. Chaque modification est une étape d’annulation, commune avec l’éditeur de texte : Ctrl+Z (⌘Z sur Mac) d’un côté ou de l’autre l’annule.
+
+Un libellé peut avoir plusieurs lignes, dans le champ **Label** d’un élément ou d’une relation comme dans le champ qu’un double-clic sur une forme ou une ligne ouvre sur le canevas. Dans le texte, le saut de ligne est `\n` : `web -> db "reads\nand writes"`.
+
+Vider **Shape**, **Description** ou **Attached to** supprime cette propriété. Vider **Compartments**, ou retirer toutes les pastilles ou toutes les rangées, les supprime tous.
+
+### Les valeurs refusées
+
+Une valeur qui serait refusée est entourée de rouge pendant la saisie, et l’infobulle du champ dit pourquoi. Le contour disparaît dès que la valeur est valide.
+
+| Champ               | Refusé                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| **Id**              | Une valeur qui n’est pas un nom, ou un nom déjà pris                                            |
+| **Kind**, **Shape** | Une valeur qui n’est pas un nom, par exemple avec des espaces ou d’autres signes de ponctuation |
+| **Other**           | Une clé contenant `=` ou `;`. Une valeur ne peut pas non plus contenir `;`, comme dans le texte |
+| **Shared styles**   | Une ligne qui ne peut pas être lue, ou qui ne s’applique pas à l’élément                        |
+| **Compartments**    | Une ligne dont le premier mot n’est pas l’un des compartiments du type                          |
+
+Une `uml:class` a les compartiments `parameter`, `attribute` et `method`, et un `container` n’en a aucun. Quand un type ou une forme est refusé, la ligne d’état dit aussi pourquoi, et rien n’est écrit.
+
+Une modification qui mettrait une erreur dans le texte est refusée aussi. Un message au bas du canevas dit pourquoi, et rien n’est écrit. Deux exemples :
+
+- Le fait `abstract true`, parce que le texte lit `abstract` comme une partie de l’apparence de l’élément.
+- Un nouveau **Kind** qui n’accepte pas les compartiments de l’élément. Videz d’abord **Compartments**.
+
+## Les descriptions
+
+Dans **Description**, Entrée commence une nouvelle ligne. Une description de plusieurs lignes est écrite sous forme de chaîne bloc, une ligne de texte par ligne, en retrait sous l’élément :
 
 ```
 model {
@@ -65,73 +128,60 @@ model {
 }
 ```
 
-Vous pouvez aussi l’écrire ainsi dans le texte : `"""` l’ouvre et la ferme, et l’indentation commune aux lignes ne fait pas partie de la description (voir la [référence du DSL](../dsl/syntax.md#règles-lexicales)).
+Vous pouvez aussi la saisir ainsi dans le texte. `"""` l’ouvre et la ferme, et le retrait commun aux lignes ne fait pas partie de la description (voir la [référence du DSL](../dsl/syntax.md#chaînes-blocs)).
 
-Chaque modification forme une seule étape d’annulation partagée avec l’éditeur de texte : ⌘Z l’annule de chaque côté.
+Le canevas dessine la description sous le libellé et les classificateurs, en plus petits caractères. Elle rend le bloc plus haut pour y tenir, et plus large pour les longues lignes : jusqu’à 240 px, ou 320 px pour un losange ou une ellipse. Les lignes plus longues vont à la ligne, et les sauts de ligne et les lignes vides sont gardés.
+
+Ceux-ci ne montrent que le libellé :
+
+- les cercles ;
+- les libellés dessinés hors de la forme : acteurs, `labelPosition` et `verticalLabelPosition` ;
+- les dessins qui contiennent leur libellé ;
+- les importations de draw.io avec un `style` à elles ;
+- les éléments dessinés comme des limites autour de leurs enfants.
+
+## Le titre et la description du modèle
+
+Un modèle peut dire comment il s’appelle et de quoi il parle. Les deux vont en tête du bloc `model`, écrits comme le libellé et la description d’un élément :
+
+```
+model "Order system" description """
+  How an order goes from the shop to the warehouse.
+
+  Owned by the checkout team.
+""" {
+  shop = system "Shop"
+}
+```
+
+Cliquez sur une partie vide du canevas, et le panneau Properties les montre comme les deux premiers champs sous **General** :
+
+| Champ           | Ce qu’il écrit                   | Comment le remplir                                                              |
+| --------------- | -------------------------------- | ------------------------------------------------------------------------------- |
+| **Title**       | Le libellé après `model`         | N’importe quel texte sur une ligne. Vide, il disparaît                          |
+| **Description** | `description "…"` après le titre | N’importe quel texte. Entrée commence une nouvelle ligne ; vide, elle disparaît |
+
+Le titre change quand vous appuyez sur Entrée ou quittez le champ, et la description quand vous le quittez. Échap rétablit le champ. Une description de plus d’une ligne est écrite sous forme de chaîne bloc.
+
+Les deux appartiennent au modèle, pas à une vue. Ils ne disent rien de la façon dont le diagramme est dessiné, et aucune vue ne les dessine : le titre d’une vue est une décoration [`text`](../dsl/decorations-and-connectors.md).
 
 ## Relations
 
-Le titre de l’inspecteur d’une relation est sa ligne telle que vous l’écririez, par exemple `web -> db` ou `checkout = web -> db`. Ses champs sont les suivants :
+Sélectionnez une ligne, et le panneau montre la relation. Voir [Les propriétés d’une relation sur le canevas](relationship-properties.md).
 
-| Champ                                            | Texte écrit                       | Saisie                                                                                                                     |
-| ------------------------------------------------ | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Label (libellé)                                  | le libellé entre guillemets       | texte libre ; sans valeur, la ligne n’a pas de libellé                                                                     |
-| Source role                                      | `source "…"`                      | le rôle de la source, comme `owner` ; vide, elle n’en a pas                                                                |
-| Source multiplicity                              | `source multiplicity "…"`         | le texte à l’extrémité source, comme `1` ; vide, cette extrémité reste nue                                                 |
-| Source navigable                                 | `navigable` ou `not navigable`    | choisir : pointe ouverte, croix, ou non précisé                                                                            |
-| Source aggregation                               | `shared` ou `composite`           | choisir : losange creux ou plein à cette extrémité, ou non précisé (la valeur prédéfinie du type, s’il y en a une)         |
-| Source owned                                     | `owned`                           | owned dessine le point de possession ; non précisé n’écrit rien (la valeur prédéfinie du type peut quand même la posséder) |
-| Source qualifiers                                | un `qualifier "…"` par ligne      | un par ligne, comme `id: UUID`                                                                                             |
-| Target role                                      | `target "…"`                      | le rôle de la cible, comme `lines`                                                                                         |
-| Target multiplicity                              | `target multiplicity "…"`         | le texte à l’extrémité cible, comme `0..*`                                                                                 |
-| Target navigable, aggregation, owned, qualifiers | la même chose sur `target`        | comme pour la source                                                                                                       |
-| In groups                                        | `in …`                            | les identifiants complets des groupes auxquels la ligne appartient, séparés par des virgules                               |
-| Classifiers                                      | un `classifier "…"` par entrée    | séparés par des virgules : `HTTPS, JSON`                                                                                   |
-| Arrow (flèche)                                   | `->` ou `<->`                     | choisir : une pointe, ou des pointes aux deux extrémités                                                                   |
-| Kind (type)                                      | le type dans la flèche            | `async`, `uml:inherits`, … ; vide, le trait n’a pas de type                                                                |
-| Name (nom)                                       | `name =` avant la ligne           | identifiant tel que `checkout` ; si le champ est vide, l’identifiant est dérivé                                            |
-| Tags (étiquettes)                                | un `tag "…"` par étiquette        | séparées par des virgules : `async, legacy`                                                                                |
-| Style                                            | le bloc `style ID { … }`          | paires `key=value` séparées par `;` : `stroke=#c00;dashed=1`                                                               |
-| Properties (propriétés)                          | un `prop "…" "…"` par clé         | une paire `key=value` par ligne                                                                                            |
-| Facts (faits)                                    | une clause `name value` par ligne | une par ligne, les faits que déclare le type de la ligne, comme `identifying true` ; l’indication les énumère              |
+## Ce qui arrive à votre texte
 
-Le choix d’une flèche, ou de la navigabilité, de l’agrégation ou de la possession d’une extrémité, s’applique immédiatement ; les autres champs se valident comme pour les éléments. Les extrémités d’une ligne ne figurent pas dans l’inspecteur : pour la reconnecter, modifiez le texte. Une extrémité prédéfinie par le type de la ligne (`uml:composes` prédéfinit une source composite) n’apparaît pas dans ses listes déroulantes, qui ne montrent que ce que la ligne écrit elle-même.
+Le texte reste la source de vérité : chaque modification dans le panneau devient donc une modification du fichier, et le panneau écrit le moins possible :
 
-### Nommer une relation depuis l’inspecteur
+| Modification                          | Dans le texte                                                                                           |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Une valeur changée                    | Est remplacée là où vous l’avez écrite : un nouveau type ne remplace que le type, dans une flèche aussi |
+| Une propriété vidée                   | Est supprimée, avec l’espace qui la précède                                                             |
+| Une nouvelle propriété                | S’ajoute après la dernière de la ligne, avant un corps `{ … }` ou un commentaire                        |
+| Le nouveau libellé d’une ligne        | Se met juste après sa cible, là où s’écrivent les libellés                                              |
+| Des étiquettes et des classificateurs | Ceux que vous gardez restent où ils sont, et les nouveaux vont à la fin                                 |
 
-Le champ Name contient l’identifiant de la relation si vous lui en avez donné un (voir [Relations nommées](relationships.md#relations-nommées)) et reste vide si l’identifiant est dérivé des extrémités. Saisir un nom écrit `name = ` devant la ligne ; effacer le nom retire ce préfixe. La ligne reste sélectionnée sous son nouvel identifiant, et sa `route` prend le nouveau nom (ou, si vous effacez le nom, les extrémités de la ligne). Les points de passage manuels sont donc conservés. Donner à la ligne de cet exemple :
-
-```
-model {
-  …
-  web -> db "writes"
-}
-
-view main {
-  route web -> db via 200, 80
-}
-```
-
-le nom `calls` modifie deux endroits :
-
-```
-  calls = web -> db "writes"
-  …
-  route calls via 200, 80
-```
-
-Nommer une ligne ou lui retirer son nom peut changer les identifiants dérivés des autres lignes entre les deux mêmes éléments, car `#2` et `#3` dépendent du nombre de lignes sans nom qui les précèdent. Leurs routes les désignent par leurs extrémités, où `#2` compte toutes les lignes, nommées ou non : aucun tracé manuel n’est perdu. Un nom qui n’est pas un identifiant ou qu’une autre relation porte déjà est refusé ; la ligne d’état indique pourquoi.
-
-## Effet sur le texte
-
-Le texte fait toujours foi : chaque modification dans l’inspecteur modifie le fichier, et l’inspecteur écrit le moins possible :
-
-- une valeur modifiée est remplacée sur place : `classifier "React" tag "edge"` conserve cet ordre si vous changez le classificateur, et choisir une nouvelle flèche remplace uniquement la flèche ;
-- une propriété effacée est supprimée avec l’espace qui la précède ;
-- une nouvelle propriété est ajoutée après la dernière de la ligne, avant tout corps `{ … }` ou commentaire (le nouveau libellé d’une relation est placé juste après sa cible, à l’endroit prévu pour les libellés) ;
-- les étiquettes conservées restent en place et les nouvelles s’ajoutent à la fin.
-
-Les commentaires, l’alignement, le corps de l’élément et tout le reste du fichier restent intacts. Si vous changez un classificateur dans l’inspecteur :
+Les commentaires, l’alignement, le corps de l’élément et tout le reste du fichier restent intacts. Si vous changez le libellé dans le panneau,
 
 ```
     web = container "Web app" classifier "React" tag "edge"  // storefront
@@ -140,22 +190,15 @@ Les commentaires, l’alignement, le corps de l’élément et tout le reste du 
 devient
 
 ```
-    web = container "Web app" classifier "Vue" tag "edge"  // storefront
+    web = container "Storefront" classifier "React" tag "edge"  // storefront
 ```
 
 ## À savoir
 
-- **Un objet à la fois.** Sélectionnez un seul élément ou une seule relation pour le modifier ; avec plusieurs objets, le panneau indique seulement leur nombre. Un double-clic sur une ligne permet toujours de modifier son libellé sur place.
-- **Les identifiants d’éléments ne changent pas.** L’inspecteur modifie les caractéristiques d’un élément, pas sa place dans le modèle : pour renommer son identifiant, le déplacer vers un autre parent ou ajouter des ports, modifiez le texte. L’identifiant d’une relation fait exception grâce au champ Name.
-- **Les relations ignorent `shape` et `description`.** L’inspecteur ne les propose pas et leur présence dans le texte produit un avertissement.
-- **Types et formes sont des noms.** Un type ou une forme contenant des espaces ou d’autres signes de ponctuation est refusé. La ligne d’état indique pourquoi et rien n’est écrit.
-- **Les clés de style** ne peuvent contenir ni `=` ni `;`, et les valeurs ne peuvent contenir `;`, comme dans le texte.
-- **Une valeur qui serait refusée est entourée de rouge** pendant la saisie, et l’infobulle du champ
-  dit pourquoi : un Id qui n’est pas un nom ou qui est déjà pris, un type ou une forme qui n’est pas
-  un nom, une clé de style contenant `=` ou `;`, une ligne de styles partagés illisible ou qui ne
-  s’applique pas à l’élément, une ligne de Compartments dont le premier mot n’est pas l’un des
-  compartiments du type (une `uml:class` a `parameter`, `attribute` et `method` ; un `container`
-  n’en a aucun), et un nom de relation qui n’est pas un nom ou qui est déjà pris. Le
-  contour disparaît dès que la valeur est valide.
-- **L’apparence de tout un type** se définit dans un bloc `style` plutôt que dans le champ Style de chaque élément. Le champ Shared styles de l’inspecteur modifie les blocs applicables à l’élément (voir [Styles et thèmes sur le canevas](styles-and-themes.md)).
-- **Disponibilité :** applications web, macOS et Linux (GTK). L’application Windows ne possède pas encore d’inspecteur.
+| Sujet                       | Ce qu’il faut savoir                                                                                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Un objet à la fois          | Sélectionnez un seul élément ou une seule ligne pour le modifier. Avec plusieurs éléments sélectionnés, le panneau dit seulement combien                     |
+| Supprimer un élément        | Son propre bloc de style part avec lui, comme il le suit quand vous [le renommez](renaming.md)                                                               |
+| L’apparence de tout un type | Elle a sa place dans un bloc `style`, pas dans la section **Appearance** de chaque élément. **Shared styles** modifie les blocs qui s’appliquent à l’élément |
+| Un port                     | Ajoutez-en un avec [**Diagram ▸ Add port**](relationships.md#ajouter-des-ports-et-des-interfaces-sur-le-canevas)                                             |
+| Où c’est possible           | L’application web et l’application de bureau                                                                                                                 |

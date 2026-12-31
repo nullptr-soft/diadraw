@@ -13,6 +13,7 @@ namespace dd::lsp {
 
 namespace {
 
+    /// Whether `c` can be part of a reference such as `shop.db`.
     bool is_ref_char(char c)
     {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')

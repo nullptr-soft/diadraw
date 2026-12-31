@@ -262,6 +262,7 @@ std::vector<Block> split_blocks(std::string_view source)
 
 namespace {
 
+    /// How many lines look like the detector's type of diagram.
     int score(const std::vector<SourceLine>& lines, Detector d)
     {
         int n = 0;

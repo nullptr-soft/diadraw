@@ -16,6 +16,8 @@ namespace dd::cli {
 
 namespace {
 
+    /// Reads one message, which has its length before it, or nothing at the end of the input. One
+    /// that is not JSON comes as an empty object, which the server ignores.
     std::optional<Json> read_message(std::istream& in)
     {
         std::size_t length = 0;
@@ -50,6 +52,7 @@ namespace {
         return json ? std::optional<Json>(std::move(*json)) : std::optional<Json>(Json::object());
     }
 
+    /// Writes one message with its length before it.
     void write_message(const Json& message)
     {
         std::string body = message.dump();

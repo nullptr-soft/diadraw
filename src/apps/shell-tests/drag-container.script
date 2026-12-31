@@ -1,0 +1,5 @@
+# A container is dragged with a pinned box inside: both keep their pins, since the one inside counts
+# from the container's corner, and no hint is reported as not honoured.
+drag shop -100 -50
+drag shop.web 30 20
+drag shop 60 40

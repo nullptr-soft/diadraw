@@ -12,6 +12,7 @@ namespace {
 
     using drawio::value_of;
 
+    /// Whether a style's key is on (`1`).
     bool is_on(const Values& style, std::string_view key)
     {
         const std::string* v = value_of(style, key);
@@ -41,7 +42,7 @@ namespace {
     };
 
     /// The stencils of draw.io's Flowchart palette that are flowchart symbols, by the name after
-    /// `mxgraph.flowchart.`. Terminals are read by their lines (terminal()).
+    /// their `mxgraph.flowchart` prefix. Terminals are read by their lines (terminal()).
     constexpr std::array<Entry, 26> kStencils { {
         { "process", "process", false },
         { "decision", "decision", false },
@@ -71,6 +72,7 @@ namespace {
         { "annotation_2", "comment", true },
     } };
 
+    /// The entry of a flowchart stencil, or nullptr.
     const Entry* stencil_entry(std::string_view name)
     {
         for (const auto& e : kStencils) {
@@ -81,6 +83,7 @@ namespace {
         return nullptr;
     }
 
+    /// Whether a stencil is one of those for the start or the end.
     bool is_terminal_stencil(std::string_view tail)
     {
         return tail == "terminator" || tail == "start_1" || tail == "start_2";

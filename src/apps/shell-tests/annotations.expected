@@ -1,0 +1,58 @@
+ok   select-decoration 0
+ok   set name cache
+ok   set name db
+ok   set name
+ok   set place below
+ok   set reference db
+ok   set place at
+ok   set place
+ok   undo
+ok   undo
+ok   undo
+ok   undo
+ok   select-decoration 1
+ok   set around api, db, web
+ok   set around web
+ok   set around
+ok   set around db
+ok   set style.lineStyle solid
+ok   set style.rounded 0
+ok   set style.textStyle 6
+ok   select-decoration 2
+ok   set place left-of
+ok   set style.align right
+ok   set style.textStyle 4
+ok   set style.opacity 50
+ok   select-decoration 3
+ok   set name key
+ok   set place right-of
+ok   set reference web
+ok   set style.textStyle 2
+ok   select-decoration 4
+ok   set style.lineStyle 1 3
+ok   set style.startArrow open
+ok   set style.endArrow none
+ok   set name link
+ok   undo
+ok   redo
+--- text
+// a comment that must survive
+model {
+  web = container "Web"
+  api = container "API"
+  db = container "DB"
+  web -> api
+  api -> db "reads"
+}
+
+view main {
+  include *
+  layout layered direction down
+  note cache "Cached for 5 minutes" right of api // why
+  box "PCI" around db { dashed false rounded false italic true fontStyle 4 }
+  text "Shop" left of web size 120, 40 { align right fontStyle 4 opacity 50 }
+  legend key right of web { italic true }
+  link = cache -> db { dashPattern "1 3" startArrow open endArrow none } // the cache
+}
+--- status
+

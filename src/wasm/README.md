@@ -32,6 +32,9 @@ session.on('change', ({ update, state }) => {
 session.on('libraries', () => redraw());
 session.setSource(edited); // emits change
 session.connect('a', 'b', 'calls'); // emits change with the update
+// An end can go to a line (`EndTarget`). The text says it by the line's name, so a line without
+// one takes one, and `renamedLines` in the update has its id before and after.
+session.connect('c', { relationship: 'a->b' });
 
 const server = dd.createLanguageServer();
 server.on('message', (message) => client.send(message)); // replies and diagnostics
@@ -39,6 +42,13 @@ server.send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
 ```
 
 `on` returns a function that removes the listener. `dispose()` frees a session or a server.
+
+## PDF
+
+`await dd.exportPdf(svgs, { inter, draw })` returns a PDF with a page for each SVG. `inter` is the
+bytes of `assets/fonts/Inter.ttc`, whose glyphs it embeds. `draw(picture)` draws what the core
+cannot (art with gradients or images, labels in other fonts) and resolves to its pixels, an
+`ImageData` in a browser, or to undefined when it cannot (`src/apps/web/src/export-pdf.ts`).
 
 ## Gesture scripts
 

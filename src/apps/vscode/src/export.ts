@@ -2,18 +2,31 @@ import type { DiaDraw, Session } from '@diadraw/wasm';
 import { PDFDocument } from 'pdf-lib';
 import type { Format } from './export-plan';
 
-/** Snapshot every page before yielding to the webview or a file picker. */
+/**
+ * `text` for a VS Code notification, which would turn a name from the document written
+ * `[label](command:…)` into a link that runs the command: a zero-width space keeps it text.
+ */
+export function plainMessage(text: string): string {
+  return text.replaceAll('](', ']\u200b(');
+}
+
+/**
+ * Snapshot every page before yielding to the webview or a file picker. `note` hears what the
+ * format leaves out.
+ */
 export async function exportFiles(
   dd: DiaDraw,
   session: Session,
   views: readonly string[],
   format: Format,
   rasterize: (svg: string) => Promise<Uint8Array>,
+  note: (text: string) => void = () => {},
 ): Promise<Uint8Array[]> {
   if (format === 'drawio' || format === 'bpmn') {
     const { model } = session.state();
     const pages = views.map((view) => session.exportPage(view));
-    const xml = format === 'drawio' ? dd.exportDrawio(model, pages) : dd.exportBpmn(model, pages);
+    const xml =
+      format === 'drawio' ? dd.exportDrawio(model, pages, note) : dd.exportBpmn(model, pages);
     return [Buffer.from(xml)];
   }
   const pages = views.map((view) => session.exportSvg(view));

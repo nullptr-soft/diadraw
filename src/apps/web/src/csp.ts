@@ -21,11 +21,13 @@ export const CLOUD_HOSTS = [
   'https://*.sharepoint.com',
 ];
 
+/** What the policy is for. */
 export interface PolicyOptions {
   /** Vite's development server: its client talks to it over a WebSocket. */
   dev?: boolean;
 }
 
+/** The Content Security Policy as the text of its header or `<meta>` tag. */
 export function contentSecurityPolicy({ dev = false }: PolicyOptions = {}): string {
   const directives: [string, string[]][] = [
     ['default-src', ["'self'"]],

@@ -1,0 +1,11 @@
+// Labels with several lines keep them when something else changes.
+model {
+  web = process "Web\nshop"
+  db = database "Orders"
+  web -> db "reads\nand writes"
+  db -> web "tells"
+}
+
+view main {
+  include *
+}

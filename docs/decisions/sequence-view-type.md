@@ -15,7 +15,9 @@
   (`include login`, `a -> login`) is an error that says how to draw it. Notes and refs put their
   text first (`note "text" over a b`, `ref "text" over a b`), as view notes do.
 - **Deterministic layout** (`sequenceLayout`): columns spaced so message labels fit, every step
-  a fixed amount below the last, activation bars nested by depth, frames sized to the
+  a fixed amount below the last, activation bars nested by depth
+  (one starts at the message its `activate` follows and ends at the one its `deactivate` follows,
+  and those messages end on its edge), frames sized to the
   participants they involve. The geometry carries a `sequence` part that the renderer draws
   (lifelines, frames with their tag and guards, activations, messages styled by kind, notes,
   double-line dividers, delays and ref boxes).

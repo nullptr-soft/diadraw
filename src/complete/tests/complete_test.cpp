@@ -294,12 +294,44 @@ namespace {
     TEST(Complete, CompletesAViewsHints)
     {
         const std::string view = std::string(kShop) + "view v {\n  ";
+        // After the first element, a placement, or more elements and then `first` or `last`.
         EXPECT_EQ(labels(view + "pin shop.web |\n}\n"),
-            (std::vector<std::string> { "above", "at", "below", "left of", "right of" }));
+            (std::vector<std::string> { "customer", "shop", "shop.web", "shop.api", "above", "at",
+                "below", "left of", "right of", "person", "system", "container", "first",
+                "last" }));
+        const auto listed = labels(view + "pin shop.web shop.api |\n}\n");
+        EXPECT_TRUE(has(listed, "first") && has(listed, "last") && has(listed, "customer"));
+        EXPECT_FALSE(has(listed, "below"));
+        // A selector: `tag`, then only the end of the flow; in an `align`, the axis after one.
+        EXPECT_TRUE(has(labels(view + "pin |\n}\n"), "tag"));
+        const auto tagged = labels(view + "pin tag \"x\" |\n}\n");
+        EXPECT_TRUE(has(tagged, "first") && has(tagged, "last"));
+        EXPECT_FALSE(has(tagged, "below"));
+        EXPECT_TRUE(has(labels(view + "align |\n}\n"), "tag"));
+        EXPECT_TRUE(has(labels(view + "align tag \"x\" |\n}\n"), "vertically"));
+        EXPECT_FALSE(has(labels(view + "order |\n}\n"), "tag"));
+        // The kinds the elements have, and `tag` after one; not after an element's name, which
+        // would read as a kind.
+        EXPECT_TRUE(has(labels(view + "align |\n}\n"), "container"));
+        EXPECT_TRUE(has(labels(view + "align container |\n}\n"), "tag"));
+        EXPECT_FALSE(has(labels(view + "align shop.web |\n}\n"), "tag"));
+        EXPECT_EQ(labels(view + "pin container |\n}\n"), (std::vector<std::string> { "tag" }));
+        EXPECT_EQ(
+            labels(view + "align shop.web container |\n}\n"), (std::vector<std::string> { "tag" }));
+        EXPECT_TRUE(labels(view + "pin shop.web last |\n}\n").empty());
         EXPECT_TRUE(has(labels(view + "pin shop.web below |\n}\n"), "shop.api"));
         EXPECT_TRUE(has(labels(view + "align shop.web shop.api |\n}\n"), "horizontally"));
         EXPECT_FALSE(has(labels(view + "align shop.web |\n}\n"), "horizontally"));
         EXPECT_TRUE(has(labels(view + "note \"n\" left |\n}\n"), "of"));
+        // A size, after any place of a note and without one.
+        for (const char* line : { "note \"n\" |", "note \"n\" below shop.web |",
+                 "text \"t\" at 1, 2 |", "legend |", "legend key |", "box \"b\" at 1, 2 |" }) {
+            EXPECT_TRUE(has(labels(view + line + "\n}\n"), "size")) << line;
+        }
+        for (const char* line :
+            { "note |", "box \"b\" |", "box \"b\" around shop.web |", "legend size |" }) {
+            EXPECT_FALSE(has(labels(view + line + "\n}\n"), "size")) << line;
+        }
     }
 
     TEST(Complete, CompletesStyleKeysTheirValuesAndShapes)
@@ -354,6 +386,10 @@ namespace {
                                    "  a = process\n  b = process\n";
         EXPECT_TRUE(has(labels(themed + "  c = process tag \"|\n}\n"), "critical"));
         const auto on_line = labels(themed + "  a -> b tag \"|\n}\n");
+        // An element may be named as a statement is.
+        EXPECT_TRUE(has(labels(themed + "  pin = process tag \"|\n}\n"), "critical"));
+        EXPECT_TRUE(has(labels(themed + "  include = process tag \"|\n}\n"), "critical"));
+        EXPECT_EQ(labels(themed + "  align -> b tag \"|\n}\n"), on_line);
         EXPECT_FALSE(has(on_line, "critical"));
         EXPECT_TRUE(has(on_line, "blue"));
         EXPECT_FALSE(has(labels(themed + "}\nstyle relationship uses tag \"|\"\n"), "critical"));
@@ -390,6 +426,93 @@ namespace {
     {
         EXPECT_TRUE(has(labels("import \"uml\" |\n"), "as"));
         EXPECT_FALSE(has(labels("import \"people.draw\" |\n"), "as"));
+    }
+
+    TEST(Complete, OffersNothingRightAfterAStringsClosingQuote)
+    {
+        // The language reads a clause written against the quote, but nobody writes one there. A
+        // line often ends at the quote, and a list there would take the Enter that ends it.
+        EXPECT_TRUE(labels("model {\n  a = system \"A\"|\n}\n").empty());
+        EXPECT_TRUE(has(labels("model {\n  a = system \"A\" |\n}\n"), "description"));
+        EXPECT_TRUE(
+            labels("model {\n  a = system \"A\" description \"Sells books\"|\n}\n").empty());
+        // Nor a word written against the quote, nor after a block string's.
+        EXPECT_TRUE(labels("model {\n  a = system \"A\"de|\n}\n").empty());
+        EXPECT_TRUE(
+            labels("model {\n  a = system \"A\" description \"\"\"\n    Sells\n    \"\"\"|\n}\n")
+                .empty());
+        EXPECT_TRUE(labels("import \"uml\"|\n").empty());
+        EXPECT_TRUE(labels("model {\n  a = process tag \"billing\"|\n}\n").empty());
+        // An opening quote still opens its list, also with its closing quote after the cursor.
+        EXPECT_TRUE(
+            has(labels("model {\n  a = process tag \"billing\"\n  b = process tag \"|\"\n}\n"),
+                "billing"));
+    }
+
+    TEST(Complete, LeavesOutTheTagBeingWritten)
+    {
+        // An editor that closes the quote makes `tag ""` of the first one, and the model then holds
+        // the tag between the quotes, empty or half typed: not one the document uses.
+        EXPECT_EQ(labels("model {\n  a = process tag \"billing\"\n  b = process tag \"|\"\n}\n"),
+            (std::vector<std::string> { "billing", "grey", "red", "orange", "yellow", "green",
+                "teal", "blue", "purple", "pink" }));
+        const auto half
+            = labels("model {\n  a = process tag \"billing\"\n  b = process tag \"b|\"\n}\n");
+        EXPECT_TRUE(has(half, "billing"));
+        EXPECT_FALSE(has(half, "b"));
+        EXPECT_FALSE(has(labels("model {\n  a = process\n  a -> a tag \"b|\"\n}\n"), "b"));
+        // A tag another item has too is one the document uses: another element, another line, the
+        // container of the element at the cursor.
+        EXPECT_TRUE(
+            has(labels("model {\n  a = process tag \"b\"\n  c = process tag \"b|\"\n}\n"), "b"));
+        EXPECT_TRUE(has(labels("model {\n  a = process\n  c = process\n  a -> c tag \"b\"\n"
+                               "  c -> a tag \"b|\"\n}\n"),
+            "b"));
+        EXPECT_TRUE(
+            has(labels("model {\n  a = system tag \"b\" {\n    c = container tag \"b|\"\n  }\n}\n"),
+                "b"));
+        // And where the model does not hold the line at the cursor (its end is unknown), every use
+        // is another item's.
+        EXPECT_TRUE(
+            has(labels("model {\n  a = process tag \"b\"\n  a -> nowhere tag \"b|\"\n}\n"), "b"));
+        // What the item has already is not offered again, as a tag or as a predefined style,
+        // whoever else has it.
+        EXPECT_FALSE(
+            has(labels("model {\n  a = process tag \"billing\" tag \"b|\"\n}\n"), "billing"));
+        EXPECT_FALSE(has(labels("model {\n  c = process tag \"billing\"\n"
+                                "  a = process tag \"billing\" tag \"b|\"\n}\n"),
+            "billing"));
+        EXPECT_FALSE(has(labels("model {\n  a = process tag \"blue\" tag \"b|\"\n}\n"), "blue"));
+        // A string with no closing quote is no clause yet, so the model holds no item for it:
+        // every use counts, the item's own too.
+        EXPECT_TRUE(has(labels("model {\n  a = process tag \"billing\" tag \"b|\n}\n"), "billing"));
+        // In a selector (`include tag`, `style tag`) no item's tag is being written: every tag in
+        // use is offered.
+        EXPECT_TRUE(
+            has(labels("model {\n  a = process tag \"b\"\n}\nview v {\n  include tag \"b|\"\n}\n"),
+                "b"));
+        EXPECT_TRUE(
+            has(labels("model {\n  a = process tag \"b\"\n}\nstyle tag \"b|\" { }\n"), "b"));
+    }
+
+    TEST(Complete, LeavesOutAnOlderSpellingOfTheTagBeingWritten)
+    {
+        // With the parse of an older text, the item's tag in the model is what the string read
+        // then (here before a Backspace): the item's own, so not offered either.
+        const std::string old
+            = "model {\n  a = process tag \"bill\"\n  c = process tag \"billing\"\n}\n";
+        const auto parsed = dsl::parse(old);
+        const std::size_t caret = old.find("bill\"") + 3;
+        std::string text = old;
+        text.erase(caret, 1); // `tag "bil"`
+        const auto result = complete::complete_reading(text, caret, parsed, old);
+        ASSERT_TRUE(result.has_value()); // read from the older parse, not parsed again
+        const auto offered = [&](std::string_view label) {
+            return std::ranges::any_of(
+                result->items, [&](const auto& i) { return i.label == label; });
+        };
+        EXPECT_TRUE(offered("billing"));
+        EXPECT_FALSE(offered("bill"));
     }
 
     TEST(Complete, WritesTheAliasTheAppsGiveALibrary)
@@ -969,6 +1092,11 @@ TEST(Complete, ALineIndentedUnderAStatementGoesOnWithIt)
     EXPECT_TRUE(has(under, "attribute"));
     EXPECT_TRUE(has(under, "method"));
     EXPECT_FALSE(has(under, "group"));
+    // A component's lists of interfaces.
+    auto lists = labels("import \"uml\"\nmodel {\n  a = uml:component \"A\"\n    |\n}\n", true);
+    EXPECT_TRUE(has(lists, "provided"));
+    EXPECT_TRUE(has(lists, "required"));
+    EXPECT_FALSE(has(lists, "attribute"));
     auto own = labels("import \"uml\"\nmodel {\n  a = uml:class \"A\"\n  |\n}\n", true);
     EXPECT_FALSE(has(own, "attribute"));
     EXPECT_TRUE(has(own, "group"));

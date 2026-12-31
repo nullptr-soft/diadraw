@@ -1,9 +1,15 @@
 import type { RenderedView, Session } from '@diadraw/wasm';
-import { type Clipboard, copyShapes, pasteShapes } from '@diadraw/web/selection-edits';
+import {
+  type Clipboard,
+  copyShapes,
+  pasteShapes,
+  showsElement,
+} from '@diadraw/web/selection-edits';
 import type { CanvasEdit } from './canvas-edit';
 
 export const shapeCommands = ['cutShapes', 'copyShapes', 'pasteShapes', 'duplicateShapes'] as const;
 
+/** A command that copies, cuts, pastes or duplicates shapes. */
 export type ShapeCommand = (typeof shapeCommands)[number];
 
 /** The host owns the shape data. Only visible element ids come from the webview. */
@@ -11,7 +17,7 @@ function selectedShapes(session: Session, drawing: RenderedView, ids: unknown) {
   if (
     !Array.isArray(ids) ||
     !ids.length ||
-    !ids.every((id) => typeof id === 'string' && Object.hasOwn(drawing.nodes, id))
+    !ids.every((id) => typeof id === 'string' && showsElement(drawing, id))
   ) {
     throw new Error('Select one or more shapes on the canvas.');
   }
@@ -26,10 +32,17 @@ function selectedShapes(session: Session, drawing: RenderedView, ids: unknown) {
 export class ShapeClipboard {
   #shapes: Clipboard | undefined;
 
+  /**
+   * Keeps a copy of the shapes with these ids. Throws unless each one is an element of the view.
+   */
   copy(session: Session, drawing: RenderedView, ids: unknown) {
     this.#shapes = selectedShapes(session, drawing, ids).shapes;
   }
 
+  /**
+   * Cuts, pastes or duplicates shapes. A paste or duplicate that leaves an error in the text is
+   * undone and throws; so does an unknown action, or a paste with nothing copied.
+   */
   edit(session: Session, drawing: RenderedView, action: unknown, ids: unknown): CanvasEdit {
     if (action === 'cutShapes') {
       const { shapes, elements } = selectedShapes(session, drawing, ids);

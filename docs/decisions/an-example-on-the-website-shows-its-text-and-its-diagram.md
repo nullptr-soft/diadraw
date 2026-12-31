@@ -8,6 +8,12 @@
 - **Marking is by hand, one block at a time.** Many blocks are fragments, or text that is wrong
   on purpose, and neither can be drawn. A block is marked when it is a whole document and its
   picture teaches something the text alone does not.
+- **On a page where the pictures are the point, the diagram comes first and its text is folded**
+  (` ```diadraw example picture title="…" `). The Examples page draws all seventeen, up to 90 lines
+  of text each, and a reader looks for a diagram like their own before they read how it is written.
+- **A page in `docs/` shows a `.draw` file by a link that is a paragraph of its own.** The site puts
+  the file's diagram there. In the repository it stays a link that works, and the text of the
+  example is not copied into the page, where it could fall behind the file the apps ship.
 - **An example must be a whole document that the core reads with no diagnostic, error or
   warning.** The build stops with the page and the line otherwise. A reader copies an example
   and opens it in the app, so one that draws there with a warning teaches the warning.

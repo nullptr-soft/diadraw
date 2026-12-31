@@ -29,6 +29,8 @@ namespace {
         std::vector<Instance> instances;
     };
 
+    /// A key for a pair of ids, joined by a zero byte, which no id written in the language has. Ids
+    /// in a model read from JSON are not checked, so there two pairs could share a key.
     std::string pair_key(std::string_view s, std::string_view t)
     {
         std::string key(s);

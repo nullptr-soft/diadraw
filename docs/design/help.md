@@ -16,18 +16,18 @@ and keyboard dialog), **About**, **Examples ▾**, **Report a bug** and **Give f
 
 Everything a person needs to learn DiaDraw already exists, but outside the app:
 
-| Material                  | Where it is                                                      | Shape                                                 |
-| ------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------- |
-| DSL reference             | `docs/dsl/`                                                      | 1,870 lines, 30 sections, translated into 4 languages |
-| User guide                | `docs/guide/` (25 chapters)                                      | Markdown, translated into 4 languages (most chapters) |
-| Libraries and their kinds | `docs/libraries.md`, the library manifests                       | Markdown, JSON                                        |
-| Concepts                  | "DiaDraw in nine ideas" (project files, `concepts.draw`)         | A `.draw` file: each card is a live example           |
-| Getting started           | `site/src/content/docs/getting-started.mdx`                      | Website page (MDX)                                    |
-| Tutorial                  | `site/src/content/docs/tutorial.mdx`, `site/src/tutorial/*.draw` | Six steps, each a whole document                      |
-| DSL cheat sheet           | `plugins/diadraw/skills/diadraw/references/dsl.md`               | 270 lines, written for agents but readable            |
-| Examples                  | `corpus/*.draw`, read by the web app (`examples.ts`)             | Already in the Help tab and File › Examples           |
-| Shortcuts                 | `host/data/canvas-help.txt`                                      | Already in every app                                  |
-| Hover and completions     | `src/lsp` (`lsp::hover`, `lsp::completions`)                     | Used by VS Code; no app's text pane uses them yet     |
+| Material                  | Where it is                                                            | Shape                                                 |
+| ------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------- |
+| DSL reference             | `docs/dsl/`                                                            | 1,870 lines, 30 sections, translated into 4 languages |
+| User guide                | `docs/guide/` (25 chapters)                                            | Markdown, translated into 4 languages (most chapters) |
+| Libraries and their kinds | `docs/libraries.md`, the library manifests                             | Markdown, JSON                                        |
+| Concepts                  | "DiaDraw in nine ideas" (project files, `concepts.draw`)               | A `.draw` file: each card is a live example           |
+| Getting started           | `site/src/content/docs/start/first-diagram.mdx`                        | Website page (MDX)                                    |
+| Tutorial                  | `site/src/content/docs/learn/tutorial.mdx`, `site/src/tutorial/*.draw` | Six steps, each a whole document                      |
+| DSL cheat sheet           | `plugins/diadraw/skills/diadraw/references/dsl.md`                     | 270 lines, written for agents but readable            |
+| Examples                  | `corpus/*.draw`, read by the web app (`examples.ts`)                   | Already in the Help tab and File › Examples           |
+| Shortcuts                 | `host/data/canvas-help.txt`                                            | Already in every app                                  |
+| Hover and completions     | `src/lsp` (`lsp::hover`, `lsp::completions`)                           | Used by VS Code; no app's text pane uses them yet     |
 
 The website shows most of this, but only online, and only for the version on the website. A
 person in the desktop app on a train, or on an older release, has the shortcut list and nothing
@@ -137,7 +137,7 @@ library compiles them in as it compiles the examples, and the website reads them
   shortcut (open question 4).
 - A diagnostic in the text pane gets a **Learn more** link to the reference section about it.
   This needs each diagnostic to name its section, which the core does not do today (diagnostics
-  are messages with spans, `docs/dsl/references-and-diagnostics.md#diagnostics`); adding a stable code or anchor to each
+  are messages with spans, `docs/dsl/diagnostics.md`); adding a stable code or anchor to each
   diagnostic is a change to the DSL's diagnostics and gets a DSL review.
 - Hover in the text pane (the core's `lsp::hover`, already used by VS Code) is a natural
   neighbour of this work, but a feature of the text pane, not of Help. It is listed here only
@@ -219,8 +219,10 @@ Each phase is one pull request per platform group, and each is useful on its own
    Help as a whole and gives Mouse and keyboard its own shortcut (Shift+F1, and ⌥⌘? on macOS;
    Ctrl+/ and ⌘/ are taken by the text editor's comment toggle). Is that change worth it, given
    people may already know F1?
-5. **First run.** Should a person's first start of an app open the Help home page (or offer the
-   tutorial in one line in the status bar), or should Help never open on its own?
+5. **First run.** _Answered by [the onboarding design](onboarding.md): a first visit gets one
+   offer of the tour in a bar along the bottom, and nothing opens on its own._ Should a person's
+   first start of an app open the Help home page (or offer the tutorial in one line in the status
+   bar), or should Help never open on its own?
 6. **What's new.** There is no changelog in the repository; release notes live on GitHub
    Releases. Should the release workflow write `docs/releases/<version>.md` that Help can carry,
    or should What's new simply link to the release page (online only)?

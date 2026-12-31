@@ -1,6 +1,7 @@
 // The source patcher's plans for elements: removing one (with what it cascades to) and updating its
 // clauses.
 
+#include "error_lines.hpp"
 #include "patching.hpp"
 
 #include <algorithm>
@@ -49,7 +50,7 @@ Plan plan_add_element(std::string_view src, const ParseResult& parsed, const Ele
         if (!after) {
             return std::nullopt;
         }
-        auto hidden = hidden_references(src, parsed, after->model, local);
+        auto hidden = hidden_references(src, parsed, *after, local);
         if (!hidden) {
             return std::nullopt;
         }
@@ -91,11 +92,9 @@ Plan plan_add_element(std::string_view src, const ParseResult& parsed, const Ele
 
 namespace {
 
-    bool hint_names_any(const LayoutHint& hint, const std::vector<ElementId>& ids)
+    /// Whether `hint` names an element that is `in`.
+    template <class In> bool hint_names_any(const LayoutHint& hint, const In& in)
     {
-        auto in = [&](const std::string& id) {
-            return std::find(ids.begin(), ids.end(), id) != ids.end();
-        };
         if (const auto* h = std::get_if<PinHint>(&hint)) {
             return in(h->element) || in(h->reference);
         }
@@ -117,12 +116,16 @@ namespace {
         if (const auto* h = std::get_if<OrderHint>(&hint)) {
             return std::any_of(h->elements.begin(), h->elements.end(), in);
         }
+        if (const auto* h = std::get_if<PinEndHint>(&hint)) {
+            return std::any_of(h->elements.begin(), h->elements.end(), in);
+        }
         return false;
     }
 
 } // namespace
 
-std::vector<Span> rules_naming(const ParseResult& parsed, const std::vector<std::string>& ids)
+std::vector<Span> rules_naming(
+    const ParseResult& parsed, const std::set<std::string, std::less<>>& ids)
 {
     std::vector<Span> out;
     const auto& rules = parsed.model.styles;
@@ -131,8 +134,7 @@ std::vector<Span> rules_naming(const ParseResult& parsed, const std::vector<std:
         if (rules[i].imported_from) {
             continue; // another file's block: that file keeps it
         }
-        if (rules[i].names_by_id() && std::find(ids.begin(), ids.end(), *kind) != ids.end()
-            && !parsed.model.kind_in_use(*kind)) {
+        if (rules[i].names_by_id() && ids.contains(*kind) && !parsed.model.kind_in_use(*kind)) {
             out.push_back(parsed.source_map.styles[i].decl);
         }
     }
@@ -148,6 +150,12 @@ namespace {
     }
 
 } // namespace
+
+bool removes(const Operation& op)
+{
+    return std::holds_alternative<op::RemoveRelationship>(op)
+        || std::holds_alternative<op::RemoveElement>(op);
+}
 
 bool puts_on_a_line(const Operation& op)
 {
@@ -224,8 +232,7 @@ std::optional<std::string> other_memberships(const Model& a, const Model& b)
 
 std::optional<std::vector<Operation>> cascade_steps(const Model& model, const Operation& op)
 {
-    if (!std::holds_alternative<op::RemoveRelationship>(op)
-        && !std::holds_alternative<op::RemoveElement>(op)) {
+    if (!removes(op)) {
         return std::nullopt;
     }
     // Most models have no line on a line and nothing on one: one pass, no allocation.
@@ -271,31 +278,168 @@ std::optional<std::vector<Operation>> cascade_steps(const Model& model, const Op
     return steps;
 }
 
-Plan plan_remove_element(std::string_view src, const ParseResult& parsed, const ElementId& id)
+namespace {
+
+    /// The steps in each section of a frame, or in a coregion; none for another step.
+    std::vector<const std::vector<SequenceItem>*> sections_of(const SequenceItem& step)
+    {
+        std::vector<const std::vector<SequenceItem>*> out;
+        if (const auto* frame = std::get_if<SequenceFrame>(&step)) {
+            for (const FrameSection& section : frame->sections) {
+                out.push_back(&section.items);
+            }
+        } else if (const auto* coregion = std::get_if<SequenceCoregion>(&step)) {
+            out.push_back(&coregion->items);
+        }
+        return out;
+    }
+
+    /// Whether both are a frame of one kind with the same sections, or a coregion on one lifeline,
+    /// whatever steps they hold.
+    bool same_block(const SequenceItem& a, const SequenceItem& b)
+    {
+        if (const auto* frame = std::get_if<SequenceFrame>(&a)) {
+            const auto* other = std::get_if<SequenceFrame>(&b);
+            return other && frame->frame == other->frame
+                && std::ranges::equal(frame->sections, other->sections, { }, &FrameSection::label,
+                    &FrameSection::label);
+        }
+        const auto* coregion = std::get_if<SequenceCoregion>(&a);
+        const auto* other = std::get_if<SequenceCoregion>(&b);
+        return coregion && other && coregion->element == other->element;
+    }
+
+    /// Adds to `spans` where the steps of `before` that `after` has no more are written, those in a
+    /// frame or a coregion that stays too. False when `after` has steps that `before` has not.
+    bool steps_gone(const std::vector<StepSource>& written, const std::vector<SequenceItem>& before,
+        const std::vector<SequenceItem>& after, std::vector<Span>& spans)
+    {
+        if (written.size() != before.size() || after.size() > before.size()) {
+            return false;
+        }
+        auto kept = after.begin();
+        for (std::size_t i = 0; i < before.size(); ++i) {
+            if (kept != after.end() && before[i] == *kept) {
+                ++kept;
+                continue;
+            }
+            if (kept != after.end() && same_block(before[i], *kept)) {
+                const auto was = sections_of(before[i]);
+                const auto now = sections_of(*kept);
+                const std::size_t others = spans.size();
+                bool fewer = true;
+                for (std::size_t s = 0; s < was.size() && fewer; ++s) {
+                    fewer = steps_gone(written[i].sections[s], *was[s], *now[s], spans);
+                }
+                if (fewer) {
+                    ++kept;
+                    continue;
+                }
+                spans.resize(others);
+            }
+            spans.push_back(written[i].decl);
+        }
+        return kept == after.end();
+    }
+
+    /// Deletes the steps that `after` has no more, when nothing else of the scenario changes: the
+    /// other lines and all comments but theirs stay as they are.
+    Plan plan_drop_steps(std::string_view src, const ParseResult& parsed, const Scenario& after)
+    {
+        const auto source = parsed.source_map.scenarios.find(after.id);
+        const Scenario* before = parsed.model.scenarios.find(after.id);
+        std::vector<Span> spans;
+        if (source == parsed.source_map.scenarios.end() || !before || before->name != after.name
+            || !steps_gone(source->second.steps, before->steps, after.steps, spans)) {
+            return std::nullopt;
+        }
+        std::vector<TextEdit> edits;
+        edits.reserve(spans.size());
+        for (const Span& span : spans) {
+            edits.push_back(deletion(src, span));
+        }
+        return merge_edits(std::move(edits));
+    }
+
+    /// Writes the scenario's title, when nothing else of it changes: after the word `scenario`, or
+    /// nothing there when the title is the scenario's own name.
+    Plan plan_title(std::string_view src, const ParseResult& parsed, const Scenario& after)
+    {
+        const auto source = parsed.source_map.scenarios.find(after.id);
+        const Scenario* before = parsed.model.scenarios.find(after.id);
+        if (source == parsed.source_map.scenarios.end() || !before || before->name == after.name
+            || before->steps != after.steps) {
+            return std::nullopt;
+        }
+        const ScenarioSource& at = source->second;
+        const std::string_view name = src.substr(at.name.from, at.name.to - at.name.from);
+        const std::string title = after.name == name ? std::string() : quote(after.name);
+        if (!at.label) {
+            return std::vector<TextEdit> { { at.keyword.to, at.keyword.to, " " + title } };
+        }
+        // Without a title, the space in front of it goes too.
+        std::uint32_t from = at.label->from;
+        while (title.empty() && from > at.keyword.to
+            && (src[from - 1] == ' ' || src[from - 1] == '\t')) {
+            --from;
+        }
+        return std::vector<TextEdit> { { from, at.label->to, title } };
+    }
+
+} // namespace
+
+Plan plan_replace_scenario(std::string_view src, const ParseResult& parsed, const Scenario& after)
+{
+    if (auto edits = plan_title(src, parsed, after)) {
+        return edits;
+    }
+    if (auto edits = plan_drop_steps(src, parsed, after)) {
+        return edits;
+    }
+    const auto s = parsed.source_map.scenarios.find(after.id);
+    if (s == parsed.source_map.scenarios.end()) {
+        return std::nullopt;
+    }
+    const Span& decl = s->second.decl;
+    if (parsed.tree.nested_too_deep || error_in(src, parsed, decl)) {
+        return std::nullopt;
+    }
+    // Printed flush left, then each further line at the declaration's own indent.
+    const std::string indent = indent_of(src, decl.from);
+    auto lines = split_lines(Printer(parsed.model).scenario(after, 0));
+    for (std::size_t i = 1; i < lines.size(); ++i) {
+        if (!lines[i].empty()) {
+            lines[i] = indent + lines[i];
+        }
+    }
+    return std::vector<TextEdit> { { decl.from, decl.to, join(lines, "\n") } };
+}
+
+Plan plan_remove_elements(
+    std::string_view src, const ParseResult& parsed, const std::vector<ElementId>& picked)
 {
     const auto& model = parsed.model;
     const auto& map = parsed.source_map;
-    auto ids = model.removed_with(id);
-    const std::set<std::string_view, std::less<>> removed(ids.begin(), ids.end());
+    std::set<std::string, std::less<>> removed;
+    for (const ElementId& id : picked) {
+        for (auto& with : model.removed_with(id)) {
+            removed.insert(std::move(with));
+        }
+    }
     auto has = [&](std::string_view x) { return removed.contains(x); };
     std::vector<Span> spans;
-    std::vector<std::string> gone;
-    auto decl = map.elements.find(id);
-    if (decl == map.elements.end()) {
-        return std::nullopt;
-    }
-    spans.push_back(decl->second.decl);
-    // An element attached to a removed one (`on`) goes too, with its body, where it is declared.
-    for (const auto& other : ids) {
-        const Element* e = model.elements.find(other);
-        if (other == id || !e || (e->parent && has(*e->parent))) {
+    std::set<std::string, std::less<>> gone; // the lines that go too
+    // Each with its body, and what is attached to it (`on`) where that is declared.
+    for (const auto& id : removed) {
+        const Element* e = model.elements.find(id);
+        if (e && e->parent && has(*e->parent)) {
             continue;
         }
-        auto other_decl = map.elements.find(other);
-        if (other_decl == map.elements.end()) {
+        auto decl = map.elements.find(id);
+        if (decl == map.elements.end()) {
             return std::nullopt;
         }
-        spans.push_back(other_decl->second.decl);
+        spans.push_back(decl->second.decl);
     }
     for (const auto& r : model.relationships) {
         if (has(r.source.element) || has(r.target.element)) {
@@ -304,30 +448,64 @@ Plan plan_remove_element(std::string_view src, const ParseResult& parsed, const 
                 return std::nullopt;
             }
             spans.push_back(source->second.decl);
-            gone.push_back(r.id);
+            gone.insert(r.id);
         }
     }
-    // What is `in` a removed element and stays is not patched: the whole document is printed again.
-    auto in_removed = [&](const std::vector<ElementId>& groups) {
-        return std::any_of(groups.begin(), groups.end(), [&](const auto& g) { return has(g); });
+    std::vector<TextEdit> edits;
+    // The model without them, worked out when what stays names one of them.
+    std::optional<Model> after;
+    auto without = [&]() -> const Model& {
+        if (!after) {
+            op::Batch all;
+            for (const ElementId& id : picked) {
+                all.operations.emplace_back(op::RemoveElement { id });
+            }
+            auto applied = apply_operation(model, all);
+            if (applied) {
+                after = std::move(*applied);
+            } else {
+                after = model;
+            }
+        }
+        return *after;
+    };
+    // What is `in` a removed element, or has it as a fact's value, and stays loses that name.
+    auto names_removed = [&](const auto& stays) {
+        return std::ranges::any_of(stays.member_of, has)
+            || std::ranges::any_of(stays.facts, [&](const Fact& f) {
+                   return f.value_kind == FactValueKind::Element
+                       && std::ranges::any_of(f.values, has);
+               });
     };
     for (const auto& e : model.elements) {
-        if (!has(e.id) && in_removed(e.member_of)) {
+        if (has(e.id) || !names_removed(e)) {
+            continue;
+        }
+        const Element* now = without().elements.find(e.id);
+        auto edited = now ? plan_update_element(src, parsed, *now) : std::nullopt;
+        if (!edited) {
             return std::nullopt;
         }
+        append(edits, std::move(*edited));
     }
     for (const auto& r : model.relationships) {
-        if (!has(r.source.element) && !has(r.target.element) && in_removed(r.member_of)) {
+        if (has(r.source.element) || has(r.target.element) || !names_removed(r)) {
+            continue;
+        }
+        const Relationship* now = without().relationships.find(r.id);
+        auto edited = now ? plan_update_relationship(src, parsed, *now) : std::nullopt;
+        if (!edited) {
             return std::nullopt;
         }
+        append(edits, std::move(*edited));
     }
     // A line on a removed line goes too, and what hangs from one stays, unattached: the whole
     // document is printed again.
-    if (!gone.empty() && touches_lines_on(model, { gone.begin(), gone.end() })) {
+    if (!gone.empty() && touches_lines_on(model, gone)) {
         return std::nullopt;
     }
-    // A scenario declared in a removed element goes with its declaration. Steps in the others that
-    // name a removed element are not patched: the whole document is printed again.
+    // A scenario declared in a removed element goes with its declaration. The others lose the
+    // steps that name a removed element.
     auto declared_in_removed = [&](const ElementId& s) {
         auto dot = s.rfind('.');
         return dot != std::string::npos && has(s.substr(0, dot));
@@ -336,13 +514,16 @@ Plan plan_remove_element(std::string_view src, const ParseResult& parsed, const 
         if (declared_in_removed(s.id)) {
             continue;
         }
-        for (const auto& p : sequence_participants(s.steps)) {
-            if (has(p)) {
+        if (std::ranges::any_of(sequence_participants(s.steps), has)) {
+            const Scenario* now = without().scenarios.find(s.id);
+            auto edited = now ? plan_drop_steps(src, parsed, *now) : std::nullopt;
+            if (!edited) {
                 return std::nullopt;
             }
+            append(edits, std::move(*edited));
         }
     }
-    std::vector<TextEdit> edits;
+    const std::vector<ErrorAt> errors = errors_of(src, parsed);
     for (const auto& view : model.views) {
         auto vs_it = map.views.find(view.id);
         if (vs_it == map.views.end()) {
@@ -357,12 +538,12 @@ Plan plan_remove_element(std::string_view src, const ParseResult& parsed, const 
         for (std::size_t i = 0; i < view.hints.size() && i < vs.hints.size(); ++i) {
             const auto& hint = view.hints[i];
             if (const RelationshipId* line = hint_line(hint)) {
-                if (std::find(gone.begin(), gone.end(), *line) != gone.end()) {
+                if (gone.contains(*line)) {
                     spans.push_back(vs.hints[i]);
                 }
                 continue;
             }
-            if (hint_names_any(hint, ids)) {
+            if (hint_names_any(hint, has)) {
                 spans.push_back(vs.hints[i]);
             }
         }
@@ -392,6 +573,20 @@ Plan plan_remove_element(std::string_view src, const ParseResult& parsed, const 
                 it->second.push_back(&sel);
             }
         }
+        // `include x` with x gone would turn into "include everything", which the view then says.
+        // One with an error, in it or on the rest of its line, stays, without x. One that is cut
+        // short after x (`include x.`), as the parser says on the next line, goes with it.
+        auto wrong = [&](const SelectorSource& s) {
+            const std::size_t end = line_end(src, s.statement.to);
+            auto place = [](const ErrorAt& e) { return *e.at; };
+            const auto from = std::ranges::lower_bound(errors, s.statement.from, { }, place);
+            return std::any_of(from, std::ranges::lower_bound(errors, end, { }, place),
+                [&](const ErrorAt& e) { return e.error->span.from < end; });
+        };
+        bool everything
+            = !view.scenario && std::ranges::none_of(vs.selectors, [&](const SelectorSource& s) {
+                  return s.include && (!has(s.selector) || wrong(s));
+              });
         for (const auto& [_, sels] : statements) {
             std::vector<const SelectorSource*> doomed;
             for (const auto* s : sels) {
@@ -402,26 +597,25 @@ Plan plan_remove_element(std::string_view src, const ParseResult& parsed, const 
             if (doomed.empty()) {
                 continue;
             }
-            if (doomed.size() == sels.size()) {
-                // `include x` with x gone would turn into "include everything"; that needs a
-                // reprint.
-                if (sels[0]->include) {
-                    return std::nullopt;
-                }
+            if (everything && sels[0]->include) {
+                everything = false; // once
+                edits.push_back({ doomed[0]->span.from, doomed[0]->span.to, "*" });
+                doomed.erase(doomed.begin());
+            } else if (doomed.size() == sels.size() && !wrong(*sels[0])) {
                 spans.push_back(sels[0]->statement);
-            } else {
-                for (const auto* s : doomed) {
-                    edits.push_back(deletion(src, s->span));
-                }
+                continue;
+            }
+            for (const auto* s : doomed) {
+                edits.push_back(deletion(src, s->span));
             }
         }
     }
     // Style blocks that name a removed element or line go with it, as the operation removes them.
-    std::vector<std::string> named = ids;
     // A line's name that an element left in place has too names that element: its block stays.
+    auto named = removed;
     for (const auto& rid : gone) {
-        if (!model.elements.contains(rid) || has(rid)) {
-            named.push_back(rid);
+        if (!model.elements.contains(rid)) {
+            named.insert(rid);
         }
     }
     for (const Span& block : rules_naming(parsed, named)) {

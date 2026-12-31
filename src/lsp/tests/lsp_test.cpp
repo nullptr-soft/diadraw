@@ -221,9 +221,9 @@ TEST(LanguageServer, ReadsLibrariesNextToTheDocument)
     const auto& in_kind = sent.back().get("params")->get("diagnostics")->as_array();
     ASSERT_EQ(in_kind.size(), 2u);
     auto at = [](const Json& d) {
-        const Json* start = d.get("range")->get("start");
-        return std::to_string(static_cast<int>(start->get("line")->as_number())) + ":"
-            + std::to_string(static_cast<int>(start->get("character")->as_number())) + " "
+        const Json* from = d.get("range")->get("start");
+        return std::to_string(static_cast<int>(from->get("line")->as_number())) + ":"
+            + std::to_string(static_cast<int>(from->get("character")->as_number())) + " "
             + d.get("message")->as_string();
     };
     EXPECT_EQ(at(in_kind[0]), "1:9 No kind \"acme:nokind\" in its library");
@@ -510,6 +510,23 @@ TEST(Lsp, AKindBodyCompletesCompartment)
     auto items = lsp::completions(text, text.find("  \n") + 2, dsl::parse(text), nullptr);
     EXPECT_TRUE(std::any_of(items.begin(), items.end(),
         [](const lsp::Completion& c) { return c.label == "compartment"; }));
+}
+
+TEST(Lsp, ACompartmentsBlockCompletesItsOptions)
+{
+    auto labels = [](const std::string& block) {
+        const std::string text = "kind k = process {\n  compartment risk {" + block + "}\n}\n";
+        std::vector<std::string> out;
+        for (const auto& c : lsp::completions(
+                 text, text.find(block + "}") + block.size(), dsl::parse(text), nullptr)) {
+            out.push_back(c.label);
+        }
+        return out;
+    };
+    EXPECT_EQ(labels(" "), (std::vector<std::string> { "keepEmpty", "placement" }));
+    EXPECT_EQ(labels(" keepEmpty "), (std::vector<std::string> { "true", "false" }));
+    EXPECT_EQ(labels(" placement "), (std::vector<std::string> { "corner" }));
+    EXPECT_EQ(labels(" keepEmpty true "), (std::vector<std::string> { "keepEmpty", "placement" }));
 }
 
 TEST(Lsp, OnCompletesOnlyOnAnElementOutsideAString)

@@ -17,14 +17,23 @@ inline constexpr const char* kBpmndiNs = "http://www.omg.org/spec/BPMN/20100524/
 inline constexpr const char* kDcNs = "http://www.omg.org/spec/DD/20100524/DC";
 inline constexpr const char* kDiNs = "http://www.omg.org/spec/DD/20100524/DI";
 
+/// Whether the BPMN type is an event.
 bool is_event(std::string_view t);
+/// Whether it is a task or a call activity: an activity that is not a sub-process.
 bool is_task(std::string_view t);
+/// Whether it is a sub-process of any sort.
 bool is_subprocess(std::string_view t);
+/// Whether it is a gateway.
 bool is_gateway(std::string_view t);
+/// Whether it is an activity of a choreography.
 bool is_choreography(std::string_view t);
+/// Whether it is a node of a conversation.
 bool is_conversation(std::string_view t);
+/// Whether it is data, or a message drawn as an envelope.
 bool is_data(std::string_view t);
+/// Whether it is a text annotation or a group.
 bool is_artifact(std::string_view t);
+/// Whether it is drawn as a line.
 bool is_flow(std::string_view t);
 
 /// The tables of types, kinds, triggers, loop types and global tasks are in library/builtin.hpp

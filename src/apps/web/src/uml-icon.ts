@@ -52,6 +52,7 @@ const aliases: Record<string, string> = {
   expansionnode: 'action',
 };
 
+/** The drawing of a UML kind; undefined for one without a symbol. */
 function symbol(id: string) {
   switch (id) {
     case 'collaboration':

@@ -10,9 +10,11 @@
  * next one reads it (`flush`), and `runScript` lets the app settle between steps, as it does
  * between a person's.
  */
+import { isLayerCommand, layerValue } from './layer-menu';
 import type { DiaDraw, ScriptModifiers, ScriptPoint, ScriptShell } from '@diadraw/wasm';
 import type { ReactiveElement } from 'lit';
 import type { DiagramCanvas } from './canvas';
+import type { StyleEditor } from './controls';
 import {
   completionStatus,
   currentCompletions,
@@ -22,6 +24,7 @@ import { EditorView } from '@codemirror/view';
 import { answers as dialogAnswers } from './files';
 import {
   actionId,
+  kindId,
   addId,
   CANVAS_ID,
   cornerId,
@@ -31,8 +34,10 @@ import {
   INSPECTOR_ID,
   itemId,
   lookId,
+  ROTATE_HANDLE_ID,
   SOURCE_END_ID,
   STATUS_ID,
+  SCENARIO_TITLE_ID,
   STEPS_ADD_ID,
   STEPS_DOWN_ID,
   STEPS_ID,
@@ -51,6 +56,7 @@ const byId = (id: string) => `[id="${id.replaceAll('\\', '\\\\').replaceAll('"',
 /** The web app's `data-field` names are camelCase; the scripts use kebab-case. */
 const kebab = (key: string) => key.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase());
 
+/** The middle of a rectangle. */
 const middle = (r: DOMRect): ScriptPoint => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
 
 /** Draws every Lit element whose update is pending now, rather than on the next microtask. */
@@ -89,6 +95,10 @@ const settle = () =>
     requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 100))),
   );
 
+/**
+ * The web app as the script interpreter drives it. Most actions use the page's own controls as a
+ * person would, through events made here, and let the page draw before they return.
+ */
 class WebScriptShell implements ScriptShell {
   /** What the next prompt is answered with; `null` takes what it suggests. */
   readonly answers: (string | null)[] = [];
@@ -99,22 +109,27 @@ class WebScriptShell implements ScriptShell {
 
   // ── Finding things ──
 
+  /** The canvas. */
   get #canvas(): HTMLElement {
     return document.querySelector<HTMLElement>(byId(CANVAS_ID))!;
   }
 
+  /** The inside of the canvas. */
   get #canvasRoot(): ShadowRoot {
     return this.#canvas.shadowRoot!;
   }
 
+  /** The SVG that the canvas draws in. */
   get #svg(): SVGSVGElement {
     return this.#canvasRoot.querySelector('svg')!;
   }
 
+  /** The text pane. */
   get #textPane(): HTMLElement & { text: string } {
     return document.querySelector('dd-text')!;
   }
 
+  /** The editor in the text pane. */
   get #editor(): EditorView | undefined {
     const content = this.#textPane.shadowRoot?.querySelector<HTMLElement>(byId(TEXT_PANE_ID));
     return content ? (EditorView.findFromDOM(content) ?? undefined) : undefined;
@@ -153,6 +168,10 @@ class WebScriptShell implements ScriptShell {
 
   // ── Where things are on the canvas ──
 
+  /**
+   * A point to click on an element: its middle, or the nearest point to it where nothing covers the
+   * element. Scrolls to it first. Null when the view does not draw it.
+   */
   centerOf(element: string): ScriptPoint | null {
     const item = this.#canvasRoot.querySelector(`${byId(itemId(element))}.dd-node`);
     if (!item) {
@@ -181,6 +200,10 @@ class WebScriptShell implements ScriptShell {
     return found ? { x: found.x, y: found.y } : mid;
   }
 
+  /**
+   * A point to click on a line: its label, or its middle when it has none. Null when it is not
+   * drawn.
+   */
   labelPoint(relationship: string): ScriptPoint | null {
     const item = this.#canvasRoot.querySelector(`${byId(itemId(relationship))}.dd-edge`);
     if (!item) {
@@ -200,29 +223,52 @@ class WebScriptShell implements ScriptShell {
     return { x: p.x, y: p.y };
   }
 
+  /**
+   * A point to click on the decoration with this index, at the canvas's edge when it is out of
+   * sight. Null when the view does not draw it.
+   */
   decorationPoint(index: number): ScriptPoint | null {
     const p = (this.#canvas as DiagramCanvas).decorationPoint(index);
     return p ? this.toView(p.x, p.y) : null;
   }
 
+  /** Where a click selects a group. */
+  groupPoint(group: string): ScriptPoint | null {
+    const p = (this.#canvas as DiagramCanvas).groupPoint(group);
+    return p ? this.toView(p.x, p.y) : null;
+  }
+
+  /** The handle that a new connection is dragged from. */
   handlePoint(): ScriptPoint | null {
     return this.#handle(CONNECT_HANDLE_ID);
   }
 
+  /** The handle on an end of the selected line. */
   endPoint(end: 'source' | 'target'): ScriptPoint | null {
     return this.#handle(end === 'source' ? SOURCE_END_ID : TARGET_END_ID);
   }
 
+  /**
+   * A point to click on a line of the steps in a sequence diagram, at the canvas's edge when it is
+   * out of sight. Null when there is none.
+   */
   stepPoint(line: number): ScriptPoint | null {
     const p = (this.#canvas as DiagramCanvas).stepPoint(line);
     return p ? this.toView(p.x, p.y) : null;
   }
 
+  /**
+   * The point on an element's lifeline, or the first one's for '', at a gap between steps. Null
+   * when there is none.
+   */
   lifelinePoint(element: string, gap: number): ScriptPoint | null {
     const p = (this.#canvas as DiagramCanvas).lifelinePoint(element, gap);
     return p ? this.toView(p.x, p.y) : null;
   }
 
+  /**
+   * The corners that resize what is selected, clockwise from the top left. Empty when it has none.
+   */
   resizePoints(): readonly ScriptPoint[] {
     const corners: ScriptPoint[] = [];
     for (let i = 0; ; i++) {
@@ -232,6 +278,11 @@ class WebScriptShell implements ScriptShell {
       }
       corners.push(corner);
     }
+  }
+
+  /** The handle that turns the selected element, or null when it has none. */
+  rotatePoint(): ScriptPoint | null {
+    return this.#handle(ROTATE_HANDLE_ID);
   }
 
   /** A point beyond what the canvas shows is taken to its nearest edge, where a mouse stays. */
@@ -251,6 +302,7 @@ class WebScriptShell implements ScriptShell {
     return { x: Math.min(Math.max(p.x, left), right), y: Math.min(Math.max(p.y, top), bottom) };
   }
 
+  /** How much of the drawing one pixel shows. */
   unitsPerPixel(): number {
     const scale = this.#svg.getScreenCTM()?.a ?? 1;
     return scale > 0 ? 1 / scale : 1;
@@ -281,20 +333,24 @@ class WebScriptShell implements ScriptShell {
 
   // ── Views ──
 
+  /** The views in the view picker. */
   views(): readonly string[] {
     return this.#choices(this.#control(VIEWS_ID)).map((b) => b.dataset.value ?? '');
   }
 
+  /** The view shown. */
   currentView(): string {
     return this.#control(VIEWS_ID)?.dataset.value ?? '';
   }
 
+  /** Picks a view. */
   chooseView(id: string): void {
     this.#pick(this.#control(VIEWS_ID), id);
   }
 
   // ── The pointer and the keys on the canvas ──
 
+  /** Sends one pointer event, as a mouse would, and lets the page draw. */
   #pointer(type: string, at: ScriptPoint, m: ScriptModifiers, target: Element, detail = 1): void {
     const init = {
       bubbles: true,
@@ -335,19 +391,19 @@ class WebScriptShell implements ScriptShell {
     }
   }
 
+  /** Moves the pressed pointer. */
   dragTo(at: ScriptPoint, modifiers: ScriptModifiers): void {
     this.#pointer('pointermove', at, modifiers, this.#svg);
   }
 
+  /** Lets the pointer go. */
   release(at: ScriptPoint, modifiers: ScriptModifiers): void {
     this.#pointer('pointerup', at, modifiers, this.#svg);
   }
 
   /** Enter commits both a shape's name and a connection's label. */
   commitEditing(text: string): boolean {
-    const field = this.#canvasRoot.querySelector<HTMLInputElement | HTMLTextAreaElement>(
-      '.inline-edit',
-    );
+    const field = this.#canvasRoot.querySelector<HTMLTextAreaElement>('.inline-edit');
     if (!field) {
       return false;
     }
@@ -357,6 +413,7 @@ class WebScriptShell implements ScriptShell {
     return true;
   }
 
+  /** Presses a key. */
   #key(target: Element, key: string, { ctrl = false, shift = false } = {}): void {
     target.dispatchEvent(
       new KeyboardEvent('keydown', {
@@ -379,10 +436,12 @@ class WebScriptShell implements ScriptShell {
     this.#key(this.#canvas, key, options);
   }
 
+  /** Selects everything, with the keyboard. */
   selectAll(): void {
     this.#canvasKey('a', { ctrl: true });
   }
 
+  /** Deletes what is selected, with the keyboard. */
   deleteSelection(): void {
     this.#canvasKey('Delete');
   }
@@ -457,10 +516,12 @@ class WebScriptShell implements ScriptShell {
     return true;
   }
 
+  /** Presses Undo. */
   undo(): void {
     this.#click(this.#control(actionId('undo')));
   }
 
+  /** Presses Redo. */
   redo(): void {
     this.#click(this.#control(actionId('redo')));
   }
@@ -490,6 +551,7 @@ class WebScriptShell implements ScriptShell {
     return found;
   }
 
+  /** Adds a port to an element with its menu command. False when that changed nothing. */
   addPort(element: string): boolean {
     if (!this.#clickItem(element)) {
       return false;
@@ -498,6 +560,7 @@ class WebScriptShell implements ScriptShell {
     return this.#click(this.#control(actionId('add-port'))) && this.text() !== before;
   }
 
+  /** Takes an element out of the view with its menu command. False when that changed nothing. */
   removeFromView(element: string): boolean {
     if (!this.#clickItem(element)) {
       return false;
@@ -506,6 +569,43 @@ class WebScriptShell implements ScriptShell {
     return this.#click(this.#control(actionId('remove-from-view'))) && this.text() !== before;
   }
 
+  /** Puts what is selected in a group with its menu command. False when that changed nothing. */
+  groupSelection(): boolean {
+    const before = this.text();
+    return this.#click(this.#control(actionId('group'))) && this.text() !== before;
+  }
+
+  /** Dissolves the selected groups with their menu command. False when that changed nothing. */
+  ungroupSelection(): boolean {
+    const before = this.text();
+    return this.#click(this.#control(actionId('ungroup'))) && this.text() !== before;
+  }
+
+  /**
+   * Gives a layer command for what is selected, with its menu item. False when that changed
+   * nothing.
+   */
+  layer(command: string, tag: string): boolean {
+    const before = this.text();
+    if (command === 'release') {
+      return this.#click(this.#control(actionId('place-by-layout'))) && this.text() !== before;
+    }
+    const value = isLayerCommand(command) ? layerValue({ command, ...(tag && { tag }) }) : '';
+    const items = document.querySelectorAll<HTMLElement>('.menubar [data-action="layer"]');
+    const item = [...items].find((i) => i.dataset.value === value);
+    return this.#click(item) && this.text() !== before;
+  }
+
+  /**
+   * Moves what is selected by one place in the text with its command of Edit › Order: `way` is up,
+   * down, in or out. False when that changed nothing.
+   */
+  reorderSelection(way: string): boolean {
+    const before = this.text();
+    return this.#click(this.#control(actionId(`move-${way}`))) && this.text() !== before;
+  }
+
+  /** Adds a provided or a required interface to an element. False when that changed nothing. */
   addInterface(element: string, provided: boolean): boolean {
     if (!this.#clickItem(element)) {
       return false;
@@ -515,6 +615,9 @@ class WebScriptShell implements ScriptShell {
     return this.#click(this.#control(actionId(action))) && this.text() !== before;
   }
 
+  /**
+   * Switches a line between a provided and a required interface. False when that changed nothing.
+   */
   switchInterfaceLine(relationship: string): boolean {
     const at = this.labelPoint(relationship);
     if (!at) {
@@ -551,18 +654,21 @@ class WebScriptShell implements ScriptShell {
     this.answers.length = 0;
   }
 
+  /** Clicks a point of the canvas. */
   #clickAt(at: ScriptPoint): void {
     const none = { shift: false, snap: false, toggle: false };
     this.press(at, 1, none);
     this.release(at, none);
   }
 
+  /** Opens the view of an element's inside. */
   openInside(element: string): void {
     if (this.#clickItem(element)) {
       this.#click(this.#control(actionId('open-inside')));
     }
   }
 
+  /** Fills in the name that the open dialog asks for, if one is given, and accepts it. */
   #answerName(name?: string): void {
     const form = document.querySelector<HTMLFormElement>('dialog.editor-dialog[open] form');
     if (!form) {
@@ -576,6 +682,7 @@ class WebScriptShell implements ScriptShell {
     flush();
   }
 
+  /** Chooses an action of the view menu. */
   #viewAction(value: string): void {
     this.#click(
       document.querySelector<HTMLElement>(`[data-action="view-action"][data-value="${value}"]`) ??
@@ -583,26 +690,101 @@ class WebScriptShell implements ScriptShell {
     );
   }
 
+  /** Adds a view with this name. */
   newView(name: string): void {
     this.#viewAction('new');
     this.#answerName(name);
   }
 
+  /** Adds a scenario with this name, and its view. */
   newScenario(name: string): void {
     this.#viewAction('scenario');
     this.#answerName(name);
   }
 
+  /** Gives the view shown this name. */
   renameView(name: string): void {
     this.#viewAction('rename');
     this.#answerName(name);
   }
 
+  /** Removes the view shown. */
   removeView(): void {
     this.#viewAction('remove');
     this.#answerName();
   }
 
+  /** Moves the view shown one place up or down among the views. False when that changed nothing. */
+  moveView(way: string): boolean {
+    if (way !== 'up' && way !== 'down') {
+      return false;
+    }
+    const before = this.text();
+    this.#viewAction(way);
+    return this.text() !== before;
+  }
+
+  /** Types a title for the scenario whose view is shown. False when that changed nothing. */
+  setScenarioTitle(title: string): boolean {
+    const field = document.getElementById(SCENARIO_TITLE_ID);
+    if (!(field instanceof HTMLTextAreaElement)) {
+      return false;
+    }
+    const before = this.text();
+    field.value = title;
+    field.dispatchEvent(new Event('change', { bubbles: true }));
+    flush();
+    return this.text() !== before;
+  }
+
+  /** Clicks Remove theme in the diagram's properties. False when that changed nothing. */
+  removeTheme(): boolean {
+    const button = document.getElementById(actionId('remove-theme'));
+    if (!button || button.hidden || !shows(this.#control(STYLES_ID))) {
+      return false;
+    }
+    const before = this.text();
+    button.click();
+    flush();
+    return this.text() !== before;
+  }
+
+  /**
+   * Adds a kind in the diagram's properties, built on `base` when there is one. False when that
+   * changed nothing.
+   */
+  addKind(name: string, base: string): boolean {
+    const before = this.text();
+    // One whose name was refused is still being added.
+    const drafted = this.#field('style', 'new-kind-name') !== undefined;
+    if (!drafted && !this.#click(this.#control(actionId('add-kind')))) {
+      return false;
+    }
+    const based = !base || this.setStyleField('new-kind-base', base);
+    return based && this.setStyleField('new-kind-name', name) && this.text() !== before;
+  }
+
+  /** Removes a kind in the diagram's properties. False when that changed nothing. */
+  removeKind(name: string): boolean {
+    const before = this.text();
+    this.#click(this.#control(kindId(`${name}.remove`)));
+    return this.text() !== before;
+  }
+
+  /** Removes the scenario whose view is shown. False when that changed nothing. */
+  removeScenario(): boolean {
+    const before = this.text();
+    this.#viewAction('remove-scenario');
+    this.#answerName();
+    return this.text() !== before;
+  }
+
+  /** Takes the import properties out of the text with the menu command. */
+  removeImportProperties(): void {
+    this.#click(this.#control(actionId('remove-import-properties')));
+  }
+
+  /** Clears the canvas with its menu command. */
   clearCanvas(): void {
     this.#click(this.#control(actionId('clear-canvas')));
   }
@@ -616,10 +798,17 @@ class WebScriptShell implements ScriptShell {
     return content && this.#asksForName(content) ? 'at the cursor' : null;
   }
 
+  /**
+   * Whether F2 on the canvas asks for a name: `selected` when it does, which `renameElement` takes,
+   * else null.
+   */
   selectedElementToRename(): string | null {
     return this.#asksForName(this.#canvas) ? 'selected' : null;
   }
 
+  /**
+   * Presses F2 in `target`, and closes the dialog that it opened. Returns whether there was one.
+   */
   #asksForName(target: HTMLElement): boolean {
     target.focus();
     this.#key(target, 'F2');
@@ -628,6 +817,7 @@ class WebScriptShell implements ScriptShell {
     return !!dialog;
   }
 
+  /** Renames the element selected on the canvas (`selected`), or the one at the text cursor. */
   renameElement(element: string, name: string): void {
     const target = element === 'selected' ? this.#canvas : this.#editor?.contentDOM;
     if (!target) {
@@ -638,18 +828,22 @@ class WebScriptShell implements ScriptShell {
     this.#answerName(name);
   }
 
+  /** Runs Format Document. */
   formatText(): void {
     this.#click(this.#control(actionId('format')));
   }
 
+  /** Chooses the number of spaces to indent by. False when it is not offered. */
   setIndent(size: number): boolean {
     return this.#choose(this.#control<HTMLSelectElement>(INDENT_SIZE_ID), String(size));
   }
 
+  /** Chooses when properties go on lines of their own. False when it is not offered. */
   setWrap(choice: string): boolean {
     return this.#choose(this.#control<HTMLSelectElement>(WRAP_PROPERTIES_ID), choice);
   }
 
+  /** Chooses whether statements are put in groups. */
   setGroup(group: boolean): void {
     const box = this.#control<HTMLInputElement>(GROUP_STATEMENTS_ID);
     if (!box || box.checked === group) {
@@ -724,6 +918,10 @@ class WebScriptShell implements ScriptShell {
     return true;
   }
 
+  /**
+   * The completions the editor lists and which one is selected, counted from 0, or null when the
+   * list is not open.
+   */
   completions() {
     const view = this.#editor;
     if (!view || completionStatus(view.state) !== 'active') {
@@ -735,6 +933,10 @@ class WebScriptShell implements ScriptShell {
     };
   }
 
+  /**
+   * Puts the text cursor at a line and a column, both counted from 1, or at the end of a shorter
+   * line.
+   */
   placeCaret(line: number, column: number): void {
     const view = this.#editor;
     if (!view) {
@@ -777,10 +979,15 @@ class WebScriptShell implements ScriptShell {
     );
   }
 
+  /**
+   * The lines that can be folded, counted from 0, unlike those of `placeCaret`, and whether each is
+   * folded.
+   */
   folds() {
     return this.#markers().map(({ line, folded }) => ({ line, folded }));
   }
 
+  /** Clicks the fold marker of a line, counted from 0. False when it has none. */
   toggleFold(line: number): boolean {
     const found = this.#markers().find((m) => m.line === line);
     if (!found) {
@@ -800,23 +1007,39 @@ class WebScriptShell implements ScriptShell {
 
   // ── The side panels ──
 
+  /** The properties of an element or a relationship. */
   get #inspector(): HTMLElement {
     return this.#control(INSPECTOR_ID)!;
   }
 
+  /** The properties of the selected note, text, box, legend or arrow. */
+  get #annotation(): HTMLElement {
+    return document.querySelector<HTMLElement>('dd-decoration-inspector')!;
+  }
+
+  /** Whether the properties show something: an element, a relationship or a decoration. */
   inspecting(): boolean {
-    return !this.#inspector.hidden;
+    const group = document.querySelector<HTMLElement>('dd-group-inspector')!;
+    return !this.#inspector.hidden || !this.#annotation.hidden || !group.hidden;
   }
 
   /** The field a script names, as the panel in sight shows it. */
-  #field(panel: 'element' | 'relationship' | 'style', name: string): HTMLElement | undefined {
+  #field(
+    panel: 'element' | 'relationship' | 'annotation' | 'grouping' | 'style',
+    name: string,
+  ): HTMLElement | undefined {
     const field = this.#control(`${panel}.${name}`);
     return shows(field) ? field : undefined;
   }
 
-  /** The inspector's field `name`, of the element or the line it shows. */
+  /** The field `name` of the element, the line, the annotation or the group whose properties show. */
   #inspectorField(name: string): HTMLElement | undefined {
-    return this.#field('element', name) ?? this.#field('relationship', name);
+    return (
+      this.#field('element', name) ??
+      this.#field('relationship', name) ??
+      this.#field('annotation', name) ??
+      this.#field('grouping', name)
+    );
   }
 
   /**
@@ -841,6 +1064,10 @@ class WebScriptShell implements ScriptShell {
     return true;
   }
 
+  /**
+   * Sets a field of the inspector: one by its name, a fact's picker (`fact.<name>`) or a key of the
+   * style (`style.<key>`). False when it is not there or does not take the value.
+   */
   setInspectorField(field: string, value: string): boolean {
     if (field.startsWith('fact.')) {
       const picker = this.#inspector.querySelector<HTMLSelectElement>(
@@ -877,8 +1104,10 @@ class WebScriptShell implements ScriptShell {
     return true;
   }
 
+  /** The fields marked as wrong, each with what it says about it. */
   invalidFields() {
-    return [...this.#inspector.querySelectorAll('[data-field][aria-invalid="true"]')]
+    return [this.#inspector, this.#annotation]
+      .flatMap((panel) => [...panel.querySelectorAll('[data-field][aria-invalid="true"]')])
       .filter(shows)
       .map((e) => ({
         field: kebab(e.getAttribute('data-field')!),
@@ -897,21 +1126,60 @@ class WebScriptShell implements ScriptShell {
     return true;
   }
 
+  /**
+   * Sets a field of the diagram's properties, or of a kind there (`kind.<kind>.<field>`). False when
+   * they are not shown or do not take the value.
+   */
   setStyleField(field: string, value: string): boolean {
     if (!shows(this.#control(STYLES_ID))) {
       return false;
+    }
+    if (field.startsWith('kind.')) {
+      return this.#setKindField(field.slice(5), value);
     }
     const control = this.#field('style', field);
     return control !== undefined && this.#commit(control, value);
   }
 
+  /**
+   * Sets a field of a kind, opening the kind first: `<kind>.<field>`, a key of its look
+   * (`<kind>.style.<key>`), or a new compartment's name (`<kind>.new-compartment`).
+   */
+  #setKindField(field: string, value: string): boolean {
+    const dot = field.indexOf('.');
+    const kind = field.slice(0, dot);
+    const key = field.slice(dot + 1);
+    const toggle = this.#control(kindId(`${kind}.open`));
+    if (toggle?.getAttribute('aria-expanded') === 'false' && !this.#click(toggle)) {
+      return false;
+    }
+    if (key.startsWith('style.')) {
+      const editor = this.#control<StyleEditor>(kindId(`${kind}.style`));
+      const done = editor?.setKey(key.slice(6), value) ?? false;
+      flush();
+      return done;
+    }
+    if (key === 'new-compartment') {
+      this.#click(this.#control(kindId(`${kind}.add-compartment`)));
+      const names = document.querySelectorAll<HTMLElement>(
+        `[id^="${kindId(`${kind}.compartment.`)}"][id$=".name"]`,
+      );
+      const last = [...names].at(-1);
+      return last !== undefined && this.#commit(last, value);
+    }
+    const control = this.#control(kindId(field));
+    return shows(control) && this.#commit(control, value);
+  }
+
   // ── The Steps panel ──
 
+  /** The rows of the steps panel; none when it is not shown. */
   get #stepItems(): HTMLElement[] {
     const panel = this.#control(STEPS_ID);
     return shows(panel) ? [...panel.querySelectorAll<HTMLElement>('[role="treeitem"]')] : [];
   }
 
+  /** The steps as the panel lists them. */
   stepRows() {
     return this.#stepItems.map((li) => ({
       depth: Number(li.getAttribute('aria-level')) - 1,
@@ -919,25 +1187,30 @@ class WebScriptShell implements ScriptShell {
     }));
   }
 
+  /** The row of the selected step, counted from 0, or null. */
   selectedStep(): number | null {
     const at = this.#stepItems.findIndex((li) => li.getAttribute('aria-selected') === 'true');
     return at < 0 ? null : at;
   }
 
+  /** What the panel says is wrong with the last edit; empty when nothing is. */
   stepError(): string {
     const alert = this.#control(STEPS_ID)?.querySelector<HTMLElement>('.steps-error');
     return alert && !alert.hidden ? (alert.textContent ?? '').trim() : '';
   }
 
+  /** Adds a step from the panel's list, by its label. False when there is no such step. */
   addStep(label: string): boolean {
     return this.#choose(this.#control<HTMLSelectElement>(STEPS_ADD_ID), label, true);
   }
 
+  /** Selects a step by putting the focus in its row. */
   selectStep(row: number): void {
     this.#stepItems[row]?.querySelector('input')?.focus();
     flush();
   }
 
+  /** Types the text of a step and applies it with Enter. */
   typeStep(row: number, text: string): boolean {
     const input = this.#stepItems[row]?.querySelector('input');
     if (!input) {
@@ -950,6 +1223,7 @@ class WebScriptShell implements ScriptShell {
     return true;
   }
 
+  /** Presses a button of the steps panel. False when it is off. */
   pressStepButton(button: 'up' | 'down' | 'remove'): boolean {
     const id = { up: STEPS_UP_ID, down: STEPS_DOWN_ID, remove: STEPS_REMOVE_ID }[button];
     return this.#click(this.#control(id));
@@ -957,6 +1231,7 @@ class WebScriptShell implements ScriptShell {
 
   // ── The panes ──
 
+  /** Shows or hides the text pane with the switch between Canvas and Split. */
   toggleTextPane(): void {
     const mode = this.textPaneShown() ? 'Canvas' : 'Split';
     this.#click(
@@ -964,6 +1239,7 @@ class WebScriptShell implements ScriptShell {
     );
   }
 
+  /** Shows or hides the properties with their menu command. */
   togglePropertiesPanel(): void {
     this.#click(this.#control(actionId('properties-panel')));
   }
@@ -982,14 +1258,17 @@ class WebScriptShell implements ScriptShell {
     }
   }
 
+  /** Whether the text pane is visible. */
   textPaneShown(): boolean {
     return shows(this.#textPane);
   }
 
+  /** Whether the properties are visible. */
   propertiesPanelShown(): boolean {
     return shows(document.querySelector('.properties'));
   }
 
+  /** Whether the menu's check marks for the two panes match what is visible. */
   panelChecksAgree(): boolean {
     const canvas = document.querySelector('[data-menu-for="workspace"] [data-value="Canvas"]');
     const properties = this.#control(actionId('properties-panel'));
@@ -1001,6 +1280,7 @@ class WebScriptShell implements ScriptShell {
 
   // ── What the log ends with ──
 
+  /** The document's text. */
   text(): string {
     return this.#textPane.text;
   }

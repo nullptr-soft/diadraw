@@ -1,0 +1,20 @@
+ok   drag shop -100 -50
+ok   drag shop.web 30 20
+ok   drag shop 60 40
+--- text
+model {
+  shop = system "Shop" {
+    web = container "Web"
+  }
+  pay = system "Payments"
+  shop -> pay
+}
+
+view main {
+  include *
+  size shop 500, 300
+  pin shop.web at 60, 80
+  pin shop at -28, 2
+}
+--- status
+

@@ -12,32 +12,34 @@
 #include "diadraw/dsl/syntax.hpp"
 #include "helpers.hpp"
 
+namespace lines_test {
+
 using namespace dd;
 using namespace dd::dsl;
 
 namespace {
 
-using Ids = std::vector<std::string>;
-using test::errors;
-using test::summary;
+    using Ids = std::vector<std::string>;
+    using test::errors;
+    using test::summary;
 
-/// A model of `levels` elements, each but the last in the braces of the one before: `e0`, `e0.e1`…
-/// The last is empty of braces, so it is at brace depth `levels`.
-std::string nested_elements(std::size_t levels)
-{
-    std::string out = "model {\n";
-    for (std::size_t i = 0; i < levels; ++i) {
-        out += "e" + std::to_string(i) + " = system" + (i + 1 < levels ? " {\n" : "\n");
+    /// A model of `levels` elements, each but the last in the braces of the one before: `e0`,
+    /// `e0.e1`… The last is empty of braces, so it is at brace depth `levels`.
+    std::string nested_elements(std::size_t levels)
+    {
+        std::string out = "model {\n";
+        for (std::size_t i = 0; i < levels; ++i) {
+            out += "e" + std::to_string(i) + " = system" + (i + 1 < levels ? " {\n" : "\n");
+        }
+        for (std::size_t i = 1; i < levels; ++i) {
+            out += "}\n";
+        }
+        return out + "after = system\n}\n";
     }
-    for (std::size_t i = 1; i < levels; ++i) {
-        out += "}\n";
-    }
-    return out + "after = system\n}\n";
-}
 
-const std::string kTooDeep
-    = "Blocks can be nested at most 500 levels deep; what is in these braces "
-      "is left out: write it in a block nested less deeply";
+    const std::string kTooDeep
+        = "Blocks can be nested at most 500 levels deep; what is in these braces "
+          "is left out: write it in a block nested less deeply";
 
 } // namespace
 
@@ -631,20 +633,24 @@ TEST(Nesting, AnEditPastTheLimitIsRefused)
     EXPECT_TRUE(kept->minimal);
 }
 
-TEST(Nesting, AnEditThatWouldLoseTheTextOfABlockTooDeepIsRefused)
+TEST(Nesting, AnEditKeepsTheTextOfABlockTooDeep)
 {
-    // Moved out, the block too deep would be read, which the edit does not know of.
+    // Moved out, the block is not too deep any more and is read, which the edit does not know of.
     std::string source = nested_elements(kMaxNesting + 1);
     const auto parsed = parse(source);
     ASSERT_TRUE(parsed.tree.nested_too_deep);
     op::MoveElement move;
     move.id = "e0.e1";
     const auto moved = update_source(source, move, &parsed);
-    ASSERT_FALSE(moved);
-    EXPECT_EQ(moved.error().message,
-        "The text could not keep this edit: a block in it is nested more than 500 levels deep; "
-        "move that block in the text first");
-    // An edit that leaves the block where it is goes through.
+    ASSERT_TRUE(moved) << moved.error().message;
+    EXPECT_TRUE(moved->minimal);
+    EXPECT_FALSE(moved->result.tree.nested_too_deep);
+    EXPECT_GT(moved->model.elements.size(), parsed.model.elements.size());
+    // So does one that leaves the block where it is, and one without a patch is refused.
+    const auto grouped = update_source(source, op::AddGroup { { "G", "G", { } } }, &parsed);
+    ASSERT_FALSE(grouped);
+    EXPECT_TRUE(test::contains(grouped.error().message, " has an error: " + kTooDeep))
+        << grouped.error().message;
     Element other;
     other.id = "other";
     other.kind = "system";
@@ -670,6 +676,14 @@ TEST(Nesting, ReplacingAScenarioWithAFrameTooDeepIsRefused)
     ASSERT_TRUE(parsed.tree.nested_too_deep);
     Scenario renamed = *parsed.model.scenarios.find("s");
     renamed.name = "Renamed";
+    // The title alone leaves the steps too deep to read as they are written.
+    const auto titled = update_source(source, op::ReplaceScenario { renamed }, &parsed);
+    ASSERT_TRUE(titled);
+    EXPECT_TRUE(titled->minimal);
+    std::string expected = source;
+    expected.replace(expected.find("\"S\""), 3, "\"Renamed\"");
+    EXPECT_EQ(titled->source, expected);
+    renamed.steps.emplace_back(SequenceMessage { .from = "a", .to = "a", .label = "New" });
     EXPECT_FALSE(update_source(source, op::ReplaceScenario { renamed }, &parsed));
 }
 
@@ -689,3 +703,5 @@ TEST(Nesting, FormatKeepsTheTextOfABlockTooDeep)
     EXPECT_EQ(words(formatted), words(source));
     EXPECT_EQ(format_source(formatted, { }), formatted);
 }
+
+} // namespace lines_test

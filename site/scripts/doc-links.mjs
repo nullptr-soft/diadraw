@@ -31,6 +31,9 @@ function codeRanges(text) {
  * - `pictures`: the repository folder (posix) of the pictures that pages show, and `assets`: the
  *   folder that holds the copy of `docs/` for the site (`<assets>/guide/images/…`).
  * - `splitDsl`: where a link to the reference as one page (docs/dsl.md) goes now, from its hash.
+ * - `shownHash`: the hash to use for a page (its repository path) and the hash of the link, since
+ *   a translation has headings of its own (scripts/anchors.mjs), or undefined when the page has no
+ *   such heading; without it, hashes stay.
  * - `warn`: says what was left out of a page (console.warn).
  *
  * The function takes the page's text, `canonical` (the English page's path in the repository:
@@ -42,8 +45,10 @@ function codeRanges(text) {
  * that is not read as an image (alt text with brackets within brackets, say): it would become a
  * link to GitHub, which shows nothing. A translation is the exception for a missing picture:
  * the pull request that renamed or removed it may not edit the translations, so the translated
- * page goes without the picture until it is translated again. An image in a code block or a
- * code span is an example, not a picture of the page: it stays as it is written.
+ * page goes without the picture until it is translated again. A section that is gone is treated
+ * the same way: a translation's link opens the top of the page, and an English page's link keeps
+ * its hash, so that the check of the built pages (tools/pages/build.mjs) reports it. An image in a
+ * code block or a code span is an example, not a picture of the page: it stays as it is written.
  */
 export function linkRewriter({
   root,
@@ -52,6 +57,7 @@ export function linkRewriter({
   pictures,
   assets,
   splitDsl,
+  shownHash = (_page, hash) => hash,
   warn = console.warn,
 }) {
   // An image's `![alt` is part of the match, so that a picture is told from a link. Its text may
@@ -102,7 +108,17 @@ export function linkRewriter({
         ({ source: resolved, hash } = splitDsl(hash));
       }
       const page = pages.get(resolved);
-      return `](${page ? pageLink(slug, page, hash) : `${blob}${resolved}${hash}`})`;
+      if (!page) {
+        return `](${blob}${resolved}${hash})`;
+      }
+      let shown = shownHash(resolved, hash);
+      if (shown === undefined && source !== canonical) {
+        warn(
+          `sync-docs: ${source} links to ${resolved}${hash}, which is not there; the link opens the top of the page`,
+        );
+        shown = '';
+      }
+      return `](${pageLink(slug, page, shown ?? hash)})`;
     });
   };
 }

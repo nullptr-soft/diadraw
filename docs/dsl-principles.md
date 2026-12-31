@@ -63,6 +63,10 @@ or is not added.
   (`classifier`), setting a look (`style` blocks, and a theme for the whole diagram), a note (one
   word order), saying where something goes (a view's
   statements), on-off values (`true` and `false`).
+- An exception the owner confirmed (December 2026): the interfaces a `uml:component` provides and
+  requires are said by `uml:provides` and `uml:requires` lines to a `uml:interface`, or listed by
+  name with `provided "…"` and `required "…"`
+  ([why](decisions/a-component-lists-its-interfaces-as-text-too.md)).
 
 ## 3. One meaning for each word
 
@@ -138,9 +142,11 @@ Exceptions on `main`, each with where the core does it by name:
   with them (`draws_compartments` in `svg.cpp`). What stays by name is the object's underlined
   name (`uml:object`), and the importers' choice of where a classifier's operations go: in
   `method` when the kind declares it (`builtin_member_compartments`), since a manifest does not
-  say which compartment holds operations. A compartment's title, `keepEmpty` and corner
-  placement are manifest-only for now: a DSL kind declares names, drawn untitled and only when
-  they have lines.
+  say which compartment holds operations. They put no members in a compartment with a title, which
+  says what else its lines are. The draw.io import and export know a component's `provided` and
+  `required` lists and their headings (`kInterfaceLists` in `drawio_uml.hpp`), since the rows of
+  draw.io's class box say nothing of which compartment they are; the import also reads a small
+  square with a name in it as a port on a component's edge alone.
 - **Classifier brackets:** a classifier is drawn in square brackets, and in angle quotes for a
   `uml` kind (`svg.cpp`).
 - **BPMN notation no part can draw** (`svg.cpp`): a `bpmn:dataobject`'s, `bpmn:datainput`'s and
@@ -180,6 +186,10 @@ Exceptions on `main`, each with where the core does it by name:
   other ring-like pseudostates. The line keywords are one table, `uml_line_keyword` in
   `src/library/src/builtin.cpp`, since a manifest's relationship has no keyword field yet. A library manifest has
   no way to say a mark yet, and these are UML's own notation.
+- **The import properties** that `diadraw strip` and Remove import properties take out are known by
+  name: `drawio.*` and `structurizr.style` (`is_import_property` in
+  `src/model/include/diadraw/model/model.hpp`). The importers are part of the core, not of a
+  library, and no manifest can say that a property only records what an import read.
 - **A UML interface's ball and socket** are drawn by name: a `uml:interface` that `uml:provides`
   lines end at is a ball, one that `uml:requires` lines end at a socket, and both a ball in a
   socket (`svg.cpp`, `interface_outline`); the lines to it take a plain or a realization look, and
@@ -194,7 +204,10 @@ Exceptions on `main`, each with where the core does it by name:
   socket or ball-in-socket shape and its lines plain, and the draw.io, Mermaid and PlantUML
   importers read those shapes and lollipops back into the same kinds (`ball_style` in
   `src/io/src/drawio_export.cpp`, `interface_line` in `src/io/src/drawio_uml.cpp`, and
-  `src/io/src/plantuml/structural.cpp`). A
+  `src/io/src/plantuml/structural.cpp`). draw.io's component templates draw the same symbol by
+  hand, so its importer also reads a small circle such lines end at as one (`vertex_kind` in
+  `src/io/src/drawio_uml.cpp`), and the export gives the lines back the ends that draw it
+  (`circle_mark` in `src/io/src/drawio_export.cpp`). A
   manifest cannot say "a line's end draws a mark on its target", "lay this line out the other
   way" or "these two line kinds are each other's opposite" yet.
 - **A keyword as a classifier warns** in lowering (`check_kind_classifier` in
@@ -239,16 +252,18 @@ classifier "device"`), or on a uml line that is a keyword dependency's keyword, 
   to pick yet.
 - **The twelve built-in kinds, the base `note`** (which no element is, the comment kinds are
   built on and a theme's `style note` names) and the base shapes are defined in the core (the
-  kind table in [DSL reference](dsl/semantics.md)), not in a library. So is which of them can't
-  contain other elements (`person`, `decision`, `start`, `end` and `port`, in `can_contain` in
-  `src/model/src/model.cpp`). A library's kind says it in the manifest (`canContain`), and a
+  kind table in [DSL reference](dsl/element-kinds.md#the-built-in-kinds)), not in a library. So
+  is which of them can't contain other elements (`person`, `decision`, `start`, `end` and `port`,
+  in `can_contain` in `src/model/src/model.cpp`). A library's kind says it in the manifest
+  (`canContain`), and a
   document's kind has no way to say it yet: it takes it from the kind it is built on.
 - **A library kind's `owns`, and whether the library has an element kind,** are checked for the
   built-in libraries only (`check_owned_kinds` in `src/dsl/src/lower_model.cpp` and
   `check_library_kind` in `src/dsl/src/lower_kinds.cpp`): the language reads their manifests, while a library on disk is known
   only to the host, which checks its kinds (`library::LibraryCheck::unknown_references`).
 - **Ports:** an element of kind `port`, or of a kind built on it, is drawn on its owner's edge
-  rather than inside it, and a line to it ends there (`place_ports` in
+  rather than inside it, and a line to it ends there (the draw.io importer reads a component's
+  small empty square on its edge as one, `vertex_kind` in `src/io/src/drawio_uml.cpp`; `place_ports` in
   `src/layout/src/ports.cpp`, which also grows a port without a written size, in a view that
   spreads its lines, along its side to hold them `kMinParallelLineGap` apart; ports on one side
   keep their declared order, and the layered engine weighs where a line leaves or enters its port

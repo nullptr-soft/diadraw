@@ -8,6 +8,8 @@
 
 #include "diadraw/dsl/syntax.hpp"
 
+#include "line_break.hpp"
+
 namespace dd::dsl {
 
 namespace {
@@ -107,6 +109,7 @@ namespace {
     /// Where each piece starts, to find the piece at or after a source offset.
     class PieceIndex {
     public:
+        /// Notes where each piece starts, for searching by place.
         explicit PieceIndex(const std::vector<Piece>& pieces)
         {
             froms_.reserve(pieces.size());
@@ -125,6 +128,7 @@ namespace {
         std::vector<std::uint32_t> froms_;
     };
 
+    /// Whether the piece is a comment of either kind.
     bool is_comment(const Piece& p)
     {
         return p.kind == Kind::LineComment || p.kind == Kind::BlockComment;
@@ -133,13 +137,10 @@ namespace {
     /// The line ending the formatted text uses: the first one after the first piece.
     std::string_view line_ending(std::string_view s, const std::vector<Piece>& pieces)
     {
-        const std::size_t first_break = s.find('\n', pieces.front().from);
-        return first_break != std::string_view::npos && first_break > 0
-                && s[first_break - 1] == '\r'
-            ? std::string_view("\r\n")
-            : std::string_view("\n");
+        return line_break(s.substr(pieces.front().from));
     }
 
+    /// Whether the piece has a line break inside, as a block comment or a block string may.
     bool spans_lines(std::string_view s, const Piece& p)
     {
         return s.substr(p.from, p.to - p.from).find('\n') != std::string_view::npos;
@@ -175,11 +176,13 @@ namespace {
         return out;
     }
 
+    /// Whether the piece is this punctuation.
     bool is_punct(std::string_view s, const Piece& p, std::string_view text)
     {
         return p.kind == Kind::Punct && s.substr(p.from, p.to - p.from) == text;
     }
 
+    /// Whether the piece is `=` or an arrow, which gets a space on each side.
     bool is_operator(std::string_view s, const Piece& p)
     {
         if (p.kind != Kind::Punct) {
@@ -553,6 +556,7 @@ namespace {
         std::uint32_t to = 0;
     };
 
+    /// Whether two trees have the same shape: the same types of nodes, nested the same way.
     bool same(const Node& a, const Node& b)
     {
         if (a.type != b.type || a.children.size() != b.children.size()) {
@@ -776,6 +780,7 @@ namespace {
     /// line, so a block string in it keeps its indentation relative to the line.
     class Regrouper {
     public:
+        /// Refers to all three, which must outlive this.
         Regrouper(std::string_view s, const std::vector<Regrouped>& bodies, std::string_view eol)
             : s_(s)
             , bodies_(bodies)
@@ -783,6 +788,8 @@ namespace {
         {
         }
 
+        /// Appends the source from `from` to `to`, with the bodies in it regrouped, and those
+        /// within them.
         void render(std::string& out, std::uint32_t from, std::uint32_t to) const
         {
             std::uint32_t pos = from;

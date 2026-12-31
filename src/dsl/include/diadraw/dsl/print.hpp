@@ -22,6 +22,7 @@ bool is_identifier(std::string_view s);
 std::string local_name(const Element& element);
 /// `import "uml" as u`: the line that imports a library (no `as` for its default alias).
 std::string print_use(const LibraryUse& use);
+/// An end by its whole name: an element's id, or a line's name.
 std::string print_endpoint(const Endpoint& e);
 /// An end clause, `source "order" multiplicity "1" composite` (`keyword` is `source` or
 /// `target`), or nothing when the end says nothing.
@@ -81,6 +82,7 @@ public:
         : model_(model)
     {
     }
+    /// The same as with a pointer, for a model that is there.
     explicit Printer(const Model& model)
         : model_(&model)
     {
@@ -171,6 +173,21 @@ std::string print_layout(const View& view);
 std::string print_decoration(const Decoration& d,
     const std::function<std::string(const std::string&)>& name = { },
     const std::vector<Decoration>* decorations = nullptr);
+/// Where a note, text, box or legend goes, as written after its name and its text: `below api`,
+/// `around api db`, `at 40, 60`; empty when the view places it.
+std::string print_decoration_place(
+    const Decoration& d, const std::function<std::string(const std::string&)>& name = { });
+/// A decoration's own size as written after its place, `size 200, 80`; empty when it has none.
+std::string print_decoration_size(const Decoration& d);
+/// An end of a view's arrow as written (see print_decoration).
+std::string print_decoration_end(const DecorationEnd& end,
+    const std::function<std::string(const std::string&)>& name = { },
+    const std::vector<Decoration>* decorations = nullptr);
+/// How long a line may get that ends with a decoration's look.
+inline constexpr std::size_t kLookLineWidth = 100;
+/// A decoration's look, `{ key value … }`, not empty: on its line when that stays short with the
+/// look at `column`, else one key to a line under a line indented by `indent`.
+std::string print_decoration_look(const Style& look, std::size_t column, std::string_view indent);
 /// An `include` or `exclude` selector as written: `*`, an element, `container`,
 /// `container tag "legacy"` or `tag "legacy"`.
 std::string print_selector(const Selector& selector);
@@ -186,6 +203,8 @@ std::string print_style_rule(const StyleRule& rule);
 std::string print_theme_def(const ThemeDef& theme);
 /// A `kind name = base { … }` declaration.
 std::string print_kind_def(const KindDef& kind);
+/// One compartment of a kind's body: `compartment risk "risks" { keepEmpty true }`.
+std::string print_compartment_def(const CompartmentDef& compartment);
 
 /// Prints a model in canonical form: elements nested under their parents, groups as blocks,
 /// relationships after the elements with absolute references, then one block per view.

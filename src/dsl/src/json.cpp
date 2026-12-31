@@ -14,6 +14,7 @@ namespace {
     /// are looked up in id order, not position order.
     class Utf16 {
     public:
+        /// Builds the table: for each byte of `s`, the UTF-16 units before its character.
         explicit Utf16(std::string_view s)
             : table_(s.size() + 1, 0)
         {
@@ -30,6 +31,7 @@ namespace {
             table_[s.size()] = units;
         }
 
+        /// The UTF-16 offset of a byte offset; one past the end is the end.
         double operator()(std::uint32_t byte) const
         {
             return static_cast<double>(table_[std::min<std::size_t>(byte, table_.size() - 1)]);
@@ -39,9 +41,33 @@ namespace {
         std::vector<std::uint32_t> table_;
     };
 
+    /// A span as `{ from, to }` in UTF-16 units.
     Json span_json(const Utf16& u, Span s)
     {
         return Json(Json::Object { { "from", u(s.from) }, { "to", u(s.to) } });
+    }
+
+    /// A scenario's steps, each at the index of the model's step it is, in every section too:
+    /// `{ decl }` for a step, with `head` for a frame, and for a frame or a coregion `sections`,
+    /// the steps of each of its sections.
+    Json steps_json(const Utf16& u, const std::vector<StepSource>& steps)
+    {
+        Json out = Json::array();
+        for (const auto& step : steps) {
+            Json j(Json::Object { { "decl", span_json(u, step.decl) } });
+            if (step.head) {
+                j.set("head", span_json(u, *step.head));
+            }
+            if (!step.sections.empty()) {
+                Json sections = Json::array();
+                for (const auto& section : step.sections) {
+                    sections.push(steps_json(u, section));
+                }
+                j.set("sections", std::move(sections));
+            }
+            out.push(std::move(j));
+        }
+        return out;
     }
 
 } // namespace
@@ -92,8 +118,8 @@ Json source_map_json(const SourceMap& map, std::string_view source)
     Json groups = Json::object();
     for (const auto& [id, g] : map.groups) {
         groups.add(id,
-            Json(Json::Object {
-                { "decl", span_json(u, g.decl) }, { "body", span_json(u, g.body) } }));
+            Json(Json::Object { { "decl", span_json(u, g.decl) },
+                { "label", span_json(u, g.label) }, { "body", span_json(u, g.body) } }));
     }
     out.set("groups", std::move(groups));
     Json views = Json::object();
@@ -113,6 +139,9 @@ Json source_map_json(const SourceMap& map, std::string_view source)
         if (v.layout) {
             j.set("layout", span_json(u, *v.layout));
         }
+        if (v.theme) {
+            j.set("theme", span_json(u, *v.theme));
+        }
         if (!v.decorations.empty()) {
             Json decorations = Json::array();
             for (const auto& d : v.decorations) {
@@ -123,6 +152,19 @@ Json source_map_json(const SourceMap& map, std::string_view source)
         views.add(id, std::move(j));
     }
     out.set("views", std::move(views));
+    if (map.theme) {
+        out.set("theme", span_json(u, *map.theme));
+    }
+    if (!map.styles.empty()) {
+        // One per rule of `model.styles`, in its order: a rule is found by its index. A rule that
+        // an import brought has an entry of empty spans, so that the indices stay paired.
+        Json styles = Json::array();
+        for (const auto& s : map.styles) {
+            styles.push(Json(Json::Object { { "decl", span_json(u, s.decl) },
+                { "selector", span_json(u, s.selector) }, { "body", span_json(u, s.body) } }));
+        }
+        out.set("styles", std::move(styles));
+    }
     if (!map.scenarios.empty()) {
         Json scenarios = Json::object();
         for (const auto& [id, sc] : map.scenarios) {
@@ -130,6 +172,9 @@ Json source_map_json(const SourceMap& map, std::string_view source)
                 { "decl", span_json(u, sc.decl) }, { "name", span_json(u, sc.name) } });
             if (sc.body) {
                 j.set("body", span_json(u, *sc.body));
+            }
+            if (!sc.steps.empty()) {
+                j.set("steps", steps_json(u, sc.steps));
             }
             scenarios.add(id, std::move(j));
         }
@@ -160,16 +205,21 @@ Json to_json(const ParseResult& result, std::string_view source)
     return out;
 }
 
-Json to_json(const SourceUpdate& update, std::string_view before)
+Json edits_json(const std::vector<TextEdit>& edits, std::string_view before)
 {
     Utf16 u(before);
-    Json edits = Json::array();
-    for (const auto& e : update.edits) {
-        edits.push(Json(
+    Json out = Json::array();
+    for (const auto& e : edits) {
+        out.push(Json(
             Json::Object { { "from", u(e.from) }, { "to", u(e.to) }, { "insert", e.insert } }));
     }
-    Json out(Json::Object { { "source", update.source }, { "edits", edits },
-        { "model", dd::to_json(update.model) }, { "minimal", update.minimal },
+    return out;
+}
+
+Json session_update_json(const SourceUpdate& update, std::string_view before)
+{
+    Json out(Json::Object { { "source", update.source },
+        { "edits", edits_json(update.edits, before) }, { "minimal", update.minimal },
         { "diagnostics", diagnostics_json(update.result.diagnostics, update.source) } });
     if (!update.renamed_lines.empty()) {
         Json renamed = Json::array();
@@ -178,6 +228,13 @@ Json to_json(const SourceUpdate& update, std::string_view before)
         }
         out.set("renamedLines", std::move(renamed));
     }
+    return out;
+}
+
+Json to_json(const SourceUpdate& update, std::string_view before)
+{
+    Json out = session_update_json(update, before);
+    out.set("model", dd::to_json(update.model));
     return out;
 }
 

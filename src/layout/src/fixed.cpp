@@ -5,16 +5,18 @@
 #include "diadraw/layout/layout.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
-#include <set>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -27,11 +29,24 @@ namespace dd {
 std::map<std::string, double, std::less<>> view_rotations(
     const LayoutGraph& graph, const std::vector<LayoutHint>& hints)
 {
-    std::set<std::string, std::less<>> parents;
+    if (std::ranges::none_of(
+            hints, [](const LayoutHint& h) { return std::holds_alternative<RotateHint>(h); })) {
+        return { };
+    }
+    // What others are in, as children or as members, is not turned: every node of a cycle of
+    // parents neither, so by the parents as written.
+    const NodeIndex index(graph.nodes);
+    std::vector<bool> holds(graph.nodes.size(), false);
+    auto mark = [&](std::string_view id) {
+        if (const int v = index.find(id); v >= 0) {
+            holds[v] = true;
+        }
+    };
     for (const auto& n : graph.nodes) {
         if (n.parent) {
-            parents.insert(*n.parent);
+            mark(*n.parent);
         }
+        std::ranges::for_each(n.in, mark);
     }
     std::map<std::string, double, std::less<>> out;
     for (const auto& h : hints) {
@@ -44,7 +59,7 @@ std::map<std::string, double, std::less<>> view_rotations(
             if (d <= -180) {
                 d += 360;
             }
-            if (parents.count(turn->element)) {
+            if (const int v = index.find(turn->element); v < 0 || holds[v]) {
                 continue;
             }
             if (d == 0) {
@@ -53,11 +68,6 @@ std::map<std::string, double, std::less<>> view_rotations(
                 out[turn->element] = d;
             }
         }
-    }
-    for (auto it = out.begin(); it != out.end();) {
-        bool known = std::any_of(graph.nodes.begin(), graph.nodes.end(),
-            [&](const LayoutNode& n) { return n.id == it->first; });
-        it = known ? std::next(it) : out.erase(it);
     }
     return out;
 }
@@ -93,6 +103,77 @@ namespace {
         }
         return w ? 'w' : e ? 'e' : n ? 'n' : 's';
     }
+
+} // namespace
+
+bool goes_round_from(const Box& box, double turn, Point port, const Box& other)
+{
+    return turn == 0 && Box { 0, 0, 1, 1 }.contains(port) && (side_of(port) || !other.within(box));
+}
+
+WayOut way_out(const Box& box, Point port, Point other)
+{
+    const Point end = box.at(port);
+    const bool west = port.x < 0.5, north = port.y < 0.5;
+    // How far the nearer side across, and the nearer one up or down, lead towards the other end.
+    const double dx = west ? end.x - other.x : other.x - end.x,
+                 dy = north ? end.y - other.y : other.y - end.y;
+    const char side = side_of(port);
+    if (side ? side == 'w' || side == 'e' : dx >= dy) {
+        return { west ? PortSide::West : PortSide::East,
+            { west ? box.x : box.x + box.width, end.y } };
+    }
+    return { north ? PortSide::North : PortSide::South,
+        { end.x, north ? box.y : box.y + box.height } };
+}
+
+bool has_room(const std::vector<Point>& route, const Box& source, const Box& target)
+{
+    auto clear_of = [&](const Box& box) {
+        for (std::size_t i = 1; i < route.size(); ++i) {
+            if (box.crossed_by(route[i - 1], route[i])
+                || (i + 1 < route.size() && box.contains(route[i]))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    return (target.within(source) || clear_of(source))
+        && (source.within(target) || clear_of(target));
+}
+
+std::vector<Point> direct_line(Point start, Point end, const Box& source, const Box& target)
+{
+    if (start.x == end.x || start.y == end.y) {
+        return { start, end };
+    }
+    auto crosses = [&](Point corner) {
+        return std::ranges::any_of(std::array { &source, &target }, [&](const Box* box) {
+            return box->crossed_by(start, corner) || box->crossed_by(corner, end);
+        });
+    };
+    const Point across { end.x, start.y }, along { start.x, end.y };
+    return { start, crosses(across) && !crosses(along) ? along : across, end };
+}
+
+void reach_ends(std::vector<Point>& points, std::optional<Point> first, std::optional<Point> last)
+{
+    if (points.empty()) {
+        return;
+    }
+    const bool before = first && points.front() != *first, after = last && points.back() != *last;
+    if (before) {
+        points.insert(points.begin(), *first);
+    }
+    if (after) {
+        points.push_back(*last);
+    }
+    if (before || after) {
+        points = simplify(points);
+    }
+}
+
+namespace {
 
     /// Makes a right-angled line meet a fixed end on one side of its box square to that side: when
     /// the segment into `points.back()` (the end at `port`, 0..1 of its box) runs along the side,
@@ -367,164 +448,79 @@ std::vector<Point> perpendicular_route(const Box& s, double ts, const Box& t, do
     return points;
 }
 
-Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& hints)
+namespace {
+
+    /// How far `box` is from the straight line from `a` to `b`: 0 when the line meets it.
+    double distance_to_line(const Box& box, Point a, Point b)
+    {
+        const double right = box.x + box.width, bottom = box.y + box.height;
+        const std::array<Point, 4> corners { { { box.x, box.y }, { right, box.y },
+            { right, bottom }, { box.x, bottom } } };
+        bool left_of = false, right_of = false;
+        double nearest = kInf;
+        for (const Point& c : corners) {
+            const double side = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            left_of = left_of || side <= 0;
+            right_of = right_of || side >= 0;
+            nearest = std::min(nearest, c.distance_to_segment(a, b));
+        }
+        if (left_of && right_of && std::min(a.x, b.x) <= right && std::max(a.x, b.x) >= box.x
+            && std::min(a.y, b.y) <= bottom && std::max(a.y, b.y) >= box.y) {
+            return 0;
+        }
+        // Between two shapes apart, the nearest point of one is a corner of it.
+        for (const Point& p : { a, b }) {
+            const double dx = std::max({ box.x - p.x, 0.0, p.x - right }),
+                         dy = std::max({ box.y - p.y, 0.0, p.y - bottom });
+            nearest = std::min(nearest, std::hypot(dx, dy));
+        }
+        return nearest; // kInf, never NaN, for a box too large to measure
+    }
+
+    /// Leaves the `count` boxes nearest to the straight line from `a` to `b`, in their order.
+    void keep_nearest(std::vector<Box>& boxes, Point a, Point b, std::size_t count)
+    {
+        if (boxes.size() <= count) {
+            return;
+        }
+        std::vector<std::pair<double, std::size_t>> by_distance;
+        by_distance.reserve(boxes.size());
+        for (std::size_t i = 0; i < boxes.size(); ++i) {
+            by_distance.emplace_back(distance_to_line(boxes[i], a, b), i);
+        }
+        const auto cut = by_distance.begin() + static_cast<std::ptrdiff_t>(count);
+        std::ranges::nth_element(by_distance, cut);
+        by_distance.erase(cut, by_distance.end());
+        std::ranges::sort(by_distance, { }, &std::pair<double, std::size_t>::second);
+        std::vector<Box> kept;
+        kept.reserve(count);
+        for (const auto& [_, i] : by_distance) {
+            kept.push_back(boxes[i]);
+        }
+        boxes = std::move(kept);
+    }
+
+} // namespace
+
+void route_fixed_lines(Geometry& g, const LayoutGraph& graph, const std::vector<LayoutHint>& hints,
+    const std::vector<std::string>& leaves, std::size_t nearest)
 {
-    std::map<std::string, const PinAtHint*, std::less<>> pins;
+    const auto& nodes = g.nodes;
+    auto turn = [&](const std::string& id) {
+        const double* degrees = g.rotations.find(id);
+        return degrees ? *degrees : 0.0;
+    };
     std::map<std::string, const RouteHint*, std::less<>> routes;
     for (const auto& h : hints) {
-        if (const auto* p = std::get_if<PinAtHint>(&h)) {
-            pins[p->element] = p;
-        } else if (const auto* r = std::get_if<RouteHint>(&h)) {
+        if (const auto* r = std::get_if<RouteHint>(&h)) {
             routes[r->relationship] = r;
         }
     }
-    // Parents in the order their first child appears, as a JavaScript Map keeps them.
-    std::vector<std::pair<std::string, std::vector<std::string>>> children;
-    auto children_of = [&](std::string_view id) -> std::vector<std::string>* {
-        for (auto& [k, v] : children) {
-            if (k == id) {
-                return &v;
-            }
-        }
-        return nullptr;
-    };
-    // Adornments are placed on their parents last; they neither make a container nor size one.
-    std::unordered_map<std::string_view, const LayoutNode*> node_of;
-    std::unordered_map<std::string_view, ContainerPadding>
-        pads; // where a container's differs from Top's
-    for (const auto& n : graph.nodes) {
-        node_of.emplace(n.id, &n);
-        if (n.header != ContainerHeader::Top || n.tab > 0) {
-            pads.emplace(n.id, container_padding(n));
-        }
-    }
-    std::vector<bool> is_adornment(graph.nodes.size());
-    for (std::size_t i = 0; i < graph.nodes.size(); ++i) {
-        const auto& n = graph.nodes[i];
-        is_adornment[i] = n.anchor && n.parent && node_of.count(*n.parent);
-    }
-    std::unordered_map<std::string_view, const LayoutNode*> adornments;
-    for (std::size_t i = 0; i < graph.nodes.size(); ++i) {
-        const auto& n = graph.nodes[i];
-        if (is_adornment[i]) {
-            adornments.emplace(n.id, &n);
-            continue;
-        }
-        if (!n.parent) {
-            continue;
-        }
-        if (auto* kids = children_of(*n.parent)) {
-            kids->push_back(n.id);
-        } else {
-            children.push_back({ *n.parent, { n.id } });
-        }
-    }
-
-    Geometry g;
-    auto& nodes = g.nodes;
-    for (std::size_t i = 0; i < graph.nodes.size(); ++i) {
-        const auto& n = graph.nodes[i];
-        if (is_adornment[i]) {
-            continue;
-        }
-        auto pin = pins.find(n.id);
-        if (pin != pins.end()) {
-            nodes.set(n.id,
-                Box { pin->second->x, pin->second->y, pin->second->width.value_or(n.width),
-                    pin->second->height.value_or(n.height) });
-        }
-    }
-    // Unpinned leaves go in a row under everything that is pinned.
-    double bottom
-        = max_of(nodes.begin(), nodes.end(), [](const Box& b) { return b.y + b.height; }, 0);
-    double cursor = 0;
-    for (std::size_t i = 0; i < graph.nodes.size(); ++i) {
-        const auto& n = graph.nodes[i];
-        if (nodes.contains(n.id) || children_of(n.id) || is_adornment[i]) {
-            continue;
-        }
-        nodes.set(n.id, Box { cursor, bottom + kGap, n.width, n.height });
-        cursor += n.width + kGap;
-    }
-    // Unpinned containers wrap their children, innermost first.
-    std::function<int(const std::string&)> depth = [&](const std::string& id) {
-        for (const auto& n : graph.nodes) {
-            if (n.id == id) {
-                return n.parent ? 1 + depth(*n.parent) : 0;
-            }
-        }
-        return 0;
-    };
-    std::vector<std::string> parents;
-    for (const auto& [k, _] : children) {
-        parents.push_back(k);
-    }
-    std::stable_sort(parents.begin(), parents.end(),
-        [&](const std::string& a, const std::string& b) { return depth(b) < depth(a); });
-    for (const auto& id : parents) {
-        if (nodes.contains(id)) {
-            continue;
-        }
-        std::vector<Box> kids;
-        for (const auto& k : *children_of(id)) {
-            if (const Box* b = nodes.find(k)) {
-                kids.push_back(*b);
-            }
-        }
-        if (kids.empty()) {
-            continue;
-        }
-        const auto padded = pads.find(id);
-        const ContainerPadding pad
-            = padded == pads.end() ? container_padding(ContainerHeader::Top) : padded->second;
-        double x0 = min_of(kids.begin(), kids.end(), [](const Box& k) { return k.x; }) - pad.left;
-        double y0 = min_of(kids.begin(), kids.end(), [](const Box& k) { return k.y; }) - pad.top;
-        double x1 = max_of(kids.begin(), kids.end(), [](const Box& k) { return k.x + k.width; })
-            + pad.right;
-        double y1 = max_of(kids.begin(), kids.end(), [](const Box& k) { return k.y + k.height; })
-            + pad.bottom;
-        Size size { x1 - x0, y1 - y0 };
-        if (auto node = node_of.find(id); node != node_of.end()) {
-            size = container_size(*node->second, size);
-        }
-        nodes.set(id, Box { x0, y0, size.width, size.height });
-    }
-    // Adornments on the spot of their parent's box, a carrier before what it carries (an adornment
-    // can carry one). Its size is its own (`size`); a `pin … at` does not move it off its parent.
-    // In graph order, so the boxes come out in the same order every time.
-    auto place = [&](auto& self, const LayoutNode& n) -> void {
-        if (!adornments.erase(n.id)) {
-            return; // placed already
-        }
-        if (auto it = adornments.find(*n.parent); it != adornments.end()) {
-            self(self, *it->second);
-        }
-        if (const Box* parent = nodes.find(*n.parent)) {
-            nodes.set(n.id, anchored_box(*n.anchor, *parent, Size { n.width, n.height }));
-        }
-    };
-    for (std::size_t i = 0; i < graph.nodes.size(); ++i) {
-        if (is_adornment[i]) {
-            place(place, graph.nodes[i]);
-        }
-    }
-
-    const auto rotations = view_rotations(graph, hints);
-    auto turn = [&](const std::string& id) {
-        auto it = rotations.find(id);
-        return it == rotations.end() ? 0.0 : it->second;
-    };
-    for (const auto& [id, degrees] : rotations) {
-        g.rotations.set(id, degrees);
-    }
-
-    // What a line goes round: a box with nothing in it. A group its members are `in` (a lane) is
-    // a region lines cross, as they cross a container's outline to reach what it holds.
-    std::vector<std::string> leaves;
-    for (const auto& n : graph.nodes) {
-        if (!children_of(n.id) && n.grouping == Grouping::None) {
-            leaves.push_back(n.id);
-        }
+    // As drawn, once for all the lines they may be in the way of.
+    std::vector<Box> leaf_boxes;
+    leaf_boxes.reserve(leaves.size());
+    for (const auto& id : leaves) {
+        leaf_boxes.push_back(nodes.find(id)->rotated(turn(id)));
     }
     for (const auto& e : graph.edges) {
         const Box* s = nodes.find(e.source);
@@ -580,22 +576,64 @@ Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
                 && route && route->entry && turn(e.source) == 0 && turn(e.target) == 0
             ? facing_route(*s, *t, *route->entry, route->exit)
             : std::nullopt;
-        if ((e.routing == EdgeRouting::Orthogonal || on_limit) && via.empty()
-            && !(route && route->exit) && !(route && route->entry)) {
+        // An end fixed on an unturned box: a right-angled line without bends goes round the boxes
+        // from there, as from a port. An imported one is bent as draw.io bends it.
+        const std::optional<Point> exit = route ? route->exit : std::nullopt;
+        const std::optional<Point> entry = route ? route->entry : std::nullopt;
+        const bool goes_round = (!exit && !entry)
+            || (!e.drawio_bends && e.source != e.target
+                && (!exit || goes_round_from(*s, turn(e.source), *exit, *t))
+                && (!entry || goes_round_from(*t, turn(e.target), *entry, *s)));
+        if ((e.routing == EdgeRouting::Orthogonal || on_limit) && via.empty() && goes_round) {
             const Box sb = s->rotated(turn(e.source)), tb = t->rotated(turn(e.target));
             std::vector<Box> obstacles;
-            for (const auto& id : leaves) {
-                if (id == e.source || id == e.target) {
+            for (std::size_t i = 0; i < leaves.size(); ++i) {
+                if (leaves[i] == e.source || leaves[i] == e.target) {
                     continue;
                 }
-                const Box o = nodes.find(id)->rotated(turn(id));
+                const Box& o = leaf_boxes[i];
                 // A group round an end, or a member inside a group at an end, is not in the way.
                 if (sb.within(o) || tb.within(o) || o.within(sb) || o.within(tb)) {
                     continue;
                 }
                 obstacles.push_back(o);
             }
-            points = route_line(e, sb, tb, obstacles);
+            keep_nearest(obstacles, sb.center(), tb.center(), nearest);
+            // The box of a fixed end is in the line's way like any other, unless it holds the
+            // other end's.
+            if (exit && !tb.within(sb)) {
+                obstacles.push_back(sb);
+            }
+            if (entry && !sb.within(tb)) {
+                obstacles.push_back(tb);
+            }
+            Box from = sb, to = tb;
+            std::optional<PortSide> from_side, to_side;
+            if (exit) {
+                const WayOut out = way_out(*s, *exit, entry ? t->at(*entry) : tb.center());
+                from = { out.at.x, out.at.y, 0, 0 };
+                from_side = out.side;
+            }
+            if (entry) {
+                const WayOut in = way_out(*t, *entry, exit ? s->at(*exit) : sb.center());
+                to = { in.at.x, in.at.y, 0, 0 };
+                to_side = in.side;
+            }
+            points = route_line(e, from, to, obstacles, from_side, to_side);
+            if (exit || entry) {
+                const auto start = exit ? std::optional(s->at(*exit)) : std::nullopt;
+                const auto end = entry ? std::optional(t->at(*entry)) : std::nullopt;
+                if (has_room(points, sb, tb)) {
+                    reach_ends(points, start, end);
+                } else if (on_limit) { // the other end stays on the limit, where the route has it
+                    points = direct_line(
+                        start.value_or(points.front()), end.value_or(points.back()), sb, tb);
+                } else {
+                    points = direct_line(
+                        start.value_or(s->boundary_point(t->center(), turn(e.source))),
+                        end.value_or(t->boundary_point(s->center(), turn(e.target))), sb, tb);
+                }
+            }
         } else if (facing_line) {
             // An imported right-angled line with no waypoints, between two boxes that face each
             // other.
@@ -640,6 +678,9 @@ Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
                 }
             }
         }
+        if (points.size() == 1) {
+            points.push_back(points.front()); // its ends meet in one point: still a line to select
+        }
         EdgeRoute r;
         if (e.label) {
             r.label = e.label_anchor ? label_at(points, *e.label, *e.label_anchor)
@@ -648,6 +689,251 @@ Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
         r.points = std::move(points);
         g.edges.set(e.id, std::move(r));
     }
+}
+
+std::vector<std::string> open_boxes(const LayoutGraph& graph)
+{
+    std::unordered_set<std::string_view> parents;
+    for (const auto& n : graph.nodes) {
+        if (n.parent && !n.anchor) {
+            parents.insert(*n.parent);
+        }
+    }
+    std::vector<std::string> out;
+    for (const auto& n : graph.nodes) {
+        if (!parents.contains(n.id) && n.grouping == Grouping::None) {
+            out.push_back(n.id);
+        }
+    }
+    return out;
+}
+
+namespace {
+
+    /// Where a fixed layout puts the boxes: each container's children from its corner, so a
+    /// container is as large as what it holds asks for before it is placed itself. Linear in the
+    /// nodes, whatever their parents.
+    class FixedBoxes {
+    public:
+        /// Works out every box. Each container arranges what it holds from its own corner, the
+        /// innermost first. Then, from the page in, everything moves to where its container is, and
+        /// each adornment goes to its spot on its parent's box.
+        FixedBoxes(const LayoutGraph& graph,
+            const std::unordered_map<std::string_view, const PinAtHint*>& pins)
+            : graph_(graph)
+            , index_(graph.nodes)
+            , pins_(graph.nodes.size())
+            , adornment_(graph.nodes.size())
+            , held_(graph.nodes.size() + 1)
+            , blocks_(graph.nodes.size() + 1)
+            , boxes_(graph.nodes.size())
+        {
+            for (const auto& [element, pin] : pins) {
+                if (const int i = index_.find(element); i >= 0) {
+                    pins_[static_cast<std::size_t>(i)] = pin;
+                }
+            }
+            sort_out();
+            for (const std::size_t in : order_ | std::views::reverse) {
+                if (!is_block(in)) {
+                    arrange(in);
+                }
+            }
+            // From the page's corner, outer boxes first.
+            for (const std::size_t in : order_) {
+                if (in == page() || is_block(in)) {
+                    continue;
+                }
+                const Box& corner = boxes_[in];
+                for (const auto* placed : { &held_[in], &blocks_[in] }) {
+                    for (const std::size_t i : *placed) {
+                        boxes_[i].x += corner.x;
+                        boxes_[i].y += corner.y;
+                    }
+                }
+                for (const int i : inside(in)) {
+                    if (adornment_[i]) {
+                        const LayoutNode& n = graph.nodes[i];
+                        boxes_[i] = anchored_box(*n.anchor, corner, Size { n.width, n.height });
+                    }
+                }
+            }
+        }
+
+        /// Whether node `i` is an adornment that keeps to a spot on its parent's box.
+        [[nodiscard]] bool is_adornment(std::size_t i) const { return adornment_[i] != 0; }
+        /// The box of node `i`, on the page.
+        [[nodiscard]] const Box& box(std::size_t i) const { return boxes_[i]; }
+
+    private:
+        /// Stands for the page among the containers.
+        [[nodiscard]] std::size_t page() const { return graph_.nodes.size(); }
+        /// Whether `i` is a `group` block, which takes its box from its members; the page is none.
+        [[nodiscard]] bool is_block(std::size_t i) const
+        {
+            return i != page() && graph_.nodes[i].block;
+        }
+
+        /// What contains `i`: a node, or the page.
+        [[nodiscard]] std::size_t parent(std::size_t i) const
+        {
+            const int up = index_.parent(static_cast<int>(i));
+            return up < 0 ? page() : static_cast<std::size_t>(up);
+        }
+        /// What is in the node `i`, or on the page.
+        [[nodiscard]] const std::vector<int>& inside(std::size_t i) const
+        {
+            return index_.children(i == page() ? -1 : static_cast<int>(i));
+        }
+
+        /// Works out what is placed in what.
+        void sort_out()
+        {
+            order_.reserve(page() + 1);
+            order_.push_back(page());
+            for (std::size_t at = 0; at < order_.size(); ++at) {
+                const std::vector<int>& in = inside(order_[at]);
+                order_.insert(order_.end(), in.begin(), in.end());
+            }
+            // A node is placed in the container past the `group` blocks round it, which take their
+            // boxes from their members.
+            std::vector<std::size_t> container(page());
+            for (const std::size_t i : order_ | std::views::drop(1)) {
+                const std::size_t up = parent(i);
+                container[i] = is_block(up) ? container[up] : up;
+                if (is_block(i)) {
+                    blocks_[container[i]].push_back(i);
+                }
+            }
+            for (std::size_t i = 0; i < page(); ++i) {
+                adornment_[i]
+                    = graph_.nodes[i].anchor && parent(i) != page() && !is_block(parent(i)) ? 1 : 0;
+                if (!is_block(i) && !adornment_[i]) {
+                    held_[container[i]].push_back(i);
+                }
+            }
+        }
+
+        /// Places what is in `in` from its corner, once the size of each is known, and sizes `in`.
+        void arrange(std::size_t in)
+        {
+            const bool on_page = in == page();
+            const std::vector<std::size_t>&held = held_[in], &blocks = blocks_[in];
+            const ContainerPadding pad
+                = on_page ? ContainerPadding { } : container_padding(graph_.nodes[in]);
+            // What has no pin goes in a row under everything that is pinned.
+            double bottom = on_page ? 0 : -kInf;
+            Point room;
+            for (const std::size_t i : held) {
+                if (const PinAtHint* pin = pins_[i]) {
+                    boxes_[i].x = pin->x;
+                    boxes_[i].y = pin->y;
+                    bottom = std::max(bottom, boxes_[i].y + boxes_[i].height);
+                } else if (!on_page) {
+                    const Point& around = graph_.nodes[i].room;
+                    room = { std::max(room.x, around.x), std::max(room.y, around.y) };
+                }
+            }
+            double cursor = on_page ? 0 : pad.left + room.x;
+            const double row = on_page ? bottom + kGap : std::max(pad.top + room.y, bottom + kGap);
+            for (const std::size_t i : held) {
+                if (!pins_[i]) {
+                    boxes_[i].x = cursor;
+                    boxes_[i].y = row;
+                    cursor += boxes_[i].width + kGap;
+                }
+            }
+            wrap_blocks(in);
+            if (on_page) {
+                return;
+            }
+            const LayoutNode& node = graph_.nodes[in];
+            Size size { node.width, node.height };
+            if (!held.empty() && !adornment_[in]) {
+                Size inside { pad.left, pad.top };
+                for (const auto* boxes : { &held, &blocks }) {
+                    for (const std::size_t i : *boxes) {
+                        inside.width = std::max(inside.width, boxes_[i].x + boxes_[i].width);
+                        inside.height = std::max(inside.height, boxes_[i].y + boxes_[i].height);
+                    }
+                }
+                size = container_size(
+                    node, { inside.width + pad.right, inside.height + pad.bottom });
+            }
+            // An adornment's pin does not place it, nor size it.
+            const PinAtHint* pin = adornment_[in] ? nullptr : pins_[in];
+            if (pin && node.sized) {
+                size = { node.width, node.height }; // even one smaller than what it holds
+            }
+            boxes_[in].width = pin && pin->width ? *pin->width : size.width;
+            boxes_[in].height = pin && pin->height ? *pin->height : size.height;
+        }
+
+        /// The `group` blocks in `in` round their members, innermost first.
+        void wrap_blocks(std::size_t in)
+        {
+            for (const std::size_t b : blocks_[in] | std::views::reverse) {
+                double x0 = kInf, y0 = kInf, x1 = -kInf, y1 = -kInf;
+                for (const int i : inside(b)) {
+                    const Box& box = boxes_[i];
+                    x0 = std::min(x0, box.x);
+                    y0 = std::min(y0, box.y);
+                    x1 = std::max(x1, box.x + box.width);
+                    y1 = std::max(y1, box.y + box.height);
+                }
+                if (x0 == kInf) {
+                    continue; // nothing in it is in the view
+                }
+                const ContainerPadding pad = container_padding(graph_.nodes[b]);
+                const Size size = container_size(graph_.nodes[b],
+                    { x1 - x0 + pad.left + pad.right, y1 - y0 + pad.top + pad.bottom });
+                boxes_[b] = { x0 - pad.left, y0 - pad.top, size.width, size.height };
+            }
+        }
+
+        const LayoutGraph& graph_;
+        const NodeIndex index_;
+        std::vector<const PinAtHint*> pins_;
+        std::vector<char> adornment_; ///< on a spot of its parent's box
+        /// In each container, and last the page: the nodes placed from its corner, in their order,
+        /// and its blocks, outer ones first.
+        std::vector<std::vector<std::size_t>> held_, blocks_;
+        std::vector<std::size_t> order_; ///< the page and every node, each before those in it
+        std::vector<Box> boxes_;
+    };
+
+} // namespace
+
+Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& hints)
+{
+    std::unordered_map<std::string_view, const PinAtHint*> pins;
+    for (const auto& h : hints) {
+        if (const auto* p = std::get_if<PinAtHint>(&h)) {
+            pins[p->element] = p; // the last one wins
+        }
+    }
+    Geometry g;
+    auto& nodes = g.nodes;
+    const FixedBoxes placed(graph, pins);
+    // Adornments last.
+    for (const bool adornments : { false, true }) {
+        for (std::size_t i = 0; i < graph.nodes.size(); ++i) {
+            if (placed.is_adornment(i) == adornments) {
+                nodes.set(graph.nodes[i].id, placed.box(i));
+            }
+        }
+    }
+
+    const auto rotations = view_rotations(graph, hints);
+    auto turn = [&](const std::string& id) {
+        auto it = rotations.find(id);
+        return it == rotations.end() ? 0.0 : it->second;
+    };
+    for (const auto& [id, degrees] : rotations) {
+        g.rotations.set(id, degrees);
+    }
+
+    route_fixed_lines(g, graph, hints, open_boxes(graph));
 
     double width = 0, height = 0;
     for (const auto& id : nodes.keys()) {
@@ -663,11 +949,12 @@ Geometry fixed_layout(const LayoutGraph& graph, const std::vector<LayoutHint>& h
     }
     g.width = width;
     g.height = height;
+    const FlowDirections flow(graph, hints);
     for (const auto& h : hints) {
         if (std::holds_alternative<RouteHint>(h) || std::holds_alternative<PinAtHint>(h)) {
             continue;
         }
-        if (!hint_satisfied(h, nodes, graph.options.direction)) {
+        if (!hint_satisfied(h, nodes, flow, graph.pin_frames)) {
             g.ignored_hints.push_back(h);
         }
     }

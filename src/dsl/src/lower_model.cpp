@@ -42,6 +42,7 @@ namespace {
         return { };
     }
 
+    /// The scope one level further in.
     std::vector<std::string> with(std::vector<std::string> scope, const std::string& more)
     {
         scope.push_back(more);
@@ -144,6 +145,8 @@ void Lowering::model_body(const Node& top)
     }
 }
 
+/// Puts a scenario off until every element is known, and notes its id so that others can refer to
+/// it.
 void Lowering::pending_scenario(const Node& node, const std::vector<std::string>& scope)
 {
     scenarios_.push_back({ &node, scope });
@@ -151,6 +154,32 @@ void Lowering::pending_scenario(const Node& node, const std::vector<std::string>
         scenario_ids_.insert(join(with(scope, std::string(text(*name_node))), "."));
     }
 }
+
+namespace {
+
+    /// Takes out of `written` what drop_orphan_constraints takes out of `steps`, one for each.
+    void drop_orphan_sources(std::vector<StepSource>& written,
+        const std::vector<SequenceItem>& steps, const std::set<std::string, std::less<>>& names)
+    {
+        std::vector<StepSource> stay;
+        stay.reserve(written.size());
+        for (std::size_t i = 0; i < steps.size(); ++i) {
+            if (is_orphan_constraint(steps[i], names)) {
+                continue;
+            }
+            StepSource& source = stay.emplace_back(std::move(written[i]));
+            if (const auto* frame = std::get_if<SequenceFrame>(&steps[i])) {
+                for (std::size_t s = 0; s < frame->sections.size(); ++s) {
+                    drop_orphan_sources(source.sections[s], frame->sections[s].items, names);
+                }
+            } else if (const auto* coregion = std::get_if<SequenceCoregion>(&steps[i])) {
+                drop_orphan_sources(source.sections[0], coregion->items, names);
+            }
+        }
+        written = std::move(stay);
+    }
+
+} // namespace
 
 void Lowering::scenario(const Node& node, const std::vector<std::string>& scope)
 {
@@ -169,19 +198,28 @@ void Lowering::scenario(const Node& node, const std::vector<std::string>& scope)
     step_refs_.clear();
     seen_.clear();
     destroyed_.clear();
+    std::vector<StepSource> written;
     if (body) {
-        s.steps = sequence_items(*body, scope);
+        s.steps = sequence_items(*body, scope, written);
     }
     // Constraints and orderings may name a message written after them.
+    bool orphans = false;
     for (const auto& [name, at] : step_refs_) {
-        if (!step_names_.contains(name) && !refused_names_.contains(name)) {
+        if (step_names_.contains(name)) {
+            continue;
+        }
+        orphans = true;
+        if (!refused_names_.contains(name)) {
             report(Severity::Error, at,
                 "No message is named \"" + name + "\" in this scenario; name one as " + name
                     + " = a -> b \"…\"");
         }
     }
     // Those are left out, so the scenario's other steps still come in.
-    drop_orphan_constraints(s.steps, step_names_);
+    if (orphans) {
+        drop_orphan_sources(written, s.steps, step_names_);
+        drop_orphan_constraints(s.steps, step_names_);
+    }
     std::string id = s.id;
     if (auto had = imported_name(id)) {
         report(Severity::Error, span(*name_node), declared_in_import("Scenario", id, *had));
@@ -190,11 +228,18 @@ void Lowering::scenario(const Node& node, const std::vector<std::string>& scope)
     if (!apply(op::AddScenario { std::move(s) }, span(*name_node))) {
         return;
     }
-    ScenarioSource src { span(node), span(*name_node), std::nullopt };
+    ScenarioSource src;
+    src.decl = span(node);
+    src.name = span(*name_node);
+    src.steps = std::move(written);
+    src.keyword = span(*node.child(NodeType::Keyword)); // the parser makes no scenario without it
+    if (label_node) {
+        src.label = span(*label_node);
+    }
     if (body) {
         src.body = span(*body);
     }
-    result_.source_map.scenarios[id] = src;
+    result_.source_map.scenarios[id] = std::move(src);
 }
 
 std::vector<ClauseSource> Lowering::clauses(const Node& node)
@@ -468,6 +513,9 @@ const Node* Lowering::element(
         src.body = span(*body);
     }
     src.clauses = clauses(node);
+    if (compartment_names) {
+        with_members_.emplace_back(id, &node);
+    }
     result_.source_map.elements[id] = std::move(src);
     return holds_nothing ? nullptr : body;
 }
@@ -534,6 +582,7 @@ const std::string& Lowering::unknown_kind(const std::string& kind)
     return it->second;
 }
 
+/// Reports each element of the old kind `note`, with the line to write in a view instead.
 void Lowering::report_retired_notes()
 {
     for (const auto& note : retired_notes_) {
@@ -552,6 +601,8 @@ void Lowering::report_retired_notes()
     }
 }
 
+/// Says that a kind is unknown and what to write, by the first of these that fits: a library that
+/// has it, a shape of that name, or a known kind spelled almost the same.
 std::string Lowering::unknown_kind_message(const std::string& kind) const
 {
     std::string message = "Unknown element kind \"" + kind + "\"";
@@ -666,6 +717,7 @@ std::optional<std::string> Lowering::library_kind_outline(std::string_view kind)
     return base->as_string();
 }
 
+/// Follows the document's own kinds down to the built-in library's one, and looks that up.
 std::optional<Lowering::LibraryKind> Lowering::library_kind(std::string_view kind) const
 {
     const std::string root = relationship_kind_root(result_.model.kinds, kind);
@@ -1059,7 +1111,7 @@ void Lowering::check_selector_kinds(const NameSet& in_use)
     };
     // Nothing reads where a line kind's look would put its label.
     for (const auto& align : kind_aligns_) {
-        KindDef& def = result_.model.kinds[align.rule];
+        KindDef& def = result_.model.kinds.edit()[align.rule];
         if (is_line_kind(def)) {
             report(Severity::Warning, align.at,
                 "A line kind's look does not place its label: write " + align.value
@@ -1070,7 +1122,7 @@ void Lowering::check_selector_kinds(const NameSet& in_use)
     // A kind of port carries where its ports' names go (layout and render read its look); nothing
     // reads a line kind's or another element kind's labelAt, so it is dropped with a warning.
     for (const auto& label : kind_label_ats_) {
-        KindDef& def = result_.model.kinds[label.rule];
+        KindDef& def = result_.model.kinds.edit()[label.rule];
         const bool line_kind = is_line_kind(def);
         const bool port_kind = !line_kind && is_port(def.name);
         const bool line_word = is_line_spot(*label_spot_of(label.value));
@@ -1315,42 +1367,24 @@ bool Lowering::is_port(const std::string& kind)
     if (kind == kPortKind) {
         return true;
     }
-    // Each kind's answer once, while the declared kinds stay as they are.
-    if (port_kinds_for_ != model().kinds.size()) {
-        port_kinds_.clear();
-        port_kinds_for_ = model().kinds.size();
-    }
-    if (auto it = port_kinds_.find(kind); it != port_kinds_.end()) {
-        return it->second;
-    }
-    if (!find_kind(model().kinds, kind) && kind.find(':') == std::string::npos) {
-        return port_kinds_.emplace(kind, false).first->second;
-    }
-    return port_kinds_.emplace(kind, is_port_kind(model().kinds, kind, all_kind_bases()))
-        .first->second;
+    // Without a kind of its own or a library, a document has no other.
+    return (!model().kinds.empty() || kind.find(':') != std::string::npos)
+        && kind_table().is_port(kind);
 }
 
-const KindBaseResolver& Lowering::all_kind_bases()
+const KindTable& Lowering::kind_table()
 {
-    if (!all_kind_bases_) {
-        all_kind_bases_ = fact_kind_bases();
+    // Lowering only adds kinds, so while the list is as long and in the same place it is the same.
+    const std::span<const KindDef> kinds = model().kinds;
+    if (!kind_table_ || kind_table_for_.data() != kinds.data()
+        || kind_table_for_.size() != kinds.size()) {
+        kind_table_.emplace(model().kinds, fact_kind_bases());
+        kind_table_for_ = kinds;
     }
-    return *all_kind_bases_;
+    return *kind_table_;
 }
 
-bool Lowering::can_contain(const std::string& kind)
-{
-    if (container_kinds_for_ != model().kinds.size()) {
-        container_kinds_.clear();
-        container_kinds_for_ = model().kinds.size();
-    }
-    auto it = container_kinds_.find(kind);
-    if (it == container_kinds_.end()) {
-        it = container_kinds_.emplace(kind, dd::can_contain(model().kinds, kind, all_kind_bases()))
-                 .first;
-    }
-    return it->second;
-}
+bool Lowering::can_contain(const std::string& kind) { return kind_table().can_contain(kind); }
 
 void Lowering::removed_port_clause(const Node& node, const std::vector<std::string>& scope)
 {
@@ -1391,7 +1425,7 @@ std::optional<GroupId> Lowering::group_decl(
     if (!apply(op::AddGroup { { id, name, parent } }, span(*label_node))) {
         return std::nullopt;
     }
-    result_.source_map.groups[id] = { span(node), span(*body) };
+    result_.source_map.groups[id] = { span(node), span(*label_node), span(*body) };
     return id;
 }
 

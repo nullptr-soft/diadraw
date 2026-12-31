@@ -172,3 +172,37 @@ test('a stray `![` before a link takes nothing from the text', () => {
     'write ![ first, then the [views](../../dsl/views/) follow',
   );
 });
+
+test("a link's section is the one of the page that is shown", () => {
+  const asked = [];
+  const said = [];
+  const rewriteShown = linkRewriter({
+    warn: (message) => said.push(message),
+    root,
+    pages: new Map([['docs/dsl/views.md', 'reference/dsl/views']]),
+    blob: 'https://github.com/owner/repo/blob/main/',
+    pictures: 'docs/guide/images',
+    assets: join(root, 'site/src/assets/docs'),
+    splitDsl: () => ({ source: 'docs/dsl/views.md', hash: '#filters' }),
+    shownHash: (page, hash) => {
+      asked.push(`${page}${hash}`);
+      return { '#filters': '#filtry', '': '' }[hash];
+    },
+  });
+  const at = (text, source) =>
+    rewriteShown(text, 'docs/guide/grid.md', 'guide/grid', join(content, 'guide/grid.md'), source);
+  assert.equal(at('[a](../dsl/views.md#filters)'), '[a](../../reference/dsl/views/#filtry)');
+  // The reference as one page: asked about the chapter that has the section now.
+  assert.equal(at('[a](../dsl.md#old)'), '[a](../../reference/dsl/views/#filtry)');
+  assert.deepEqual(asked, ['docs/dsl/views.md#filters', 'docs/dsl/views.md#filters']);
+  // A link within the page, and one to a file that is no page, have no other page to ask about.
+  assert.equal(at('[a](#gone)'), '[a](#gone)');
+  assert.equal(asked.length, 2);
+  // A section that is gone: the build's check reports the English page, a translation goes on.
+  assert.equal(at('[a](../dsl/views.md#gone)'), '[a](../../reference/dsl/views/#gone)');
+  assert.deepEqual(said, []);
+  const pl = 'docs/i18n/pl/guide/grid.md';
+  assert.equal(at('[a](../dsl/views.md#gone)', pl), '[a](../../reference/dsl/views/)');
+  assert.equal(said.length, 1);
+  assert.match(said[0], /docs\/i18n\/pl\/guide\/grid\.md links to docs\/dsl\/views\.md#gone/);
+});

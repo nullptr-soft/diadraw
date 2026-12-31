@@ -82,8 +82,11 @@ namespace {
             [[nodiscard]] int turn_off(const TrackRun& r, std::size_t end, bool vertical) const;
         };
 
+        /// Where a point is along a track: its y on a vertical one, its x on a horizontal one.
         double along_track(Point p, bool vertical) { return vertical ? p.y : p.x; }
+        /// Where a point is across a track: its x on a vertical one, its y on a horizontal one.
         double across_track(Point p, bool vertical) { return vertical ? p.x : p.y; }
+        /// The same, to change.
         double& across_track(Point* p, bool vertical) { return vertical ? p->x : p->y; }
 
         int TrackLine::turn_off(const TrackRun& r, std::size_t end, bool vertical) const

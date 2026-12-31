@@ -190,9 +190,13 @@
 
 .inspector textarea.grow {
   field-sizing: content;
-  min-height: 2.6rem;
   max-height: 11rem;
   resize: none;
+}
+
+/* A label's field is as high as a line of text until it holds more. */
+.inspector textarea.grow:not(.lines) {
+  min-height: 2.6rem;
 }
 
 /* The visual style editor: a label and a control per key, grouped in sections. */
@@ -618,6 +622,38 @@
 
 .dd-blocks .dd-style-editor {
   margin-left: 0.6rem;
+}
+
+/* An open kind's fields, and its compartments: a name, then its heading and when it shows. */
+.dd-kind-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.3rem 0 0.3rem 0.6rem;
+}
+
+.dd-kinds .dd-kind-fields .dd-style-editor {
+  margin-left: 0;
+}
+
+.dd-kinds input[readonly] {
+  color: var(--muted);
+}
+
+.dd-kinds button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.dd-compartment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.25rem;
+  margin-bottom: 0.3rem;
+}
+
+.dd-compartment > :nth-child(n + 3) {
+  grid-column: 1;
 }
 
 .dd-add-block,

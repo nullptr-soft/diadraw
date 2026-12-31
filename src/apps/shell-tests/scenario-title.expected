@@ -1,0 +1,37 @@
+ok   view login
+ok   scenario-title Sign in
+FAIL scenario-title Sign in
+ok   scenario-title
+ok   undo
+ok   view buy
+ok   scenario-title Buy a thing
+ok   view main
+FAIL scenario-title Main
+FAIL remove-scenario
+ok   view login
+ok   remove-scenario
+views: buy* main
+ok   views
+ok   undo
+views: buy* main login again
+ok   views
+ok   view again
+ok   remove-scenario
+views: buy* main
+ok   views
+--- text
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  // How a customer signs in.
+
+  buy = scenario "Buy a thing" {
+    user -> shop "pays"
+  }
+}
+
+view main {
+  include *
+}
+--- status
+

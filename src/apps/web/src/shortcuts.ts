@@ -12,6 +12,10 @@ export const bindings: Record<string, string> = {
   duplicate: 'Ctrl+D',
   delete: 'Delete',
   'select-all': 'Ctrl+A',
+  group: 'Ctrl+G',
+  ungroup: 'Ctrl+Shift+G',
+  'move-up': 'Alt+ArrowUp',
+  'move-down': 'Alt+ArrowDown',
   rename: 'F2',
   'add-shape': 'Shift+A',
   format: 'Alt+Shift+F',
@@ -44,6 +48,14 @@ export const bindings: Record<string, string> = {
   appearance: '',
 };
 const key = 'diadraw.shortcuts';
+/** How the menus show the arrow keys, by their names less the browser's `Arrow`. */
+export const ARROW_KEYS: Readonly<Record<string, string>> = {
+  Up: '↑',
+  Down: '↓',
+  Left: '←',
+  Right: '→',
+};
+/** The shortcut of each command: the person's own, or else the default. */
 export function shortcuts(): Record<string, string> {
   try {
     const saved: Record<string, string> = JSON.parse(localStorage.getItem(key) ?? '{}');
@@ -57,6 +69,7 @@ export function shortcuts(): Record<string, string> {
     return { ...bindings };
   }
 }
+/** Remembers the person's shortcuts. */
 export function saveShortcuts(keys: Record<string, string>): void {
   try {
     localStorage.setItem(key, JSON.stringify(keys));
@@ -64,6 +77,10 @@ export function saveShortcuts(keys: Record<string, string>): void {
     /* Storage is optional. */
   }
 }
+/**
+ * The key pressed, with its modifiers, as shortcuts are written: `Ctrl+Shift+A`, where Ctrl also
+ * stands for ⌘. Empty for a modifier key on its own and while AltGr is held.
+ */
 export function chord(e: KeyboardEvent): string {
   if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key) || e.getModifierState('AltGraph')) {
     return '';
@@ -77,4 +94,24 @@ export function chord(e: KeyboardEvent): string {
   ]
     .filter(Boolean)
     .join('+');
+}
+
+/** A shortcut as the menus show it: `Alt+↑` for `Alt+ArrowUp`. */
+export const shownKeys = (key: string): string =>
+  key.replace(/Arrow(Up|Down|Left|Right)$/, (_, way: string) => ARROW_KEYS[way]!);
+
+/** Whether a key pressed on `target` types text: in a field, the text pane or a canvas label. */
+export const isTyping = (target: EventTarget | null | undefined): boolean =>
+  target instanceof Element &&
+  !!target.closest(
+    'input, textarea, select, [contenteditable=""], [contenteditable="true"], dd-text',
+  );
+
+/** What has the focus: inside a component, such as the canvas, the part of it that does. */
+export function focused(): Element | null {
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) {
+    at = at.shadowRoot.activeElement;
+  }
+  return at;
 }

@@ -1,12 +1,10 @@
 # Styles and themes on the canvas
 
-A diagram's look comes from three places. The **theme** picks the colours and fonts everything is
-drawn with. **Style blocks** give a shared look to every element of a kind, every item with a
-tag, every relationship or every relationship of a kind, and a block that names one element or line (the Shape and Style
-fields of the [inspector](element-properties.md)) changes just that one. In the text they look like
-this:
+A diagram's look comes from three places: the **theme**, the **style blocks** for kinds and
+tags, and the block that names one element or line. You can change all three from the canvas, and
+every change lands in your text.
 
-```
+```diadraw example
 theme brand extends dark {
   background "#101418"
   style person { fill "#08427b" stroke "#052e56" fontColor "#ffffff" }
@@ -14,31 +12,44 @@ theme brand extends dark {
 
 theme brand
 
-style container {
-  fill "#438dd5"
-}
+style container { fill "#438dd5" }
 style tag "external" { fill "#999999" dashed true }
 style relationship tag "legacy" { dashed true }
 style shop.db { shape cylinder fill "#f5a623" }
+
+model {
+  customer = person "Customer"
+  shop = system "Shop" {
+    web = container "Web app"
+    db  = container "Orders DB"
+    web -> db "writes" tag "legacy"
+  }
+  mail = system "Mail service" tag "external"
+  customer -> shop.web "places order"
+  shop.web -> mail "sends receipts"
+}
+
+view main {
+  include customer shop.web shop.db mail
+}
 ```
 
 A colour is hex, as above, or one of the web's named colours: `fill aliceblue` and
 `stroke forestgreen` draw the same as `"#f0f8ff"` and `"#228b22"`.
 
-The [DSL reference](../dsl/styles-and-themes.md) has every selector and key. This chapter is about
-changing them from the canvas: you can edit all of it without leaving the diagram, and every
-change still lands in your text.
+[Themes on the canvas](themes.md) is about picking a theme and making your own, and the
+[DSL reference](../dsl/styles-and-themes.md) has every selector and key.
 
 ## When to use which
 
-- Use a **style block** when the look belongs to a kind of thing or to a tag: "every database is
-  orange", "everything tagged `external` is grey and dashed". New elements of that kind or with
-  that tag pick it up without you doing anything.
-- Use the element's own **Shape** and **Style** fields for the one element that is different:
-  they write the block that names it.
-- Use a **theme** for the whole diagram: the background, the line colour, the font, and the
-  default colours of each kind. Pick one of the [built-in themes](#built-in-themes) or make your
-  own.
+| The look belongs to                           | Use                                                                                                | In the text            |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------- | ---------------------- |
+| A kind or a tag: "every database is orange"   | A [style block](#style-blocks), also in an element's [shared styles](#shared-styles-of-an-element) | `style database { … }` |
+| The one element or line that is different     | Its [own block](#the-look-of-one-element)                                                          | `style shop.db { … }`  |
+| An item that only needs a colour              | A [predefined style](#predefined-styles)                                                           | `tag "blue"`           |
+| The whole diagram: background, fonts, colours | A [theme](themes.md)                                                                               | `theme ocean`          |
+
+New elements of the kind, or with the tag, pick a style block up by themselves.
 
 When several apply, the more specific one wins: the theme, then `*` blocks, kind blocks, the
 theme's [predefined styles](#predefined-styles), tag blocks, kind-and-tag blocks, and last the
@@ -47,18 +58,38 @@ element's own block.
 ## Predefined styles
 
 The quickest way to colour something is a **predefined style**. Select an element or a line and
-the inspector shows a row of swatches above its fields: grey, red, orange, yellow, green, teal,
-blue, purple and pink. Click one and the item is tagged with it, `tag "blue"` in the text, and
-drawn in that colour; click another to swap it, or the same one again to take it off. Other tags,
-`external` among them, stay as they are. A style of your theme that says more than a colour, like
-`critical` below, stays too: if it sets the same colours, the click asks you to take it off
-first. An element imported from draw.io keeps its own look and shows no swatches.
+open **Advanced** in the Properties panel. It starts with a row of swatches: grey, red, orange,
+yellow, green, teal, blue, purple and pink.
 
-The colours come from the theme, so a blue box is light blue with dark text in a light theme and
-dark blue with light text in a dark one. A predefined style counts as a tag block: it wins over a
-kind's own colours (so it works on library shapes too) and over your `*` and kind blocks, while
-your own tag blocks and the blocks that name the item still win over it. A theme of your own
-can add more, with any keys, by giving a tag a rule:
+| Click              | What happens                                                               |
+| ------------------ | -------------------------------------------------------------------------- |
+| A swatch           | The item is tagged with it, `tag "blue"` in the text, and takes its colour |
+| Another swatch     | Its tag replaces the first one                                             |
+| The pressed swatch | The tag is taken off                                                       |
+
+Other tags, `external` among them, stay as they are. An element imported from draw.io keeps its
+own look and shows no swatches.
+
+```diadraw example
+model {
+  api = container "API" tag "blue"
+  db  = database "Orders DB" tag "green"
+  jobs = queue "Jobs" tag "orange"
+  api -> db "writes" tag "red"
+  api -> jobs "queues"
+}
+```
+
+The colours come from the theme. A blue box is light blue with dark text in a light theme, and
+dark blue with light text in a dark one.
+
+A predefined style counts as a tag block. It wins over a kind's own colours, so it works on
+library shapes too, and over your `*` and kind blocks. Your own tag blocks and the blocks that
+name the item still win over it.
+
+### Predefined styles of your own
+
+A theme of your own can add more, with any keys, by giving a tag a rule:
 
 ```
 theme brand extends default {
@@ -66,53 +97,32 @@ theme brand extends default {
 }
 ```
 
-## Built-in themes
+Its swatch shows after the nine colours. A style that says more than a colour, like `critical`,
+stays when you click a colour. If it sets the same colours, the click is refused and the status
+line asks you to take it off first.
 
-Every theme sets its own background, so a diagram looks the same in a light or a dark app and in
-an exported file. Every theme after `mono` keeps each label at a contrast of at least 4.5:1 against what it sits on.
+## The look of one element
 
-| Theme       | Background | Look                                                              |
-| ----------- | ---------- | ----------------------------------------------------------------- |
-| `default`   | light      | Slate grey and blue, the theme every view uses until you pick one |
-| `dark`      | dark       | The default colours on a dark slate page                          |
-| `mono`      | light      | Black on white with grey fills, for print                         |
-| `ocean`     | light      | Cyan and teal on a pale blue-white page                           |
-| `forest`    | light      | Emerald greens on a soft green-white page                         |
-| `sunset`    | light      | Warm oranges and rose on a cream page                             |
-| `lavender`  | light      | Violet and purple on a lilac-white page                           |
-| `sand`      | light      | Earthy browns and stone greys on a warm beige page                |
-| `graphite`  | light      | Neutral greys with a sky-blue accent, for technical documents     |
-| `pastel`    | light      | A different soft pastel per kind, with dark text                  |
-| `vivid`     | light      | A different saturated colour per kind, with white text            |
-| `contrast`  | light      | Black on white with bold fills and larger text, for accessibility |
-| `blueprint` | dark       | White lines on blueprint blue                                     |
-| `midnight`  | dark       | Violet and fuchsia on a near-black indigo page                    |
-| `aurora`    | dark       | Teal and violet on a dark sea-green page                          |
-| `ember`     | dark       | Orange and red on a dark brown page                               |
-| `terminal`  | dark       | Phosphor green on black                                           |
-| `drawio`    | light      | draw.io's defaults, black on white in 12px Helvetica              |
+Select one element. **Shape**, under **General**, and the controls under **Appearance** write the
+block that names it, such as `style shop.web { fill "#15803d" }`.
+[The look of one element](element-look.md) describes the controls, the colour picker and the
+labels that say where each value comes from.
 
-A diagram imported from draw.io picks `drawio`. Under it the blocks the import wrote are
-each item's own look, and it is drawn as draw.io draws it, in every
-view. In a view, `theme drawio` changes only its colours and fonts; see
-[the DSL reference](../dsl/freeform.md).
-
-Pick one in the theme field of the inspector (shown while nothing is selected), or write it:
-`theme ocean` for the whole document, or `theme ocean` inside a view for that view only. A theme
-of your own can start from any of them: `theme brand extends blueprint { … }`.
+A line's own look is under **Connection style**; see
+[Line ends and line styles](line-styles.md#picking-them-in-the-app).
 
 ## Shared styles of an element
 
-Select one element and the inspector has a **Shared styles** field at the bottom. It lists the
-style blocks that apply to that element, one per line, in the order they are written:
+Select one element and open **Advanced**. Its **Shared styles** field lists the style blocks that
+apply to that element, one per line, in the order they are written:
 
 ```
 container: fill=#438dd5
 tag "external": fill=#999999;dashed=1
 ```
 
-Each line is a selector, a colon, and the keys as the Style field takes them (`key=value`
-separated by `;`). Editing the field edits the blocks:
+Each line is a selector, a colon, and the keys as `key=value`, separated by `;`. Editing the
+field edits the blocks:
 
 | You                                      | The text                                     |
 | ---------------------------------------- | -------------------------------------------- |
@@ -124,110 +134,121 @@ separated by `;`). Editing the field edits the blocks:
 | change a line's selector                 | the block's selector changes, its body stays |
 
 A change here restyles **every** element the block applies to, not just the selected one; that
-is the point. To change only this element, use its Style field instead.
+is the point. To change only this element, use [its own look](#the-look-of-one-element) instead.
 
-The field only takes selectors that apply to the selected element: its kind, its id, its tags,
-its kind or id and one of its tags, or `*`. A line with its id (`shop.db: fill=#fee2e2`) styles
-only this element, as a block in the text; a `shape` key gives its outline, as a `shape` clause
-does. A line for another kind, or for relationships, is refused with a
-message in the status line. Edit those with nothing selected (below).
+### Selectors the field takes
+
+The field takes only selectors that apply to the selected element:
+
+| Selector                                 | Example                    |
+| ---------------------------------------- | -------------------------- |
+| Its kind                                 | `container`                |
+| One of its tags                          | `tag "external"`           |
+| Its kind, or its id, and one of its tags | `container tag "external"` |
+| Every element                            | `*`                        |
+| Its id                                   | `shop.db`                  |
+
+A line with its id, such as `shop.db: fill=#fee2e2`, styles only this element, as a block in the
+text. A `shape` key gives its outline, as a `shape` clause does. The field does not list that
+block: it is the element's own look.
+
+A line for another kind, or for relationships, is refused, and the status line says why:
+`style person does not apply to shop.db; edit it with nothing selected`.
 
 ## Theme and styles of the document
 
-Click an empty part of the canvas. While nothing is selected, the properties panel beside the
-canvas shows the document: the [layout of the view](layouts.md#setting-the-layout-from-the-canvas)
-and the model's [title and description](element-properties.md#the-models-title-and-description)
-first, then
+Click an empty part of the canvas. While nothing is selected, the Properties panel shows the
+document, in six sections:
 
-- **Theme**: the document's `theme` statement. Pick or type a [built-in theme](#built-in-themes), a theme you
-  have declared, or a library theme (`acme:corporate`). Clearing it removes the statement.
-- **This view's theme**: the `theme` inside the current view, which overrides the document's for
-  this view only. Empty means the view uses the document's theme.
-- **Style blocks**: every style block in the document, including relationship ones such as
-  `relationship tag "legacy": dashed=1`, one per line as above.
+| Section        | What it holds                                                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **View**       | What the current view shows, and its [layout](layouts.md#setting-the-layout-from-the-canvas)                                                       |
+| **General**    | The model's [title and description](element-properties.md#the-models-title-and-description), and the document's [theme](themes.md#picking-a-theme) |
+| **Appearance** | [The look of the canvas](themes.md#the-look-of-the-canvas): its backdrop, **Show kind text** and **Preview export**                                |
+| **Styles**     | Every [style block](#style-blocks) of the document                                                                                                 |
+| **Kinds**      | Every [kind you declared](#your-own-kinds)                                                                                                         |
+| **Advanced**   | This view's theme and notation, and [the theme you declared](themes.md#a-theme-of-your-own)                                                        |
 
-### Making your own theme
+**Styles**, **Kinds** and **Advanced** start folded, and the app remembers which sections you opened.
 
-Type a name that is not a theme yet, say `night`, into Theme (or This view's theme). DiaDraw
-declares it for you, starting from the theme it replaces, and picks it:
+### Style blocks
 
-```
-theme night extends dark {}
+**Styles** has one row for every style block in the document, the relationship ones too. A row
+shows the block's selector and a one-line summary of its keys, such as `fill=#438dd5`.
 
-theme night
-```
+| To                         | Do this                                                                |
+| -------------------------- | ---------------------------------------------------------------------- |
+| Change what a block styles | Pick or type its selector                                              |
+| Change its keys            | Open the row with **▸** and use its controls, the ones an element has  |
+| Remove the block           | Click **−**                                                            |
+| Add a block                | Click **Add style block**, give the new row a selector, then set a key |
 
-When the view is drawn with a theme declared in the document, the panel shows its section,
-**Theme night**, with three more fields:
+A selector is `*`, `relationship`, a kind, a relationship kind such as `relationship async`, or
+a tag such as `tag "external"` or `relationship tag "legacy"`. A new row is written to the text
+when it has its first key.
 
-- **Extends**: the theme it starts from. Empty means `default`.
-- **Theme keys**: one `key=value` per line: `background`, `fontFamily`, `fontSize`, `boundary`
-  and the other keys the [DSL reference](../dsl/styles-and-themes.md#your-own-themes) lists.
-- **Rules**: the theme's `style` rules, as a list like the style blocks above: a selector (`*`,
-  a kind, a tag, `relationship`, a relationship kind) and its keys in the style editor. A theme's
-  rule names kinds and tags, not an element or a line, and sets no shape. A person's `fontColor`
-  colours its label only when a `shape` draws it as a filled box; the stick figure's label, as any
-  label outside its shape (an actor's, one under an icon), sits on the canvas in `labelText`.
+### Your own kinds
 
-Built-in and library themes cannot be edited in place; make your own that extends them.
+**Kinds** has one row for every [kind the document declares](../dsl/your-own-kinds.md), those for
+relationships too. A row shows the kind's name and a one-line summary: what it is built on, its
+shape and its look.
 
-### In the macOS, web and Linux apps
+| To                  | Do this                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| Add a kind          | Click **Add kind**, pick what it is built on, and type its name                          |
+| Rename a kind       | Type over its name. Everything that has the kind follows                                 |
+| Change what it says | Open the row with **▸**: what it is built on, its shape, its compartments and its look   |
+| Add a compartment   | Click **Add compartment** in the open row and name it. Then it can have a heading        |
+| Remove a kind       | Click **−**. What has the kind becomes what it was built on, and its style blocks go too |
 
-The apps show these fields as controls that write the same text:
+A new kind is in the text once it has a name, and then the Add palette and the **Kind** field of
+an element offer it. A kind for relationships is built on `relationship`, `async` or another
+relationship kind, and has no shape and no compartments.
 
-- **Theme**, **This view's theme** and **Extends** are combo boxes listing the built-in themes,
-  your libraries' themes and the themes the document declares. You can still type a new name.
-- **Style blocks** is a list with one row per block. Pick or type its selector (`*`, `relationship`,
-  a kind, `relationship async`, `tag "external"`, `relationship tag "legacy"`), open the row with
-  its disclosure triangle to change its keys in the same style editor the element inspector uses,
-  and remove it with −. **Add style block** adds a row.
-- **Theme keys** has a colour button for each colour key (`background`, `boundary`, …)
-  and a text field for `fontFamily` and the font sizes. Colour buttons offer the same preset
-  palette as the element inspector, with Custom… for any other colour. The × beside a colour
-  button removes the key, so
-  the theme falls back to the one it extends. Keys the panel does not list are kept.
-- **Rules** is a list like Style blocks, one row per rule of the theme: pick or type its selector
-  and open the row to change its keys in the style editor, which leaves out `shape`.
+The app says why when a change cannot be made, and leaves the text alone:
 
-In the web app the theme fields suggest the built-in themes and the ones the document declares,
-and a style block's triangle folds it to a one-line summary of its keys. The panel is in sections:
+- The name is taken by another kind, a built-in one included, an element, a relationship or a
+  scenario, or the text uses it as a kind already without declaring it.
+- An element or a relationship has the kind, and the kind it would be built on does not fit it.
+- The kind to remove is one that a view picks its elements by, or elements have it and it is built
+  on nothing or on `note`.
+- Elements have lines in a compartment that would go, or that would get another name.
 
-- **View** is how the current view is [laid out](layouts.md#setting-the-layout-from-the-canvas):
-  its layout, direction and spacing.
-- **Appearance** has **Document theme** (the Theme above), **This view's theme** (empty shows
-  **Document default**) and **This view's notation** (empty shows **Library default**).
-  It also has **Show kind text**, as the **View ▸ Appearance…** dialog does: unticked, no element
-  writes its kind beside its name (`[Container: Java]` shows `[Java]`), which the text says as
-  `style * { kindText false }`; ticking it again takes that out. A style block for a kind or an
-  element can still turn the text back on or off for just those.
-- **Styles** holds the style blocks, and **Advanced** the declared theme's section. Both start
-  folded, and the web app remembers which sections you opened.
+A kind from an [imported file](../dsl/models-in-several-files.md) is listed too, and is changed in that file.
 
-Theme keys show by their names, such as **Font family**, **Small text size** and
-**Boundary text**; hover over one to see its key in the text (`fontFamily`, …). A key the theme
-does not set shows **Inherited**: it comes from the theme it extends.
+## Built-in themes
+
+[Themes on the canvas](themes.md#built-in-themes) lists the eighteen built-in themes, from
+`default` to `terminal`, and says how to pick one.
 
 ## Applying a change
 
-Fields work as in the element inspector: a field is applied when you press Enter or leave it
-after a change, and Escape puts it back. The multi-line fields (Shared styles, Style blocks,
-Theme keys, Rules) apply when you leave them, or with ⌘Enter / Ctrl+Enter. The Theme and styles
-controls apply a picked colour or choice at once.
+A text field applies when you press Enter, or leave it after a change, and Escape puts it back.
+**Shared styles**, which has several lines, applies when you leave it or with Ctrl+Enter (⌘Enter
+on a Mac). A colour, a choice or a tick box applies at once.
 
-Each change is one undo step, shared with the text editor: ⌘Z on either side takes it back.
+Each change is one undo step, shared with the text editor: Ctrl+Z (⌘Z on a Mac) on either side
+takes it back.
 
 ## What happens to your text
 
-The text is still the source of truth, and the panel changes as little of it as it can:
+The text stays the source of truth, and the panel changes as little of it as it can:
 
-- a changed value is rewritten where it is, so comments and alignment on that line stay;
-- a removed key's line is deleted; a block written on one line, like
-  `style tag "external" { fill "#999999" dashed true }`, stays on one line;
-- new keys go at the end of their block, new blocks after the other style blocks (or above the
-  `model` block when there are none), a new theme statement after the theme declarations;
-- the order you wrote things in is kept, whatever order you type them in the field.
+| Change                | In the text                                                             |
+| --------------------- | ----------------------------------------------------------------------- |
+| A changed value       | Rewritten where it is, so comments and alignment on that line stay      |
+| A removed key         | Its line is deleted. A block written on one line stays on one line      |
+| A new key             | Goes at the end of its block                                            |
+| A new block           | Goes after the other style blocks, or above `model` when there are none |
+| A new theme statement | Goes after the theme declarations                                       |
+| A renamed theme       | Its name changes wherever the text names it                             |
+| A removed theme       | Its lines go, and what named it names the theme it extends              |
+| A new kind            | Goes after the other kinds, or above the style blocks                   |
+| A renamed kind        | Its name changes wherever the text names it                             |
+| A removed kind        | Its lines and its style blocks go, and what named it names its base     |
 
-For example, changing the container fill from the panel turns
+The order you wrote things in is kept, whatever order you type them in a field. Changing the
+container fill from the panel turns
 
 ```
 style container {
@@ -247,22 +268,20 @@ style container {
 
 ## Things to know
 
-- **`true` and `false`** are stored as `1` and `0`, as draw.io writes them, so `dashed true`
-  shows as `dashed=1` in the fields. An entry you do not change keeps the word you wrote.
-- **Values** cannot contain `;` in the style fields. Theme keys are one per
-  line, so their values can.
-- **Pools and lanes** draw as swimlanes by their kind. A `bpmn:pool` or `bpmn:lane` has its
-  name down the left side, as BPMN tools draw it; `style bpmn:pool { horizontal true }` puts it
-  across the top. A lane an automatic layout places is a band across the flow, so its name goes
-  where the flow leaves room: down the side when the flow goes right, on top when it goes down.
-- **No element is named like a kind**: `database = component "…"` is an error, so
-  `style database { … }` always means the kind. A block for a kind reaches the kinds built on
-  it, so `style container` styles a `kind store = container` too, and `style bpmn:task` the
-  user tasks.
-- **Several blocks with one selector** are shown as several lines; the later one wins where they
-  set the same key.
-- **A theme with two `node` blocks for one kind** is reprinted when you change that kind's colours
-  from the panel, since the panel cannot tell which block you meant.
-- **Renaming or deleting a theme declaration** is done in the text; the panel edits the theme the
-  view is drawn with.
-- **Where it is available:** the web app and the desktop app.
+| About                            | What to know                                                                                                                                     |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `true` and `false`               | They show as `1` and `0` in the fields, as draw.io writes them: `dashed true` is `dashed=1`. An entry you do not change keeps the word you wrote |
+| `;` in a value                   | Not possible in **Shared styles** and **Other**, where `;` separates the keys                                                                    |
+| A kind's name                    | No element has one: `database = component "…"` is an error, so `style database { … }` always means the kind                                      |
+| Kinds built on a kind            | A block for the kind reaches them: `style container` styles a `kind store = container` too, and `style bpmn:task` the user tasks                 |
+| Several blocks with one selector | They show as several rows. The later one wins where they set the same key                                                                        |
+| Where it is available            | The web app and the desktop app                                                                                                                  |
+
+### Pools and lanes
+
+Pools and lanes draw as swimlanes by their kind. A `bpmn:pool` or `bpmn:lane` has its name down
+the left side, as BPMN tools draw it, and `style bpmn:pool { horizontal true }` puts it across
+the top.
+
+A lane that an automatic layout places is a band across the flow, so its name goes where the flow
+leaves room: down the side when the flow goes right, on top when it goes down.

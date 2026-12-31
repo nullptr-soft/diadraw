@@ -10,12 +10,14 @@ import type {
 import { insideView } from '@diadraw/web/add-menu';
 import { applyFields, fieldsOf, factsProblem, localId } from '@diadraw/web/element-fields';
 import { fieldChoices, selectorChoices } from '@diadraw/web/field-editors';
+import { kindChoices, kindFields, kindOperation } from '@diadraw/web/kind-fields';
+import type { KindFields } from '@diadraw/web/kind-fields';
 import {
   applyRelationshipFields,
   isName,
   relationshipFieldsOf,
 } from '@diadraw/web/relationship-fields';
-import { reverseLine } from '@diadraw/web/selection-edits';
+import { reverseLine, showsElement } from '@diadraw/web/selection-edits';
 import {
   BUILT_IN_THEMES,
   documentFields,
@@ -36,13 +38,19 @@ import {
 } from '@diadraw/web/view-layout';
 import type { CanvasEdit } from './canvas-edit';
 
+/** The element or relationship whose properties are shown. */
 export interface Subject {
   kind: 'element' | 'relationship';
   id: string;
 }
 
+/** What the properties panel shows: one item, or the diagram, whose `id` is its view. */
 export type Inspection = Subject | { kind: 'document'; id: string };
 
+/**
+ * What the panel shows for the diagram: its theme, layout, contents and kinds, and the values to
+ * choose from.
+ */
 export function describeDiagram(dd: DiaDraw, session: Session, view: string) {
   const { model } = session.state();
   const palette = model.libraries?.length ? dd.palette(model) : undefined;
@@ -52,11 +60,18 @@ export function describeDiagram(dd: DiaDraw, session: Session, view: string) {
     layout: viewLayout(model, view),
     contents: viewContents(model, view),
     selectors: selectorChoices(choices),
+    kinds: kindFields(model, choices),
+    kindChoices: kindChoices(choices),
   };
 }
 
+/** The properties of a diagram, as sent to the webview. */
 export type DiagramProperties = ReturnType<typeof describeDiagram>;
 
+/**
+ * The choices for a field of the diagram, with a title: the view's theme or notation, or the
+ * document's theme or base theme. Throws for any other field.
+ */
 export function diagramOptions(dd: DiaDraw, session: Session, view: string, field: unknown) {
   const { model } = session.state();
   if (field === 'viewNotation') {
@@ -96,8 +111,11 @@ export function diagramOptions(dd: DiaDraw, session: Session, view: string, fiel
   };
 }
 
-// Rebuild the active theme identity from the current view. An edit must never
-// redirect its rules or keys to a different declaration.
+/**
+ * Applies the theme fields changed in the diagram panel. Throws when the view is gone, or when the
+ * active theme is no longer the one the panel showed, so an edit never lands on another
+ * declaration. An edit that leaves an error is undone and throws.
+ */
 export function editDiagram(session: Session, view: string, patch: unknown): CanvasEdit {
   const { model } = session.state();
   if (!Object.hasOwn(model.views, view)) {
@@ -109,6 +127,75 @@ export function editDiagram(session: Session, view: string, patch: unknown): Can
     throw new Error('The active theme changed. Check the diagram properties.');
   }
   return applyDiagram(session, documentOperation(model, view, typed));
+}
+
+/**
+ * Removes the declared theme that the view is drawn with; what used it takes the one it extends.
+ * Throws when that is no longer `name`, the one the panel showed.
+ */
+export function removeTheme(session: Session, view: string, name: unknown): CanvasEdit {
+  const { declared } = documentFields(session.state().model, view);
+  if (!declared || name !== declared) {
+    throw new Error('The active theme changed. Check the diagram properties.');
+  }
+  return applyDiagram(session, { type: 'removeTheme', name: declared });
+}
+
+/** The compartment options that a message can carry, each with its type. */
+const COMPARTMENT_KEYS = {
+  name: 'string',
+  title: 'string',
+  keepEmpty: 'boolean',
+  placement: 'string',
+} as const;
+
+/** The fields of a kind that a message carries. Throws when it is not one. */
+function kindMessage(value: unknown): KindFields {
+  const { name, base, shape, style, compartments } = (value ?? {}) as Partial<
+    Record<keyof KindFields, unknown>
+  >;
+  /** Whether `c` is a compartment and nothing else. */
+  const compartment = (c: unknown): boolean =>
+    typeof c === 'object' &&
+    c !== null &&
+    typeof (c as { name?: unknown }).name === 'string' &&
+    Object.entries(c).every(
+      ([key, v]) =>
+        Object.hasOwn(COMPARTMENT_KEYS, key) &&
+        typeof v === COMPARTMENT_KEYS[key as keyof typeof COMPARTMENT_KEYS],
+    );
+  if (
+    typeof name !== 'string' ||
+    typeof base !== 'string' ||
+    typeof shape !== 'string' ||
+    typeof style !== 'string' ||
+    !Array.isArray(compartments) ||
+    !compartments.every(compartment)
+  ) {
+    throw new Error('Invalid kind.');
+  }
+  return { name, base, shape, style, compartments, lines: false, declaredIn: '' };
+}
+
+/**
+ * Adds, changes, renames or removes a kind the document declares: `value` is the panel's KindEdit.
+ * Throws when the kind it is about is gone.
+ */
+export function editKind(session: Session, view: string, value: unknown): CanvasEdit {
+  const { model } = session.state();
+  if (!Object.hasOwn(model.views, view)) {
+    throw new Error('This view is no longer available.');
+  }
+  const { name, fields: typed } = (value ?? {}) as { name?: unknown; fields?: unknown };
+  if ((name !== undefined && typeof name !== 'string') || (name === undefined && !typed)) {
+    throw new Error('Invalid kind.');
+  }
+  const before = kindFields(model, fieldChoices(model)).find((k) => k.name === name);
+  if (name !== undefined && !before) {
+    throw new Error(`There is no kind "${name}" now. Check the diagram properties.`);
+  }
+  const fields = typed === undefined ? undefined : kindMessage(typed);
+  return applyDiagram(session, kindOperation(before, { name, fields }));
 }
 
 /** Sets one part of the view's layout: `value` is the panel's field and its text. */
@@ -169,6 +256,7 @@ function applyDiagram(session: Session, operation: Operation | undefined): Canva
   }
 }
 
+/** The item this message is about, if the drawing shows it; otherwise undefined. */
 export function visibleSubject(
   drawing: RenderedView,
   kind: unknown,
@@ -177,7 +265,7 @@ export function visibleSubject(
   if (typeof id !== 'string') {
     return;
   }
-  if (kind === 'element' && Object.hasOwn(drawing.nodes, id)) {
+  if (kind === 'element' && showsElement(drawing, id)) {
     return { kind, id };
   }
   if (kind === 'relationship' && Object.hasOwn(drawing.ends, id)) {
@@ -186,11 +274,17 @@ export function visibleSubject(
   return;
 }
 
+/** A canvas selection that holds only this item. */
 const selection = (subject: Subject) =>
   subject.kind === 'element'
     ? { elements: [subject.id], relationships: [] }
     : { elements: [], relationships: [subject.id] };
 
+/**
+ * What the panel shows for one element or relationship: its fields, with its own look applied, the
+ * values to choose from, and what else can be done with it. Undefined when the model does not have
+ * it.
+ */
 export function describeProperties(
   dd: DiaDraw,
   session: Session,
@@ -223,6 +317,7 @@ export function describeProperties(
   };
 }
 
+/** The properties of one item, as sent to the webview. */
 export type Properties = NonNullable<ReturnType<typeof describeProperties>>;
 
 /** The webview can only change text fields belonging to the current item. The
@@ -239,11 +334,17 @@ function fields<T extends object>(original: T, patch: unknown): T {
   return { ...original, ...patch };
 }
 
+/**
+ * An edit of an item's fields that is checked but not applied: the problems by field, and a
+ * function that applies it. That one passes each source update to `record` and returns the item's
+ * id, which a rename changes.
+ */
 interface Plan {
   problems: FieldProblems;
   apply: (record: (update: SourceUpdate | undefined) => void) => string;
 }
 
+/** Plans an edit of an element: its name and id, facts, shared styles and own look. */
 function elementPlan(session: Session, model: Model, id: string, patch: unknown): Plan {
   const before = model.elements[id]!;
   const shown = withOwnLook(model, before);
@@ -318,6 +419,7 @@ function elementPlan(session: Session, model: Model, id: string, patch: unknown)
   };
 }
 
+/** Plans an edit of a relationship: its name, ends, facts and own look. */
 function linePlan(session: Session, model: Model, id: string, patch: unknown): Plan {
   const before = model.relationships[id]!;
   const shown = withOwnLook(model, before);
@@ -365,6 +467,7 @@ function linePlan(session: Session, model: Model, id: string, patch: unknown): P
   };
 }
 
+/** Plans the edit of an item from the fields typed in the panel. Throws when the item is gone. */
 export function propertyPlan(session: Session, subject: Subject, patch: unknown): Plan {
   const { model } = session.state();
   const { kind, id } = subject;
@@ -434,8 +537,8 @@ export function editProperties(
       throw new Error('Invalid property action.');
     }
     if (!update && session.source !== before) {
-      const { model, diagnostics } = session.state();
-      update = { source: session.source, model, diagnostics, edits: [], minimal: false };
+      const { diagnostics } = session.state();
+      update = { source: session.source, diagnostics, edits: [], minimal: false };
     }
     return { update, selection: selection({ ...subject, id }) };
   } catch (error) {

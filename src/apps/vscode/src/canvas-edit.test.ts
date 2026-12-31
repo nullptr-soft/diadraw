@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { loadDiaDraw, type Session, type SourceUpdate } from '@diadraw/wasm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { editCanvas, editStep, patches, previewDrop } from './canvas-edit';
+import { editCanvas, editStep, patches, previewDrop, stayedInPlace } from './canvas-edit';
+import { layerItems } from './layers';
 import { renderState } from './diagram';
 
 const source = `// 🛒 keep this comment
@@ -68,6 +69,26 @@ describe('canvas edits in the source document', () => {
     expect(() => editCanvas(session, 'shop', 'fit', { ids: [] })).toThrow();
   });
 
+  it('resizes a note, attaches it to a shape and fits it again', () => {
+    session.setSource(
+      source.replace('layout fixed', 'layout fixed\n  note "Hi" at 400, 40 // why'),
+    );
+    session.render('shop');
+    change('resize-decoration', { index: 0, box: { x: 390, y: 40, width: 200, height: 80 } });
+    expect(session.source).toContain('note "Hi" at 390, 40 size 200, 80 // why');
+    change('attach-decoration', { index: 0, element: 'b', side: 'right-of' });
+    expect(session.source).toContain('note "Hi" right of b size 200, 80 // why');
+    change('fit-decoration', { index: 0 });
+    expect(session.source).toContain('note "Hi" right of b // why');
+    for (const [action, detail] of [
+      ['resize-decoration', { index: 0 }],
+      ['fit-decoration', { index: -1 }],
+      ['attach-decoration', { index: 0, element: 'b', side: 'over' }],
+    ] as const) {
+      expect(() => editCanvas(session, 'shop', action, detail)).toThrow();
+    }
+  });
+
   it('keeps comments and translates a drag, resize, turn and group move to text changes', () => {
     change('drop', { id: 'a', box: { x: 50, y: 60, width: 120, height: 80 }, freeform: true });
     expect(session.source).toContain('pin a at 50, 60');
@@ -78,6 +99,25 @@ describe('canvas edits in the source document', () => {
     change('move', { ids: ['b', 'c'], offset: { x: 30, y: 0 } });
     expect(session.source).toContain('pin c at 240, 180');
     expect(session.source).toContain('// 🛒 keep this comment');
+  });
+
+  it('moves a shape into a group and out of it, and keeps it selected', () => {
+    session.setSource(
+      'model {\n  group "Team" {\n    a = process // first\n    b = process\n  }\n  shop = system {\n    c = process\n  }\n}\n\nview shop {\n  include **\n}\n',
+    );
+    const at = { box: { x: 0, y: 0, width: 120, height: 80 }, freeform: true };
+    const into = change('regroup', { id: 'shop.c', group: 'Team', ...at });
+    expect(session.source).toContain('    b = process\n    c = process\n  }\n');
+    expect(into.selection).toEqual({ elements: ['c'], relationships: [] });
+    const out = change('regroup', { id: 'a', group: '', ...at });
+    expect(session.source).toContain('  }\n  a = process // first\n');
+    expect(out.selection).toEqual({ elements: ['a'], relationships: [] });
+    for (const detail of [
+      { id: 'a', ...at },
+      { id: 'a', group: 'Team' },
+    ]) {
+      expect(() => editCanvas(session, 'shop', 'regroup', detail)).toThrow('Invalid canvas');
+    }
   });
 
   it('previews the same placement as a drop without touching the document', () => {
@@ -127,17 +167,47 @@ view shop {
 
   it('updates line selection after a reconnection and handles delete', () => {
     change('connect', { source: 'b', target: 'c' });
-    const result = change('reconnect', { id: 'b->c', end: 'source', element: 'a' });
+    const result = change('reconnect', { id: 'b->c', end: 'source', target: 'a' });
     expect(result.selection?.relationships).toEqual(['a->c']);
     change('delete', { selection: result.selection });
     expect(session.source).not.toContain('a -> c');
   });
 
-  it('leaves a shape out of the active view alone', () => {
-    const { update } = change('remove-from-view', {
-      selection: { elements: ['a'], relationships: [] },
+  it('ends a line on another line', () => {
+    change('connect', { source: 'c', target: { relationship: 'a->b' } });
+    expect(session.source).toContain('Buy = a -> b "Buy"');
+    expect(session.source).toContain('c -> Buy\n');
+    change('connect', { source: 'b', target: 'c' });
+    const result = change('reconnect', {
+      id: 'b->c',
+      end: 'target',
+      target: { relationship: 'Buy', element: 'a' },
     });
-    expect(update?.model.elements.a).toBeDefined();
+    expect(result.selection?.relationships).toEqual(['b->Buy']);
+    const before = session.source;
+    for (const target of [{ relationship: 1 }, { element: 'a' }, null, undefined]) {
+      expect(() => editCanvas(session, 'shop', 'connect', { source: 'c', target })).toThrow();
+      expect(() =>
+        editCanvas(session, 'shop', 'reconnect', { id: 'b->Buy', end: 'target', target }),
+      ).toThrow();
+    }
+    expect(session.source).toBe(before);
+  });
+
+  it('fixes a line’s end on the border of its box and lets it go', () => {
+    const before = session.source;
+    change('fix-end', { id: 'a->b', end: 'source', at: { x: 1, y: 0.25 } });
+    expect(session.source).toContain('  route a -> b from 1, 0.25\n');
+    expect(change('fix-end', { id: 'a->b', end: 'source' }).update).toBeDefined();
+    expect(session.source).toBe(before);
+    expect(() =>
+      editCanvas(session, 'shop', 'fix-end', { id: 'a->b', end: 'middle', at: { x: 1, y: 1 } }),
+    ).toThrow();
+  });
+
+  it('leaves a shape out of the active view alone', () => {
+    change('remove-from-view', { selection: { elements: ['a'], relationships: [] } });
+    expect(session.state().model.elements.a).toBeDefined();
     expect(session.render('shop').elements).not.toContain('a');
     // Its pin goes with it: a pin for a shape the view does not draw is a warning.
     expect(session.source).toBe(
@@ -147,6 +217,74 @@ view shop {
     );
     const line = { selection: { elements: [], relationships: ['a->b'] } };
     expect(editCanvas(session, 'shop', 'remove-from-view', line).update).toBeUndefined();
+  });
+
+  it('puts shapes in a layer, and lists what can be chosen', () => {
+    const ids = ['a', 'b'];
+    const items = () => layerItems(session.layerChoices('shop', ids));
+    expect(items()).toEqual([]); // a fixed view has no layers
+    const layered = source.replace(/ {2}layout fixed\n( {2}pin .*\n)*/, '');
+    session.setSource(layered);
+    expect(items().map((i) => i.label)).toEqual(['First layer', 'Last layer', 'Same layer']);
+    editCanvas(session, 'shop', 'layer', { command: 'same', ids });
+    expect(session.source).toContain('  align a b\n');
+    expect(items().find((i) => i.command === 'same')?.description).toMatch(/^on/);
+    editCanvas(session, 'shop', 'layer', { command: 'release', ids });
+    expect(session.source).toBe(layered);
+    expect(() => editCanvas(session, 'shop', 'layer', { command: 'up', ids })).toThrow();
+  });
+
+  it('groups shapes, names the group and dissolves it', () => {
+    const selection = { elements: ['a', 'b'], relationships: [] };
+    const made = change('group', { selection });
+    expect(made.editLabel).toBe(true); // its title is typed next
+    expect(made.selection).toEqual({ elements: [], relationships: [], groups: ['Group'] });
+    expect(session.source).toContain(
+      '  group "Group" {\n    a = process "Basket"\n    b = process "Orders"\n  }\n  c = ',
+    );
+    const named = change('rename-group', { id: 'Group', name: 'Backend' });
+    expect(named.selection?.groups).toEqual(['Backend']);
+    expect(session.source).toContain('  group "Backend" {\n');
+    expect(() => change('rename-group', { id: 'Backend', name: ' ' })).toThrow(/needs a title/);
+    const groups = { elements: [], relationships: [], groups: ['Backend'] };
+    expect(change('ungroup', { selection: groups }).selection).toEqual(selection);
+    expect(session.source).toBe(source);
+    expect(() => editCanvas(session, 'shop', 'group', {})).toThrow();
+    expect(() => editCanvas(session, 'shop', 'ungroup', { selection })).toThrow(/Select a group/);
+    expect(session.source).toBe(source);
+  });
+
+  it('moves an element in the text, and says why when it cannot', () => {
+    const moved = change('reorder', { id: 'b', way: 'up' });
+    expect(moved.selection).toEqual({ elements: ['b'], relationships: [] });
+    expect(session.source.indexOf('  b = ')).toBeLessThan(session.source.indexOf('  a = '));
+    expect(() => change('reorder', { id: 'b', way: 'up' })).toThrow(
+      '“b” is the first of those beside it in the text.',
+    );
+    expect(() => change('reorder', { id: 'b', way: 'in' })).toThrow(/no row above it/);
+    expect(() => change('reorder', { id: 'b', way: 'toString' })).toThrow(/gesture/);
+    change('reorder', { id: 'b', way: 'down' });
+    expect(session.source).toBe(source);
+    session.setSource(
+      'model {\n  a = process\n  b = process\n  sequence = scenario "S" {\n    a -> b "x"\n  }\n}\n',
+    );
+    session.render('sequence');
+    expect(() => editCanvas(session, 'sequence', 'reorder', { id: 'b', way: 'up' })).toThrow(
+      '“b” has nothing to pass in the text in this view.',
+    );
+  });
+
+  it('says when a view keeps an element that moved in the text where it was', () => {
+    const text = 'model {\n  a = process\n  b = process\n}\n\nview v {\n  include *\n';
+    const move = (hint: string) => {
+      session.setSource(`${text}${hint}}\n`);
+      const before = session.render('v');
+      const edit = editCanvas(session, 'v', 'reorder', { id: 'b', way: 'up' });
+      return stayedInPlace(edit, 'v', before, session.render('v'));
+    };
+    expect(move('  order a b\n')).toBe('Moved “b” up in the text. View v keeps it where it was.');
+    expect(move('')).toBeUndefined();
+    expect(stayedInPlace({ update: undefined }, 'v', undefined, undefined)).toBeUndefined();
   });
 
   it('edits the sequence referenced by the active view', () => {

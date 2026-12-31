@@ -12,6 +12,7 @@
 #include "diadraw/dsl/patch.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/editor/editor.hpp"
+#include "diadraw/io/bpmn.hpp"
 #include "diadraw/io/drawio.hpp"
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/library/library.hpp"
@@ -1156,9 +1157,8 @@ TEST(HintLists, ARewrittenOrderOrAlignKeepsItsNamesAsWritten)
     EXPECT_TRUE(
         test::contains(replaced(1, AlignHint { { "shop.api", "shop.web" }, Axis::Vertical }),
             "  align api web vertically\n"));
-    EXPECT_TRUE(
-        test::contains(replaced(3, AlignHint { { "shop.db", "shop.web" }, Axis::Horizontal }),
-            "  align db web\n"));
+    EXPECT_TRUE(test::contains(
+        replaced(3, AlignHint { { "shop.db", "shop.web" }, Axis::Across }), "  align db web\n"));
     // A comment among the names: printed afresh.
     EXPECT_TRUE(test::contains(
         replaced(2, OrderHint { { "shop.db", "shop.web" } }), "  order shop.db shop.web\n"));
@@ -1594,6 +1594,26 @@ TEST(Cost, UnclosedViewsParseInLinearTime)
     EXPECT_LT(large, 9 * small + 0.002) << small << " s for 50, " << large << " s for 200";
 }
 
+TEST(Cost, AScenarioGoesWithItsViewsInLinearTimeWithAnErrorInTheText)
+{
+    const auto text = [](int n) {
+        std::string s
+            = "model {\n  a = person\n  b = = person\n  hi = scenario {\n    a -> a \"x\"\n"
+              "  }\n}\n";
+        for (int i = 0; i < n; ++i) {
+            s += "view v" + std::to_string(i) + " of hi {\n}\n";
+        }
+        return s;
+    };
+    const auto seconds = [&](int n) {
+        const std::string source = text(n);
+        return test::fastest_seconds(
+            [&] { EXPECT_TRUE(update_source(source, op::RemoveScenario { "hi" })); });
+    };
+    const double small = seconds(100), large = seconds(400);
+    EXPECT_LT(large, 9 * small + 0.01) << small << " s for 100, " << large << " s for 400";
+}
+
 // Against a control of the same size: unknown style keys cost about what known ones do, and
 // references to a removed element about what references to a present one do, since each unknown
 // word is looked up once. Checking each one again cost 16 times as much.
@@ -1628,6 +1648,36 @@ TEST(Cost, DrawIoStyleKeysAndRenamedReferencesAreCheckedOncePerWord)
     double removed = parse_seconds(referring("elementX"));
     EXPECT_LT(removed, 4 * present + 0.002)
         << present << " s to a present element, " << removed << " s to a removed one";
+}
+
+// An element looks at the compartments it draws, not at all its kinds declare, and an export does
+// not copy them: four times the compartments and four times the elements is four times the text,
+// and going through one for each of the other would take sixteen times as long.
+TEST(Cost, CompartmentsWithOptionsDrawAndExportInLinearTime)
+{
+    auto document = [](int n) {
+        std::string s = "kind k = process {\n";
+        for (int i = 0; i < 5 * n; ++i) {
+            s += "  compartment c" + std::to_string(i) + " \"Title\"\n";
+        }
+        s += "}\nmodel {\n";
+        for (int i = 0; i < n; ++i) {
+            s += "  e" + std::to_string(i) + " = k c1 \"x\" c2 \"y\"\n";
+        }
+        return parse(s + "}\nview v {\n  include *\n  layout fixed\n}\n").model;
+    };
+    const Model small = document(200), large = document(800);
+    auto grows = [&](const char* what, const auto& run) {
+        const double less = test::fastest_seconds([&] { run(small); });
+        const double more = test::fastest_seconds([&] { run(large); });
+        EXPECT_LT(more, 9 * less + 0.01) << what << ": " << less << " s, then " << more << " s";
+    };
+    grows("svg", [](const Model& m) { EXPECT_FALSE(test::render_with_libraries(m, "v").empty()); });
+    grows("draw.io", [](const Model& m) {
+        EXPECT_FALSE(io::export_drawio(m, { io::DrawioPage { "v", { }, { } } }).empty());
+    });
+    grows("BPMN",
+        [](const Model& m) { EXPECT_FALSE(io::export_bpmn(m, io::fixed_pages(m)).empty()); });
 }
 
 // Every item with a look has a style block of its own, so there are as many blocks as items:
@@ -1871,6 +1921,36 @@ TEST(Cost, RemovingSeveralDecorationsPlansThemAgainstOneParse)
         all.operations.emplace_back(op::RemoveDecoration { "v", i });
     }
     const Operation one = op::Batch { { op::RemoveDecoration { "v", 19 } } };
+    const Operation every = all;
+    const ParseResult parsed = parse(source);
+    auto seconds = [&](const Operation& op) {
+        double best = 1e9;
+        for (int run = 0; run < 3; ++run) {
+            auto start = std::chrono::steady_clock::now();
+            EXPECT_TRUE(test::ok(update_source(source, op, &parsed)).minimal);
+            best = std::min(best,
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+        }
+        return best;
+    };
+    const double single = seconds(one), twenty = seconds(every);
+    EXPECT_LT(twenty, 4 * single + 0.01) << single << " s for 1, " << twenty << " s for 20";
+}
+
+// So does deleting K elements that others name (`in`), which rewrites the lines of those.
+TEST(Cost, RemovingSeveralElementsPlansThemAgainstOneParse)
+{
+    std::string source = "model {\n";
+    for (int i = 0; i < 200; ++i) {
+        const std::string n = std::to_string(i);
+        source += "  e" + n + " = container\n  g" + n + " = process in e" + n + "\n";
+    }
+    source += "}\n\nview v {\n  include *\n}\n";
+    op::Batch all;
+    for (int i = 0; i < 20; ++i) {
+        all.operations.emplace_back(op::RemoveElement { "e" + std::to_string(i) });
+    }
+    const Operation one = op::RemoveElement { "e0" };
     const Operation every = all;
     const ParseResult parsed = parse(source);
     auto seconds = [&](const Operation& op) {

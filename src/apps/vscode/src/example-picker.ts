@@ -1,5 +1,9 @@
 import type { ExampleGroup } from './examples';
 
+/**
+ * Shows the examples in a dialog, by group. `open` gets the name of the one chosen. Does nothing
+ * while another dialog is open.
+ */
 export function showExamples(groups: ExampleGroup[], open: (name: string) => void) {
   if (document.querySelector('dialog[open]')) {
     return;

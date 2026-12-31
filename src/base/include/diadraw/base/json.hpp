@@ -25,64 +25,91 @@ public:
     using Object = std::vector<Member>;
 
     Json() = default; // null
+    /// Null.
     Json(std::nullptr_t) { }
+    /// `true` or `false`.
     Json(bool b)
         : v_(b)
     {
     }
+    /// A number.
     Json(double d)
         : v_(d)
     {
     }
+    /// A number.
     Json(int i)
         : v_(static_cast<double>(i))
     {
     }
+    /// A number; past 2^53 it loses its last digits, as in JavaScript.
     Json(std::int64_t i)
         : v_(static_cast<double>(i))
     {
     }
+    /// A number; past 2^53 it loses its last digits, as in JavaScript.
     Json(std::size_t i)
         : v_(static_cast<double>(i))
     {
     }
+    /// A string.
     Json(const char* s)
         : v_(std::string(s))
     {
     }
+    /// A string.
     Json(std::string s)
         : v_(std::move(s))
     {
     }
+    /// A string.
     Json(std::string_view s)
         : v_(std::string(s))
     {
     }
+    /// An array of `a`'s items.
     Json(Array a)
         : v_(std::make_shared<Array>(std::move(a)))
     {
     }
+    /// An object of `o`'s members, in their order. The keys must be unique.
     Json(Object o)
         : v_(std::make_shared<Object>(std::move(o)))
     {
     }
 
+    /// An empty array.
     static Json array() { return Json(Array { }); }
+    /// An empty object.
     static Json object() { return Json(Object { }); }
 
+    /// Whether this is null.
     [[nodiscard]] bool is_null() const { return v_.index() == 0; }
+    /// Whether this is `true` or `false`.
     [[nodiscard]] bool is_bool() const { return v_.index() == 1; }
+    /// Whether this is a number.
     [[nodiscard]] bool is_number() const { return v_.index() == 2; }
+    /// Whether this is a string.
     [[nodiscard]] bool is_string() const { return v_.index() == 3; }
+    /// Whether this is an array.
     [[nodiscard]] bool is_array() const { return v_.index() == 4; }
+    /// Whether this is an object.
     [[nodiscard]] bool is_object() const { return v_.index() == 5; }
 
+    /// The value of a boolean; throws std::bad_variant_access for anything else, as every `as_`
+    /// does.
     [[nodiscard]] bool as_bool() const { return std::get<1>(v_); }
+    /// The value of a number.
     [[nodiscard]] double as_number() const { return std::get<2>(v_); }
+    /// The text of a string.
     [[nodiscard]] const std::string& as_string() const { return std::get<3>(v_); }
+    /// The items of an array.
     [[nodiscard]] const Array& as_array() const { return *std::get<4>(v_); }
+    /// The members of an object, in the order they were added.
     [[nodiscard]] const Object& as_object() const { return *std::get<5>(v_); }
+    /// The items of an array, to change: a copy of its own when another value shares them.
     Array& as_array() { return mutable_array(); }
+    /// The members of an object, to change: a copy of its own when another value shares them.
     Object& as_object() { return mutable_object(); }
 
     /// Object member, or nullptr when this is not an object or the key is absent.
@@ -105,10 +132,13 @@ public:
     /// Appends to an array (this must be an array).
     Json& push(Json value);
 
+    /// The JSON text on one line, with members in their order.
     [[nodiscard]] std::string dump() const;
+    /// The JSON text on one line, with the members of every object sorted by key.
     [[nodiscard]] std::string dump_sorted() const;
     /// `JSON.stringify(value, null, indent)`.
     [[nodiscard]] std::string dump_pretty(int indent) const;
+    /// Reads JSON text. The error says what is wrong and at which byte.
     static Result<Json> parse(std::string_view text);
 
     friend bool operator==(const Json& a, const Json& b);

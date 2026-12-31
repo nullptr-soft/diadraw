@@ -8,6 +8,23 @@ export interface IgnoredHint {
   readonly at?: Span & { readonly line: number };
 }
 
+/**
+ * An entry of an `align` or a `pin … first`, close to how the text would write it: an element's id,
+ * or `container tag "x"` for the selector `kind:container tag:x`.
+ */
+function entry(selector: string): string {
+  const parts = /^(?=kind:|tag:)(?:kind:(\S+)(?: (?=tag:)|$))?(?:tag:(.*))?$/s.exec(selector);
+  if (!parts) {
+    return selector;
+  }
+  const [, kind, tag] = parts;
+  // Quoted as the text quotes it.
+  const quoted = tag?.replace(/[\\"]/g, '\\$&').replace(/\n/g, '\\n');
+  return [kind, quoted === undefined ? undefined : `tag "${quoted}"`]
+    .filter((part) => part !== undefined)
+    .join(' ');
+}
+
 /** What a hint the text does not have asks for, close to how the text would write it. */
 function phrase(hint: LayoutHint): string {
   switch (hint.kind) {
@@ -16,7 +33,11 @@ function phrase(hint: LayoutHint): string {
     case 'pinAt':
       return `pin ${hint.element} at ${hint.x}, ${hint.y}`;
     case 'align':
-      return `align ${hint.elements.join(' ')} ${hint.axis === 'vertical' ? 'vertically' : 'horizontally'}`;
+      return hint.axis === 'across'
+        ? `align ${hint.elements.map(entry).join(' ')}`
+        : `align ${hint.elements.map(entry).join(' ')} ${hint.axis === 'vertical' ? 'vertically' : 'horizontally'}`;
+    case 'pinEnd':
+      return `pin ${hint.elements.map(entry).join(' ')} ${hint.end}`;
     case 'order':
       return `order ${hint.elements.join(' ')}`;
     case 'route':
@@ -34,9 +55,9 @@ function phrase(hint: LayoutHint): string {
 
 /**
  * Finds the hints a render of `view` reports as ignored in the text they come from. `parsed` is
- * that text's own parse: its hints and their spans are in the same order. A hint is found by what
- * it says, as an imported file can give the session's model more hints than the text has; one
- * written twice is found once for each time it is reported.
+ * the model and the source map of one parse of it: a view's hints and their spans are in the same
+ * order there. A hint is found by what it says, as an imported file can give the session's model
+ * more hints than the text has; one written twice is found once for each time it is reported.
  */
 export function ignoredHintsIn(
   text: string,

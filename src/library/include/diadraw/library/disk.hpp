@@ -26,6 +26,7 @@ public:
     [[nodiscard]] virtual std::optional<std::string> read(const std::string& path) const = 0;
     /// The names in a directory, in any order; empty when it is not one.
     [[nodiscard]] virtual std::vector<std::string> list(const std::string& dir) const = 0;
+    /// The path of `name` in the folder `dir`.
     [[nodiscard]] virtual std::string join(const std::string& dir, const std::string& name) const
         = 0;
     /// The directory holding `path`; `path` itself (or "") at the root.
@@ -39,6 +40,7 @@ public:
     /// `drawio_dir` holds draw.io's converted stencil sets (`index.json.gz`, `sets/`); "" for none.
     explicit DiskLibraries(std::shared_ptr<const FileSystem> fs, std::string drawio_dir = "");
 
+    /// The file system this reads with.
     [[nodiscard]] const FileSystem& fs() const { return *fs_; }
 
     /// `$DIADRAW_CACHE`, else `$XDG_CACHE_HOME/diadraw/libraries`, else
@@ -53,6 +55,7 @@ public:
 
     /// The nearest `diadraw-lock.json` in `dir` or above it.
     [[nodiscard]] std::optional<std::string> find_lockfile(const std::string& dir) const;
+    /// The lockfile at a path, or nothing when there is no path or it cannot be read.
     [[nodiscard]] std::optional<Lockfile> read_lockfile(
         const std::optional<std::string>& file) const;
 

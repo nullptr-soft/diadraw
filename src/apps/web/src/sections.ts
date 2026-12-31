@@ -10,6 +10,7 @@ const KEY = 'diadraw.sections';
 /** Storage that may be missing or throw (private windows, blocked site data). */
 type Store = Pick<Storage, 'getItem' | 'setItem'> | undefined;
 
+/** The browser's storage, or undefined where it is blocked. */
 function store(): Store {
   try {
     return globalThis.localStorage;

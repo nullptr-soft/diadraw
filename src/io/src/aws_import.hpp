@@ -56,6 +56,8 @@ namespace structurizr {
         }
         /// Whether it gave the element an aws kind or shape.
         bool write(const IrElement& e, ElementInit& init);
+        /// Imports the aws library when a kind of it was used, and renames the kinds when its alias
+        /// had to be another.
         void finish();
 
     private:

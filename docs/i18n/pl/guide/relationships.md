@@ -1,8 +1,8 @@
 # Relacje
 
-Relacja to linia łącząca dwa elementy. Może oznaczać wywołanie, przepływ danych lub zależność. Podobnie jak elementy, relacje deklarujesz raz w bloku `model`. Pojawią się w każdym widoku, w którym widać oba ich końce.
+Relacja to linia między dwoma elementami: wywołanie, przepływ danych, zależność. Deklarujesz ją raz w bloku `model`, a rysuje ją każdy widok, który pokazuje oba końce.
 
-```
+```diadraw example
 model {
   customer = person "Customer"
   shop = system "Shop" {
@@ -12,165 +12,161 @@ model {
   }
   customer -> shop.web "places order"
 }
+
+view main {
+  include customer shop.web shop.db
+}
 ```
+
+Po celu mogą stać etykieta oraz dowolne z `classifier`, `tag`, `style` i `prop`, tak jak przy elementach. Na linii diagram pokazuje etykietę i klasyfikatory.
+
+W aplikacji internetowej i w aplikacji na komputer płótno zapisuje ten sam tekst za Ciebie:
+
+| Aby                              | Zrób to                                                                      | Co zostaje zapisane   |
+| -------------------------------- | ---------------------------------------------------------------------------- | --------------------- |
+| Narysować linię                  | Przeciągnij okrągły uchwyt z prawej strony zaznaczonego elementu na inny     | `web -> db`           |
+| Narysować ją bez przeciągania    | Wybierz **Connect** na pasku obok zaznaczenia, a potem kliknij drugi element | `web -> db`           |
+| Dodać etykietę                   | Zaznacz linię i wybierz **Edit label** na pasku obok niej                    | `web -> db "writes"`  |
+| Odwrócić ją                      | Wybierz **Reverse** na tym samym pasku                                       | `db -> web "writes"`  |
+| Skierować ją na coś innego       | [Przeciągnij kółko na jednym z jej końców](reconnecting-lines.md)            | `web -> api "writes"` |
+| Dać jej strzałkę na każdym końcu | Wybierz **Both ways** w polu **Arrow** panelu Properties                     | `web <-> db "writes"` |
 
 ## Strzałki
 
-| Strzałka            | Wygląd                            | Typowe zastosowanie           |
-| ------------------- | --------------------------------- | ----------------------------- |
-| `->`                | linia ciągła z jednym grotem      | wywołanie, żądanie, zależność |
-| `->>`               | linia kreskowana (rodzaj `async`) | przepływ asynchroniczny       |
-| `<->`               | groty na obu końcach              | wymiana dwukierunkowa         |
-| `-[uml:inherits]->` | w notacji rodzaju relacji         | co linia znaczy w UML         |
+| Strzałka    | Jak jest rysowana                 | Typowe użycie                 |
+| ----------- | --------------------------------- | ----------------------------- |
+| `->`        | Linia ciągła, jeden grot          | Wywołanie, żądanie, zależność |
+| `->>`       | Linia kreskowana (rodzaj `async`) | Przepływ asynchroniczny       |
+| `<->`       | Groty na obu końcach              | Wymiana w obie strony         |
+| `-[kind]->` | W notacji tego rodzaju            | To, co linia znaczy w UML     |
 
-Rodzaj w `-[…]->` mówi, co znaczy linia, i wnosi swoją notację: `inherits` z biblioteki uml rysuje pusty trójkąt, `composes` wypełniony romb. `->>` to skrót od `-[async]->`, a `<-[rodzaj]->` ma groty na obu końcach. Zob. [Rodzaje relacji](../dsl/styles-and-themes.md#rodzaje-relacji). W modelu `-->` jest błędem: napisz `->>` dla przepływu asynchronicznego albo `->` dla zwykłej strzałki. W scenariuszu `-->` oznacza odpowiedź (zob. [Scenariusze](../dsl/views-and-scenarios.md#scenariusze)).
+Rodzaj w `-[kind]->` mówi, co linia znaczy, i wnosi jej notację. Z biblioteką uml `-[uml:inherits]->` rysuje pusty trójkąt, a `-[uml:composes]->` wypełniony romb.
 
-Po elemencie docelowym możesz podać etykietę oraz dowolne spośród właściwości `classifier`, `tag`, `style` i `prop`, tak jak dla elementów. Na linii na diagramie widać etykietę i klasyfikatory.
+`->>` to skrót od `-[async]->`, a `<-[kind]->` ma groty na obu końcach. Zobacz [Rodzaje relacji](../dsl/relationship-kinds.md).
+
+W modelu `-->` jest błędem: przepływ asynchroniczny zapisz jako `->>`, a zwykłą strzałkę jako `->`. W scenariuszu `-->` to odpowiedź (zobacz [Scenariusze](../dsl/scenarios.md)).
+
+W panelu Properties pole **Arrow** zaznaczonej linii ustawia **One way** lub **Both ways**. Zapisuje strzałkę w tekście, a reszta linii zostaje (zobacz [Właściwości relacji](relationship-properties.md#sekcja-general)).
 
 ## Zakończenia i style linii
 
-Strzałka określa domyślny wygląd linii. Aby uzyskać inny efekt, np. otwarty grot, romb, zakończenie w notacji kurzej stopki, linię kropkowaną, podwójną lub zakrzywioną, nadaj relacji styl. Zobacz [Zakończenia i style linii](line-styles.md).
+Strzałka daje linii zwykły wygląd. Aby uzyskać coś innego, na przykład otwartą strzałkę, romb, kurzą stopkę, linię kropkowaną, podwójną lub krzywą, nadaj relacji styl. Zobacz [Zakończenia i style linii](line-styles.md).
 
-## Punkty końcowe i porty
+## Końce i porty
 
-Punktem końcowym jest element. Zapisz odwołanie do niego tak, jak wymaga tego miejsce deklaracji relacji: `web` wewnątrz `shop { … }`, a `shop.web` w dowolnym miejscu. Port jest dzieckiem rodzaju `port` (`api = container { http = port }`), więc zapis `api.http` przyłącza linię do tego portu, małego kwadratu na krawędzi `api`. Blok stylu umieszcza go na wybranej stronie: `style api.http { side north }` (zob. [Porty](../dsl/ports-and-groups.md#porty)).
+Końcem jest element, zapisany tak, jak wskazuje się go z miejsca, w którym zadeklarowano relację: `web` wewnątrz `shop { … }`, `shop.web` gdziekolwiek.
 
-Aby dodać port na kanwie, zaznacz element i wybierz **Edycja > Dodaj port** (w aplikacji webowej **Port on selected** na karcie **Edit** wstążki). Nowy port zostaje zapisany w treści elementu (`port1 = port "New port"`) i zaznaczony, więc można zmienić jego nazwę w inspektorze. Port niczego nie zawiera, dlatego port nie może dostać własnego portu. Edytor stylów portu ma pole **Strona**: stronę właściciela, po której leży port, albo **Według linii**, by zdecydowała jego pierwsza linia (zachodnia, gdy nie ma linii).
+Port to dziecko rodzaju `port`, rysowane jako mały kwadrat na krawędzi właściciela. Linia do `api.http` dochodzi do tego portu:
 
-## Przepinanie linii
-
-Aby skierować linię do innego elementu lub portu, kliknij ją. Na każdym końcu zaznaczonej linii pojawi się małe kółko. Przeciągnij jedno z nich na inny element lub port i upuść. Podczas przeciągania element lub port pod wskaźnikiem jest podświetlony. Jeśli upuścisz kółko w pustym miejscu lub na elemencie, którego linia już dotyka, nic się nie zmieni.
-
-Tekst zmienia się tylko w miejscu, w którym zapisano ten koniec:
-
-```
-web -> legacy "REST" classifier "HTTPS"  // being migrated
-```
-
-po przeciągnięciu grotu z Legacy API na API zmienia się w:
-
-```
-web -> api "REST" classifier "HTTPS"  // being migrated
-```
-
-Etykieta, `classifier`, tagi, komentarze i strzałka pozostają bez zmian. Nowy koniec zostaje zapisany w najkrótszej postaci, która wskazuje element z miejsca deklaracji linii: `api` wewnątrz `shop { … }`, a `shop.api` poza tym blokiem. W rzadkich przypadkach żadna nazwa nie pozwala wskazać elementu z tego miejsca (np. wewnątrz `shop` element `shop.db` przesłania `db` z najwyższego poziomu). Aplikacja formatuje wtedy plik na nowo i informuje o tym na pasku stanu.
-
-Warto pamiętać o kilku zasadach:
-
-- **Porty.** Upuszczenie końca na port (`api.http`) lub kilka pikseli od niego przyłącza linię do tego portu; w innym miejscu na `api` linia przyłącza się do samego `api`. Koniec przyłączony do portu przechodzi w ten sam sposób na inny port tego samego elementu. Upuszczenie go na element, do którego należy port, zachowuje port: aby odłączyć linię od portu, edytuj tekst.
-- **Możesz też wskazać kontener.** Upuszczenie końca na obramowanie kontenera, z dala od elementów w środku, przyłącza linię do kontenera.
-- **Bez pętli własnych.** Nie możesz upuścić jednego końca na element, do którego przyłączony jest drugi, ani na żaden z jego portów.
-- **Nie można przepiąć linii narysowanych przez sam widok.** Gdy widok ukrywa element, jego linie prowadzą do najbliższego widocznego przodka (jest to relacja domniemana). W takiej postaci nie są zapisane w tekście, więc nie mają uchwytów. Przepnij rzeczywistą linię w widoku pokazującym oba końce lub zmień tekst.
-- **Cofnij** (⌘Z lub Ctrl+Z) przywraca poprzedni koniec zarówno w tekście, jak i na płótnie, podobnie jak przy innych zmianach dokonanych na płótnie.
-
-To, co stanie się z identyfikatorem linii i odwołaniami do niego, zależy od tego, czy linia ma nazwę. W następnej sekcji opisano identyfikatory, a dalej — [wpływ przepięcia na identyfikatory](#wpływ-przepięcia-na-identyfikatory).
-
-## Rysowanie linii jako łączników
-
-Długą linię, albo taką, która przecina cały diagram, można narysować jako parę małych opisanych kółek: jedno przy źródle, do którego wchodzi krótka linia, i drugie przy celu, z którego krótka linia wychodzi. Zaznacz linię i wybierz **Edycja > Rysuj jako łączniki…** (w aplikacji webowej **Connectors…** na karcie **Edit** wstążki). Wpisz etykietę wspólną dla obu kółek, na przykład `A`; okno podpowiada taką, której nie ma żaden inny łącznik w widoku. Widok dostaje `connector "A" a -> b`, a `route` tej linii w widoku znika, bo łączniki nie mają punktów załamania. Ponowny wybór polecenia zmienia etykietę. **Edycja > Rysuj jako linię** (w aplikacji webowej pusta etykieta) znów rysuje ją jako jedną linię.
-
-Łączniki należą do widoku: linia pozostaje bez zmian w modelu i w każdym innym widoku. Widok sekwencji rysuje kroki, a nie linie, więc nie rysuje łączników. Zob. [Łączniki](../dsl/decorations-and-connectors.md#łączniki).
-
-## Identyfikatory relacji
-
-Każda relacja ma identyfikator. Nie widać go na diagramie, ale inne części DiaDraw używają go, aby wskazać konkretną linię:
-
-- **Ręczne wyznaczanie trasy.** Gdy [przeciągasz punkty załamania linii](fixed-views.md#zaginanie-linii) na płótnie lub importujesz diagram z draw.io, kształt linii zostaje zapisany w widoku jako `route`, który wskazuje linię przez jej nazwę (`route calls via …`), a w przeciwnym razie przez jej końce (`route web -> db via …`), tak jak `pin` wskazuje elementy (zob. [Trasy według nazw](#trasy-według-nazw)).
-- **Edycja na płótnie.** Identyfikator wskazuje linię podczas zaznaczania, zmiany etykiety i usuwania. Służy też do wprowadzania drobnych zmian, które edytor płótna zapisuje w pliku tekstowym.
-- **Eksport do SVG.** Każda linia jest rysowana jako `<g class="dd-edge" data-id="<id>">`. Strona internetowa, test lub arkusz stylów może więc ją odnaleźć, np. w celu wyróżnienia `[data-id="checkout"]`.
-- **Przegląd zmian.** Dzięki stałemu identyfikatorowi w porównaniu wersji widać, że linia prowadzi teraz gdzie indziej, a nie że jedną linię usunięto, a drugą dodano.
-
-### Identyfikatory wyprowadzone z końców relacji
-
-Jeśli nie nadasz relacji nazwy, jej identyfikator wynika z punktów końcowych: `web -> db` ma identyfikator `web->db`, a `web -> api.http` — `web->api.http`. Druga linia między tymi samymi elementami ma identyfikator `web->db#2`, następna dostaje przyrostek `#3` itd.
-
-To wygodne, ale taki identyfikator zależy od końców linii. Zmieni się, gdy:
-
-- **przepniesz linię**: `web -> legacy` zmienia się w `web -> api`, więc identyfikator zmienia się z `web->legacy` na `web->api`;
-- **usuniesz wcześniejszą linię równoległą**: jeśli po `order -> billing` występuje drugi wpis `order -> billing`, usunięcie pierwszego zmienia numerację i druga linia dostaje zamiast `order->billing#2` identyfikator `order->billing`.
-
-Wpis `route` wskazuje linię bez nazwy przez jej końce, a nie przez ten identyfikator, więc edycja tekstu go zachowuje, dopóki końce i kolejność linii pozostają takie same. To, co odnajduje linię po identyfikatorze spoza pliku, np. w wyeksportowanym SVG, zobaczy nowy identyfikator.
-
-### Nazwane relacje
-
-Aby nadać relacji własny identyfikator, poprzedź jej zapis nazwą i znakiem `=`:
-
-```
+```diadraw example
 model {
-  web    = container "Web"
-  api    = container "API"
-  legacy = container "Legacy API"
-
-  calls = web -> legacy "REST" classifier "HTTPS"
+  web = container "Web app"
+  api = container "API" {
+    http = port "HTTP"
+  }
+  web -> api.http "calls"
 }
 
 view main {
-  route calls via 200, 80
+  include *
 }
 ```
 
-Teraz `calls` jest stałym identyfikatorem. Nawet jeśli zmienisz linię na `calls = web -> api`, trasa nadal będzie obowiązywać. Możesz też nadać linii nazwę na płótnie: zaznacz ją i wpisz nazwę w polu Nazwa w inspektorze, a trasy zostaną zaktualizowane automatycznie (zobacz [Nadawanie nazwy relacji w inspektorze](element-properties.md#nadawanie-nazwy-relacji-w-inspektorze)). Linie z nazwą i bez niej mogą występować obok siebie:
+Blok stylu ustawia port po wybranej stronie: `style api.http { side north }` (zobacz [Porty](../dsl/ports-and-groups.md)).
 
-```
-order -> billing "charge"
-refund = order ->> billing "refund"
-order -> billing "audit"
-```
+### Dodawanie portów i interfejsów na płótnie
 
-Ich identyfikatory to `order->billing`, `refund` i `order->billing#2`. Nadanie nazwy jednej linii nie zmienia numeracji pozostałych.
+Zaznacz jeden element i wybierz polecenie w menu **Diagram**. Interfejs UML dodaje się do portu tak samo: najpierw zaznacz port.
 
-Zasady nadawania nazw:
+| Polecenie                  | Co dodaje             | Co zostaje zapisane                                                               |
+| -------------------------- | --------------------- | --------------------------------------------------------------------------------- |
+| **Add port**               | Port na elemencie     | `port1 = port "New port"`, w treści elementu                                      |
+| **Add provided interface** | Kulę obok elementu    | `interface1 = uml:interface "New interface"` i `api -[uml:provides]-> interface1` |
+| **Add required interface** | Gniazdo obok elementu | To samo z `uml:requires`                                                          |
 
-- Nazwa jest identyfikatorem (litery, cyfry i `_`; nie może zaczynać się cyfrą).
-- Nazwa obowiązuje dokładnie w zapisanej postaci, nawet wewnątrz elementu: `writes = web -> db` wewnątrz `shop { … }` ma identyfikator `writes`, nie `shop.writes`.
-- Nazwa musi być unikatowa wśród relacji; drugi wpis `x = …` jest błędem. Może natomiast być taka sama jak nazwa elementu, ponieważ elementy i relacje mają odrębne identyfikatory.
-- Słowa takie jak `group` i `layout` mogą być nazwami: po strzałce DiaDraw rozpoznaje, że wiersz opisuje relację. Nazwa rodzaju, na przykład `port` czy `queue`, nie może.
+**Add port** jest też w menu prawego przycisku i pod **⋯** obok zaznaczenia. To, co dodasz, jest zaznaczone, więc od razu możesz zmienić nazwę w panelu Properties.
 
-### Trasy według nazw
+Dla portu obowiązuje to:
 
-`route` może wskazać swoją linię na dwa sposoby:
+- Aby port nie miał nazwy (`port1 = port ""`), wyczyść jego etykietę na płótnie lub w panelu Properties.
+- Port niczego nie mieści, więc nie może mieć własnych portów.
+- **Side** w panelu Properties to strona właściciela, na której leży port.
+- **From its line**, pierwsza możliwość w polu **Side**, zostawia decyzję jego pierwszej linii. Port bez linii leży po stronie zachodniej.
 
-```
-view main of shop {
-  layout fixed
-  route web -> db via 200, 80        // the line from web to db
-  route web -> db #2 via 220, 120    // the second line from web to db
-  route calls via 240, 160           // a named relationship
-}
-```
+Dla interfejsu obowiązuje to:
 
-Końce są rozwiązywane w zakresie widoku, jak każda inna wskazówka, więc `web` w `view … of shop` to `shop.web`. `#2` liczy linie z `web` do `db` w kolejności deklaracji, łącznie z nazwanymi, a linia `<->` liczy się w obu kierunkach. Zmiana nazwy elementu zmienia też jego końce w trasie, a przeciąganie punktów załamania na płótnie zachowuje początek trasy w takiej postaci, w jakiej go zapisano. Linia, której trasa nie może znaleźć, jest błędem, który podaje, ile jest linii, albo że linia biegnie w przeciwną stronę. Płótno zapisuje nazwę linii, jeśli ją ma, a w przeciwnym razie jej końce. Identyfikator w cudzysłowie, `route "web->db"`, to dawny zapis: jest błędem, który pokazuje trasę do zapisania.
+- Jest zapisywany obok elementu albo obok właściciela portu, razem ze swoją linią.
+- Dokument dostaje `import "uml"`, jeśli nie miał jeszcze biblioteki uml.
+- Aby zmienić kulę w gniazdo lub odwrotnie, zaznacz jej linię i wybierz **Diagram ▸ Switch interface**.
 
-### Kiedy nadać relacji nazwę
+To, jak zapisana jest linia, którą sam rysujesz między interfejsem a innym elementem, zależy od tego elementu:
 
-Nadaj relacji nazwę, jeśli coś poza samą linią od niej zależy:
+| Drugi koniec                                                                                   | Linia jest zapisywana jako                              |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Port albo klasa, komponent, część, węzeł, urządzenie, środowisko wykonawcze lub artefakt z uml | Udostępnienie interfejsu przez ten element              |
+| Cokolwiek innego, na przykład `component` z C4 lub komentarz                                   | Zwykła linia. Aby dać mu interfejs, użyj poleceń z menu |
 
-- trasę linii wyznaczono ręcznie lub zamierzasz to zrobić;
-- między tymi samymi elementami jest kilka linii i być może usuniesz niektóre z nich lub zmienisz ich kolejność;
-- spodziewasz się przepiąć linię w miarę zmian projektu, np. podczas migracji z jednej usługi do innej;
-- strona, test lub arkusz stylów odwołuje się do linii w wyeksportowanym SVG.
+Zobacz [Interfejsy udostępniane i wymagane](../dsl/provided-and-required-interfaces.md).
 
-Jeśli żaden z tych przypadków nie zachodzi, pozostaw linię bez nazwy: wystarczy identyfikator wyprowadzony z jej końców, a tekst będzie krótszy.
+### Łączenie gniazda z kulą
 
-### Wpływ przepięcia na identyfikatory
+Przeciągnij interfejs gniazda na interfejs kuli albo kulę na gniazdo i puść. Podczas przeciągania cel ma obrys oraz napis **join** z jego nazwą. Oba są potem rysowane jako jedna kula w gnieździe.
 
-Gdy przepinasz linię na płótnie:
+W tekście to jedna zmiana:
 
-- **Nazwana linia zachowuje nazwę.** Zapis `calls = web -> legacy` zmienia się w `calls = web -> api`, a `route calls …` nadal obowiązuje.
-- **Linia bez nazwy otrzymuje identyfikator wynikający z nowych końców.** Identyfikator `web->legacy` zmienia się w `web->api`, a jej `route web -> legacy …` zmienia się w `route web -> api …`. Punkty załamania pozostają więc przypisane do tej samej linii.
-- **Zmienia się numeracja linii równoległych, a wraz z nią odwołania w trasach.** Jeśli masz dwie linie `order -> billing` bez nazwy i przepniesz pierwszą do `ledger`, identyfikator drugiej zmieni się z `order->billing#2` na `order->billing`. Trasa pierwszej linii zmieni się w `route order -> ledger`, a drugiej — z `route order -> billing #2` w `route order -> billing`, więc żadna z tras nie przejdzie na drugą linię. Działa to również w drugą stronę: jeśli przepniesz linię do pary elementów, między którymi biegnie już linia zapisana dalej w tekście, ta późniejsza linia otrzyma przyrostek `#2`.
-- **Linia pozostaje zaznaczona** pod nowym identyfikatorem.
+| Co                                                                | Co się z nim dzieje                           |
+| ----------------------------------------------------------------- | --------------------------------------------- |
+| Linie, które udostępniają lub wymagają przeciągniętego interfejsu | Przechodzą do drugiego interfejsu             |
+| Przeniesiona linia, która co do słowa powtarza już istniejącą     | Znika, jeśli nie ma nazwy i niczego na sobie  |
+| Przeciągnięty interfejs                                           | Też znika, chyba że coś go jeszcze potrzebuje |
 
-Po przepięciu linii jej trasa zachowuje punkty załamania. Wyznaczono je względem poprzednich końców, więc linia może teraz biec okrężną drogą. Przeciągnij punkty załamania w nowe miejsca lub usuń wiersz `route` z widoku, aby algorytm układu wyznaczył trasę.
+Linia liczy się jako udostępniająca lub wymagająca także przez zadeklarowany rodzaj, na przykład `kind uses = uml:requires`.
 
-Tylko wpisy tras wskazują w tekście linię bez nazwy, więc tylko te odwołania zostają przepisane. Strona, test lub arkusz stylów wyszukujący linię w wyeksportowanym SVG za pomocą `data-id` znajduje się poza plikiem i nie zostanie zaktualizowany. Jeśli istnieje takie odwołanie, nadaj linii nazwę.
+Przeciągnięty interfejs zostaje w tekście w dwóch przypadkach:
 
-### Identyfikatory, których nie można zapisać jako nazw
+- Mówi więcej niż nazwę: ma opis, znaczniki lub blok stylu.
+- Coś jeszcze go wymienia: notatka lub wskazówka obok niego, linia innego rodzaju albo inny widok, który włącza go po nazwie.
 
-Model można też wczytać z JSON lub utworzyć programowo. Identyfikatory jego relacji mogą nie być poprawnymi nazwami (np. `edge-1`). Przy zapisie takiego modelu w postaci tekstu te linie nie otrzymują nazwy, więc po ponownym wczytaniu tekstu ich identyfikatory zostaną wyprowadzone z końców relacji.
+Linia między tymi samymi dwoma elementami może dostać nowy identyfikator wyprowadzony z końców (`shop->pay#2`). Tych dwóch nie da się rozłączyć przeciągnięciem, bo interfejs jest jednym symbolem. Undo je przywraca, a linię można skierować na inny interfejs, przeciągając jej koniec.
+
+## Przełączanie linii
+
+Aby skierować linię na inny element, port lub linię, zaznacz ją i przeciągnij tam małe kółko na jednym z jej końców. Tekst zmienia się tylko tam, gdzie ten koniec jest zapisany. Strona [Przełączanie linii](reconnecting-lines.md) opisuje kroki, mówi, dokąd może trafić koniec i jak jest zapisywany.
+
+## Kończenie linii na linii
+
+Zależność od asocjacji albo kontrola wywołania kończy się na linii, a nie na elemencie. Upuść koniec na tej linii, a tekst poda go po nazwie linii: `audit -> calls`. Zobacz [Kończenie linii na linii](reconnecting-lines.md#kończenie-linii-na-linii).
+
+## Rysowanie linii jako łączników
+
+Długą linię albo taką, która przecina cały diagram, można narysować jako parę małych kółek z etykietą. Jedno jest przy źródle, z krótką linią do niego, a drugie przy celu, z krótką linią z niego.
+
+1. Zaznacz linię i wybierz **Diagram ▸ Draw connectors…**.
+2. Wpisz wspólną etykietę obu kółek, na przykład `A`. Aplikacja proponuje taką, której nie ma żaden inny łącznik w widoku.
+
+Widok dostaje `connector "A" a -> b`. Jeśli linia miała w nim `route`, znika, bo łączniki nie mają punktów zgięcia.
+
+| Aby                                | Zrób to                                                     |
+| ---------------------------------- | ----------------------------------------------------------- |
+| Zmienić etykietę                   | Wybierz **Draw connectors…** jeszcze raz i wpisz inną       |
+| Narysować ją znów jako jedną linię | Wybierz **Draw connectors…** jeszcze raz i wyczyść etykietę |
+
+Łączniki należą do widoku: w modelu i w każdym innym widoku linia zostaje taka, jaka jest. Widok sekwencji rysuje kroki, a nie linie, więc nie rysuje łączników. Zobacz [Łączniki](../dsl/connectors.md).
+
+## Identyfikatory relacji
+
+Każda relacja ma identyfikator. Na diagramie go nie widać, ale `route`, płótno i eksportowany SVG wskazują nim jedną konkretną linię.
+
+| Linia                   | Jej identyfikator                                  |
+| ----------------------- | -------------------------------------------------- |
+| `web -> api`, bez nazwy | `web->api`, z jej końców. Zmienia się razem z nimi |
+| `calls = web -> api`    | `calls`, na stałe                                  |
+
+Resztę ma strona [Identyfikatory i nazwy relacji](relationship-ids.md): kiedy nazwać linię, jak wskazuje ją `route` i co robi z jednym i drugim przełączenie.
 
 ## Zobacz też
 
-- [Dokumentacja DSL: semantyka](../dsl/semantics.md) — dokładne zasady.
-- [Diagramy swobodne](../dsl/freeform.md) — `route` i inne wskazówki dla algorytmu układu.
-- [Rysowanie ręczne w widokach o stałym układzie](fixed-views.md) — zaginanie linii na płótnie.
+- [Dokumentacja DSL: semantyka](../dsl/semantics.md), z dokładnymi zasadami.
+- [Trasy](../dsl/routes.md) o `route` i [Diagramy swobodne](../dsl/freeform.md) o pozostałych wskazówkach układu.
+- [Rysowanie ręczne w widokach o stałym układzie](fixed-views.md) o zginaniu linii na płótnie.
+- [Przełączanie linii](reconnecting-lines.md) o przenoszeniu końca linii na płótnie.

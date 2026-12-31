@@ -15,9 +15,9 @@ import type {
   HighlightToken,
   ImportResult,
   Model,
+  ModelUpdate,
   Operation,
   ParseResult,
-  SourceUpdate,
 } from '@diadraw/wasm';
 
 export type {
@@ -26,6 +26,7 @@ export type {
   ImportReport,
   ImportResult,
   Model,
+  ModelUpdate,
   Operation,
   ParseResult,
   SourceMap,
@@ -34,6 +35,7 @@ export type {
   TextEdit,
 } from '@diadraw/wasm';
 
+/** The functions of the native addon, which take and return plain values and JSON text. */
 interface Addon {
   version(): string;
 
@@ -73,6 +75,7 @@ const addon = createRequire(import.meta.url)('./diadraw.node') as Addon;
 /** A document: DSL source text, or a model (as `parse` returns it). */
 export type DocumentInput = string | Model;
 
+/** Options of every function that reads a document. */
 export interface DocumentOptions {
   /**
    * Where the document is (or would be) saved. Its folder is where the `diadraw-lock.json` that
@@ -82,11 +85,13 @@ export interface DocumentOptions {
   readonly file?: string;
 }
 
+/** Options of a drawing of one view. */
 export interface RenderOptions extends DocumentOptions {
   /** The view to draw; the first one by default (a document without views has `default`). */
   readonly view?: string;
 }
 
+/** Options of a PNG image. */
 export interface PngOptions extends RenderOptions {
   /** Pixels per diagram unit, above 0 and at most 8; 2 by default, sharp on high-DPI screens. */
   readonly scale?: number;
@@ -94,11 +99,13 @@ export interface PngOptions extends RenderOptions {
   readonly background?: string;
 }
 
+/** Options of an export that can hold several views. */
 export interface ExportOptions extends DocumentOptions {
   /** The one view to export; every view, one page each, by default. */
   readonly view?: string;
 }
 
+/** What `check` found. */
 export interface CheckResult {
   /** Parse errors and warnings, with UTF-16 offsets and 1-based lines and columns. */
   readonly diagnostics: readonly Diagnostic[];
@@ -108,9 +115,11 @@ export interface CheckResult {
   readonly ok: boolean;
 }
 
+/** A format of another tool that can be imported. */
 export type ImportFormat =
   'mermaid' | 'plantuml' | 'structurizr' | 'drawio' | 'bpmn' | 'dmn' | 'cmmn';
 
+/** Options of an import from another tool's format. */
 export interface ImportOptions {
   /** The format; detected from the file name and the content by default. */
   readonly format?: ImportFormat;
@@ -147,10 +156,11 @@ export function highlight(text: string): HighlightToken[] {
 }
 
 /** Applies an operation to source text as a minimal patch. */
-export function updateSource(source: string, operation: Operation): SourceUpdate {
-  return JSON.parse(addon.updateSource(source, JSON.stringify(operation))) as SourceUpdate;
+export function updateSource(source: string, operation: Operation): ModelUpdate {
+  return JSON.parse(addon.updateSource(source, JSON.stringify(operation))) as ModelUpdate;
 }
 
+/** The file a document is in, or a made-up one in the current directory. */
 function fileOf(options: DocumentOptions | undefined): string {
   return options?.file ?? join(process.cwd(), 'untitled.draw');
 }
@@ -161,6 +171,9 @@ export function check(source: string, options?: DocumentOptions): CheckResult {
   return { ...r, ok: !r.diagnostics.some((d) => d.severity === 'error') };
 }
 
+/**
+ * Exports a document with the native addon, and reports its warnings as Node.js process warnings.
+ */
 function exportDocument(
   input: DocumentInput,
   format: 'svg' | 'png' | 'pdf' | 'drawio' | 'bpmn',

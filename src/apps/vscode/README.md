@@ -70,8 +70,9 @@ the text editor or opens it beside the diagram.
 
 - Double-click a shape or line to edit its label. Press F2 on a shape to rename its identifier.
 - Drag one or more shapes to move them. Drag a corner to resize or the round handle to rotate.
-- Drag the connection handle to another shape. Select a line to move an endpoint or edit its
-  bends in a fixed layout.
+- Drag the connection handle to another shape, or to a line. Select a line to move an endpoint or, in a fixed
+  layout, edit its bends. There, drag an endpoint along the border of its shape to fix it at that
+  place, or into the shape to let it go.
 - **Snap to guides** is on by default. Drag near a shape to align edges or centers. The
   bottom toolbar lets you toggle guides independently of the grid. A guide takes priority
   on its axis. Hold Command or Ctrl during a move to bypass both.
@@ -82,7 +83,7 @@ the text editor or opens it beside the diagram.
   While the source contains errors the canvas shows diagnostics and pauses editing.
 
 Right-click a shape to rename its identifier, edit its label, connect it to another
-visible shape or size it to fit. Right-click a line to edit its label, reverse it or
+visible shape or line, or size it to fit. Right-click a line to edit its label, reverse it or
 open Properties. Right-clicking a selected shape preserves the rest of the selection.
 Right-click empty space to add or paste shapes, select all or fit the view.
 
@@ -149,7 +150,10 @@ its elements gets the new one in its `include` line. If a view's `exclude` takes
 out, the extension leaves that line alone and tells you where the element was added.
 
 Right-click shapes and choose **Remove from This View** to leave them out of the current view
-only. **Delete** removes them from the file.
+only. **Delete** removes them from the file. **Group Selection** puts them in a frame with a title,
+which opens for typing, and **Ungroup** takes the frame away again. **Move Up** and **Move Down**
+take one shape, port or table row one place up or down in the file, and a table row can also **Move
+into the Row Above** or **Move out of Its Row**.
 
 ## Edit properties
 
@@ -159,7 +163,8 @@ Select a shape or connection and choose **Properties** on the canvas toolbar, or
 Edit labels, identifiers, tags, facts and appearance. For connections you can also edit
 the roles and multiplicities at either end or reverse the connection. A container in a
 layered view has its own **Direction** under **Layout**. Press Enter in a
-single-line field or leave the field to apply a change. Escape cancels the current input.
+single-line field or in a label, or leave the field, to apply a change. In a label, here and on
+the canvas, Shift+Enter starts a new line. Escape cancels the current input.
 Use Undo to revert a change in the source and on the canvas together.
 
 ## Edit diagram properties
@@ -182,12 +187,15 @@ from the canvas. A pinned panel returns to the diagram when you clear a selectio
 ## Manage views
 
 Click the current view name above the canvas or run **DiaDraw: Switch View** to search
-the diagram’s views. The picker also offers **New View**, **Rename View** and **Remove
-View**. Each action is available from the Command Palette with the preview focused.
+the diagram’s views. The picker also offers **New View**, **Rename View**, **Move View Up**,
+**Move View Down** and **Remove View**, and for a view of a scenario **Remove Scenario**. Each action
+is available from the Command Palette with the preview focused.
 
 A new view starts in the same scope as the current one. Creating or renaming a view
-opens it immediately. Removing a view asks for confirmation and keeps at least one
-view. Use Undo in the source editor to reverse the change.
+opens it immediately. Moving a view changes the order of the `view` blocks in the text,
+which is the order of the picker. Removing a view asks for confirmation and keeps at least one
+view. A scenario keeps a view of its own: **Remove Scenario** removes it with its steps and all its
+views. Use Undo in the source editor to reverse the change.
 
 ### Open inside a shape
 
@@ -222,7 +230,8 @@ any starter participants together.
 
 Open a view of a scenario and choose **Steps** on the bottom toolbar or run
 **DiaDraw: Show Sequence Steps**. Select a message or frame on the canvas to locate its
-row. Focus a row to highlight it on the sequence diagram.
+row. Focus a row to highlight it on the sequence diagram. **Scenario title**, above the steps, is the
+quoted text after the word `scenario`.
 
 - **Add…** opens a searchable list of templates. The new step goes below the selection,
   or at the end when nothing is selected.

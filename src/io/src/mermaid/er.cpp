@@ -38,8 +38,9 @@ namespace {
         return it->second;
     }
 
-    /// Where a relationship's operator is: `--`, `..`, `.-`, `-.`, or the words ` to ` and
-    /// ` optionally to `, the first outside quotes; its offset and length, or nullopt.
+    /// Where a relationship's operator is: two characters that are each a dash or a dot, or
+    /// the words `to` or `optionally to` between spaces, the first outside quotes; its offset and
+    /// length, or nullopt.
     std::optional<std::pair<std::size_t, std::size_t>> operator_at(std::string_view t)
     {
         bool quoted = false;
@@ -75,6 +76,7 @@ namespace {
         std::optional<std::string_view> comment;
     };
 
+    /// Splits an attribute line into those parts.
     std::optional<AttributeParts> attribute_parts(std::string_view t)
     {
         AttributeParts parts;

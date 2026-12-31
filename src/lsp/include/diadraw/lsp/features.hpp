@@ -37,6 +37,8 @@ std::optional<Reference> reference_at(std::string_view text, std::size_t offset)
 const Element* resolve_reference(
     const dsl::ParseResult& result, const std::string& ref, std::size_t offset);
 
+/// Where what the name at `offset` refers to is declared, or nothing. On a dotted name, the part
+/// the cursor is on decides.
 std::optional<dsl::Span> definition(
     std::string_view text, std::size_t offset, const dsl::ParseResult& result);
 
@@ -44,6 +46,7 @@ struct Hover {
     std::string markdown;
     dsl::Span span;
 };
+/// What to show for the name at `offset`: the element, scenario or line it refers to, in Markdown.
 std::optional<Hover> hover(
     std::string_view text, std::size_t offset, const dsl::ParseResult& result);
 

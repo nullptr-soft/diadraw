@@ -81,6 +81,7 @@ inline constexpr std::array<std::string_view, 13> kKindsOwn { "label", "descript
     "keywords", "stereotype", "kind", "facts", "compartments", "closed", "canContain", "abstract",
     "on", "owns" };
 
+/// Whether a notation's drawing never replaces this key of a kind.
 [[nodiscard]] inline bool kinds_own(std::string_view key)
 {
     return std::ranges::find(kKindsOwn, key) != kKindsOwn.end();
@@ -90,7 +91,7 @@ inline constexpr std::array<std::string_view, 13> kKindsOwn { "label", "descript
 [[nodiscard]] inline bool relationship_kinds_own(std::string_view key)
 {
     return key == "ends" || key == "facts" || key == "label" || key == "description"
-        || key == "targetFacts" || key == "participationEnd" || key == "twoWay";
+        || key == "targetFacts" || key == "participationEnd" || key == "twoWay" || key == "row";
 }
 
 /// `over`'s keys laid over `entry`'s: they win, and its `style` keys win one by one. `skip` leaves

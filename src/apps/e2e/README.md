@@ -26,10 +26,11 @@ npm run e2e -- --url http://localhost:5173/      # an app already served (npm ru
 ```
 
 It serves `src/apps/web/dist` itself, opens each scenario in a fresh browser context (no drafts,
-no settings) on a share link that holds the scenario's document, and prints one line per
-scenario. Each log goes to `src/apps/e2e/results/web/<name>.log`, and where it differs from the
-expected one, the difference to `<name>.diff` (`-` expected, `+` written). The exit status is 1
-when a scenario failed.
+no settings, and the tour offered already, so the offer to a newcomer takes no room from the
+canvas) on a share link that holds the scenario's document, and prints one line per scenario.
+Each log goes to `src/apps/e2e/results/web/<name>.log`, and where it differs from the expected
+one, the difference to `<name>.diff` (`-` expected, `+` written). The exit status is 1 when a
+scenario failed.
 
 A scenario whose commands the adapter cannot perform yet is reported as **not runnable yet**,
 apart from the failures, and is not run: skipping a step would change everything after it.
@@ -91,23 +92,35 @@ It finds things by the shared automation ids ([tools/automation/ids.json](../../
 and by the canvas's accessible items: every element and line is a `treeitem` with the id
 `item.<id>`, its name as its label, and `aria-selected`.
 
-| Command                                                                             | What it does                                                                                                                                        |
-| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `select`, `add-select`                                                              | clicks the element's middle (for a container, the point nearest it where the container itself shows) or the line's label (with Ctrl, or ⌘ on a Mac) |
-| `drag`, `resize`, `band`                                                            | presses, moves in five steps and lets go (Alt for `option`, Shift for a band's fifth word); a corner is `corner.2`                                  |
-| `fit`                                                                               | selects, then double-clicks `corner.0`                                                                                                              |
-| `connect`, `reconnect`                                                              | drags `connect-handle`, `source-end` or `target-end` to the other element                                                                           |
-| `rename`, `relabel`                                                                 | double-clicks, types over the name, commits with Ctrl+Enter (a name) or Enter (a label)                                                             |
-| `delete`, `delete-selection`, `select-all`                                          | the Delete key and Ctrl+A on the canvas                                                                                                             |
-| `set`, `enter`                                                                      | types into `element.<f>`, `relationship.<f>` or `style.<f>`, whichever shows; `set` commits with Enter (or Tab)                                     |
-| `add`                                                                               | types the kind's name into Find (`add-search`) and clicks `add.<kind>`                                                                              |
-| `connectors`, `draw-line`, `open-inside`                                            | selects the item and clicks the command, answering its question                                                                                     |
-| `new-view`, `new-sequence-diagram`, `rename-view`, `remove-view`                    | the View actions picker (`view-actions`)                                                                                                            |
-| `rename-at`, `rename-selected`                                                      | F2 in the text or on the canvas, answering its question                                                                                             |
-| `type`, `caret`                                                                     | Ctrl+End and typing, or Ctrl+Home and the arrow keys, in the text pane                                                                              |
-| `fold`, `folds`                                                                     | the text pane's fold markers, by the line number beside them                                                                                        |
-| `steps` and the step commands                                                       | the Steps panel: its rows are a tree (`aria-level`, `aria-selected`), and its buttons                                                               |
-| `undo`, `redo`, `format`, `grid`, `indent`, `wrap`, `text-pane`, `properties-panel` | their buttons and pickers, opening their menu first                                                                                                 |
+| Command                                                                                       | What it does                                                                                                                                        |
+| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `select`, `add-select`                                                                        | clicks the element's middle (for a container, the point nearest it where the container itself shows) or the line's label (with Ctrl, or ⌘ on a Mac) |
+| `drag`, `resize`, `band`                                                                      | presses, moves in five steps and lets go (Alt for `option`, Ctrl for `command`, Shift for a band's fifth word); a corner is `corner.2`              |
+| `rotate`                                                                                      | selects, then drags `rotate-handle` that many degrees round the middle of the box                                                                   |
+| `fit`                                                                                         | selects, then double-clicks `corner.0`                                                                                                              |
+| `connect`, `reconnect`                                                                        | drags `connect-handle`, `source-end` or `target-end` to the other element or line                                                                   |
+| `drag-end`                                                                                    | drags `source-end` or `target-end` by a distance in diagram units, to a place on its box or into it                                                 |
+| `rename`, `relabel`                                                                           | double-clicks, types over the name, commits with Ctrl+Enter (a name) or Enter (a label)                                                             |
+| `select-group`, `rename-group`                                                                | clicks or double-clicks a group's frame just inside a corner; the title is typed and committed with Enter                                           |
+| `group-selection`, `type-title`, `ungroup`                                                    | the Edit menu's commands, and the title field that the first opens                                                                                  |
+| `layer`                                                                                       | the Diagram menu's `layer first`, `last` or `same`, with a tag after it for all that have it; `layer release` is Let the layout place it            |
+| `reorder up`, `down`, `in`, `out`                                                             | the command of Edit › Order that moves what is selected in the text                                                                                 |
+| `delete`, `delete-selection`, `select-all`                                                    | the Delete key and Ctrl+A on the canvas                                                                                                             |
+| `set`, `enter`                                                                                | types into `element.<f>`, `relationship.<f>` or `style.<f>`, whichever shows; `set` commits with Enter (or Tab)                                     |
+| `add`                                                                                         | types the kind's name into Find (`add-search`) and clicks `add.<kind>`                                                                              |
+| `connectors`, `draw-line`, `open-inside`                                                      | selects the item and clicks the command, answering its question                                                                                     |
+| `new-view`, `new-sequence-diagram`, `rename-view`, `remove-view`                              | the View actions picker (`view-actions`)                                                                                                            |
+| `move-view up`, `down`                                                                        | the same picker's commands that move the view shown among the views                                                                                 |
+| `remove-scenario`                                                                             | the same picker's command for the scenario that the view shown draws, answering its question                                                        |
+| `remove-theme`                                                                                | the button **Remove theme** under Advanced in the diagram's properties                                                                              |
+| `add-kind`, `remove-kind`                                                                     | **Add kind** under Kinds in the diagram's properties, with a name and what it is built on, and the − beside a kind                                  |
+| `scenario-title`                                                                              | types into the Steps panel's `scenario-title` field and presses Enter                                                                               |
+| `clear-canvas`, `remove-import-properties`                                                    | the Diagram menu's items                                                                                                                            |
+| `rename-at`, `rename-selected`                                                                | F2 in the text or on the canvas, answering its question                                                                                             |
+| `type`, `caret`                                                                               | Ctrl+End and typing, or Ctrl+Home and the arrow keys, in the text pane                                                                              |
+| `fold`, `folds`                                                                               | the text pane's fold markers, by the line number beside them                                                                                        |
+| `steps` and the step commands                                                                 | the Steps panel: its rows are a tree (`aria-level`, `aria-selected`), and its buttons                                                               |
+| `undo`, `redo`, `format`, `grid`, `guides`, `indent`, `wrap`, `text-pane`, `properties-panel` | their buttons and pickers, opening their menu first                                                                                                 |
 
 The richer fields are used through their parts: tags as chips (removed with their ×, added by
 pasting and Enter), properties as rows of a key and a value, a style as Clear style and then

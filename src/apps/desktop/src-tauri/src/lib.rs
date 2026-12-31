@@ -23,6 +23,7 @@ const OPEN_FILE_EVENT: &str = "open-file";
 /// The label of each window after the first (`main`), counted up.
 static NEXT_WINDOW: AtomicUsize = AtomicUsize::new(1);
 
+/// Locks `m`, also after a panic elsewhere while it was held.
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -80,6 +81,8 @@ async fn sign_in_wait(sign_ins: tauri::State<'_, SignIns>, port: u16) -> Result<
 const SIGNED_IN_PAGE: &str = "<!doctype html><meta charset=utf-8><title>DiaDraw</title>\
 <body style=\"font:16px system-ui;margin:3em\">DiaDraw has the answer. You can close this tab and go back to DiaDraw.";
 
+/// Waits up to five minutes for the browser to come back to `port`, answers it with
+/// [`SIGNED_IN_PAGE`], and returns the address it asked for, which holds the sign-in's answer.
 fn wait_for_redirect(listener: &std::net::TcpListener, port: u16) -> Result<String, String> {
     use std::io::{BufRead, BufReader, Write};
     use std::time::{Duration, Instant};
@@ -128,6 +131,8 @@ async fn open_window(app: tauri::AppHandle, path: Option<String>) -> Result<(), 
     new_window(&app, path).map_err(|e| e.to_string())
 }
 
+/// Opens a window. With a `path`, lets its web UI read, write and watch that file, and keeps the
+/// path for the UI to fetch once it has loaded (`opened_files`).
 fn new_window(app: &tauri::AppHandle, path: Option<String>) -> tauri::Result<()> {
     let label = format!("doc-{}", NEXT_WINDOW.fetch_add(1, Ordering::Relaxed));
     if let Some(path) = path {

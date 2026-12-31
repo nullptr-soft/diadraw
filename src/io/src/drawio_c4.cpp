@@ -125,6 +125,7 @@ namespace {
         return { };
     }
 
+    /// The items on one line, with commas between them. Empty items at the start add nothing.
     std::string joined(std::span<const std::string> items)
     {
         std::string out;

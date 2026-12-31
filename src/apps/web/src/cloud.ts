@@ -10,7 +10,7 @@
  *   `Apps/DiaDraw`. Files put there by hand show up too.
  *
  * Each service needs an OAuth client ID registered by whoever hosts the app (see
- * docs/guide/cloud-storage.md); without one, that service is shown as unavailable. The IDs come
+ * docs/cloud-storage-setup.md); without one, that service is shown as unavailable. The IDs come
  * from the build (`VITE_GOOGLE_CLIENT_ID`, `VITE_ONEDRIVE_CLIENT_ID`).
  *
  * Tokens stay in this tab's sessionStorage, so a reload keeps you signed in until the token runs
@@ -19,6 +19,7 @@
 
 import type { StoredFile } from './storage';
 
+/** A cloud that diagrams can be kept in. */
 export type CloudId = 'gdrive' | 'onedrive';
 
 /** Thrown when an operation needs a sign-in that only a click can start (popups need one). */
@@ -29,6 +30,7 @@ export class SignInRequired extends Error {
   }
 }
 
+/** The name of a cloud, as the person knows it. */
 export const cloudLabel = (id: CloudId): string => (id === 'gdrive' ? 'Google Drive' : 'OneDrive');
 
 /** The name a diagram goes by as a file: `name.draw`. */
@@ -37,6 +39,10 @@ export const drawFileName = (name: string): string =>
 
 // ── Signing in ──
 
+/**
+ * What a sign-in gives: the token for requests, when it runs out, and one to renew it with where
+ * the service gives one.
+ */
 interface Token {
   readonly access: string;
   /** Milliseconds since the epoch. */
@@ -73,6 +79,7 @@ export interface SignInFlow {
   open(url: string, state: string): Promise<URL>;
 }
 
+/** Bytes as base64url text without padding. */
 const base64url = (bytes: Uint8Array): string =>
   btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, '-')
@@ -97,6 +104,7 @@ const redirectParams = (url: URL): URLSearchParams => {
   return params;
 };
 
+/** The error a service answered a sign-in with, or undefined when there is none. */
 const oauthError = (params: URLSearchParams): Error | undefined => {
   const error = params.get('error');
   if (!error) {
@@ -121,6 +129,7 @@ export abstract class CloudAccount {
     this.#token = this.#readToken();
   }
 
+  /** The name of the service. */
   get label(): string {
     return cloudLabel(this.id);
   }
@@ -130,10 +139,18 @@ export abstract class CloudAccount {
     return !!this.clientId;
   }
 
+  /**
+   * Whether requests can go on without asking the person: the token has not run out, or there is
+   * one to renew it with. A renewal can still be refused.
+   */
   get signedIn(): boolean {
     return !!this.#token && (this.#token.expires > this.env.now() || !!this.#token.refresh);
   }
 
+  /**
+   * Signs in and keeps the token. Throws when this build has no client ID for the service, or when
+   * the sign-in fails.
+   */
   async signIn(): Promise<void> {
     if (!this.clientId) {
       throw new Error(`${this.label} is not set up in this build of DiaDraw`);
@@ -141,6 +158,7 @@ export abstract class CloudAccount {
     this.#store(await this.authorize(this.clientId));
   }
 
+  /** Forgets the tokens. The service is not told. */
   signOut(): void {
     this.#store(undefined);
   }
@@ -172,14 +190,18 @@ export abstract class CloudAccount {
     }
   }
 
+  /** Takes the person through the service's sign-in, and returns the token. */
   protected abstract authorize(clientId: string): Promise<Token>;
 
+  /** Gets a new token with the refresh token. */
   protected abstract refresh(clientId: string, refreshToken: string): Promise<Token>;
 
+  /** Where the token is kept in the browser's storage. */
   get #key(): string {
     return `diadraw.cloud.${this.id}`;
   }
 
+  /** The token this tab kept before it was reloaded, if there is one that can be read. */
   #readToken(): Token | undefined {
     try {
       const raw = this.env.storage?.getItem(this.#key);
@@ -190,6 +212,10 @@ export abstract class CloudAccount {
     }
   }
 
+  /**
+   * Uses this token from now on, and keeps it in the tab's session storage in case it is reloaded;
+   * or removes it.
+   */
   #store(token: Token | undefined): void {
     this.#token = token;
     try {
@@ -210,10 +236,14 @@ export abstract class CloudAccount {
       : Promise.resolve({ redirectUri: this.env.redirectUri, open: this.env.popup });
   }
 
+  /**
+   * A random text that the answer to a sign-in must repeat, so an answer to another one is refused.
+   */
   protected newState(): string {
     return base64url(this.env.random(16));
   }
 
+  /** The token in a service's answer. Throws when it has none. */
   protected tokenFrom(json: Record<string, unknown>): Token {
     const access = json.access_token;
     if (typeof access !== 'string') {
@@ -248,6 +278,10 @@ export class GoogleAccount extends CloudAccount {
     super('gdrive', clientId, env);
   }
 
+  /**
+   * Signs in with Google: the browser gets the token in the redirect, and the desktop app a code to
+   * exchange for one. Throws when it is cancelled or the answer belongs to another sign-in.
+   */
   protected async authorize(clientId: string): Promise<Token> {
     if (this.env.loopback) {
       return this.#authorizeCode(clientId);
@@ -308,6 +342,7 @@ export class GoogleAccount extends CloudAccount {
     });
   }
 
+  /** Renews the token. Only the desktop app can, since the browser gets no refresh token. */
   protected refresh(clientId: string, refreshToken: string): Promise<Token> {
     if (!this.env.loopback) {
       return Promise.reject(new Error('Google tokens in the browser cannot be refreshed'));
@@ -320,6 +355,7 @@ export class GoogleAccount extends CloudAccount {
     });
   }
 
+  /** Asks Google's token endpoint for a token. Throws the error it answers with. */
   async #tokenRequest(form: Record<string, string>): Promise<Token> {
     const response = await this.env.fetch('https://oauth2.googleapis.com/token', {
       method: 'POST',
@@ -346,6 +382,10 @@ export class MicrosoftAccount extends CloudAccount {
     super('onedrive', clientId, env);
   }
 
+  /**
+   * Signs in with Microsoft, with a code that only this page can exchange for the token (PKCE).
+   * Throws when it is cancelled or the answer belongs to another sign-in.
+   */
   protected async authorize(clientId: string): Promise<Token> {
     const state = this.newState();
     const { verifier, challenge } = await pkce(this.env);
@@ -381,6 +421,7 @@ export class MicrosoftAccount extends CloudAccount {
     });
   }
 
+  /** Renews the token. */
   protected refresh(clientId: string, refreshToken: string): Promise<Token> {
     return this.#tokenRequest({
       client_id: clientId,
@@ -390,6 +431,7 @@ export class MicrosoftAccount extends CloudAccount {
     });
   }
 
+  /** Asks Microsoft's token endpoint for a token. Throws the error it answers with. */
   async #tokenRequest(form: Record<string, string>): Promise<Token> {
     const response = await this.env.fetch(`${MS_AUTHORITY}/token`, {
       method: 'POST',
@@ -413,16 +455,22 @@ export abstract class CloudDrive {
     protected readonly fetcher: typeof fetch,
   ) {}
 
+  /** The files kept there, the last changed first. */
   abstract list(): Promise<StoredFile[]>;
 
+  /** A file and its text, or undefined when it is gone. */
   abstract read(id: string): Promise<{ file: StoredFile; text: string } | undefined>;
 
+  /** Saves a new file. */
   abstract create(name: string, text: string): Promise<StoredFile>;
 
+  /** Replaces the text of a file. */
   abstract save(id: string, text: string): Promise<StoredFile>;
 
+  /** Gives a file another name. */
   abstract rename(id: string, name: string): Promise<StoredFile>;
 
+  /** Removes a file. */
   abstract remove(id: string): Promise<void>;
 
   /** An authorised request; on 401 renews the token once. 404 resolves to undefined. */
@@ -450,11 +498,16 @@ export abstract class CloudDrive {
     }
   }
 
+  /**
+   * Sends a request with the account's token, and returns the JSON it answers with. Throws when the
+   * service answers with an error, such as for a file that is gone.
+   */
   protected async json<T>(url: string, init: RequestInit = {}): Promise<T> {
     return (await (await this.call(url, init))!.json()) as T;
   }
 }
 
+/** What went wrong, as the service says it, or else the HTTP status. */
 async function errorText(response: Response): Promise<string> {
   try {
     const json = (await response.json()) as { error?: { message?: string } | string };
@@ -472,6 +525,7 @@ const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const DRIVE_UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const DRIVE_FIELDS = 'id,name,modifiedTime,size';
 
+/** A file as Google Drive describes it. */
 interface DriveFile {
   id: string;
   name: string;
@@ -479,6 +533,7 @@ interface DriveFile {
   size?: string;
 }
 
+/** A Google Drive file as the storage dialog lists it. */
 const fromDrive = (f: DriveFile): StoredFile => ({
   id: f.id,
   name: f.name,
@@ -486,7 +541,12 @@ const fromDrive = (f: DriveFile): StoredFile => ({
   ...(f.size !== undefined && { size: Number(f.size) }),
 });
 
+/**
+ * The files that DiaDraw may see in the person's Google Drive, whatever their name: those it made
+ * or was opened with. Folders and the trash are left out.
+ */
 export class GoogleDrive extends CloudDrive {
+  /** The files that the app can see, page by page until there are no more. */
   async list(): Promise<StoredFile[]> {
     const files: StoredFile[] = [];
     let page: string | undefined;
@@ -507,6 +567,7 @@ export class GoogleDrive extends CloudDrive {
     return files;
   }
 
+  /** Reads what Drive says of the file, and then its text. Undefined when it is gone. */
   async read(id: string): Promise<{ file: StoredFile; text: string } | undefined> {
     const meta = await this.call(
       `${DRIVE}/${encodeURIComponent(id)}?fields=${DRIVE_FIELDS}`,
@@ -521,6 +582,7 @@ export class GoogleDrive extends CloudDrive {
     return body ? { file, text: await body.text() } : undefined;
   }
 
+  /** Uploads a new file, with its name and text in one request. */
   async create(name: string, text: string): Promise<StoredFile> {
     const boundary = `diadraw-${base64url(crypto.getRandomValues(new Uint8Array(12)))}`;
     const metadata = { name: drawFileName(name), mimeType: 'text/plain' };
@@ -536,6 +598,7 @@ export class GoogleDrive extends CloudDrive {
     );
   }
 
+  /** Replaces the text of the file. */
   async save(id: string, text: string): Promise<StoredFile> {
     return fromDrive(
       await this.json<DriveFile>(
@@ -545,6 +608,7 @@ export class GoogleDrive extends CloudDrive {
     );
   }
 
+  /** Renames the file, as a `.draw` file. */
   async rename(id: string, name: string): Promise<StoredFile> {
     return fromDrive(
       await this.json<DriveFile>(`${DRIVE}/${encodeURIComponent(id)}?fields=${DRIVE_FIELDS}`, {
@@ -568,6 +632,7 @@ export class GoogleDrive extends CloudDrive {
 const GRAPH = 'https://graph.microsoft.com/v1.0/me/drive';
 const GRAPH_SELECT = '$select=id,name,lastModifiedDateTime,size,file';
 
+/** A file or folder as Microsoft Graph describes it. */
 interface DriveItem {
   id: string;
   name: string;
@@ -577,6 +642,7 @@ interface DriveItem {
   '@microsoft.graph.downloadUrl'?: string;
 }
 
+/** A OneDrive file as the storage dialog lists it. */
 const fromGraph = (item: DriveItem): StoredFile => ({
   id: item.id,
   name: item.name,
@@ -584,7 +650,9 @@ const fromGraph = (item: DriveItem): StoredFile => ({
   ...(item.size !== undefined && { size: item.size }),
 });
 
+/** The files in DiaDraw's own folder in OneDrive, whatever their name. */
 export class OneDrive extends CloudDrive {
+  /** The files in the app's folder, page by page until there are no more. */
   async list(): Promise<StoredFile[]> {
     const files: StoredFile[] = [];
     let next: string | undefined = `${GRAPH}/special/approot/children?${GRAPH_SELECT}&$top=200`;
@@ -596,6 +664,10 @@ export class OneDrive extends CloudDrive {
     return files.sort((a, b) => b.updated - a.updated || a.name.localeCompare(b.name));
   }
 
+  /**
+   * Reads what OneDrive says of the file, and then its text from the address in that. Undefined
+   * when it is gone; throws when the text can't be read.
+   */
   async read(id: string): Promise<{ file: StoredFile; text: string } | undefined> {
     // The item's short-lived download URL needs no token (and avoids a cross-origin redirect).
     const meta = await this.call(`${GRAPH}/items/${encodeURIComponent(id)}`, {}, true);
@@ -614,6 +686,7 @@ export class OneDrive extends CloudDrive {
     return { file: fromGraph(item), text: await body.text() };
   }
 
+  /** Uploads a new file. OneDrive changes the name when it is taken. */
   async create(name: string, text: string): Promise<StoredFile> {
     const path = encodeURIComponent(drawFileName(name));
     return fromGraph(
@@ -624,6 +697,7 @@ export class OneDrive extends CloudDrive {
     );
   }
 
+  /** Replaces the text of the file. */
   async save(id: string, text: string): Promise<StoredFile> {
     return fromGraph(
       await this.json<DriveItem>(`${GRAPH}/items/${encodeURIComponent(id)}/content`, {
@@ -634,6 +708,7 @@ export class OneDrive extends CloudDrive {
     );
   }
 
+  /** Renames the file, as a `.draw` file. */
   async rename(id: string, name: string): Promise<StoredFile> {
     return fromGraph(
       await this.json<DriveItem>(`${GRAPH}/items/${encodeURIComponent(id)}`, {
@@ -749,6 +824,7 @@ export function desktopAuthEnvironment(): AuthEnvironment {
   };
 }
 
+/** Whether the page runs in the desktop app. */
 const inDesktopApp = (): boolean =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 

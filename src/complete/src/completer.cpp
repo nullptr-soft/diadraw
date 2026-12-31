@@ -34,6 +34,7 @@ bool opens_completion(char c)
     return c == ':' || c == '.' || c == '=' || c == '[' || c == '"' || c == ' ';
 }
 
+/// Asks the source again and selects the first item. The list is open when there is one.
 bool Completer::run(std::string_view text, std::size_t caret)
 {
     result_ = source_ ? source_(text, caret) : Result { };

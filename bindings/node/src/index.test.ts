@@ -91,6 +91,7 @@ describe('@diadraw/node', () => {
       patched = patched.slice(0, e.from) + e.insert + patched.slice(e.to);
     }
     expect(patched).toBe(update.source);
+    expect(update.model.elements.b?.name).toBe('Bé');
     expect(() =>
       updateSource('model { a = process }', { type: 'removeElement', id: 'zz' }),
     ).toThrow();

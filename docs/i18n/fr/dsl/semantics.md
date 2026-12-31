@@ -1,81 +1,167 @@
 # Sémantique
 
-| Syntaxe                                 | Modèle                                                                                                               |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `web = container "Web app"` dans `shop` | élément `shop.web`, type `container`, nom `Web app`, parent `shop`                                                   |
-| sans libellé                            | l’identifiant sert de nom par défaut                                                                                 |
-| `shape`, `description`                  | champs de même nom sur l’élément ou la relation                                                                      |
-| `classifier`, `tag`                     | les listes `classifiers` et `tags`, dans l’ordre d’écriture                                                          |
-| `style "k=v;…"`, `prop "k" "v"`         | style et propriétés de l’élément ou de la relation                                                                   |
-| `a -> b "label"`                        | relation d’identifiant `a->b` (`a->b#2`, `#3`, etc. en cas de répétition)                                            |
-| `pay = a -> b`                          | relation d’identifiant explicite `pay`                                                                               |
-| `a.http -> b`                           | `http = port` dans `a` : la ligne se termine à ce port, sur le bord de `a` (voir [Ports](ports-and-groups.md#ports)) |
-| `group "Build" { … }`                   | groupe ; le champ `group` est défini sur ses éléments                                                                |
-| `view v of shop`                        | vue limitée aux enfants de `shop`                                                                                    |
-| `include *`                             | tous les éléments dans la portée ; une vue sans `include` inclut `*`                                                 |
-| `include **`                            | dans `view … of x` : `*`, `x` comme contour et les éléments ayant une ligne vers `x`                                 |
-| `include container tag "x"`             | les éléments dans la portée de ce type portant cette étiquette (`kind:container tag:x`)                              |
-| `layout …`                              | algorithme, direction et espacement de la vue (`layered` par défaut)                                                 |
-| `pin a below b`                         | `PinHint` avec placement `Below`                                                                                     |
-| `pin a at 10, 20 size 120, 60`          | `PinAtHint` avec position et taille facultative (placement libre explicite)                                          |
-| `route a -> b via 1, 2 from … to …`     | `RouteHint` : points de passage, de sortie et d’entrée (entre 0 et 1 sur le bloc)                                    |
-| `size a 200, 80`                        | `SizeHint` : taille de l’élément dans cette vue, respectée par toutes les dispositions                               |
-| `rotate a 30`                           | `RotateHint` : rotation de 30° dans le sens horaire autour du centre (feuilles uniquement)                           |
-| `connector "A" a -> b`                  | `ConnectorHint` : la ligne dessinée en paire de connecteurs, ou en renvoi de page à une extrémité                    |
-| `align a b horizontally`                | `AlignHint` (axe horizontal par défaut)                                                                              |
-| `order a b c`                           | `OrderHint`                                                                                                          |
-| `login = scenario "Log in" { … }`       | `model.scenarios[]` : `{ id, name, steps }` ; dans un élément, l’identifiant est `shop.login`                        |
-| `view v of login`                       | `view.scenario` : la vue dessine le scénario en diagramme de séquence ou sur les blocs                               |
-| `theme dark`                            | `model.theme` (dans une vue : `view.theme`)                                                                          |
-| `notation er:chen`                      | `view.notation`                                                                                                      |
-| `theme brand extends dark { … }`        | `model.themes[]` : `{ name, extends?, …keys, nodes? }`                                                               |
-| `kind phase = process { … }`            | `model.kinds[]`: `{ name, base?, shape?, style?, compartments? }`                                                    |
-| `attribute "x"` sous un élément         | une ligne du compartiment `attribute` de l’élément : `compartments[]` : `{ name, lines }`                            |
-| `style container { fill "#438dd5" }`    | `model.styles[]` : `{ target: 'elements', kind, tag?, style }`                                                       |
-| `note n "x" right of a`                 | décoration `{ kind: 'note', name: 'n', placement: 'right-of' }`                                                      |
-| `box "x" around a b`                    | décoration `{ kind: 'box', around: [a, b] }`                                                                         |
-| `legend below a`                        | décoration `{ kind: 'legend', placement: 'below', reference: a }`                                                    |
+Ce que signifie chaque instruction, et les règles valables partout où s’écrit une clause.
 
-Le nom d’un type n’est pas un identifiant. Aucun élément, aucune ligne et aucun scénario ne peut porter le nom d’un type, à aucun niveau d’imbrication : un type intégré (`queue`, `decision`, …), `relationship`, `async`, `tag` (qui commence une étiquette dans un sélecteur), un type que le fichier déclare, un type avec lequel un élément ou une ligne est écrit, ou l’alias d’une bibliothèque que le fichier utilise (`uml`). Chaque conflit est une erreur sur le nom, de même qu’une ligne qui porte le nom d’un élément. Un mot dans un sélecteur veut alors dire une seule chose. Les importeurs donnent à un tel élément un autre identifiant (`queue1`).
+| Sujet                                                          | Voir                                                                |
+| -------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Les types intégrés, et ce que peut être le nom d’un type       | [Types d’éléments](element-kinds.md)                                |
+| Les types de C4, UML, BPMN et des autres bibliothèques         | [Types des bibliothèques intégrées](built-in-library-kinds.md)      |
+| Comment ces types sont dessinés                                | [Ce que dessinent les bibliothèques intégrées](library-drawings.md) |
+| Comment un élément qui a des enfants est dessiné, et sa taille | [Frontières](boundaries.md)                                         |
+| Ce que `rotate` fait pivoter                                   | [Éléments pivotés](turned-elements.md)                              |
+| D’où se compte un point à l’intérieur d’un conteneur           | [Les épingles dans un conteneur](pins-inside-a-container.md)        |
 
-Les types d’éléments sont des identifiants libres. Tout type non intégré est accepté avec un avertissement ; les bibliothèques en ajoutent d’autres (voir ci-dessous). Le type dit ce qu’est un élément : les blocs de style et les thèmes sélectionnent d’après lui, et l’export BPMN le lit. Treize types sont intégrés, les mots qu’aucune notation ne possède. Chacun dessine une forme qui lui est propre, que `shape` remplace :
+## Ce que signifie chaque instruction
 
-| Type                               | Forme      | Type           | Forme     |
-| ---------------------------------- | ---------- | -------------- | --------- |
-| `person`                           | `person`   | `start`, `end` | `stadium` |
-| `system`, `container`, `component` | `rounded`  | `note`         | `note`    |
-| `database`                         | `cylinder` | `group`        | `rect`    |
-| `queue`                            | `queue`    | `port`         | `port`    |
-| `process`                          | `rounded`  |                |           |
-| `decision`                         | `rhombus`  |                |           |
+### Le modèle et ses éléments
 
-Un élément qui a des enfants est dessiné comme une frontière autour d’eux, quelle que soit sa forme, sauf s’il a un `style` local, si sa forme est `frame`, `lifeline` ou `looplimit` (une boucle, dessinée avec ses limites au-dessus et en dessous d’eux), s’il est d’un type UML, qui a son propre dessin (voir plus bas), ou s’il est une `table` dont tous les enfants sont des `row` (une `er:entity` et ses `er:attribute`) : elle les dessine en lignes sous son nom. Sa table place et dimensionne une ligne ; un `pin`, un `size` ou un `rotate` sur une ligne, et un `route` pour un trait vers elle, sont signalés comme ignorés, et faire glisser une ligne sur le canevas ne fait rien. Un port sur la table ne compte pas comme enfant ; un port sur une ligne fait de la table un conteneur ordinaire, car une ligne n’a pas de bord à elle pour lui.
+| Vous écrivez                            | Signification                                                                                                      |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `model "Shop" description "…"`          | Comment s’appelle le modèle, et de quoi il parle                                                                   |
+| `web = container "Web app"` dans `shop` | Un élément dont l’identifiant est `shop.web`, le type `container` et le libellé `Web app`, à l’intérieur de `shop` |
+| Pas de libellé                          | Le libellé est le nom de l’élément, `web`                                                                          |
+| `description`                           | Un texte plus long sur l’élément. Sur une relation, il est ignoré, avec un avertissement                           |
+| `classifier`, `tag`                     | Ses classificateurs et ses étiquettes, dans l’ordre où ils sont écrits                                             |
+| `prop "k" "v"`                          | Une propriété de l’élément ou de la relation                                                                       |
+| `group "Build" { … }`                   | Un groupe des éléments qui sont à l’intérieur                                                                      |
+| `attribute "x"` sous un élément         | Une ligne du compartiment `attribute` de l’élément                                                                 |
 
-Un type de bibliothèque qui a son propre dessin le dessine dans le coin supérieur gauche de la frontière, le nom à sa suite (le drapeau d’une `aws:region`) ; voir [libraries.md](../libraries.md#types-déléments).
+Le nom d’un type n’est pas un identifiant : aucun élément, aucune ligne ni aucun scénario ne peut donc porter le nom d’un type. Voir [Le nom d’un type n’est pas un identifiant](element-kinds.md#le-nom-dun-type-nest-pas-un-identifiant).
 
-Les autres types de C4 et ceux d’UML, de BPMN, d’ER, des organigrammes, d’AWS et de Google Cloud appartiennent à leurs bibliothèques et s’écrivent, comme tout type de bibliothèque, avec l’alias d’une ligne `use` :
+### Relations et scénarios
 
-| Bibliothèque               | Types d’éléments                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `use "uml@^1"`             | classificateurs: `uml:class`, `uml:interface`, `uml:datatype`, `uml:enumeration`, `uml:signal`, `uml:component`, `uml:object`, `uml:part`, `uml:association`, `uml:collaboration`, `uml:collaborationuse`; paquetages: `uml:package`, `uml:model`, `uml:profile`, `uml:stereotype`; annotations: `uml:comment`, `uml:constraint`, `uml:generalizationset`; déploiement: `uml:node`, `uml:device`, `uml:executionenvironment`, `uml:artifact`, `uml:deploymentspec`; machines à états: `uml:state`, `uml:region`, `uml:initial`, `uml:final`, `uml:shallowhistory`, `uml:deephistory`, `uml:entrypoint`, `uml:exitpoint`, `uml:junction`, `uml:decision`, `uml:terminate`, `uml:fork`, `uml:join`; activités: `uml:activity`, `uml:action`, `uml:callbehavior`, `uml:sendsignal`, `uml:acceptevent`, `uml:accepttime`, `uml:objectnode`, `uml:parameternode`, `uml:inputpin`, `uml:outputpin`, `uml:flowfinal`, `uml:merge`, `uml:partition`, `uml:interruptible`, `uml:structured`, `uml:expansionregion`, `uml:expansionnode`; cas d’utilisation: `uml:usecase`, `uml:actor` |
-| `use "aws@^1"`             | les 302 services d’AWS par catégorie (`aws:lambda`, `aws:s3`, `aws:dynamodb`, `aws:sqs`, `aws:eks`, …, construits sur `database`, `queue`, `container` ou `component`) et 445 ressources (`aws:ec2instance`, `aws:s3bucket`, `aws:iamrole`, …, construites sur le type de leur service) ; d’autres images comme formes (`aws:users`, `aws:internetalt1`, …) ; `aws:service` (fait `category`) ; groupes `aws:cloud`, `aws:region`, `aws:availabilityzone`, `aws:account`, `aws:publicsubnet`, `aws:privatesubnet`, `aws:securitygroup`, `aws:autoscalinggroup`, … (construits sur `group`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `use "bpmn@^1"`            | `bpmn:task`, `bpmn:usertask`, `bpmn:servicetask`, `bpmn:sendtask`, `bpmn:receivetask`, `bpmn:manualtask`, `bpmn:businessruletask`, `bpmn:scripttask`, `bpmn:subprocess`, `bpmn:transaction`, `bpmn:adhocsubprocess`, `bpmn:eventsubprocess`, `bpmn:callactivity`, `bpmn:start`, `bpmn:catch`, `bpmn:throw`, `bpmn:boundary`, `bpmn:end`, `bpmn:exclusive`, `bpmn:inclusive`, `bpmn:parallel`, `bpmn:complex`, `bpmn:eventbased`, `bpmn:dataobject`, `bpmn:datainput`, `bpmn:dataoutput`, `bpmn:datastore`, `bpmn:message`, `bpmn:annotation`, `bpmn:group`, `bpmn:pool`, `bpmn:lane`, `bpmn:choreographytask`, `bpmn:subchoreography`, `bpmn:callchoreography`, `bpmn:conversation`, `bpmn:subconversation`, `bpmn:callconversation`                                                                                                                                                                                                                                                                                                                                          |
-| `use "c4@^1"`              | conteneurs `c4:browserapp`, `c4:mobileapp` (construits sur `container`) ; déploiement `c4:environment`, `c4:node` (fait `instances`), `c4:infrastructure`, `c4:instance` (fait `of`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `use "er@^1"`              | `er:entity`, `er:attribute`, `er:relationship`, `er:associative`, `er:category`, `er:arc`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `use "gcp@^1"`             | les 205 produits de Google Cloud par catégorie (`gcp:cloudrun`, `gcp:cloudsql`, `gcp:bigquery`, `gcp:pubsub`, `gcp:gke`, …, construits sur `database`, `queue`, `container` ou `component`) ; `gcp:product` (fait `category`) ; frontières `gcp:cloud`, `gcp:project`, `gcp:region`, `gcp:zone`, `gcp:subnet`, `gcp:instancegroup`, `gcp:pod` (construites sur `group`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `use "flowchart@^1" as fc` | `fc:predefined`, `fc:preparation`, `fc:manual`, `fc:auxiliary`, `fc:merge`, `fc:extract`, `fc:collate`, `fc:sort`, `fc:delay` (construits sur `process`) ; `fc:data` et, construits sur lui, `fc:document`, `fc:documents`, `fc:manualinput`, `fc:card`, `fc:carddeck`, `fc:cardfile`, `fc:papertape`, `fc:tape`, `fc:drum`, `fc:disk`, `fc:internal`, `fc:stored`, `fc:offline`, `fc:display` ; `fc:parallel`, `fc:loop`, `fc:comment`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Vous écrivez                      | Signification                                                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `a -> b "label"`                  | Une relation dont l’identifiant est `a->b` (`a->b#2`, `#3`, … pour les répétitions)                                 |
+| `pay = a -> b`                    | Une relation dont l’identifiant est `pay`                                                                           |
+| `a.http -> b`                     | Avec `http = port` dans `a` : la ligne se termine à ce port, sur le bord de `a` (voir [Ports](ports-and-groups.md)) |
+| `login = scenario "Log in" { … }` | Un scénario dont l’identifiant est `login`. Dans l’élément `shop`, l’identifiant est `shop.login`                   |
 
-Le type, le type de relation, la forme, le thème ou la notation d’une bibliothèque s’écrit `alias:name`, sans espace autour des deux-points (`uml:class`, `-[uml:inherits]->`, `shape c4:database`, `theme acme:corporate`, `notation er:chen`). Un point joint l’identifiant d’un élément (`shop.web`), si bien qu’un nom dit ce qu’il est. L’ancienne graphie avec un point, `uml.class`, est une erreur qui montre la nouvelle, de même que deux-points là où va un élément (`a -> shop:web`), qui indique le point.
+### Vues
 
-Ils apportent leur dessin : une classe ou un objet est une boîte avec les compartiments que déclare son type (voir [Compartiments](compartments-and-ends.md#compartiments) ; le nom d’un objet souligné), de même qu’un type de données, une énumération, un signal et un stéréotype, coiffés de leur mot-clé («dataType») ; `uml:initial` et `uml:junction` sont des points, `uml:fork` et `uml:join` sont des barres, pleins dans la couleur du texte du thème ; `uml:final` est un anneau ; une `uml:interface` est une sucette avec son nom en caractères normaux en dessous ; les états historiques sont des cercles marqués H ou H*, un point de sortie et une fin de flot sont des cercles barrés et `uml:terminate` est une croix ; une action d’envoi de signal a une pointe et une action d’acceptation d’événement une encoche, un événement temporel est un sablier et une action d’appel de comportement porte un râteau ; un composant et un artefact ont leur icône, les dispositifs, environnements d’exécution et spécifications de déploiement leur mot-clé ; les broches, points d’entrée et de sortie et une association n-aire ont leur nom en dessous ; les bassins et couloirs sont des couloirs avec leur nom le long du côté gauche, et une partition d’activité un couloir avec son nom en haut. Un `uml:comment` est une note qui fait partie du modèle, reliée à ce qu’elle explique par `-[uml:annotates]->` ; une `note` de vue est une remarque sur une seule image. Un élément d’un type UML qui en contient d’autres est tracé avec le dessin de son type : un paquetage en dossier avec son nom dans l’onglet, un nœud en boîte en trois dimensions, un état en boîte arrondie avec une ligne sous son nom, une activité en boîte arrondie et une région interruptible ou d’expansion en boîte tiretée. Chaque type d’organigramme dessine son symbole (`fc:tape` une bobine, `fc:parallel` deux barres sans nom, `fc:comment` son texte à côté d’un crochet, et une ligne tracée vers lui sur le canevas s’écrit `-[fc:annotates]->` depuis lui), et un type de ligne d’organigramme sa marque (`-[fc:link]->` un zigzag, `-[fc:transport]->` une double pointe de flèche). L’entité de la bibliothèque `er` est une table de ses attributs, et ses types de trait (`-[er:relates]->`, `-[er:participates]->`, `-[er:subtype]->`) dessinent la multiplicité d’une extrémité en patte d’oie au lieu de son texte. Comme les opérations de l’organigramme sont construites sur `process` et ses supports sur `fc:data`, `style process { … }` et `include fc:data` les atteignent tous. `fc:loop` est dessinée autour des étapes qu’elle répète avec ses limites de début et de fin, et `fc:predefined` est une boîte avec une barre de chaque côté, ses enfants étant sa définition. Le dessin suit le nom de la bibliothèque, si bien que `u:class` après `use "uml@^1" as u` dessine aussi une classe. Un nom court comme `class` est un type inconnu, avec un avertissement qui dit quelle bibliothèque l’a.
+| Vous écrivez                | Signification                                                                                                                                |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `view v of shop`            | Une vue des enfants de `shop`                                                                                                                |
+| `view v of login`           | Une vue du scénario `login`, dessinée comme un diagramme de séquence, ou sur les blocs                                                       |
+| `include *`                 | Tous les éléments de la portée. Sans `include`, c’est pareil, ou bien, dans la vue d’un scénario, tous les participants                      |
+| `include **`                | Dans `view … of x` : `*`, `x` comme contour, et les éléments reliés par une ligne à `x` ou à ce qu’il contient, dans un sens ou dans l’autre |
+| `include container tag "x"` | Les éléments de la portée qui sont de ce type et portent cette étiquette                                                                     |
+| `notation er:chen`          | La notation dans laquelle la vue est dessinée                                                                                                |
 
-Les types BPMN sont un par élément BPMN ; ce que BPMN dessine comme marqueur est un fait que l’élément indique : `late = bpmn:boundary "2 jours" on review trigger timer interrupting false`, `review = bpmn:usertask "Vérifier" loop parallel`, `ok -> pay "oui" condition "approuvé"`. La notation en est dessinée. `bpmn:event`, `bpmn:gateway` et `bpmn:data` sont les bases des autres, de sorte que `style bpmn:event { … }` atteint chaque événement ; aucun élément n’en est un. Les noms d’avant cette version (`bpmn:user_task`, `-[bpmn:message]->`, …) sont des erreurs qui montrent quoi écrire maintenant ; dans une règle de style, une déclaration de type ou un sélecteur de vue, elles nomment le type seul et disent comment ses éléments s’écrivent maintenant. Les pointes d’une association sont son fait `towards` (`none`, `target` ou `both`). `gatewayMarker false` dessine un `bpmn:exclusive` sans son X.
+### La disposition et les indications
 
-Certains types ont aussi une taille à eux, qu’une ligne `size` de la vue remplace : une sucette fait 24 × 24, un acteur 48 × 64 et un nœud final 32 × 32 (un nœud initial est un point de 28 × 28, comme tout cercle sans nom) ; les états historiques font 28 × 28, `uml:decision` et `uml:merge` 40 × 40, une broche 12 × 12 et un point d’entrée ou de sortie 16 × 16. Les nœuds initial et final, le fork, le join, la jonction, `uml:decision`, `uml:merge`, l’état historique, le terminate, la fin de flot et le nœud d’expansion ne dessinent pas de nom sauf si on leur en donne un : `begin = uml:initial` est un point, et `begin = uml:initial "Start"` un point nommé Start.
+| Vous écrivez                                   | Signification                                                                                                                                                                                        |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `layout …`                                     | L’algorithme, la direction et l’espacement de la vue : voir [La disposition](#la-disposition)                                                                                                        |
+| `layout of api direction right`                | Les enfants de `api`, et les leurs, vont vers la droite (vues en couches)                                                                                                                            |
+| `pin a below b`                                | `a` est sous `b`                                                                                                                                                                                     |
+| `pin a b first`, `pin c last`                  | Dans la première (ou la dernière) couche de leur conteneur ou de leur rangée d’une grille de couloirs (vues en couches)                                                                              |
+| `pin a at 10, 20 size 120, 60`                 | Une position, et une taille si vous le voulez. Dans un conteneur, elle se compte [à partir de son coin](pins-inside-a-container.md)                                                                  |
+| `route a -> b via 1, 2 from … to …`            | Les plis de la ligne, et l’endroit où elle sort et entre : un point de chaque bloc, de 0 à 1 en largeur et de 0 à 1 vers le bas                                                                      |
+| `size a 200, 80`                               | La taille de l’élément dans cette vue, conservée par toutes les dispositions. Pour un conteneur, [la plus petite qu’il occupe](boundaries.md#la-taille-dun-conteneur)                                |
+| `rotate a 30`                                  | Pivoté de 30° dans le sens horaire autour de son centre, [avec tout ce qui y est dessiné](turned-elements.md)                                                                                        |
+| `connector "A" a -> b`                         | La ligne dessinée comme une paire de connecteurs, ou avec un renvoi vers une autre page à une extrémité                                                                                              |
+| `align a b`                                    | Sur une même ligne en travers du flux : une seule couche dans une vue en couches, quel que soit le sens du flux                                                                                      |
+| `align a b horizontally`                       | En rangée (ou, avec `vertically`, en colonne)                                                                                                                                                        |
+| `align tag "db"`, `pin database tag "db" last` | Un `align` ou un `pin` des éléments qui portent cette étiquette, ou qui sont de ce type et la portent : voir [Indications qui choisissent par étiquette](#indications-qui-choisissent-par-étiquette) |
+| `order a b c`                                  | L’ordre des éléments. Dans une séquence, l’ordre des lignes de vie                                                                                                                                   |
 
-- Un type écrit comme une forme (`a = cylinder "DB"`) ou avec une autre casse (`Person`) donne un avertissement qui nomme le type qui dessine cette forme (`database`) ou celui qu’il déforme.
-- Pour les types dont le contour porte le sens, une `shape` qui leur donne le contour d’un autre de ces types donne un avertissement : `style check { shape person }` pour `check = decision "In stock?"`. Les familles sont la personne (`person`, `actor`), la décision (`rhombus`) et le début et la fin (`stadium`, `circle`, `ellipse`) ; au sein d’une famille toute forme convient (un `start` avec `shape circle`). Un type d’une bibliothèque intégrée apporte son dessin : son contour forme donc une famille à lui seul, sauf s’il appartient à l’une de celles-ci. `style paid { shape person }` pour un `uml:state` donne donc aussi un avertissement ; une bibliothèque lue sur disque n’est pas encore vérifiée. Tout autre type accepte n’importe quelle forme.
+#### Indications qui choisissent par étiquette
 
-Un élément `person` est représenté par un bonhomme bâton avec son nom en dessous. Comme ce nom repose sur le canevas, il prend la couleur `labelText` du thème (`fontColor` dans un style l’emporte, et un `style` local conserve le noir de draw.io). La couleur de remplissage s’applique à la tête ; `style person { fontColor }` dans le thème ne colore le nom que lorsqu’une `shape` représente la personne par un bloc rempli.
+`align` et `pin … first` ou `last` acceptent parmi leurs noms `tag "db"`, ou un type et une étiquette (`database tag "db"`). Cela choisit les éléments portant cette étiquette que dessine la vue, à n’importe quelle profondeur, dans l’ordre de leur déclaration :
 
-L’algorithme de disposition est `layered` (par défaut), `tree`, `grid`, `radial`, `force`, `fixed` ou `sequence` (voir le [guide d’utilisation](../guide/layouts.md) pour le rôle de chacun). Tout autre nom est conservé, mais c’est le moteur par couches qui s’exécute, avec un avertissement sur la ligne `layout`.
+- Un élément dessiné plus tard avec l’étiquette rejoint la ligne sans modification.
+- Un port ou le contour d’un voisin n’est pas choisi.
+- Dans un `align`, rien de ce qui est à l’intérieur ou autour d’un autre élément de la ligne n’est choisi, car les deux ne peuvent pas être sur une même ligne.
+- Un nom placé juste avant `tag` se lit comme son type ; une étiquette seule se place donc avant les noms : `pin tag "db" cache last`.
+- Ici, un type demande une étiquette : `align database` est une erreur. `include database` choisit toutes les bases de données, mais une ligne qui place des blocs dit lesquels.
+- Un sélecteur qui n’ajoute rien à sa ligne donne un avertissement, tout comme un `align` auquel il ne reste qu’un élément.
+- Les étiquettes des lignes d’une vue choisissent au plus 100 000 éléments en tout. Un élément compte une fois pour chaque ligne qui le choisit, et une ligne au-delà de la limite ne place rien, avec un avertissement.
+
+Faire glisser un élément choisi par un sélecteur écrit à la place de celui-ci les noms des autres, si bien que la ligne dit ce qui est dessiné.
+
+### Thèmes, types et styles
+
+| Vous écrivez                         | Signification                                                    |
+| ------------------------------------ | ---------------------------------------------------------------- |
+| `theme dark`                         | Le thème du document, ou celui de la vue à l’intérieur d’une vue |
+| `theme brand extends dark { … }`     | Votre propre thème, construit sur `dark`                         |
+| `kind phase = process { … }`         | Votre propre type, construit sur `process`                       |
+| `style container { fill "#438dd5" }` | Une apparence pour tous les éléments du type `container`         |
+
+### Décorations
+
+| Vous écrivez                       | Signification                                                             |
+| ---------------------------------- | ------------------------------------------------------------------------- |
+| `note n "x" right of a`            | Une note nommée `n`, à droite de `a`                                      |
+| `note "x" right of a size 200, 80` | La même avec une taille. Sans `size`, elle est aussi grande que son texte |
+| `box "x" around a b`               | Un cadre autour de `a` et `b`                                             |
+| `legend below a`                   | Une légende sous `a`                                                      |
+| `memo -> a`                        | Une flèche de la note `memo` vers `a`                                     |
+
+Ce qu’un programme trouve sous chacune de ces instructions est dans [Le code de DiaDraw](../guide/code.md#les-noms-dans-le-modèle).
+
+## La disposition
+
+L’algorithme de disposition est l’un de `layered` (par défaut), `tree`, `grid`, `radial`, `force`, `fixed` et `sequence` (le [guide de l’éditeur](../guide/layouts.md) dit ce que fait chacun). Tout autre nom est conservé, mais c’est l’algorithme en couches qui s’exécute, avec un avertissement sur la ligne `layout`.
+
+Chaque partie de `layout` est facultative, pourvu qu’il y en ait une :
+
+| Partie       | Sans elle                                                        |
+| ------------ | ---------------------------------------------------------------- |
+| L’algorithme | `sequence` dans la vue d’un scénario, `layered` dans toute autre |
+| `direction`  | `down`                                                           |
+| `spacing`    | L’algorithme choisit l’espace                                    |
+
+`diadraw format`, le canevas et les importations omettent les valeurs par défaut, et une vue qui n’a que des valeurs par défaut n’a pas de ligne `layout`. Écrire une valeur par défaut revient au même.
+
+`sequence` ne prend ni direction ni espacement. L’un ou l’autre, sauf `direction down`, y donne un avertissement.
+
+## Une clause écrite deux fois
+
+Une clause qui contient une seule valeur, écrite deux fois, reçoit un avertissement à la seconde, et la dernière valeur valide l’emporte. La règle est partout la même :
+
+| Où                                                                            | Les clauses qui contiennent une seule valeur                                                            |
+| ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Un élément                                                                    | `description` et `on`                                                                                   |
+| Un élément ou une ligne                                                       | `in`, et `prop` d’une même clé                                                                          |
+| Une extrémité de ligne                                                        | Chaque fait que dit l’extrémité                                                                         |
+| Un fait d’un type de bibliothèque                                             | Un fait auquel son type donne une seule valeur : tous sauf `elements`                                   |
+| Un bloc `style`, le corps d’un type, un thème et l’apparence d’une décoration | Une clé définie deux fois                                                                               |
+| Le modèle                                                                     | Son titre et sa `description`, dans un seul en-tête `model` ou dans plusieurs blocs `model`             |
+| Le document                                                                   | Son `theme`                                                                                             |
+| Une vue                                                                       | `layout`, `theme`, `notation` et `autonumber`, ainsi que `direction` ou `spacing` dans un même `layout` |
+| Une vue, pour un même élément                                                 | Un `pin … at`, `size`, `rotate`, `layout of`, ou `pin … first` ou `last`                                |
+| Une vue, pour une même ligne                                                  | Un `route` ou `connector`                                                                               |
+
+Une seconde clause `source` ou `target` donne aussi un avertissement, et ajoute ses faits à ceux de l’extrémité.
+
+Un `size` et un `pin … at … size` pour un même élément fixent tous deux sa taille, ce qui donne aussi un avertissement. Là, c’est la disposition qui décide, pas l’ordre : une disposition `fixed` dessine la taille de l’épingle, les autres celle de `size`.
+
+### Une valeur que la clause n’accepte pas
+
+Une valeur que sa clause n’accepte pas, et qui a son propre message, ne remplace pas une valeur valide écrite avant elle :
+
+- Après `trigger timer` et `trigger timr`, un mot absent de la liste du type, l’événement est un minuteur.
+- Après `layout tree` et `layout treee`, la vue est disposée en arbre.
+
+Il en va de même pour :
+
+- Un `theme` inconnu, et un thème ou une notation que la bibliothèque n’a pas.
+- Une `notation` dont aucun `import` ne déclare l’alias.
+- Une valeur de style que sa clé n’accepte pas : `fontSize big`.
+- Un `on` ou un `in` qui ne désigne aucun élément qu’il puisse accepter.
+- La valeur d’un fait écrite entre guillemets là où le type attend un mot, ou l’inverse.
+
+L’avertissement à la seconde clause dit alors d’en supprimer une. Quand aucune valeur n’est valide, la dernière est conservée, comme elle le serait seule.
+
+### Les clauses qui ajoutent
+
+Les clauses qui ajoutent, au lieu de définir, se répètent librement :
+
+- `tag`, `classifier`, `qualifier` et un fait `elements`
+- les lignes d’un compartiment
+- `include` et `exclude`
+- les indications qui placent par rapport à d’autres éléments : `pin … below`, `align` et `order`
+
+Un `pin … first` ou `last` nomme un élément une seule fois. Si une ligne suivante l’épingle de nouveau en premier ou en dernier, elle reçoit un avertissement, et c’est elle qui l’emporte.

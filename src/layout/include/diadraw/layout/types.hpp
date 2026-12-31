@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include "diadraw/base/geometry.hpp"
@@ -73,10 +74,12 @@ inline constexpr std::string_view kLoopEndPort = "#end";
 {
     return port == kLoopBeginPort || port == kLoopEndPort;
 }
+/// The same for a port id in a `std::string`.
 [[nodiscard]] constexpr bool is_loop_port(const std::string& port)
 {
     return is_loop_port(std::string_view(port));
 }
+/// The same for a line's end, which may name no port: then it is none of them.
 [[nodiscard]] inline bool is_loop_port(const std::optional<std::string>& port)
 {
     return port && is_loop_port(std::string_view(*port));
@@ -126,6 +129,12 @@ struct LayoutNode {
     /// `width` and `height` come from a `size` the view writes for it: a container is at least that
     /// large, however little room its children take (container_size).
     bool sized = false;
+    /// A `group` block of the model, not an element: a frame drawn round some of the children of
+    /// the container it is in, which are not placed from its corner (PinFrames).
+    bool block = false;
+    /// What the groups it is `in` take up at its left and top where they go round it once it is
+    /// placed: a fixed layout keeps that much free beside its container's name.
+    Point room = { };
 };
 
 /// The least height of a folder's tab that holds a container's name (a UML package's).
@@ -155,16 +164,23 @@ struct ContainerLook {
     /// The keyword line's width without its kind's stereotype (`kindText false`): its classifiers.
     double head_keyword_plain = 0;
     double head_room = 0;
+    /// The font size of the header's name; 0 for a header whose type no `fontSize` changes.
     double tab_name_size = 0;
     /// How much of `tab` its kind's stereotype takes (a UML profile's «profile»), which the layout
     /// takes off when its look (its declared kinds' under the style blocks) says `kindText false`.
     double tab_kind_text = 0;
+    /// The height its compartments take under the header, over its children, and the width their
+    /// lines need: the layout adds the one to LayoutNode::tab and holds the other. 0 for none.
+    double sections_height = 0;
+    double sections_width = 0;
 };
 
 /// The room on a container's sides that hold no name. It stays wider than the margin lines keep
 /// from shapes (16 px), so a line round a member at the container's edge runs inside the outline,
 /// not on it.
 inline constexpr double kContainerPadding = 20;
+/// The room a container leaves on each side of its children, with more where `header` puts its
+/// name.
 [[nodiscard]] constexpr ContainerPadding container_padding(ContainerHeader header)
 {
     constexpr double kLimits = kLoopLimitHeight + 20;
@@ -290,6 +306,11 @@ struct RowSlot {
     double width = 0;
 };
 
+/// Nested element → the box whose top-left corner its `pin … at` is measured from, before any turn:
+/// its parent's, when the view draws that (not a `group` block's), and so a port's owner's. An
+/// element that is not in it is measured from the view's own corner.
+using PinFrames = std::unordered_map<std::string, std::string, StringHash, std::equal_to<>>;
+
 /// Engine-neutral input: what to lay out, without any model semantics.
 struct LayoutGraph {
     std::vector<LayoutNode> nodes;
@@ -300,6 +321,8 @@ struct LayoutGraph {
     /// view that are not nodes of the graph.
     std::vector<std::string> arcs;
     LayoutOptions options;
+    /// What a `pin … at` is measured from (Geometry::pin_frames).
+    PinFrames pin_frames;
 };
 
 struct EdgeRoute {
@@ -480,6 +503,9 @@ struct NodeLayer {
     /// level's own frame (the flow going down, across on the level's own axis): what the next
     /// layout orders the layer by, so that an unchanged view comes out as it was.
     std::optional<double> across;
+    /// Its place among the nodes of its level, in the order the text declares them: two that have
+    /// changed places there since do so in their layer too.
+    int place = 0;
 };
 
 /// Layout output.
@@ -497,7 +523,8 @@ struct Geometry {
     /// out).
     std::vector<DecorationGeometry> decorations;
     /// Turned nodes (`rotate a 30`): degrees clockwise about the centre of the node's box, which is
-    /// the unturned shape. Nodes that are not turned are left out.
+    /// the unturned shape. What is drawn in a turned element has that turn added to its own. Nodes
+    /// that are not turned are left out.
     OrderedMap<double> rotations;
     /// The nodes laid out as lanes (Grouping::Lane), each with whether its name runs down its left
     /// side (a lane that is a band across the picture), as a swimlane with `horizontal 0` draws it.
@@ -507,6 +534,9 @@ struct Geometry {
     OrderedMap<std::vector<Point>> attachments;
     /// Each row a table placed (place_rows) → its table: the renderer draws those as the table's.
     std::map<std::string, std::string, std::less<>> row_tables;
+    /// What each nested element's `pin … at` is measured from, for what writes one (pin_point).
+    /// Empty in a sequence view, which has no pins.
+    PinFrames pin_frames;
     /// Category sets (an element of the base shape `category`, such as an ER specialization), by
     /// id: the one line from the circle to the element its member lines (`in`) share, the
     /// supertype of a specialization or the subtype of a union. Each member line runs between its

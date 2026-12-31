@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <vector>
 
 #include "diadraw/io/drawio.hpp"
 #include "diadraw/library/library.hpp"
@@ -917,6 +918,91 @@ TEST(CategorySet, ItsStemTakesALoopsLimitAsAnyLineDoes)
     EXPECT_NEAR(stem->points.back().y, loop.y, 0.5);
     EXPECT_GT(stem->points.back().x, loop.x);
     EXPECT_LT(stem->points.back().x, loop.x + loop.width);
+}
+
+TEST(CategorySet, ItsStemTakesALoopsLimitBesideALineDrawnAsConnectors)
+{
+    // The connectors' nodes come last: the stems are worked out from the nodes there before them.
+    std::string source = kLoopSets;
+    source.replace(source.find("  a -> each"), 0, "  go = a -> b\n");
+    source.replace(source.find("  layout layered"), 0, "  connector \"A\" go\n");
+    auto parsed = parse(source);
+    ASSERT_TRUE(errors(parsed).empty()) << errors(parsed)[0];
+    const LibraryArt art = test::builtin_art(parsed.model);
+    const auto view = test::ok(resolve_view(parsed.model, "chart", kind_bases(art.kinds)));
+    const LayoutGraph graph
+        = to_layout_graph(view, create_measure(default_theme(), art.shapes, art.kinds));
+    const auto stem = std::ranges::find(graph.edges, "stem:outer", &LayoutEdge::id);
+    ASSERT_NE(stem, graph.edges.end());
+    EXPECT_EQ(stem->reversed ? stem->source_port : stem->target_port, std::string(kLoopBeginPort));
+    ASSERT_GE(graph.nodes.size(), 2u);
+    EXPECT_TRUE(connector_of(graph.nodes.back().id));
+    EXPECT_TRUE(connector_of(graph.nodes[graph.nodes.size() - 2].id));
+}
+
+// Here for the flowchart library, which layout_test.cpp does without.
+TEST(FixedLayout, ALineFixedOnALoopsBoxLeavesItsLimitAndTheOtherEndKeepsIt)
+{
+    auto laid_out = [](const std::string& text) {
+        const auto parsed = parse(text);
+        EXPECT_TRUE(errors(parsed).empty()) << errors(parsed)[0];
+        const LibraryArt art = test::builtin_art(parsed.model);
+        const auto view = test::ok(resolve_view(parsed.model, "v", kind_bases(art.kinds)));
+        return test::ok(layout(view, create_measure(default_theme(), art.shapes, art.kinds)));
+    };
+    auto points_of = [&](const std::string& line, const std::string& route,
+                         const std::string& e_at = "600, 0") {
+        const Geometry g = laid_out(R"(import "flowchart" as fc
+model {
+  s = process "S"
+  l = fc:loop "Each" {
+    x = process "X"
+  }
+  e = process "E"
+  in = s -> l
+  out = l -> e
+}
+style relationship { edgeStyle orthogonalEdgeStyle }
+view v {
+  include *
+  layout fixed
+  pin s at 0, 0 size 80, 40
+  pin l at 200, 0 size 200, 300
+  pin l.x at 60, 120 size 80, 40
+  pin e at )"
+            + e_at + " size 80, 40\n  " + route + "\n}\n");
+        const EdgeRoute* found = g.edges.find(line);
+        return found ? found->points : std::vector<Point> { };
+    };
+    // On the limits: out of the bottom, into the top.
+    EXPECT_EQ(points_of("out", "").front().y, 300);
+    EXPECT_EQ(points_of("in", "").back().y, 0);
+    // Fixed at the other end, it is still on its limit, and goes round the loop to it.
+    const Box loop { 200, 0, 200, 300 };
+    const auto out = points_of("out", "route out to 0, 0.25");
+    const auto in = points_of("in", "route in from 0.5, 1");
+    ASSERT_GE(out.size(), 2u);
+    ASSERT_GE(in.size(), 2u);
+    EXPECT_EQ(out.front().y, 300);
+    EXPECT_EQ(out.back(), (Point { 600, 10 }));
+    EXPECT_EQ(in.front(), (Point { 40, 40 }));
+    EXPECT_EQ(in.back().y, 0);
+    for (const auto& points : { out, in }) {
+        for (std::size_t i = 1; i < points.size(); ++i) {
+            EXPECT_FALSE(loop.crossed_by(points[i - 1], points[i])) << i;
+        }
+    }
+    // Also where the other box touches the loop and leaves no room for the line.
+    const auto close = points_of("out", "route out to 0, 0.25", "400, 0");
+    ASSERT_GE(close.size(), 2u);
+    EXPECT_EQ(close.front().y, 300);
+    EXPECT_EQ(close.back(), (Point { 400, 10 }));
+    for (std::size_t i = 1; i < close.size(); ++i) {
+        EXPECT_FALSE(loop.crossed_by(close[i - 1], close[i])) << i;
+    }
+    // Fixed on the loop's own box, it is there and no longer on the limit.
+    EXPECT_EQ(points_of("out", "route out from 1, 0.25").front(), (Point { 400, 75 }));
+    EXPECT_EQ(points_of("in", "route in to 0, 0.5").back(), (Point { 200, 150 }));
 }
 
 } // namespace sets_test

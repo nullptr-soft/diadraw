@@ -1,69 +1,82 @@
 # Google Drive und OneDrive
 
-DiaDraw öffnet und speichert Diagramme in Google Drive und OneDrive, und zwar in jeder App: in der Web-App sowie in den Apps für macOS, Linux und Windows. Ein in einer App gespeichertes Diagramm lässt sich in den anderen öffnen, weil alle denselben Ort in jedem Dienst verwenden.
+DiaDraw öffnet und speichert Diagramme in Google Drive und OneDrive, in der Web-App und in der Desktop-App unter macOS, Linux und Windows. Ein Diagramm, das du in einer App gespeichert hast, lässt sich in den anderen öffnen, denn alle verwenden in jedem Dienst denselben Ort.
 
-## So benutzt du es
+## Wo ein Diagramm liegen kann
 
-- **Web-App:** **Storage…** auf der Registerkarte **File** des Menübands öffnet einen Dialog mit einem Tab für jeden Ort, an dem ein Diagramm liegen kann: **This browser** (der Speicher des Browsers selbst, wie bisher), **Google Drive** und **OneDrive**.
-- **macOS, Linux und Windows:** **File › Cloud Storage…** öffnet denselben Dialog mit den Tabs Google Drive und OneDrive (diese Apps speichern Diagramme in Dateien und haben daher keinen Browser-Tab).
+**File ▸ Open…** und **File ▸ Save as…** zeigen eine Kachel für jeden Ort:
 
-In einem Cloud-Tab öffnet **Sign in** die Anmeldeseite des Dienstes (in der Web-App als Pop-up, in den Desktop-Apps in deinem Browser). Nach der Anmeldung listet der Tab deine Diagramme in diesem Dienst auf, das neueste zuerst. In der Liste kannst du:
+| Ort               | Inhalt                                                                                                                |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **This browser**  | Diagramme im Speicher des Browsers selbst. Löschst du die Websitedaten, sind sie weg                                  |
+| **This computer** | Eine `.draw`-Datei auf der Festplatte. Auf Tablets und Telefonen heißt die Kachel **This tablet** oder **This phone** |
+| **Google Drive**  | `.draw`-Dateien in My Drive (Meine Ablage), nach einer Anmeldung                                                      |
+| **OneDrive**      | `.draw`-Dateien im Ordner **Apps › DiaDraw**, nach einer Anmeldung                                                    |
+| **URL**           | Die Webadresse einer `.draw`-Datei oder ein Link zum Teilen. Nur in **Open…**                                         |
 
-- ein Diagramm **öffnen** (**Open**). In der Web-App ersetzt es das gerade bearbeitete; in den Desktop-Apps öffnet es sich in einem neuen Fenster, es sei denn, das aktuelle Fenster ist ein unberührtes neues Dokument.
-- das **aktuelle Diagramm** unter einem neuen Namen **speichern** (**Save current diagram**). Ab dann speichert ⌘S / Strg+S zurück in dieselbe Datei in diesem Dienst, und der Titel zeigt, wo es liegt, etwa „Checkout (OneDrive)“.
-- ein Diagramm **umbenennen** (**Rename**) und **löschen** (**Delete**). Beim Löschen landet es im Papierkorb von Google Drive oder OneDrive, wo es wiederhergestellt werden kann.
+## Anmelden
 
-Ist beim Speichern eine Anmeldung abgelaufen, öffnet sich der Dialog bei diesem Dienst und bittet dich, dich erneut anzumelden; speichere danach noch einmal.
+Wähle in einem der beiden Dialoge **Google Drive** oder **OneDrive** und dann **Sign in to Google Drive** (oder **Sign in to OneDrive**). Die eigene Anmeldeseite des Dienstes öffnet sich: in der Web-App in einem Pop-up, in der Desktop-App in deinem Browser. An derselben Stelle erscheint danach **Sign out**.
 
-## Wohin Diagramme gespeichert werden und was DiaDraw sieht
+| App         | Wie lange die Anmeldung gilt                                                                            |
+| ----------- | ------------------------------------------------------------------------------------------------------- |
+| Web-App     | So lange wie der Browser-Tab. Nach einem Neuladen bleibst du angemeldet; schließt du den Tab, endet sie |
+| Desktop-App | Bis sich das Fenster schließt. Jedes Fenster meldet sich selbst an                                      |
 
-DiaDraw fordert bei jedem Dienst den geringsten Zugriff an, den er anbietet:
+## Ein Diagramm öffnen
 
-| Dienst       | Zugriff, den DiaDraw anfordert                                              | Speicherort der Diagramme                            |
-| ------------ | --------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Google Drive | `drive.file`: nur Dateien, die DiaDraw selbst erstellt oder geöffnet hat    | `<name>.draw` im Stammverzeichnis von „Meine Ablage“ |
-| OneDrive     | `Files.ReadWrite.AppFolder`: nur DiaDraws eigener Ordner in deinem Speicher | `<name>.draw` im Ordner **Apps › DiaDraw**           |
+1. Wähle **File ▸ Open…** und dann den Ort.
+2. Klicke unter **Saved diagrams** auf den Namen des Diagramms. Das neueste steht oben.
 
-DiaDraw kann deine anderen Dateien also nicht lesen. In OneDrive erscheinen auch `.draw`-Dateien, die du selbst nach **Apps › DiaDraw** kopierst, in DiaDraw; in Google Drive nur die Dateien, die DiaDraw gespeichert hat.
+Das Diagramm ersetzt das, das du gerade bearbeitest, deshalb fragt **Open…** zuerst nach ungespeicherten Änderungen.
 
-Die Desktop-Apps behalten eine Anmeldung im Speicher, bis sie beendet werden. Die Web-App behält sie für den Browser-Tab (in dessen Sitzungsspeicher), sodass du nach einem Neuladen angemeldet bleibst; beim Schließen des Tabs wird sie vergessen.
+In der Desktop-App zeigt **Open…** diesen Dialog nur in einem neuen, unberührten Fenster. In einem Fenster, das schon ein Diagramm enthält, wählt der Befehl eine `.draw`-Datei von der Festplatte für ein neues Fenster. Um dort ein Diagramm aus einem Dienst zu öffnen, wähle also zuerst **File ▸ New**.
 
-## Einrichtung für einen eigenen DiaDraw-Build
+## Ein Diagramm speichern
 
-Jeder Dienst spricht nur mit Apps, die bei ihm registriert sind. Wer DiaDraw baut und ausliefert, registriert es daher einmal bei Google und bei Microsoft und baut die IDs ein. Ein Build ohne sie zeigt im Tab „not set up“ statt der Schaltfläche Sign in. Die IDs sind keine Geheimnisse.
+1. Wähle **File ▸ Save as…**.
+2. Gib den **Diagram name** ein und wähle unter **Save to** den Ort.
+3. Wähle **Save**.
 
-### Google Drive
+Auf der Schaltfläche steht **Replace**, wenn es an dem Ort schon ein Diagramm mit diesem Namen gibt, und DiaDraw fragt, bevor es ein anderes Diagramm überschreibt.
 
-In der [Google Cloud Console](https://console.cloud.google.com/):
+Von da an speichert **File ▸ Save** (Ctrl+S, ⌘S auf dem Mac) in dasselbe Diagramm an diesem Ort. Ist die Anmeldung bis dahin abgelaufen, öffnet sich der Dialog **Save as** bei diesem Dienst. Melde dich wieder an und speichere dann noch einmal.
 
-1. Lege ein Projekt an (zum Beispiel „DiaDraw“).
-2. **APIs & Services › Library:** Aktiviere die **Google Drive API**.
-3. **Google Auth Platform › Branding:** App-Name, eine Support-Adresse und die Startseite (die Adresse der Website). **Audience:** External; solange die App im Status „Testing“ ist, können sich nur die dort eingetragenen Testnutzer anmelden. Veröffentliche sie also, wenn sie für alle funktionieren soll.
-4. **Data Access:** Füge den Bereich `https://www.googleapis.com/auth/drive.file` hinzu. Er ist nicht sensibel, daher braucht die App keine Sicherheitsprüfung durch Google.
-5. **Clients › Create client › Web application** (für die Web-App):
-   - Authorised JavaScript origins: der Origin der Website, z. B. `https://nullptr-soft.github.io`, und `http://localhost:5173` für `npm run dev:web`.
-   - Authorised redirect URIs: die `oauth.html` der App, z. B. `https://nullptr-soft.github.io/diadraw/app/oauth.html`, und `http://localhost:5173/oauth.html`.
-   - Seine **client ID** ist `VITE_GOOGLE_CLIENT_ID` unten.
-6. **Clients › Create client › Desktop app** (für die Apps für macOS, Linux und Windows). Seine **client ID** und sein **client secret** sind `DIADRAW_GOOGLE_CLIENT_ID` und `DIADRAW_GOOGLE_CLIENT_SECRET` unten. (Google vergibt auch für Desktop-Apps ein Secret; es steckt in jeder Kopie und ist daher nicht geheim, die Anmeldung schützt stattdessen PKCE.)
+## Umbenennen und löschen
 
-### OneDrive
+In **File ▸ Open…** hat jedes Diagramm in der Liste zwei Schaltflächen:
 
-Im [Microsoft Entra Admin Center](https://entra.microsoft.com/), **App registrations › New registration**:
+| Schaltfläche | Was sie tut                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------- |
+| **Rename**   | Macht aus dem Namen ein Feld. Drücke die Eingabetaste, um umzubenennen, oder Escape, um den alten Namen zu behalten |
+| **Delete**   | Fragt zuerst und verschiebt das Diagramm dann in den Papierkorb des Dienstes, wo es sich wiederherstellen lässt     |
 
-1. Name: „DiaDraw“. Supported account types: **Accounts in any organizational directory and personal Microsoft accounts**.
-2. **Authentication › Add a platform › Single-page application** (für die Web-App), mit den Umleitungs-URIs `https://nullptr-soft.github.io/diadraw/app/oauth.html` und `http://localhost:5173/oauth.html`.
-3. **Authentication › Add a platform › Mobile and desktop applications** (für die Desktop-Apps), mit der benutzerdefinierten Umleitungs-URI `http://localhost`. (Auf `localhost` wird jeder Port akzeptiert.)
-4. **API permissions › Add a permission › Microsoft Graph › Delegated:** `Files.ReadWrite.AppFolder` und `offline_access`.
-5. Die **Application (client) ID** auf der Übersichtsseite ist sowohl `VITE_ONEDRIVE_CLIENT_ID` als auch `DIADRAW_ONEDRIVE_CLIENT_ID` unten. Ein Secret gibt es nicht.
+Das ist der Papierkorb von Google Drive oder der von OneDrive. **This browser** hat keinen, ein dort gelöschtes Diagramm ist also weg.
 
-### Die IDs einbauen
+Löschst du das geöffnete Diagramm, bleibt sein Text ungespeichert im Editor.
 
-- **Web-App:** Setze `VITE_GOOGLE_CLIENT_ID` und `VITE_ONEDRIVE_CLIENT_ID` in der Umgebung des Builds (oder in `src/apps/web/.env.local` für `npm run dev:web`). Der GitHub-Pages-Workflow nimmt sie aus den Repository-Variablen `DIADRAW_GOOGLE_CLIENT_ID` und `DIADRAW_ONEDRIVE_CLIENT_ID` (**Settings › Secrets and variables › Actions › Variables**).
-- **Apps für macOS, Linux und Windows:** Übergib sie an CMake:
+## Eine Kopie per Link teilen
 
-  ```bash
-  cmake --preset release -DDIADRAW_GOOGLE_CLIENT_ID=… -DDIADRAW_GOOGLE_CLIENT_SECRET=… \
-                         -DDIADRAW_ONEDRIVE_CLIENT_ID=…
-  ```
+1. Wähle **File ▸ Share link**.
+2. Wähle **Copy link** und verschicke den Link.
 
-  Umgebungsvariablen mit denselben Namen überschreiben sie beim Start der App, was praktisch ist, um eine App-Registrierung ohne Neubau auszuprobieren.
+Wer den Link hat, kann eine Kopie in der Web-App öffnen. Der Link enthält den gesamten Quelltext, auch Kommentare, andere Ansichten und ungespeicherte Änderungen. Spätere Änderungen bleiben in deinem eigenen Dokument.
+
+DiaDraw erstellt den Link auf deinem Gerät, du kannst also eine lokale Datei ohne Anmeldung teilen. Ist der Quelltext größer als 8 MiB oder schneidet eine Messenger-App einen langen Link ab, schicke stattdessen die `.draw`-Datei.
+
+## Wohin Diagramme kommen und was DiaDraw sehen kann
+
+DiaDraw bittet jeden Dienst um den geringsten Zugriff, den er anbietet:
+
+| Dienst       | Was DiaDraw sehen kann                                         | Wo Diagramme gespeichert werden                                  |
+| ------------ | -------------------------------------------------------------- | ---------------------------------------------------------------- |
+| Google Drive | Nur die Dateien, die DiaDraw selbst erstellt oder geöffnet hat | `<name>.draw` auf der obersten Ebene von My Drive (Meine Ablage) |
+| OneDrive     | Nur den eigenen Ordner von DiaDraw in deinem Speicher          | `<name>.draw` im Ordner **Apps › DiaDraw**                       |
+
+DiaDraw kann deine anderen Dateien also nicht lesen. Die beiden Berechtigungen heißen `drive.file` und `Files.ReadWrite.AppFolder`.
+
+In OneDrive erscheinen in DiaDraw auch `.draw`-Dateien, die du selbst nach **Apps › DiaDraw** kopierst. In Google Drive erscheinen nur die Dateien, die DiaDraw gespeichert hat.
+
+## Wenn es heißt, dass DiaDraw nicht eingerichtet ist
+
+Eine Kopie, die jemand aus dem Quellcode gebaut hat, zeigt statt der Anmeldeschaltfläche vielleicht „This copy of DiaDraw is not set up for Google Drive.“ (oder OneDrive). Wer sie gebaut hat, kann [die beiden Dienste einrichten](../cloud-storage-setup.md).

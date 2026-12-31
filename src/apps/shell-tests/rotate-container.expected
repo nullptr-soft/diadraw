@@ -1,0 +1,29 @@
+ok   rotate shop 90
+ok   drag shop.web 40 0
+ok   resize shop.db 0 40
+ok   rotate shop.web 45
+ok   rotate shop -90
+--- text
+model {
+  shop = system "Shop" {
+    web = container "Web"
+    db = container "Orders"
+    web -> db
+  }
+  pay = system "Payments"
+  log = system "Log"
+  shop.db -> pay
+}
+
+view main {
+  include *
+  layout fixed
+  pin log at 0, 0 size 160, 80
+  pin shop at 260, 240 size 480, 280
+  pin shop.web at 30, 20 size 120, 60
+  pin shop.db at 300, 180 size 160, 60
+  pin pay at 900, 700 size 160, 80
+  rotate shop.web 45
+}
+--- status
+

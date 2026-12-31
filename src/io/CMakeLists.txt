@@ -33,6 +33,7 @@ target_sources(diadraw PRIVATE
   src/structurizr_json.cpp
   src/structurizr_dsl.cpp
   src/plantuml/preprocess.cpp
+  src/page_pins.cpp
   src/plantuml/common.cpp
   src/plantuml/structural.cpp
   src/plantuml/sequence.cpp

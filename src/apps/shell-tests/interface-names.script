@@ -1,0 +1,5 @@
+# A new name for an interface goes to the components that write it beside their line, in one step.
+select orders
+set name ISales
+set name IBilling
+undo

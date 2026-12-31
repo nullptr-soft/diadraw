@@ -7,6 +7,7 @@ export const WHEEL_STEP = 1.1;
 export const MIN_ZOOM = 0.1;
 export const MAX_ZOOM = 8;
 
+/** A zoom kept within its limits; 1 for one that is not a finite number. */
 export function clampZoom(zoom: number): number {
   return Number.isFinite(zoom) ? Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom)) : 1;
 }

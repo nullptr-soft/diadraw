@@ -364,6 +364,11 @@ TEST(ScenarioSteps, RefusesToEditAScenarioWithAnError)
     source.insert(source.find("    got ="), "    user -> nobody \"x\"\n");
     auto e = edit(source, StepEdit::Remove, 0);
     EXPECT_EQ(e.error.rfind("Fix this scenario's text first: ", 0), 0U) << e.error;
+    // The parser says of a line cut short what is missing where the text goes on: here.
+    source = kSource;
+    source.insert(source.find("  login = scenario"), "  user ->\n");
+    e = edit(source, StepEdit::Remove, 0);
+    EXPECT_EQ(e.error, "");
 }
 
 TEST(ScenarioSteps, ReadsAnElementNamedLikeAnOperatorAsAStep)

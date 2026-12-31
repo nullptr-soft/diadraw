@@ -32,10 +32,15 @@
   dependency dashed open arrow); multiplicities are `uml.sourceMultiplicity` and
   `uml.targetMultiplicity` properties drawn at the ends (now a `multiplicity` clause). `class A extends B implements C` adds
   the relationships. Packages and namespaces become groups.
-- **State and activity diagrams become flow graphs**: start and end dots, decisions, fork and
-  join bars (a new `bar` base shape), with composite states as parent elements and partitions,
-  swimlanes and groups as groups. Arrow labels, `then (yes)` and `is (no)` become relationship
-  labels.
+- **State and activity diagrams become flow graphs**: start and end dots, decisions, fork and join
+  bars (a new `bar` base shape), with composite states as parent elements and partitions, swimlanes
+  and groups as groups. Arrow labels, `then (yes)` and `is (no)` become relationship labels. An open
+  arrow from one state to another is a `uml:transition`, a dashed one with `dashed` in its style. A
+  line without a head, with one at both ends or with a multiplicity is not one. `<<choice>>`,
+  `<<fork>>`, `<<join>>` and `<<end>>` are `uml:decision`, `uml:fork`, `uml:join` and `uml:final`
+  without the stereotype, which the kind says, also when the state is declared after an arrow that
+  names it. A state that already holds others stays a `uml:state`. The other stereotypes (history
+  states, entry and exit points, pins, expansion nodes) are still plain shapes.
 - **Directions become hints.** `-up->`/`-down->` arrows, C4 `Rel_U/D/L/R` and `Lay_*` become
   `pin` hints; `left to right direction` and `LAYOUT_LEFT_RIGHT()` set the view direction;
   `hide`/`remove` of an element leaves it out of the view. Hidden arrows (`-[hidden]->`) become

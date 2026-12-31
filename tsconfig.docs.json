@@ -1,0 +1,20 @@
+{
+  // The whole TypeScript code as one program, for TypeDoc (typedoc.json) only.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "types": ["node", "vite/client", "vscode"],
+    // The sources of the packages, so that nothing has to be built first.
+    "paths": {
+      "@diadraw/wasm": ["./src/wasm/src/index.ts"],
+      "@diadraw/wasm/node": ["./src/wasm/src/node.ts"],
+      "@diadraw/markdown": ["./src/markdown/src/index.ts"]
+    },
+    "noEmit": true
+  },
+  "include": ["src/wasm/src", "src/markdown/src", "bindings/node/src", "src/apps/*/src"],
+  "exclude": ["**/*.test.ts"]
+}

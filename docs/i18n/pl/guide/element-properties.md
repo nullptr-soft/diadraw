@@ -1,59 +1,122 @@
 # Edycja właściwości na płótnie
 
-Element to nie tylko prostokąt z nazwą. Jego rodzaj decyduje o tym, jak zostanie narysowany. `classifier` i `description` pozwalają podać szczegóły, `shape` określa kształt, a tagi grupują elementy, którym chcesz nadać wspólny styl. Za pomocą `style` zmienisz wygląd elementu, a w `prop` zapiszesz inne potrzebne informacje:
+Element to więcej niż prostokąt z nazwą. Jego rodzaj decyduje, jak jest rysowany, `classifier` i `description` dodają szczegóły, `shape` wybiera obrys, znaczniki grupują go na potrzeby stylów, `style` zmienia jego wygląd, a `prop` przechowuje wszystko inne, co chcesz przy nim mieć:
 
-```
+```diadraw example
 model {
-  db = database "Orders DB" classifier "Postgres" tag "pii" prop "owner" "Ann"
+  web = container "Web app" classifier "React"
+  db = database "Orders DB" classifier "Postgres" tag "pii" prop "owner" "Ann" description "Orders and their lines."
+  web -> db "writes"
 }
 ```
 
-Możesz to wszystko zapisać w tekście, ale nie musisz. Zaznacz jeden element na płótnie, a w panelu obok pojawią się jego właściwości. Ten panel to inspektor. Jeśli zaznaczysz jedną relację (klikając jej linię), inspektor pokaże właściwości relacji; zobacz [Relacje](#relacje).
+Wszystko to możesz napisać w tekście, ale nie musisz. Zaznacz na płótnie jeden element, a [panel Properties](panels.md#panel-properties) obok płótna pokaże jego pola.
 
-## Inspektor
+## Co pokazuje panel
 
-Panel właściwości pozostaje obok płótna niezależnie od zaznaczenia, więc diagram się nie przesuwa. Gdy zaznaczysz dokładnie jeden element lub jedną relację, w panelu pojawi się inspektor. Bez zaznaczenia panel pokazuje [motyw i style dokumentu](styles-and-themes.md#motyw-i-style-dokumentu), a przy zaznaczeniu kilku obiektów podaje ich liczbę. W przypadku elementu tytułem inspektora jest identyfikator elementu.
+| Zaznaczenie     | Panel pokazuje                                                                                                                       |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| Nic             | Dokument: jego [widok, motyw i style](styles-and-themes.md#motyw-i-style-dokumentu) oraz [tytuł i opis](#tytuł-i-opis-modelu) modelu |
+| Jeden element   | [Pola elementu](#pola-elementu), pod jego etykietą, rodzajem i identyfikatorem                                                       |
+| Jedna linia     | [Pola relacji](relationship-properties.md)                                                                                           |
+| Jedna adnotacja | [Jej własne pola](annotating-a-view.md#edycja)                                                                                       |
+| Kilka rzeczy    | Ile ich zaznaczono, bez pól do edycji                                                                                                |
 
-| Pole          | Co zapisuje                           | Jak je wypełnić                                                                                    |
-| ------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Rodzaj        | rodzaj po `=`                         | `container`, `database`, `person`, … lub `alias:kind` z biblioteki                                 |
-| Nazwa         | etykietę w cudzysłowie                | dowolny tekst; jeśli pole jest puste, nazwą jest identyfikator elementu                            |
-| Klasyfikatory | jeden `classifier "…"` na wpis        | rozdzielone przecinkami: `entity, Java`                                                            |
-| Kształt       | `shape …`                             | kształt podstawowy, np. `cylinder` lub `hexagon`, albo kształt z biblioteki                        |
-| Tagi          | po jednym `tag "…"` na tag            | nazwy oddzielone przecinkami: `external, legacy`                                                   |
-| Opis          | `description "…"`                     | dowolny tekst                                                                                      |
-| Przegródki    | po jednym wierszu pod nagłówkiem      | jeden wpis w wierszu, najpierw słowo jego przegródki: `attribute + id: UUID`, `method + pay()`     |
-| Dołączony do  | `on …`                                | pełny identyfikator elementu, do którego ten jest dołączony, np. zadania zdarzenia brzegowego      |
-| W grupach     | `in …`                                | pełne identyfikatory grup, do których należy, oddzielone przecinkami: `finance, europe`            |
-| Fakty         | jedna klauzula `name value` na wiersz | po jednym w wierszu: fakty deklarowane przez jego rodzaj, np. `key true`; podpowiedź je wymienia   |
-| Styl          | blok `style ID { … }`                 | pary `key=value` oddzielone średnikiem `;`: `fill=#dae8fc;stroke=#6c8ebf`                          |
-| Właściwości   | po jednym `prop "…" "…"` na klucz     | jedna para `key=value` w wierszu                                                                   |
-| Style wspólne | bloki `style` dotyczące elementu      | po jednym wpisie `selector: key=value;…` w wierszu (zobacz [Style i motywy](styles-and-themes.md)) |
+Panel zostaje obok płótna bez względu na zaznaczenie, więc zaznaczanie nigdy nie przesuwa diagramu.
 
-W aplikacji internetowej pola Rodzaj i Kształt podpowiadają wbudowane nazwy podczas pisania. Pola Kształt i Styl edytują własny blok stylu elementu, ten, który go nazywa (`style orders { shape cylinder fill "#fff" }`): pierwsza zmiana zapisuje go nad modelem, a wyczyszczenie obu pól go usuwa. Element zaimportowany z draw.io (z `prop "drawio.id"`) zachowuje kształt w deklaracji, a wygląd w blokach tagów, które zapisuje dla niego import, np. `style tag "blue ellipse" { … }`; ich listę znajdziesz w [dokumentacji DSL](../dsl/freeform.md).
+## Pola elementu
 
-### Elementy sterujące w aplikacjach na macOS i Linux oraz w aplikacji internetowej
+Pola są w czterech sekcjach. **General** i **Appearance** są na początku otwarte, a **Layout** i **Advanced** zwinięte.
 
-Większość pól możesz edytować za pomocą kontrolek zamiast wpisywać tekst. Każda z nich zapisuje tekst zgodny z opisem pola w tabeli powyżej.
+Kliknij tytuł sekcji, aby ją otworzyć lub zwinąć. Aplikacja pamięta otwarte sekcje w tej przeglądarce, dla wszystkich dokumentów. Wskaż tytuł pola, aby zobaczyć, jak nazywa je tekst.
 
-- **Rodzaj i Kształt** to listy wyboru, w których możesz też wpisać nową wartość. Pole Rodzaj podaje rodzaje wbudowane i pochodzące z bibliotek dokumentu. Pole Kształt podaje kształty podstawowe i biblioteczne (puste pole oznacza kształt właściwy dla rodzaju).
-- **Klasyfikatory i Tagi** to pola z tokenami: wpisz wpis i przecinek, a każde z nich podpowie klasyfikatory lub tagi już używane w dokumencie.
-- **Opis** powiększa się wraz z tekstem. Return zaczyna nowy wiersz, a opuszczenie pola zatwierdza opis.
-- **Styl** to edytor wizualny. Dla elementu możesz ustawić kolor wypełnienia, linii i tekstu, szerokość linii, kreskowanie, zaokrąglenie, krycie, rozmiar czcionki, pogrubienie, kursywę i podkreślenie, a także wyrównanie i położenie etykiety. Dla relacji możesz wybrać kolor i szerokość linii, włączyć kreskowanie i wybrać jego wzór (kropki, kreska i kropka itp.), włączyć linię podwójną, prowadzenie pod kątem prostym, krzywe i zaokrąglone narożniki. Możesz też wybrać zakończenia początkowe i końcowe (strzałki, romby, kółka, poprzeczki i zakończenia w notacji kurzej stopki, każde z podglądem), określić, czy mają być wypełnione, oraz ustawić kolor i rozmiar etykiety. Każda kontrolka zapisuje jeden klucz i nie zmienia pozostałych. Przywrócenie wartości domyślnej (lub kliknięcie ⓧ obok koloru) usuwa dany klucz. Klucze bez własnej kontrolki pozostają w polu **Inne** w postaci `key=value;…`. Polecenie **Wyczyść styl** usuwa cały styl.
-- **Przyciski kolorów** otwierają paletę gotowych kolorów: odcienie szarości od bieli do czerni, a następnie jasne, jaskrawe i ciemne warianty dziesięciu barw. Wybierając te same próbki, zachowasz spójne kolory na różnych elementach i diagramach. Opcja **Niestandardowy…** otwiera systemowy selektor, w którym możesz wybrać dowolny inny kolor. Opcja **Domyślny** usuwa klucz. We wszystkich aplikacjach (macOS, Linux, przeglądarka) dostępne są te same próbki.
-- **Właściwości** to tabela kluczy i wartości: możesz edytować komórkę, dodać wiersz przyciskiem + lub zaznaczyć wiersz i usunąć go przyciskiem −.
+### Sekcja General
 
-Aplikacja internetowa różni się kilkoma szczegółami. Tagi mają postać znaczków z przyciskiem × do usuwania (Enter lub przecinek dodaje wpisany tag, a Backspace w pustym polu usuwa ostatni). Trójkąt przy tytule sekcji Styl zwija ją i pokazuje w zamian tekst stylu. Każdy wiersz właściwości ma własny przycisk −, a strzałkę relacji wybiera się spośród trzech przycisków z rysunkiem linii. Dopóki nie wpiszesz nazwy relacji, pole Nazwa pokazuje na szaro identyfikator, który DiaDraw wyprowadza z jej końców.
+| Pole      | Co zapisuje                  | Jak je wypełnić                                                                                                                    |
+| --------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| **Label** | Etykietę w cudzysłowie       | Dowolny tekst. Gdy pole jest puste, etykieta to `""`, a prostokąt nie ma własnego tekstu; wpisz identyfikator, aby go znów pokazać |
+| **Kind**  | Rodzaj po `=`                | `container`, `database`, `person`, … albo `alias:kind` z biblioteki                                                                |
+| **Shape** | `shape …` w `style ID { … }` | Podstawowy kształt, na przykład `cylinder` lub `hexagon`, albo kształt z biblioteki. Zobacz [jego własny wygląd](element-look.md)  |
 
-Aplikacja na Linux (GTK) ma te same kontrolki, choć wyglądają nieco inaczej. Rodzaj i Kształt to pola z przyciskiem ▾, który wyświetla dostępne opcje pogrupowane według biblioteki. Klasyfikatory i Tagi to znaczki z przyciskiem × do usuwania. Pod nimi znajduje się pole, w którym Enter lub przecinek dodaje wpis, a ▾ wyświetla klasyfikatory lub tagi dokumentu. Każdy wiersz właściwości ma własny przycisk −. Opcja **Niestandardowy…** w palecie przycisku koloru otwiera selektor kolorów środowiska GNOME.
+**Kind** to lista do wyboru, w której można też wpisać wartość. Zawiera rodzaje wbudowane i rodzaje z bibliotek dokumentu.
 
-### Zatwierdzanie zmian
+### Sekcja Appearance
 
-Po zmianie wartości naciśnij Enter lub przejdź do innego pola, aby ją zatwierdzić. Escape przywraca poprzednią wartość. Wyczyszczenie pola Kształt, Opis lub Styl usuwa daną właściwość. Wyczyszczenie pola Klasyfikatory, Tagi lub Właściwości usuwa wszystkie jego wpisy.
+**Appearance** to własny wygląd elementu: kolory, linia, tekst, a dla portu także strona. Jej ustawienia i próbnik kolorów opisuje [Wygląd jednego elementu](element-look.md).
 
-W polu opisu Enter zaczyna nowy wiersz. Aby zatwierdzić opis, opuść pole (w aplikacji internetowej możesz też nacisnąć ⌘Enter / Ctrl+Enter). W tabeli właściwości Enter zatwierdza komórkę.
+### Sekcja Layout
 
-Kanwa rysuje opis pod nazwą i klasyfikatorami mniejszą czcionką i powiększa ramkę tak, aby się zmieścił (dla długich wierszy także poszerza ją, do 240 px, a romb lub elipsa do 320 px). Dłuższe wiersze są zawijane, a podziały i puste wiersze zostają. Koła, etykiety rysowane poza kształtem (aktorzy, `labelPosition`, `verticalLabelPosition`), rysunki z etykietą w środku lub z własnym `style` oraz elementy rysowane jako ramka wokół swoich dzieci pokazują tylko nazwę. Opis z podziałami wierszy trafia do tekstu jako ciąg blokowy, wiersz po wierszu, z wcięciem pod elementem:
+| Pole                         | Co zapisuje                        | Jak je wypełnić                                                                                             |
+| ---------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| **Direction**, dla kontenera | `layout of … direction …` w widoku | W którą stronę układa się to, co jest w środku; zobacz [Kontenery](layouts.md#kontenery)                    |
+| **Attached to**              | `on …`                             | Pełny identyfikator elementu, do którego ten jest przyłączony, na przykład zadania dla zdarzenia brzegowego |
+| **In groups**                | `in …`                             | Pełne identyfikatory grup, do których należy, rozdzielone przecinkami: `finance, europe`                    |
+
+### Sekcja Advanced
+
+**Advanced** zaczyna się od próbek [gotowych stylów](styles-and-themes.md#gotowe-style), a kończy na [Shared styles](styles-and-themes.md#wspólne-style-elementu), blokach stylu, które dotyczą elementu.
+
+| Pole             | Co zapisuje                                       | Jak je wypełnić                                                                                          |
+| ---------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| **Id**           | Identyfikator przed `=`                           | Nazwa, na przykład `orders`. Idą za nią wszystkie odwołania: zobacz [Zmiana nazwy elementu](renaming.md) |
+| **Classifiers**  | Po jednym `classifier "…"` na każdy wpis          | [Plakietki](#plakietki-i-wiersze), na przykład `entity` i `Java`                                         |
+| **Description**  | `description "…"`                                 | Dowolny tekst. Zobacz [niżej](#opisy)                                                                    |
+| **Tags**         | Po jednym `tag "…"` na znacznik                   | Plakietki, na przykład `external` i `legacy`                                                             |
+| **Facts**        | Po jednej klauzuli `name value`                   | Po jednym w wierszu, fakty, które deklaruje jego rodzaj, na przykład `trigger message`                   |
+| **Compartments** | Po jednym wierszu pod nagłówkiem na każdą pozycję | Po jednej w wierszu, najpierw słowo jej części prostokąta: `attribute + id: UUID`, `method + pay()`      |
+| **Properties**   | Po jednym `prop "…" "…"` na klucz                 | Wiersz dla każdego klucza                                                                                |
+
+Podpowiedź pod **Facts** wymienia fakty rodzaju elementu.
+
+### Plakietki i wiersze
+
+**Classifiers** i **Tags** pokazują każdy wpis jako plakietkę, a **Properties** to tabela kluczy i wartości.
+
+| Aby                             | Zrób to                                                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------ |
+| Dodać klasyfikator lub znacznik | Wpisz go, a potem naciśnij Enter lub przecinek. Pole podpowiada te, których używa dokument |
+| Usunąć wpis                     | Kliknij jego **×** albo naciśnij Backspace w pustym polu, aby usunąć ostatni               |
+| Dodać właściwość                | Kliknij **+**, a potem wpisz jej klucz i wartość                                           |
+| Zmienić właściwość              | Zmień jej klucz lub wartość i naciśnij Enter                                               |
+| Usunąć właściwość               | Kliknij jej **−**                                                                          |
+
+## Zatwierdzanie zmian
+
+| Pole                                         | Kiedy zmiana obowiązuje                                                                  |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Pole z jednym wierszem                       | Gdy naciśniesz Enter albo po zmianie przejdziesz do innego pola                          |
+| **Label**                                    | Tak samo. Shift+Enter zaczyna nowy wiersz                                                |
+| **Description**, **Facts**, **Compartments** | Gdy opuścisz pole albo naciśniesz Ctrl+Enter (⌘Enter na Macu). Enter zaczyna nowy wiersz |
+| Lista, pole wyboru, kolor, plakietka         | Od razu                                                                                  |
+
+Escape przywraca poprzednią wartość pola. Każda zmiana to jeden krok cofania, wspólny z edytorem tekstu: Ctrl+Z (⌘Z na Macu) po każdej ze stron ją cofa.
+
+Etykieta może mieć kilka wierszy, zarówno w polu **Label** elementu lub relacji, jak i w polu, które na płótnie otwiera dwukrotne kliknięcie kształtu lub linii. W tekście podział wiersza to `\n`: `web -> db "reads\nand writes"`.
+
+Wyczyszczenie **Shape**, **Description** lub **Attached to** usuwa tę właściwość. Opróżnienie **Compartments** albo usunięcie wszystkich plakietek lub wierszy usuwa je wszystkie.
+
+### Wartości, które są odrzucane
+
+Wartość, która zostałaby odrzucona, ma podczas pisania czerwoną obwódkę, a podpowiedź pola mówi dlaczego. Obwódka znika, gdy wartość jest poprawna.
+
+| Pole                | Co jest odrzucane                                                                        |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| **Id**              | Wartość, która nie jest nazwą, albo nazwa już zajęta                                     |
+| **Kind**, **Shape** | Wartość, która nie jest nazwą, na przykład ze spacjami lub innymi znakami przestankowymi |
+| **Other**           | Klucz z `=` lub `;`. Wartość też nie może zawierać `;`, tak jak w tekście                |
+| **Shared styles**   | Wiersz, którego nie da się odczytać albo który nie dotyczy elementu                      |
+| **Compartments**    | Wiersz, którego pierwsze słowo nie jest żadną z przegródek rodzaju                       |
+
+`uml:class` ma przegródki `parameter`, `attribute` i `method`, a `container` nie ma żadnej. Gdy odrzucony jest rodzaj lub kształt, wiersz stanu też mówi dlaczego i nic nie jest zapisywane.
+
+Odrzucana jest też zmiana, która wprowadziłaby do tekstu błąd. Komunikat na dole płótna mówi dlaczego i nic nie jest zapisywane. Dwa przykłady:
+
+- Fakt `abstract true`, bo tekst odczytuje `abstract` jako część wyglądu elementu.
+- Nowy **Kind**, który nie przyjmuje przegródek elementu. Najpierw opróżnij **Compartments**.
+
+## Opisy
+
+W polu **Description** Enter zaczyna nowy wiersz. Opis z kilku wierszy jest zapisywany jako ciąg blokowy, każdy wiersz w osobnym wierszu, z wcięciem pod elementem:
 
 ```
 model {
@@ -65,96 +128,77 @@ model {
 }
 ```
 
-Możesz też wpisać go tak w tekście: `"""` otwiera i zamyka opis, a wcięcie wspólne dla wierszy nie należy do opisu (zobacz [opis DSL](../dsl/syntax.md#reguły-leksykalne)).
+Możesz go tak wpisać także w tekście. Otwiera go i zamyka `"""`, a wcięcie wspólne dla wszystkich wierszy nie należy do opisu (zobacz [opis języka DSL](../dsl/syntax.md#ciągi-blokowe)).
 
-Każda zmiana to jeden krok we wspólnej historii cofania inspektora i edytora tekstu: ⌘Z po dowolnej stronie cofa zmianę.
+Płótno rysuje opis pod etykietą i klasyfikatorami, mniejszą czcionką. Prostokąt rośnie, aby go zmieścić, a dla długich wierszy także się poszerza: do 240 px, a dla rombu lub elipsy do 320 px. Dłuższe wiersze są zawijane, a podziały wierszy i puste wiersze zostają.
+
+Tylko etykietę pokazują:
+
+- okręgi;
+- elementy z etykietą rysowaną poza kształtem: aktorzy, `labelPosition` i `verticalLabelPosition`;
+- rysunki, które mają etykietę w środku;
+- importy z draw.io z własnym `style`;
+- elementy rysowane jako granice wokół swoich dzieci.
+
+## Tytuł i opis modelu
+
+Model może mówić, jak się nazywa i o czym jest. Jedno i drugie stoi w nagłówku bloku `model`, zapisane tak jak etykieta i opis elementu:
+
+```
+model "Order system" description """
+  How an order goes from the shop to the warehouse.
+
+  Owned by the checkout team.
+""" {
+  shop = system "Shop"
+}
+```
+
+Kliknij puste miejsce płótna, a panel Properties pokaże je jako dwa pierwsze pola w sekcji **General**:
+
+| Pole            | Co zapisuje                 | Jak je wypełnić                                                 |
+| --------------- | --------------------------- | --------------------------------------------------------------- |
+| **Title**       | Etykietę po `model`         | Dowolny tekst w jednym wierszu. Puste pole ją usuwa             |
+| **Description** | `description "…"` po tytule | Dowolny tekst. Enter zaczyna nowy wiersz, puste pole usuwa opis |
+
+Tytuł zmienia się, gdy naciśniesz Enter lub opuścisz pole, a opis, gdy je opuścisz. Escape przywraca pole. Opis dłuższy niż jeden wiersz jest zapisywany jako ciąg blokowy.
+
+Tytuł i opis należą do modelu, nie do widoku. Nie mówią nic o tym, jak diagram jest rysowany, i żaden widok ich nie rysuje: nagłówkiem widoku jest dekoracja [`text`](../dsl/decorations-and-connectors.md).
 
 ## Relacje
 
-Tytułem inspektora relacji jest jej zapis tekstowy, np. `web -> db` lub `checkout = web -> db`. Inspektor zawiera następujące pola:
+Zaznacz jedną linię, a panel pokaże relację. Zobacz [Właściwości relacji na płótnie](relationship-properties.md).
 
-| Pole                                                    | Co zapisuje                           | Jak je wypełnić                                                                                               |
-| ------------------------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Etykieta                                                | etykietę w cudzysłowie                | dowolny tekst; jeśli pole jest puste, linia nie ma etykiety                                                   |
-| Rola źródła                                             | `source "…"`                          | rola źródła, np. `owner`; puste pole: bez roli                                                                |
-| Krotność źródła                                         | `source multiplicity "…"`             | tekst przy końcu źródłowym, np. `1`; puste pole zostawia ten koniec bez tekstu                                |
-| Nawigowalność źródła                                    | `navigable` lub `not navigable`       | wybierz: otwarty grot, krzyżyk albo nieokreślone                                                              |
-| Agregacja źródła                                        | `shared` lub `composite`              | wybierz: pusty lub wypełniony romb na tym końcu albo nieokreślone (ustawienie rodzaju, jeśli jest)            |
-| Własność źródła                                         | `owned`                               | owned rysuje kropkę własności; nieokreślone nic nie zapisuje (ustawienie rodzaju może nadal nadawać własność) |
-| Kwalifikatory źródła                                    | jeden `qualifier "…"` na wiersz       | jeden na wiersz, np. `id: UUID`                                                                               |
-| Rola celu                                               | `target "…"`                          | rola celu, np. `lines`                                                                                        |
-| Krotność celu                                           | `target multiplicity "…"`             | tekst przy końcu docelowym, np. `0..*`                                                                        |
-| Nawigowalność, agregacja, własność i kwalifikatory celu | to samo przy `target`                 | jak dla źródła                                                                                                |
-| W grupach                                               | `in …`                                | pełne identyfikatory grup, do których należy linia, oddzielone przecinkami                                    |
-| Klasyfikatory                                           | jeden `classifier "…"` na wpis        | rozdzielone przecinkami: `HTTPS, JSON`                                                                        |
-| Strzałka                                                | `->` lub `<->`                        | wybierz jeden grot albo groty na obu końcach                                                                  |
-| Rodzaj                                                  | rodzaj w strzałce                     | `async`, `uml:inherits`, …; puste — linia nie ma rodzaju                                                      |
-| Nazwa                                                   | `name =` przed zapisem relacji        | identyfikator, np. `checkout`; jeśli pole jest puste, identyfikator wynika z końców relacji                   |
-| Tagi                                                    | po jednym `tag "…"` na tag            | nazwy oddzielone przecinkami: `async, legacy`                                                                 |
-| Styl                                                    | blok `style ID { … }`                 | pary `key=value` oddzielone średnikiem `;`: `stroke=#c00;dashed=1`                                            |
-| Właściwości                                             | po jednym `prop "…" "…"` na klucz     | jedna para `key=value` w wierszu                                                                              |
-| Fakty                                                   | jedna klauzula `name value` na wiersz | po jednym w wierszu: fakty deklarowane przez rodzaj linii, np. `identifying true`; podpowiedź je wymienia     |
+## Co dzieje się z tekstem
 
-Wybór strzałki albo nawigowalności, agregacji lub własności końca działa od razu. Pozostałe pola zatwierdza się tak jak dla elementów. Inspektor nie pokazuje końców linii: aby ją przepiąć, zmień tekst. Koniec ustawiony z góry przez rodzaj linii (`uml:composes` ustawia źródło jako composite) nie pojawia się w jego listach wyboru, które pokazują tylko to, co zapisuje sama linia.
+Źródłem prawdy pozostaje tekst, więc każda zmiana w panelu staje się zmianą w pliku, a panel zapisuje tak mało, jak się da:
 
-### Nadawanie nazwy relacji w inspektorze
+| Zmiana                    | W tekście                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------ |
+| Zmieniona wartość         | Zastępowana tam, gdzie jest zapisana: nowy rodzaj zastępuje tylko rodzaj, także w strzałce |
+| Wyczyszczona właściwość   | Usuwana razem ze spacją przed nią                                                          |
+| Nowa właściwość           | Dodawana za ostatnią w wierszu, przed treścią `{ … }` lub komentarzem                      |
+| Nowa etykieta linii       | Trafia zaraz za cel, tam gdzie pisze się etykiety                                          |
+| Znaczniki i klasyfikatory | Te, które zostawiasz, stoją tam, gdzie były, a nowe trafiają na koniec                     |
 
-Jeśli nadasz relacji identyfikator, pokaże się on w polu Nazwa (zobacz [Nazwane relacje](relationships.md#nazwane-relacje)). Jeśli identyfikator wynika z końców relacji, pole jest puste. Wpisanie nazwy dodaje `name = ` przed zapisem relacji, a wyczyszczenie pola usuwa ten przedrostek. Linia pozostaje zaznaczona pod nowym identyfikatorem. Jej `route` przyjmuje nową nazwę (a gdy wyczyścisz nazwę — końce linii), więc ręcznie ustawione punkty załamania pozostają na miejscu. Na przykład w dokumencie:
-
-```
-model {
-  …
-  web -> db "writes"
-}
-
-view main {
-  route web -> db via 200, 80
-}
-```
-
-nadanie linii nazwy `calls` zmienia dwa miejsca:
-
-```
-  calls = web -> db "writes"
-  …
-  route calls via 200, 80
-```
-
-Nadanie lub usunięcie nazwy linii może zmienić identyfikatory wyprowadzone dla innych linii między tymi samymi elementami, ponieważ numeracja `#2`, `#3` zależy od liczby poprzedzających je linii bez nazwy. Ich trasy wskazują je przez końce, a tam `#2` liczy każdą linię, nazwaną lub nie, więc żadna ręcznie poprowadzona linia nie traci trasy. Jeśli nazwa nie jest poprawnym identyfikatorem lub ma ją już inna relacja, aplikacja odrzuci ją i poda przyczynę na pasku stanu.
-
-## Co się dzieje z tekstem
-
-Tekst pozostaje źródłem prawdy: każda zmiana w inspektorze trafia do pliku, ale inspektor zmienia tylko to, co konieczne:
-
-- zmienioną wartość zastępuje w miejscu jej zapisu, więc po zmianie klasyfikatora kolejność `classifier "React" tag "edge"` zostaje zachowana, a nowa strzałka zastępuje tylko poprzednią strzałkę;
-- wyczyszczoną właściwość usuwa razem z poprzedzającą ją spacją;
-- nową właściwość dopisuje za ostatnią właściwością w wierszu, przed ewentualnym blokiem `{ … }` lub komentarzem (nową etykietę relacji wstawia bezpośrednio za celem, tam gdzie jest miejsce na etykietę);
-- pozostawione tagi zachowuje na miejscu, a nowe dopisuje na końcu.
-
-Komentarze, wyrównanie, treść bloku elementu i reszta pliku pozostają bez zmian. Jeśli zmienisz klasyfikator w inspektorze, zapis:
+Komentarze, wyrównanie, treść elementu i cała reszta pliku zostają bez zmian. Jeśli zmienisz etykietę w panelu,
 
 ```
     web = container "Web app" classifier "React" tag "edge"  // storefront
 ```
 
-zmieni się na:
+staje się
 
 ```
-    web = container "Web app" classifier "Vue" tag "edge"  // storefront
+    web = container "Storefront" classifier "React" tag "edge"  // storefront
 ```
 
 ## Warto wiedzieć
 
-- **Jeden obiekt naraz.** Aby edytować element lub relację, zaznacz tylko ten obiekt. Jeśli zaznaczysz kilka, panel poda jedynie ich liczbę. Dwukrotne kliknięcie linii nadal pozwala edytować etykietę w miejscu.
-- **Identyfikatory elementów się nie zmieniają.** Inspektor pozwala zmienić opis samego elementu, ale nie jego miejsce w strukturze: aby zmienić identyfikator, przenieść element do innego elementu nadrzędnego lub dodać porty, edytuj tekst. Wyjątkiem jest identyfikator relacji, który możesz zmienić w polu Nazwa.
-- **Relacje ignorują `shape` i `description`.** Inspektor nie udostępnia tych pól, a użycie ich w tekście powoduje ostrzeżenie.
-- **Rodzaje i kształty podaje się jako nazwy.** Jeśli rodzaj lub kształt zawiera spację lub niedozwolony znak interpunkcyjny, aplikacja go odrzuca. Pasek stanu podaje przyczynę; nic nie zostaje zapisane.
-- **Klucze stylu** nie mogą zawierać `=` ani `;`, a wartości nie mogą zawierać `;` — tak samo jak w tekście.
-- **Wartość, która zostałaby odrzucona, ma czerwoną obwódkę** już podczas pisania, a podpowiedź
-  pola mówi dlaczego: Id, które nie jest nazwą albo jest zajęte, rodzaj lub kształt, który nie jest
-  nazwą, klucz stylu z `=` lub `;`, wiersz stylów wspólnych, którego nie da się odczytać albo który
-  nie dotyczy elementu, wiersz przegródek, którego pierwsze słowo nie jest żadną z przegródek
-  rodzaju (`uml:class` ma `parameter`, `attribute` i `method`, a `container` żadnej), oraz nazwa relacji, która nie jest nazwą albo jest zajęta. Obwódka znika,
-  gdy wartość jest poprawna.
-- **Wygląd wszystkich elementów danego rodzaju** określ w bloku `style`, a nie w polu Styl każdego elementu z osobna. Pole Style wspólne w inspektorze pozwala edytować bloki dotyczące danego elementu (zobacz [Style i motywy na płótnie](styles-and-themes.md)).
-- **Dostępność:** aplikacja internetowa oraz aplikacje na macOS i Linux (GTK). Aplikacja na Windows nie ma jeszcze inspektora.
+| O czym                | Co wiedzieć                                                                                                                                 |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| Jedna rzecz naraz     | Aby edytować element lub linię, zaznacz tylko ten element lub tę linię. Gdy zaznaczonych jest kilka, panel mówi tylko ile                   |
+| Usunięcie elementu    | Znika też jego własny blok stylu, tak jak idzie on za elementem, gdy [zmieniasz jego nazwę](renaming.md)                                    |
+| Wygląd całego rodzaju | Jego miejsce jest w bloku `style`, a nie w sekcji **Appearance** każdego elementu. Bloki, które dotyczą elementu, zmienia **Shared styles** |
+| Port                  | Dodaj go poleceniem [**Diagram ▸ Add port**](relationships.md#dodawanie-portów-i-interfejsów-na-płótnie)                                    |
+| Gdzie to działa       | Aplikacja internetowa i aplikacja na komputer                                                                                               |

@@ -1,0 +1,19 @@
+style exact { edgeStyle orthogonalEdgeStyle }
+
+model {
+  web = container "Web app"
+  api = container "API"
+  mail = container "Mail"
+  paid = decision "Paid?"
+  web -> api "calls"
+  exact = web -> paid "asks"
+}
+
+view main {
+  include *
+  layout fixed
+  pin web at 0, 0 size 160, 80  // the page
+  pin mail at 40, 130 size 80, 60
+  pin api at 400, 40 size 160, 80
+  pin paid at 0, 240 size 160, 80
+}

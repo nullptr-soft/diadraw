@@ -32,9 +32,9 @@ using drawio::Values;
 /// with `chen`, also Chen's `N` and `M` and a structural constraint (`(1,1)`, `(4,N)`).
 [[nodiscard]] bool is_multiplicity(std::string_view text, bool chen = false);
 
-/// A multiplicity as a range: Chen's `(1,1)` → `1`, `(0,1)` → `0..1`, `(4,N)` → `4..*`, and
-/// `1..N` → `1..*`, `2 .. 5` → `2..5`. A single bound (`1`, Chen's ratio `N`) and any other text
-/// stay as written.
+/// A multiplicity as a range. Chen's `(1,1)` is `1`, `(0,1)` is `0..1` and `(4,N)` is `4..*`;
+/// `1..N` is `1..*`, and the blanks of `2 .. 5` go. A single bound (`1`, Chen's ratio `N`) and any
+/// other text stay as written.
 [[nodiscard]] std::string range_of(std::string_view text);
 
 /// range_of the other way: a multiplicity as Chen's (min,max) pair, as the draw.io export writes

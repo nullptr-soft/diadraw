@@ -25,6 +25,7 @@ export function figure(svg: string, view: string, className = 'diadraw'): string
   return `<figure class="${attr(className)}" data-view="${attr(view)}">${svg.replace(/\n\s*\n/g, '\n')}</figure>`;
 }
 
+/** Options of the remark plugin. */
 export interface RemarkDiadrawOptions {
   /** Code block languages to draw. Default `['diadraw']`. */
   readonly languages?: readonly string[];
@@ -52,6 +53,7 @@ interface File {
   fail(reason: string, place?: unknown): never;
 }
 
+/** The remark plugin: replaces each DiaDraw code block of a page with its drawing, as HTML. */
 export default function remarkDiadraw(options: RemarkDiadrawOptions = {}) {
   const languages = options.languages ?? defaultLanguages;
   const marked = options.blocks === 'marked';

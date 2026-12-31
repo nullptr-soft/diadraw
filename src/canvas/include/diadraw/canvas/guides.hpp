@@ -46,6 +46,7 @@ struct GuideSnap {
 class GuideIndex {
 public:
     GuideIndex() = default;
+    /// Sorts the lines of the boxes. A box that is not finite is left out.
     explicit GuideIndex(std::span<const Box> targets);
 
     /// Where `moving` snaps within `tolerance` (diagram units, at least 0) on each axis on its own:

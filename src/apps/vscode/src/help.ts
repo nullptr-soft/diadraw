@@ -3,12 +3,14 @@ import { feedbackUrl, type FeedbackKind } from '@diadraw/web/feedback';
 import { HELP_PAGES, helpPageUrl } from '@diadraw/web/help-pages';
 import { interactionGuide } from './interaction-guide';
 
+/** Opens a page in the person's browser, and says so when that fails. */
 async function browse(url: string) {
   if (!(await vscode.env.openExternal(vscode.Uri.parse(url)))) {
     void vscode.window.showErrorMessage('DiaDraw could not open the link in your browser.');
   }
 }
 
+/** Lets the person pick a documentation page, and opens it. */
 async function documentation() {
   const page = await vscode.window.showQuickPick(
     HELP_PAGES.map(({ id, label, about }) => ({ id, label, detail: about })),
@@ -19,12 +21,14 @@ async function documentation() {
   }
 }
 
+/** Opens VS Code's keyboard shortcuts, filtered to those of this extension. */
 const shortcuts = () =>
   vscode.commands.executeCommand(
     'workbench.action.openGlobalKeybindings',
     '@ext:diadraw.diadraw-vscode',
   );
 
+/** Lists the canvas gestures and shortcuts in a picker, for when no preview is active. */
 async function guide() {
   const items: (vscode.QuickPickItem & { edit?: boolean })[] = [];
   for (const section of interactionGuide(
@@ -46,6 +50,10 @@ async function guide() {
   }
 }
 
+/**
+ * Registers the help commands. `showGuide` shows the guide in the active preview and returns false
+ * when there is none.
+ */
 export function registerHelp(context: vscode.ExtensionContext, showGuide: () => boolean) {
   const extension = context.extension;
   const version: string = extension.packageJSON.version;

@@ -185,6 +185,7 @@ export function parseStyleText(text: string): Record<string, string> {
   return style;
 }
 
+/** A style as `key=value;…` text. */
 export function printStyleText(style: Readonly<Record<string, string>>): string {
   return Object.entries(style)
     .map(([k, v]) => (v === '' ? k : `${k}=${v}`))
@@ -195,6 +196,7 @@ export function printStyleText(style: Readonly<Record<string, string>>): string 
 export const localId = (element: Element): string =>
   element.id.slice(element.id.lastIndexOf('.') + 1);
 
+/** What the inspector's fields show for an element. */
 export function fieldsOf(element: Element): ElementFields {
   return {
     id: localId(element),
@@ -244,6 +246,7 @@ export function compartmentsFromText(text: string): Compartment[] {
   return out;
 }
 
+/** The text without the spaces around it, or undefined when nothing is left. */
 const optional = (text: string): string | undefined => text.trim() || undefined;
 
 /**
@@ -319,8 +322,9 @@ export function applyFields(
   const out: { -readonly [K in keyof Element]: Element[K] } = {
     ...element,
     kind: fields.kind.trim(),
-    // An emptied name is an empty label (`""`): the element has no name of its own.
-    name: fields.name.trim(),
+    // An emptied name is an empty label (`""`): the element has no name of its own. One left as it
+    // was stays as written, a blank line at its end and all.
+    name: fields.name === element.name ? element.name : fields.name.trim(),
     tags: listOf(fields.tags),
     properties,
   };

@@ -33,10 +33,11 @@ struct Vertex {
 /// a loop as a limit above its body and a flipped one below), or a connector, on-page (a circle,
 /// or the circle the export writes, an ellipse of fixed aspect) or off-page (a pentagon).
 enum class Mark { none, loop_begin, loop_end, on_page, off_page };
+/// Which of these a vertex is, by its shape.
 [[nodiscard]] Mark mark_of(const Vertex& v);
 
 /// Whether a page draws a flowchart: it has a symbol only draw.io's Flowchart palette draws (an
-/// `mxgraph.flowchart.*` stencil this file reads, manual input, internal storage, …), or a
+/// `mxgraph.flowchart` stencil this file reads, manual input, internal storage, …), or a
 /// decision diamond beside a data parallelogram, a predefined process or a preparation hexagon.
 /// Only on such a page do the generic shapes (a parallelogram, a hexagon, a card) read as
 /// symbols. Labels and line counts are not read.
@@ -54,7 +55,7 @@ struct Kind {
 };
 
 /// The kind a vertex draws, if it is a flowchart symbol. `flowchart_page` comes from
-/// is_flowchart_page: off such a page only the `mxgraph.flowchart.*` stencils are read (the
+/// is_flowchart_page: off such a page only the `mxgraph.flowchart` stencils are read (the
 /// importer asks only on a flowchart page).
 /// A terminal is `start` when flow lines only leave it, `end` when they only arrive, else by its
 /// label. Connectors, loop limits and draw.io's logic junctions (or, summing junction) and block

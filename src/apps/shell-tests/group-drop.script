@@ -1,3 +1,18 @@
-# A box dropped on a group's frame, beside what is in the group, lands where it is let go: the
-# frame is no element for it to go into.
-drag loose 340 200
+# A box dropped on a group's frame, beside what is in the group, goes into it with its comment.
+drag loose 550 200
+selection
+# With Command/Ctrl held it only moves, and the frame grows with it.
+drag loose 0 200 command
+# Off the frame it leaves the group, and is written after the block. One undo puts it back.
+drag api 0 400
+undo
+# From a container it goes into the group, with a new id, and from the group into a container.
+drag shop.web 510 45
+selection
+drag api -300 80
+selection
+# Alone in its group, a box takes the frame along on empty canvas.
+drag one 200 0
+# It leaves no empty group behind in the text when it goes into a container.
+drag one -620 -295
+undo

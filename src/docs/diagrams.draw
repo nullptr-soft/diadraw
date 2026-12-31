@@ -1,0 +1,81 @@
+// The pictures of the guide in this folder, drawn with DiaDraw.
+// Regenerate them with: npm run docs:diagrams
+kind artefact = process { shape document }
+
+model {
+  // One document, from text to picture and back.
+  text = artefact "Text"
+  model_ = process "Model"
+  resolved = process "Resolved view"
+  geometry = process "Geometry"
+  svg = artefact "SVG"
+  files = artefact "PDF, PNG"
+  operation = process "Operation"
+
+  text -> model_ "parse"
+  model_ -> resolved "resolve_view"
+  resolved -> geometry "layout"
+  geometry -> svg "render_svg"
+  svg -> files "export"
+  svg -> operation "a gesture on the canvas"
+  operation -> text "update_source"
+
+  // The modules.
+  core = system "The C++ modules" {
+    host = process "host, capi, wasm"
+    lsp = process "lsp"
+    editor = process "editor, canvas"
+    complete = process "complete"
+    io = process "io"
+    export = process "export"
+    dsl = process "dsl"
+    layout = process "layout"
+    render = process "render"
+    library = process "library"
+    model = process "model"
+    base = process "base"
+
+    host -> lsp
+    host -> editor
+    host -> io
+    host -> export
+    lsp -> complete
+    complete -> dsl
+    editor -> dsl
+    editor -> layout
+    io -> dsl
+    io -> library
+    export -> render
+    dsl -> library
+    layout -> model
+    render -> model
+    library -> model
+    dsl -> model
+    model -> base
+  }
+
+  // The example of the page on the layered engine.
+  example = system "Example" {
+    a = process "a"
+    b = process "b"
+    c = process "c"
+    d = process "d"
+    a -> b
+    a -> c
+    b -> d
+    c -> d
+    d -> a "retry"
+  }
+}
+
+view pipeline {
+  include text model_ resolved geometry svg files operation
+}
+
+view modules of core {
+  include *
+}
+
+view layered of example {
+  include *
+}

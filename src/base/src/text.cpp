@@ -123,6 +123,7 @@ bool is_js_space(std::string_view s, std::size_t i, std::size_t* length)
     return false;
 }
 
+/// Takes white space off one character at a time; those outside ASCII are two or three bytes long.
 std::string_view trim_end(std::string_view s)
 {
     while (!s.empty()) {

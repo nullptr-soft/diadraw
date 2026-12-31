@@ -1,67 +1,180 @@
 # Zeichnen mit KI-Agenten
 
-DiaDraw-Diagramme sind reiner Text, also schreibt ein KI-Agent sie so leicht wie Code. Der Agent schreibt eine `.draw`-Datei, prüft sie, rendert sie, sieht sich das Bild an und korrigiert, was schlecht lesbar ist – dieselbe Schleife, die ein Mensch in der App durchläuft. Zwei Bausteine machen diese Schleife einfach und arbeiten gut zusammen:
+DiaDraw-Diagramme sind reiner Text, ein KI-Agent schreibt sie also so leicht wie Code. Der Agent schreibt eine `.draw`-Datei, prüft sie, zeichnet sie, sieht sich das Bild an und bessert aus, was sich schlecht liest. Das ist derselbe Kreislauf wie bei einem Menschen in der App.
 
-- **Der MCP-Server**, `diadraw mcp`: gibt jedem Agenten, der das [Model Context Protocol](https://modelcontextprotocol.io) spricht (Claude Code, Claude Desktop und andere), Werkzeuge zum Prüfen, Rendern und Importieren von Diagrammen. Das Rendern liefert ein Bild, sodass der Agent sieht, was er gezeichnet hat.
-- **Der Skill für Claude Code**: bringt Claude Code die Sprache und die Schleife aus Prüfen, Rendern, Ansehen und Korrigieren bei. Installiere ihn mit `/plugin marketplace add nullptr-soft/diadraw` und danach `/plugin install diadraw@diadraw` (siehe [plugins/diadraw/README.md](../../plugins/diadraw/README.md)).
+Zwei Teile machen das einfach, und sie arbeiten gut zusammen:
+
+| Teil                          | Was er dem Agenten gibt                                                                                                                  | Funktioniert in                                                                                                          |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Der MCP-Server, `diadraw mcp` | Werkzeuge, um Diagramme zu prüfen, zu zeichnen und zu importieren. Das Zeichnen gibt ein Bild zurück, der Agent sieht also seine Arbeit. | Jedem Agenten, der das [Model Context Protocol](https://modelcontextprotocol.io) spricht, etwa Copilot, Claude und Codex |
+| Der DiaDraw-Skill             | Die Sprache und den Kreislauf aus Prüfen, Zeichnen, Ansehen und Ausbessern. Ohne den Server verwendet er die Befehlszeile.               | Jedem Agenten, der [Agent Skills](https://agentskills.io) liest, mit jedem Modell                                        |
+
+Ein Agent ohne den Skill kann denselben Text auf der Website lesen: die [Anleitung](../../plugins/diadraw/skills/diadraw/SKILL.md), den [DSL-Spickzettel](../../plugins/diadraw/skills/diadraw/references/dsl.md) und die [Diagramm-Muster](../../plugins/diadraw/skills/diadraw/references/patterns.md).
+
+## Das Plugin installieren
+
+Das DiaDraw-Plugin enthält beide Teile. Es wird aus dem Plugin-Marktplatz dieses Repositorys installiert (siehe [plugins/diadraw/README.md](../../plugins/diadraw/README.md)). Es startet den MCP-Server als `diadraw mcp`, lege deshalb zuerst das [Programm `diadraw`](#das-programm-diadraw-bekommen) in deinen `PATH`.
+
+**GitHub Copilot CLI**, in einem Terminal:
+
+```sh
+copilot plugin marketplace add nullptr-soft/diadraw
+copilot plugin install diadraw@diadraw
+```
+
+**VS Code mit Copilot**: Schalte Agent-Plugins mit der Einstellung `chat.plugins.enabled` ein, öffne dann diese Adresse und bestätige:
+
+```text
+vscode://chat-plugin/install?source=nullptr-soft%2Fdiadraw&plugin=diadraw
+```
+
+**Claude Code**, in einer Sitzung:
+
+```text
+/plugin marketplace add nullptr-soft/diadraw
+/plugin install diadraw@diadraw
+```
+
+**Andere Agenten** haben kein Plugin: [Füge den Server hinzu](#den-server-ohne-das-plugin-hinzufügen) und [kopiere den Skill](#der-skill).
 
 ## Was der Agent kann
 
-| Werkzeug    | Was es tut                                                                                                                      |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `check`     | Meldet Fehler und Warnungen als `Zeile:Spalte: Schweregrad: Meldung` und listet die Ansichten des Dokuments auf                 |
-| `render`    | Zeichnet eine Ansicht und liefert sie als PNG-Bild (oder SVG); kann außerdem eine `.svg`-, `.png`- oder `.pdf`-Datei schreiben  |
-| `format`    | Liefert das Dokument in kanonischer Form oder schreibt die Datei neu                                                            |
-| `import`    | Wandelt Mermaid-, PlantUML-, Structurizr-, draw.io- und BPMN-Diagramme in ein DiaDraw-Dokument um                               |
-| `reference` | Listet Elementarten, Formen, Themes, Layouts und Bibliotheken auf, oder die Arten und Formen einer Bibliothek (`library: "c4"`) |
-| `examples`  | Listet die [Beispieldiagramme](examples.md) auf und liefert jedes davon, damit der Agent mit einem ähnlichen beginnen kann      |
+| Werkzeug    | Wirkung                                                                                                                                      |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`     | Meldet Fehler und Warnungen als `line:column: severity: message` und nennt dann die Ansichten des Dokuments                                  |
+| `render`    | Zeichnet eine Ansicht und gibt sie als PNG-Bild oder als SVG-Text zurück                                                                     |
+| `format`    | Gibt das Dokument in kanonischer Form zurück                                                                                                 |
+| `strip`     | Gibt das Dokument ohne seine [Importeigenschaften](import-properties.md) zurück                                                              |
+| `import`    | Wandelt Mermaid, PlantUML, Structurizr, draw.io, BPMN, DMN und CMMN in ein DiaDraw-Dokument um                                               |
+| `reference` | Nennt Elementarten, Formen, Designs, Layouts und Bibliotheken                                                                                |
+| `examples`  | Nennt die [Beispieldiagramme](examples.md) und gibt jedes davon zurück, der Agent kann also mit einem beginnen, das seiner Aufgabe nahekommt |
 
-Jedes Werkzeug nimmt das Dokument entweder als `source` (seinen Text) oder als `path` (eine Datei). Arbeite am besten mit Dateien in deinem Projekt: Dann liegt das Diagramm wie alles andere in der Versionsverwaltung. Bibliotheken werden offline aufgelöst, wie auf der Kommandozeile: die eingebauten und alles, was `diadraw lib install` in den Cache gelegt hat.
+Jedes Werkzeug, das ein Dokument liest, nimmt es als `source`, seinen Text, oder als `path`, eine Datei. Nimm lieber Dateien in deinem Projekt: Das Diagramm liegt dann wie alles andere in der Versionsverwaltung.
 
-## Einrichtung
+Manche Werkzeuge tun auf Wunsch mehr:
 
-Der Server gehört zum Kommandozeilenwerkzeug `diadraw`. Die Pakete für Linux und Windows enthalten es; anderswo baust du es aus dem Repository (siehe [src/README.md](../../src/README.md)):
+| Werkzeug    | Argument                  | Was es ergänzt                                        |
+| ----------- | ------------------------- | ----------------------------------------------------- |
+| `check`     | `lint: true`              | Die [Prüfung der Notation](notation-check.md)         |
+| `render`    | `view`                    | Zeichnet diese Ansicht statt der ersten               |
+| `render`    | `output`                  | Schreibt auch eine `.svg`-, `.png`- oder `.pdf`-Datei |
+| `format`    | `write: true`, mit `path` | Schreibt die Datei neu                                |
+| `strip`     | `write: true`, mit `path` | Schreibt die Datei neu                                |
+| `import`    | `output`                  | Schreibt auch die `.draw`-Datei                       |
+| `reference` | `library: "c4"`           | Nennt die Arten, Formen und Designs dieser Bibliothek |
+| `examples`  | `name`                    | Gibt dieses Beispiel zurück                           |
+
+Bibliotheken werden wie bei der Befehlszeile ohne Netz gefunden: die eingebauten und alles, was `diadraw lib install` in den Cache gelegt hat.
+
+## Das Programm `diadraw` bekommen
+
+Der Server ist Teil des Befehlszeilenwerkzeugs `diadraw`, und der Skill verwendet dasselbe Werkzeug. Wie du es herunterlädst, sagt [DiaDraw installieren](install.md#die-befehlszeile). Du kannst es auch aus dem Repository bauen (siehe [src/README.md](../../src/README.md)):
 
 ```sh
 cmake --preset release && cmake --build --preset release
-# das Programm liegt unter ../diadraw-build/release/diadraw
+# the binary is ../diadraw-build/release/diadraw
 ```
 
-Sag deinem Agenten dann, wo es liegt. Gib den vollständigen Pfad an, wenn es nicht in deinem `PATH` ist.
+Lege es in deinen `PATH`. Mehr braucht das Plugin nicht.
 
-### Claude Code
+## Den Server ohne das Plugin hinzufügen
+
+Sag deinem Agenten, wo der Server ist, mit dem vollen Pfad des Programms, wenn es nicht im `PATH` liegt.
+
+### GitHub Copilot CLI
 
 ```sh
-claude mcp add diadraw -- /pfad/zu/diadraw mcp
+copilot mcp add diadraw -- diadraw mcp
 ```
 
-Damit wird der Server dem aktuellen Projekt nur für dich hinzugefügt. Mit `--scope user` steht er in jedem Projekt bereit, mit `--scope project` wird er in die `.mcp.json` des Projekts geschrieben und mit allen geteilt, die daran arbeiten. Gib in Claude Code `/mcp` ein, um die Verbindung zu prüfen.
+Führe `/mcp show` in der Copilot CLI aus, um zu prüfen, ob die Verbindung steht.
 
-### Claude Desktop
+### VS Code
 
-Öffne **Settings › Developer › Edit Config** und füge DiaDraw in `claude_desktop_config.json` hinzu:
+Trage DiaDraw in `.vscode/mcp.json` in deinem Projekt ein. Um es überall zu haben, trage es in die `mcp.json` deines Benutzers ein: **MCP: Open User Configuration** in der Befehlspalette.
 
 ```json
 {
-  "mcpServers": {
+  "servers": {
     "diadraw": {
-      "command": "/pfad/zu/diadraw",
+      "type": "stdio",
+      "command": "diadraw",
       "args": ["mcp"]
     }
   }
 }
 ```
 
-Starte Claude Desktop neu. Claude Desktop startet den Server außerhalb jedes Projekts; bitte es daher, für die Dateien, die es liest und schreibt, vollständige Pfade zu verwenden.
+### Claude Code
+
+```sh
+claude mcp add diadraw -- /path/to/diadraw mcp
+```
+
+Führe `/mcp` in Claude Code aus, um zu prüfen, ob die Verbindung steht. Eine Option sagt, wer den Server bekommt:
+
+| Option            | Wer den Server bekommt                                                   |
+| ----------------- | ------------------------------------------------------------------------ |
+| Keine             | Du, im aktuellen Projekt                                                 |
+| `--scope user`    | Du, in jedem Projekt                                                     |
+| `--scope project` | Alle, die im Projekt arbeiten: Er wird in dessen `.mcp.json` geschrieben |
+
+### Claude Desktop
+
+Öffne **Settings › Developer › Edit Config** und trage DiaDraw in `claude_desktop_config.json` ein:
+
+```json
+{
+  "mcpServers": {
+    "diadraw": {
+      "command": "/path/to/diadraw",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Starte Claude Desktop neu. Es startet den Server außerhalb jedes Projekts, bitte es deshalb um volle Pfade für die Dateien, die es liest und schreibt.
 
 ### Andere Agenten
 
-Jeder MCP-Client kann `diadraw mcp` als lokalen Server (stdio) starten: Er liest eine JSON-RPC-Nachricht pro Zeile von der Standardeingabe und antwortet auf der Standardausgabe.
+Jeder MCP-Client kann `diadraw mcp` als lokalen Server (stdio) ausführen. Er liest pro Zeile eine JSON-RPC-Nachricht von der Standardeingabe und antwortet auf der Standardausgabe.
 
-## Ein Diagramm anfordern
+### Der Skill
 
-Bitte mit eigenen Worten darum und sag, wohin die Datei soll, zum Beispiel:
+Kopiere ohne das Plugin `plugins/diadraw/skills/diadraw/` in den Skill-Ordner des Agenten:
 
-> Zeichne die Container unseres Checkout-Dienstes als C4-Diagramm in `docs/checkout.draw`, rendere es nach `docs/checkout.svg` und prüfe, ob das Bild gut lesbar ist.
+| Agent              | Skill-Ordner                                   |
+| ------------------ | ---------------------------------------------- |
+| GitHub Copilot CLI | `~/.copilot/skills/` oder `~/.agents/skills/`  |
+| Claude Code        | `~/.claude/skills/`                            |
+| Andere Agenten     | `~/.agents/skills/`, den mehrere Agenten lesen |
 
-Der Agent schreibt die Datei, führt `check` aus, bis keine Fehler mehr kommen, ruft dann `render` auf und sieht sich das Bild an. Überlappen sich Kästen oder läuft der Fluss in die falsche Richtung, ändert er die Ansicht, etwa mit `layout layered direction right` oder `pin db below api`, und rendert erneut. Danach kannst du dieselbe Datei in jeder DiaDraw-App öffnen und von Hand oder auf der Zeichenfläche weiterbearbeiten.
+## DiaDraw zum Standard machen
+
+Ein Agent, den du um „ein Diagramm“ bittest, greift vielleicht trotzdem zu Mermaid. Damit er DiaDraw verwendet, wenn du nichts anderes sagst, füge deinen persönlichen Anweisungen eine Zeile hinzu, zum Beispiel:
+
+> Wenn ich um ein Diagramm bitte, zeichne es mit DiaDraw (Skill diadraw): Schreibe eine `.draw`-Datei, prüfe sie, zeichne sie und sieh dir das Ergebnis an. Verwende Mermaid, PlantUML oder draw.io nur, wenn ich danach frage.
+
+Die Datei hängt vom Agenten ab:
+
+| Agent                           | Wohin die Zeile kommt                                                                                             |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| GitHub Copilot CLI              | `~/.copilot/copilot-instructions.md`                                                                              |
+| VS Code                         | Eine Datei mit persönlichen Anweisungen: **Chat: Open Customizations**, **Instructions**, dann `+` neben **User** |
+| Claude Code                     | `~/.claude/CLAUDE.md`                                                                                             |
+| Die meisten Agenten, je Projekt | `AGENTS.md` im Projekt                                                                                            |
+
+## Um ein Diagramm bitten
+
+Bitte in einfachen Worten darum und sag, wohin die Datei soll, zum Beispiel:
+
+> Zeichne die Container unseres Bestelldienstes als C4-Diagramm in `docs/checkout.draw`, speichere das Bild in `docs/checkout.svg` und prüfe, ob es sich gut liest.
+
+Der Agent arbeitet dann in Runden:
+
+1. Er schreibt die Datei und führt `check` aus, bis sie fehlerfrei ist.
+2. Er führt `render` aus und sieht sich das Bild an.
+3. Wenn Kästen sich überlappen oder der Ablauf in die falsche Richtung geht, ändert er die Ansicht, etwa mit `layout direction right` oder `pin db below api`, und zeichnet noch einmal.
+
+Danach kannst du dieselbe Datei in jeder DiaDraw-App öffnen und von Hand oder auf der Zeichenfläche weiter bearbeiten.

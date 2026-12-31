@@ -10,6 +10,9 @@
 #include <functional>
 #include <limits>
 
+#include "diadraw/dsl/names.hpp"
+#include "diadraw/dsl/parse.hpp"
+#include "diadraw/dsl/print.hpp"
 #include "helpers.hpp"
 
 namespace editor_test {
@@ -142,11 +145,35 @@ TEST(HintForDrop, OrdersBeforeAligning)
     // Without a layer, or at its own place in it, the drop lines up with its row as before.
     EXPECT_EQ(hint_for_drop(g, "c", box(90, 0), { "a", "b", "c", "d" }),
         (LayoutHint { AlignHint { { "a", "c" }, Axis::Horizontal } }));
+    // With a layer, lined up across the flow: no axis, one layer whichever way the view flows.
     EXPECT_EQ(hint_for_drop(g, "c", box(500, 0), { "a", "b", "c", "d" }, false, kRow),
-        (LayoutHint { AlignHint { { "b", "c" }, Axis::Horizontal } }));
+        (LayoutHint { AlignHint { { "b", "c" }, Axis::Across } }));
     // Out of its layer, a pin as before.
     EXPECT_EQ(hint_for_drop(g, "c", box(60, 90), { "a", "b", "c", "d" }, false, kRow),
         (LayoutHint { PinHint { "c", Placement::Below, "a" } }));
+}
+
+TEST(HintForDrop, PinsANodeDroppedPastEveryLayerFirstOrLast)
+{
+    auto g = row_geometry();
+    DropLayer layered = kRow;
+    layered.ends = true;
+    // Wholly above the row, or wholly below `d`: the first or the last layer.
+    EXPECT_EQ(hint_for_drop(g, "c", box(400, -120), { "a", "b", "c", "d" }, false, layered),
+        (LayoutHint { PinEndHint { { "c" }, FlowEnd::First } }));
+    EXPECT_EQ(hint_for_drop(g, "a", box(0, 260), { "a", "b", "c", "d" }, false, layered),
+        (LayoutHint { PinEndHint { { "a" }, FlowEnd::Last } }));
+    EXPECT_EQ(flow_end_for_drop(g, "d", box(-300, 150), layered), std::nullopt);
+    // Flowing right, past the left of every box: first. A layout without layers to pin: a pin.
+    DropLayer sideways { Direction::Right, { "a", "b", "c", "d" }, false, true };
+    EXPECT_EQ(flow_end_for_drop(g, "b", box(-200, 300), sideways),
+        (PinEndHint { { "b" }, FlowEnd::First }));
+    EXPECT_EQ(hint_for_drop(g, "c", box(400, -120), { "a", "b", "c", "d" }, false, kRow),
+        (LayoutHint { PinHint { "c", Placement::RightOf, "b" } }));
+    // Within its own band, though past the others: `d` lines up with `c` along the flow, with the
+    // axis written.
+    EXPECT_EQ(hint_for_drop(g, "d", box(400, 150), { "a", "b", "c", "d" }, false, layered),
+        (LayoutHint { AlignHint { { "c", "d" }, Axis::Vertical } }));
 }
 
 namespace {
@@ -166,10 +193,331 @@ namespace {
     std::vector<LayoutHint> placed(const Model& m, const ElementId& id, OrderHint order)
     {
         auto op = dd::test::ok(ViewEdit(m, "v").place(id, LayoutHint { std::move(order) }));
-        return dd::test::apply_ok(m, op).model.views.find("v")->hints;
+        return dd::test::apply_ok(m, op).views.find("v")->hints;
     }
 
 } // namespace
+
+TEST(Gestures, ANewPlaceTakesTheElementOutOfItsPinAtAnEnd)
+{
+    auto place = [](const Model& m, const ElementId& id, LayoutHint hint) {
+        auto op = dd::test::ok(ViewEdit(m, "v").place(id, std::move(hint)));
+        return dd::test::apply_ok(m, op).views.find("v")->hints;
+    };
+    // Pinned with another: the other stays pinned, and the new place is written.
+    EXPECT_EQ(place(order_model({ PinEndHint { { "a", "c" }, FlowEnd::First } }), "c",
+                  PinHint { "c", Placement::Below, "b" }),
+        (std::vector<LayoutHint> {
+            PinEndHint { { "a" }, FlowEnd::First }, PinHint { "c", Placement::Below, "b" } }));
+    // Alone, first then last: one line, rewritten where it stands.
+    EXPECT_EQ(
+        place(order_model({ PinEndHint { { "c" }, FlowEnd::First }, OrderHint { { "a", "b" } } }),
+            "c", PinEndHint { { "c" }, FlowEnd::Last }),
+        (std::vector<LayoutHint> {
+            PinEndHint { { "c" }, FlowEnd::Last }, OrderHint { { "a", "b" } } }));
+    // Moved along its layer, it stays first.
+    EXPECT_EQ(place(order_model({ PinEndHint { { "c" }, FlowEnd::First } }), "c",
+                  OrderHint { { "c", "a" } }),
+        (std::vector<LayoutHint> {
+            PinEndHint { { "c" }, FlowEnd::First }, OrderHint { { "c", "a" } } }));
+    // Named twice and nothing else: the whole line is its own, never left without a name.
+    EXPECT_EQ(place(order_model({ PinEndHint { { "c", "c" }, FlowEnd::First } }), "c",
+                  PinHint { "c", Placement::Below, "b" }),
+        (std::vector<LayoutHint> { PinHint { "c", Placement::Below, "b" } }));
+}
+
+TEST(Gestures, ADropAtAnEndClearsAnOlderPinItContradicts)
+{
+    Session session(R"(model {
+  a = process "A"
+  b = process "B"
+  c = process "C"
+  a -> b
+  a -> c
+}
+
+view v {
+  include *
+  layout layered down
+  pin c above b
+}
+)");
+    const auto r = dd::test::ok(session.render("v"));
+    const Box a = *r.geometry.nodes.find("a");
+    const Box b = *r.geometry.nodes.find("b");
+    // Above every box: `b` goes to the first layer, where `c` cannot be above it.
+    ASSERT_TRUE(
+        dd::test::ok(session.drop("v", "b", Box { b.x, a.y - 400, b.width, b.height }, false)));
+    EXPECT_NE(session.source().find("pin b first"), std::string::npos);
+    EXPECT_EQ(session.source().find("pin c above b"), std::string::npos);
+    EXPECT_TRUE(dd::test::ok(session.render("v")).geometry.ignored_hints.empty());
+}
+
+namespace {
+
+    /// A view of three elements with a tag, and one without, that says `lines`.
+    std::string tagged_view(const std::string& lines)
+    {
+        return R"(model {
+  top = process "Top"
+  a = process "A" tag "db"
+  b = process "B" tag "db"
+  c = process "C" tag "db"
+  top -> a
+  top -> b
+  top -> c
+}
+
+view v {
+  include *
+)" + lines + "}\n";
+    }
+
+    /// What the view says once `id` is dropped `dx`, `dy` from where it is, and that every hint is
+    /// met.
+    std::string after_drop(
+        const std::string& lines, const ElementId& id, double dx, double dy, bool freeform)
+    {
+        Session session(tagged_view(lines));
+        Box to = *dd::test::ok(session.render("v")).geometry.nodes.find(id);
+        to.x += dx;
+        to.y += dy;
+        EXPECT_TRUE(dd::test::ok(session.drop("v", id, to, freeform)));
+        EXPECT_TRUE(dd::test::ok(session.render("v")).geometry.ignored_hints.empty())
+            << session.source();
+        const std::string text = session.source();
+        return text.substr(text.find("include *\n") + 10);
+    }
+
+} // namespace
+
+TEST(Gestures, ADropOfWhatASelectorPicksNamesTheOthers)
+{
+    // Above everything: first, so no longer last with the rest.
+    EXPECT_EQ(after_drop("  pin tag \"db\" last\n", "b", 0, -400, false),
+        "  pin a c last\n  pin b first\n}\n");
+    // At a point.
+    const std::string at = after_drop("  pin tag \"db\" last\n", "b", 0, 300, true);
+    EXPECT_NE(at.find("  pin a c last\n"), std::string::npos) << at;
+    EXPECT_EQ(at.find("tag"), std::string::npos) << at;
+    // An `align` with a selector keeps the others in line.
+    const std::string aligned = after_drop("  align tag \"db\"\n", "b", 0, -400, false);
+    EXPECT_NE(aligned.find("  align a c\n"), std::string::npos) << aligned;
+    // What the selector does not pick leaves it as it is.
+    const std::string other = after_drop("  pin tag \"db\" last\n", "top", 200, 0, true);
+    EXPECT_NE(other.find("  pin tag \"db\" last\n"), std::string::npos) << other;
+}
+
+TEST(Gestures, MovingSeveralOfWhatASelectorPicksNamesTheOthers)
+{
+    Session session(tagged_view("  pin tag \"db\" last\n  align tag \"db\"\n"));
+    dd::test::ok(session.render("v"));
+    ASSERT_TRUE(dd::test::ok(session.move("v", { "a", "b" }, { 0, 250 })));
+    const std::string& text = session.source();
+    EXPECT_NE(text.find("  pin c last\n"), std::string::npos) << text;
+    EXPECT_EQ(text.find("tag \"db\"\n", text.find("view v")), std::string::npos) << text;
+    EXPECT_TRUE(dd::test::ok(session.render("v")).geometry.ignored_hints.empty()) << text;
+}
+
+TEST(Gestures, AnUnmetHintWithASelectorIsReportedAsWritten)
+{
+    // `a` cannot be both beside `top` and last with the others.
+    Session session(tagged_view("  pin tag \"db\" last\n  pin a above top\n"));
+    const auto r = dd::test::ok(session.render("v"));
+    const auto& hints = session.model().views.find("v")->hints;
+    ASSERT_FALSE(r.geometry.ignored_hints.empty());
+    for (const LayoutHint& h : r.geometry.ignored_hints) {
+        EXPECT_NE(std::ranges::find(hints, h), hints.end());
+    }
+}
+
+TEST(Gestures, LinesThatPickTheSameAreEachReportedAsWritten)
+{
+    // Two `align`s of the same boxes, one by tag: both unmet, and each reported.
+    Session session(R"(model {
+  a = process tag "db"
+  b = process tag "db"
+  a -> b
+}
+view v {
+  include *
+  align tag "db" vertically
+  align a b vertically
+  align a b horizontally
+}
+)");
+    const auto r = dd::test::ok(session.render("v"));
+    const auto& hints = session.model().views.find("v")->hints;
+    const auto& ignored = r.geometry.ignored_hints;
+    auto reported = [&](std::size_t i) { return std::ranges::count(ignored, hints[i]); };
+    EXPECT_FALSE(ignored.empty());
+    EXPECT_EQ(reported(0), reported(1));
+    EXPECT_EQ(static_cast<std::size_t>(reported(0) + reported(1) + reported(2)), ignored.size());
+}
+
+TEST(Gestures, ABoxMovedToAPointIsInNoLayer)
+{
+    // What is pinned last or first stays so, whatever box is put past it.
+    auto moved = [](const std::string& pin, const ElementId& id, Point by) {
+        Session session("model {\n  a = process\n  b = process\n  e = process\n  a -> b\n"
+                        "  b -> e\n}\nview v {\n  include *\n  "
+            + pin + "\n}\n");
+        dd::test::ok(session.render("v"));
+        EXPECT_TRUE(dd::test::ok(session.move("v", { id }, by)));
+        EXPECT_NE(session.source().find(pin), std::string::npos) << session.source();
+        EXPECT_TRUE(dd::test::ok(session.render("v")).geometry.ignored_hints.empty())
+            << session.source();
+    };
+    moved("pin b last", "e", { 300, 500 });
+    moved("pin b last", "a", { 300, 500 });
+    moved("pin b first", "a", { 300, -200 });
+}
+
+TEST(Gestures, APinAtAnEndLetsGoOfWhatAnEditPutsElsewhere)
+{
+    // `b` goes below `a`, or in one layer with what is there, so it is first no longer.
+    auto edited = [](const std::string& pins, const LayoutHint& hint) {
+        const std::string head = "model {\n  a = process\n  b = process tag \"db\"\n  c = process\n"
+                                 "  d = process tag \"db\"\n  a -> c\n}\nview v {\n  include *\n";
+        Session session(head + pins + "}\n");
+        EXPECT_TRUE(dd::test::ok(session.render("v")).geometry.ignored_hints.empty());
+        EXPECT_TRUE(session.apply(op::AddHint { "v", hint, std::nullopt }));
+        EXPECT_TRUE(dd::test::ok(session.render("v")).geometry.ignored_hints.empty())
+            << session.source();
+        return session.source().substr(head.size());
+    };
+    const PinHint below { "b", Placement::Below, "a" };
+    const AlignHint beside { { "b", "c" }, Axis::Across };
+    EXPECT_EQ(edited("  pin b first\n", below), "  pin b below a\n}\n");
+    EXPECT_EQ(edited("  pin b d first\n", below), "  pin d first\n  pin b below a\n}\n");
+    EXPECT_EQ(edited("  pin tag \"db\" first\n", below), "  pin d first\n  pin b below a\n}\n");
+    EXPECT_EQ(edited("  pin tag \"db\" first\n  pin c below a\n", beside),
+        "  pin d first\n  pin c below a\n  align b c\n}\n");
+}
+
+TEST(Gestures, AnElementThatJoinsALineByItsTagLeavesNoHintUnmet)
+{
+    // `top` is above the others by its pin, so it cannot be last with them.
+    Session session(tagged_view("  pin tag \"db\" last\n  pin top above a\n"));
+    ASSERT_TRUE(dd::test::ok(session.render("v")).geometry.ignored_hints.empty());
+    Element top = *session.model().elements.find("top");
+    top.tags = { "db" };
+    ASSERT_TRUE(session.apply(op::UpdateElement { top }));
+    EXPECT_TRUE(dd::test::ok(session.render("v")).geometry.ignored_hints.empty())
+        << session.source();
+    EXPECT_NE(session.source().find("  pin top above a\n"), std::string::npos) << session.source();
+    EXPECT_NE(session.source().find("  pin a b c last\n"), std::string::npos) << session.source();
+}
+
+TEST(Gestures, ALinePastTheLimitStaysAsItIsWritten)
+{
+    // The first lines pick as many as the view's tags may; `tag "b"` places nothing.
+    std::string source = "model {\n  x = process tag \"b\"\n  y = process tag \"b\"\n";
+    for (int i = 0; i < 1000; ++i) {
+        source += "  e" + std::to_string(i) + " = process tag \"a\"\n";
+    }
+    source += "}\nview v {\n  include *\n  layout fixed\n";
+    for (std::size_t i = 0; i < HintNames::kLimit / 1000; ++i) {
+        source += "  align tag \"a\"\n";
+    }
+    source += "  align tag \"b\"\n}\n";
+    const auto parsed = dsl::parse(source);
+    const auto placed
+        = dd::test::ok(ViewEdit(parsed.model, "v").place("x", PinAtHint { "x", 1, 2, { }, { } }));
+    const Model after = dd::test::ok(apply_operation(parsed.model, placed));
+    const auto& hints = after.views.find("v")->hints;
+    EXPECT_NE(std::ranges::find(hints, LayoutHint { AlignHint { { "tag:b" }, Axis::Across } }),
+        hints.end());
+}
+
+TEST(Gestures, ResizingWhatALibrarysKindPicksNamesTheOthers)
+{
+    // `c4:container` picks a kind built on it, which the library says.
+    const std::string source = R"(import "c4"
+model {
+  a = c4:database tag "x"
+  b = c4:database tag "x"
+  c = c4:database tag "x"
+}
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0
+  pin b at 300, 0
+  pin c at 600, 0
+  align c4:container tag "x" horizontally
+}
+)";
+    Session session(source, [](const Model&) {
+        LibraryArt art;
+        art.kinds = [](const std::string& kind) -> std::optional<KindArt> {
+            if (kind != "c4:database") {
+                return std::nullopt;
+            }
+            KindArt out;
+            out.base = "c4:container";
+            return out;
+        };
+        return art;
+    });
+    dd::test::ok(session.render("v"));
+    ASSERT_TRUE(dd::test::ok(session.resize("v", "a", { 0, 0, 200, 200 })));
+    EXPECT_NE(session.source().find("  align b c horizontally\n"), std::string::npos)
+        << session.source();
+}
+
+TEST(Gestures, MovingABoxIntoAContainerTakesItOutOfItsPinAtAnEnd)
+{
+    auto reparented = [](const std::string& pins) {
+        Session session(R"(model {
+  a = process "A"
+  b = process "B"
+  x = system "X" {
+    y = process "Y"
+  }
+  a -> b
+}
+
+view v {
+  include *
+  layout layered down
+)" + pins + "}\n");
+        static_cast<void>(dd::test::ok(session.render("v")));
+        EXPECT_TRUE(dd::test::ok(session.reparent("v", "b", ElementId("x"), std::nullopt)));
+        return session.source();
+    };
+    // Named with another: the other stays pinned.
+    const std::string with_a = reparented("  pin b a first\n");
+    EXPECT_NE(with_a.find("pin a first"), std::string::npos);
+    EXPECT_EQ(with_a.find("b first"), std::string::npos);
+    // Alone: the line goes.
+    EXPECT_EQ(reparented("  pin b last\n").find("last"), std::string::npos);
+}
+
+TEST(Gestures, MovingSeveralBoxesTakesThemOutOfTheirPinAtAnEnd)
+{
+    Geometry g;
+    for (const char* id : { "a", "b", "c", "d" }) {
+        g.nodes.set(id, box(0, 0));
+    }
+    auto moved = [&](std::vector<LayoutHint> hints, const std::vector<ElementId>& ids) {
+        const Model m = order_model(std::move(hints));
+        auto op = dd::test::ok(ViewEdit(m, "v").move(g, ids, { 10, 0 }));
+        if (!op) {
+            ADD_FAILURE() << "no operation";
+            return std::vector<LayoutHint> { };
+        }
+        return dd::test::apply_ok(m, *op).views.find("v")->hints;
+    };
+    // One of two moves: the other stays pinned.
+    EXPECT_EQ(moved({ PinEndHint { { "a", "c" }, FlowEnd::First } }, { "c" }),
+        (std::vector<LayoutHint> { PinEndHint { { "a" }, FlowEnd::First },
+            PinAtHint { "c", 10, 0, std::nullopt, std::nullopt } }));
+    // Both move: the line goes.
+    EXPECT_EQ(moved({ PinEndHint { { "a", "c" }, FlowEnd::Last } }, { "a", "c" }),
+        (std::vector<LayoutHint> { PinAtHint { "a", 10, 0, std::nullopt, std::nullopt },
+            PinAtHint { "c", 10, 0, std::nullopt, std::nullopt } }));
+}
 
 TEST(Gestures, AnOrderGoesIntoTheOrderThatNamedTheElement)
 {
@@ -249,7 +597,7 @@ TEST(Gestures, ReplaceTheHintsThatPlaceTheDraggedElement)
 {
     Model m = sample_model();
     auto op = dd::test::ok(ViewEdit(m, "v").place("c", PinHint { "c", Placement::RightOf, "b" }));
-    Model after = dd::test::apply_ok(m, op).model;
+    Model after = dd::test::apply_ok(m, op);
     EXPECT_EQ(after.views.find("v")->hints,
         (std::vector<LayoutHint> {
             OrderHint { { "b", "c" } }, PinHint { "c", Placement::RightOf, "b" } }));
@@ -316,7 +664,7 @@ TEST(Gestures, FreshIdsSkipLineAndScenarioNamesAnywhere)
 
 TEST(Gestures, ConnectWithTheIdTheTextWillProduce)
 {
-    auto op = connect_operation(sample_model(), "b", "c");
+    auto op = connect_operation(sample_model(), { "b" }, { "c" });
     EXPECT_EQ(std::get<op::AddRelationship>(op).relationship.id, "b->c#2");
 }
 
@@ -333,23 +681,52 @@ TEST(Gestures, ConnectAFlowchartCommentAttachesIt)
         e.kind = kind;
         m.elements.set(id, e);
     }
-    auto from = std::get<op::AddRelationship>(connect_operation(m, "note", "step", { }, connects))
-                    .relationship;
+    auto from
+        = std::get<op::AddRelationship>(connect_operation(m, { "note" }, { "step" }, { }, connects))
+              .relationship;
     EXPECT_EQ(from.kind, std::optional<std::string>("f.annotates"));
     EXPECT_EQ(from.source.element, "note");
     // Drawn to the comment, the line still runs from it.
-    auto to = std::get<op::AddRelationship>(connect_operation(m, "step", "note", { }, connects))
-                  .relationship;
+    auto to
+        = std::get<op::AddRelationship>(connect_operation(m, { "step" }, { "note" }, { }, connects))
+              .relationship;
     EXPECT_EQ(to.kind, std::optional<std::string>("f.annotates"));
     EXPECT_EQ(to.source.element, "note");
     EXPECT_EQ(to.target.element, "step");
     EXPECT_EQ(to.id, "note->step");
-    auto plain = std::get<op::AddRelationship>(connect_operation(m, "step", "other", { }, connects))
+    auto plain = std::get<op::AddRelationship>(
+        connect_operation(m, { "step" }, { "other" }, { }, connects))
                      .relationship;
     EXPECT_EQ(plain.kind, std::nullopt);
     // Without connections (libraries that declare none), a plain line.
-    EXPECT_EQ(std::get<op::AddRelationship>(connect_operation(m, "note", "step")).relationship.kind,
+    EXPECT_EQ(std::get<op::AddRelationship>(connect_operation(m, { "note" }, { "step" }))
+                  .relationship.kind,
         std::nullopt);
+}
+
+TEST(Gestures, ConnectToALineTakesOnlyAKindThatNamesNoTarget)
+{
+    const std::vector<LineConnection> connects { { "f.flows", { "process" }, { "process" } },
+        { "f.annotates", { "f.comment" }, { } } };
+    Model m;
+    m.libraries = std::vector<LibraryUse> { { "flowchart", "^1", "f" } };
+    for (auto [id, kind] :
+        { std::pair { "note", "f.comment" }, { "step", "process" }, { "other", "process" } }) {
+        Element e;
+        e.id = id;
+        e.kind = kind;
+        m.elements.set(id, e);
+    }
+    m.relationships.set("next", make_relationship("next", { "step" }, { "other" }));
+    const Endpoint next { { }, "next" };
+    auto drawn = [&](const Endpoint& from, const Endpoint& to) {
+        return std::get<op::AddRelationship>(connect_operation(m, from, to, { }, connects))
+            .relationship;
+    };
+    EXPECT_EQ(drawn({ "note" }, next).kind, std::optional<std::string>("f.annotates"));
+    EXPECT_EQ(drawn({ "note" }, next).id, "note->next");
+    EXPECT_EQ(drawn(next, { "note" }).source.element, "note"); // it still runs from the comment
+    EXPECT_EQ(drawn({ "step" }, next).kind, std::nullopt);
 }
 
 TEST(Gestures, DeleteOutermostElementsAndOnlyRelationshipsThatSurviveThem)
@@ -442,6 +819,94 @@ view v {
     EXPECT_FALSE(session.move_decoration("v", 0, { std::nan(""), 0 }));
 }
 
+TEST(Session, ResizingADecorationKeepsWhereItGoes)
+{
+    Session session(R"(model {
+  a = process "A"
+  b = process "B"
+}
+
+view v {
+  include *
+  note memo "On A" right of a // why
+  box "Both" around a b
+  text "Title"
+  box "Free" at 10, 10 size 80, 40 { dashed false }
+  memo -> b
+}
+)");
+    const auto line = [&](std::string_view word) {
+        const std::string& text = session.source();
+        const std::size_t from = text.find(word);
+        return text.substr(from, text.find('\n', from) - from);
+    };
+    // Its size goes after its side: the layout places it there again, still joined to a.
+    const auto sized = dd::test::ok(session.resize_decoration("v", 0, { 300.2, -7, 200.4, 79.6 }));
+    ASSERT_TRUE(sized.has_value());
+    EXPECT_TRUE(sized->minimal);
+    EXPECT_EQ(line("note"), "note memo \"On A\" right of a size 200, 80 // why");
+    // One the view places by itself too; at a point, the corner is the box's.
+    dd::test::ok(session.resize_decoration("v", 2, { 0, 0, 300, 40 }));
+    EXPECT_EQ(line("text"), "text \"Title\" size 300, 40");
+    dd::test::ok(session.resize_decoration("v", 3, { -4.6, 10, 95, 0.2 }));
+    EXPECT_EQ(line("box \"Free\""), "box \"Free\" at -5, 10 size 95, 1 { dashed false }");
+    // The same again, a box around elements and an arrow stay.
+    EXPECT_FALSE(dd::test::ok(session.resize_decoration("v", 0, { 0, 0, 200, 80 })).has_value());
+    EXPECT_FALSE(dd::test::ok(session.resize_decoration("v", 1, { 0, 0, 9, 9 })).has_value());
+    EXPECT_FALSE(dd::test::ok(session.resize_decoration("v", 4, { 0, 0, 9, 9 })).has_value());
+    EXPECT_FALSE(session.resize_decoration("v", 9, { 0, 0, 9, 9 }));
+    EXPECT_FALSE(session.resize_decoration("v", 0, { 0, 0, std::nan(""), 9 }));
+    EXPECT_FALSE(session.resize_decoration("none", 0, { 0, 0, 9, 9 }));
+
+    // Fitted to its content, it has no size; a box has nothing to fit.
+    dd::test::ok(session.fit_decoration("v", 0));
+    EXPECT_EQ(line("note"), "note memo \"On A\" right of a // why");
+    EXPECT_FALSE(dd::test::ok(session.fit_decoration("v", 0)).has_value());
+    EXPECT_FALSE(dd::test::ok(session.fit_decoration("v", 3)).has_value());
+    EXPECT_FALSE(session.fit_decoration("v", 9));
+    EXPECT_TRUE(session.parsed().diagnostics.empty());
+}
+
+TEST(Session, ADecorationDroppedOnAnElementIsAttachedToItsSide)
+{
+    Session session(R"(model {
+  a = process "A"
+  b = process "B"
+}
+
+view v {
+  include *
+  note "N" at 40, 60 size 200, 80 { fill "#fee" } // why
+  legend
+  box "Free" at 10, 10 size 80, 40
+}
+)");
+    const auto attached = dd::test::ok(session.attach_decoration("v", 0, "a", Placement::RightOf));
+    ASSERT_TRUE(attached.has_value());
+    EXPECT_TRUE(attached->minimal);
+    EXPECT_NE(
+        session.source().find("  note \"N\" right of a size 200, 80 { fill \"#fee\" } // why\n"),
+        std::string::npos)
+        << session.source();
+    const auto drawn = drawn_decorations(dd::test::ok(session.render("v")));
+    EXPECT_EQ(drawn.at(0).follows, (std::vector<ElementId> { "a" }));
+    EXPECT_FALSE(drawn.at(0).pinned);
+    EXPECT_TRUE(drawn.at(2).pinned);
+    EXPECT_EQ(drawn.at(0).box.width, 200);
+    // Another side, and another element.
+    dd::test::ok(session.attach_decoration("v", 0, "a", Placement::Below));
+    dd::test::ok(session.attach_decoration("v", 1, "b", Placement::Above));
+    EXPECT_NE(session.source().find("  note \"N\" below a size 200, 80 {"), std::string::npos);
+    EXPECT_NE(session.source().find("  legend above b\n"), std::string::npos) << session.source();
+    // Where it is already, and a box at a place, stay.
+    EXPECT_FALSE(
+        dd::test::ok(session.attach_decoration("v", 0, "a", Placement::Below)).has_value());
+    EXPECT_FALSE(
+        dd::test::ok(session.attach_decoration("v", 2, "a", Placement::Below)).has_value());
+    EXPECT_FALSE(session.attach_decoration("v", 0, "nope", Placement::Below));
+    EXPECT_FALSE(session.attach_decoration("v", 9, "a", Placement::Below));
+}
+
 TEST(Session, DrawingAnArrowNamesTheDecorationsItJoins)
 {
     Session session(R"(model {
@@ -483,6 +948,52 @@ view v {
         session.draw_arrow("v", ArrowTarget { .decoration = 1 }, ArrowTarget { .decoration = 1 }));
     // An arrow is not dragged.
     EXPECT_FALSE(dd::test::ok(session.move_decoration("v", 3, { 10, 10 })).has_value());
+}
+
+TEST(Session, ANoteNamedForAnArrowDoesNotTakeOneWithAnError)
+{
+    const std::string source = R"(// Shop
+model {
+  a = process // one
+  b = process
+}
+
+view v {
+  include *
+  note "N" below a // why
+  text t "T"
+  note1 -> a // was for a note that is gone
+  t -> b
+}
+)";
+    const auto edited
+        = [&](std::initializer_list<std::pair<std::string_view, std::string_view>> changes) {
+              std::string text = source;
+              for (const auto& [from, to] : changes) {
+                  text.replace(text.find(from), from.size(), to);
+              }
+              return text;
+          };
+    Session drawing(source);
+    dd::test::ok(
+        drawing.draw_arrow("v", ArrowTarget { .decoration = 0 }, ArrowTarget { .element = "b" }));
+    EXPECT_EQ(drawing.source(),
+        edited({ { "note \"N\"", "note note2 \"N\"" },
+            { "  t -> b\n", "  t -> b\n  note2 -> b\n" } }));
+    // Nor the arrow's own name, or one it writes with a dot.
+    for (const std::string_view broken : { "note1 = zed -> a", "a -> .note1" }) {
+        const std::string text = edited({ { "note1 -> a", broken } });
+        Session beside(text);
+        dd::test::ok(beside.draw_arrow(
+            "v", ArrowTarget { .decoration = 0 }, ArrowTarget { .element = "b" }));
+        EXPECT_EQ(beside.source(),
+            edited({ { "note1 -> a", broken }, { "note \"N\"", "note note2 \"N\"" },
+                { "  t -> b\n", "  t -> b\n  note2 -> b\n" } }));
+    }
+    Session moving(source);
+    dd::test::ok(moving.reconnect_arrow("v", 2, End::Source, ArrowTarget { .decoration = 0 }));
+    EXPECT_EQ(moving.source(),
+        edited({ { "note \"N\"", "note note2 \"N\"" }, { "  t -> b", "  note2 -> b" } }));
 }
 
 TEST(Session, ReconnectingAnArrowRewritesItWhereItStands)
@@ -534,13 +1045,11 @@ view v {
 )");
     Selection selection;
     selection.decorations = { 1 };
-    // The arrows go first, so that undoing adds the note back before the arrows that name it.
+    // The arrows go first: a decoration cannot be removed while an arrow ends at it.
     const Model before = session.model();
     auto op = delete_operation(before, selection, "v");
     ASSERT_TRUE(op.has_value());
-    auto applied = dd::test::apply_ok(before, *op);
-    EXPECT_EQ(dd::test::apply_ok(applied.model, applied.inverse).model.views.find("v")->decorations,
-        before.views.find("v")->decorations);
+    EXPECT_EQ(dd::test::apply_ok(before, *op).views.find("v")->decorations.size(), 2u);
     ASSERT_TRUE(dd::test::ok(session.remove(selection, "v")).has_value());
     EXPECT_EQ(session.source(), R"(model {
   a = process "A"
@@ -706,7 +1215,11 @@ view v {
     EXPECT_EQ(groups[0].name, "G");
     EXPECT_EQ(groups[0].node, group_node_id("G"));
     EXPECT_EQ(groups[0].members, (std::vector<ElementId> { "s", "s.x", "y" }));
+    EXPECT_EQ(groups[0].elements, (std::vector<ElementId> { "s" }));
+    EXPECT_EQ(groups[0].parent, std::nullopt);
     EXPECT_EQ(groups[1].id, "G/H");
+    EXPECT_EQ(groups[1].elements, (std::vector<ElementId> { "y" }));
+    EXPECT_EQ(groups[1].parent, "G");
     EXPECT_EQ(groups[1].members, (std::vector<ElementId> { "y" }));
 }
 
@@ -797,6 +1310,379 @@ view v {
 )");
 }
 
+namespace {
+
+    /// `line` as an end of another line.
+    Endpoint on_line(std::string line) { return Endpoint { { }, std::move(line) }; }
+
+    /// `text` with its one `from` as `to`.
+    std::string replaced(std::string text, std::string_view from, std::string_view to)
+    {
+        const std::size_t at = text.find(from);
+        EXPECT_TRUE(at != std::string::npos && text.find(from, at + 1) == std::string::npos)
+            << from;
+        return at == std::string::npos ? text : text.replace(at, from.size(), to);
+    }
+
+    const char* const kCalls = R"(model {
+  a = process "A"
+  b = process "B"
+  c = process "C" {
+    // its own line
+    c -> a "asks"
+  }
+  a -> b "calls the shop"  // often
+  a -> b
+  named = b -> a
+}
+
+view v {
+  include *
+  layout fixed
+  route c -> a via 5, 5 to 0.5, 1
+}
+)";
+
+} // namespace
+
+// A line with an error that names what is not there would be about the new thing of that name.
+TEST(Session, WhatIsNewTakesNoNameThatALineWithAnErrorWaitsFor)
+{
+    const std::string source = "model {\n  a = process\n  b = process\n  a -> b\n"
+                               "  process1 -> b // one\n  interface1 -> b // two\n"
+                               "  a_b -> b // three\n  x -> scenario1 // four\n}\n"
+                               "view v {\n  include *\n}\n";
+    auto errors = [](const Session& s) {
+        return std::ranges::count(
+            s.parsed().diagnostics, dsl::Severity::Error, &dsl::Diagnostic::severity);
+    };
+    Session session(source);
+    ASSERT_EQ(errors(session), 4);
+    const auto created = dd::test::ok(session.create("process"));
+    EXPECT_EQ(created.first, "process2");
+    const auto interface = dd::test::ok(session.add_interface("a", true, "v"));
+    EXPECT_EQ(interface.first, "interface2");
+    const auto line = dd::test::ok(session.connect(Endpoint { "b" }, on_line("a->b")));
+    EXPECT_TRUE(line.minimal);
+    EXPECT_TRUE(dd::test::contains(session.source(), "  a_b2 = a -> b\n")) << session.source();
+    EXPECT_EQ(fresh_scenario_id(
+                  session.model(), dsl::names_on_error_lines(session.source(), session.parsed())),
+        "scenario2");
+    EXPECT_EQ(errors(session), 4) << session.source();
+    for (const std::string note : { "one", "two", "three", "four" }) {
+        EXPECT_TRUE(dd::test::contains(session.source(), " // " + note + "\n")) << note;
+    }
+    // A half-typed line too, whose error is reported on the line after it.
+    Session half("model {\n  a = process\n  process1 ->\n  scenario1 =\n  a -> a\n}\n"
+                 "view v {\n  include *\n}\n");
+    EXPECT_EQ(dd::test::ok(half.create("process")).first, "process2");
+    EXPECT_EQ(
+        fresh_scenario_id(half.model(), dsl::names_on_error_lines(half.source(), half.parsed())),
+        "scenario2");
+}
+
+// The hints that placed it where it was go with the move, or the move is refused.
+TEST(Session, AMoveBesideAnErrorInItsHintsIsRefused)
+{
+    const std::string head = "model {\n  a = process\n  b = process\n  sys = system {\n"
+                             "    d = container\n  }\n}\nview v {\n  include *\n";
+    const Box dropped { 300, 300, 100, 60 };
+    Session session(head + "  pin a right of b zz // one\n  pin b below a // two\n}\n");
+    const std::string before = session.source();
+    const auto moved = session.reparent("v", "b", ElementId("sys"), dropped);
+    ASSERT_FALSE(moved.ok()) << session.source();
+    EXPECT_TRUE(dd::test::contains(moved.error().message, "while line 10 has an error: "))
+        << moved.error().message;
+    EXPECT_EQ(session.source(), before);
+    // An error that is not about it is not in the way.
+    Session other(head + "  rotate sys 3 zz // one\n  pin b below a // two\n}\n");
+    ASSERT_TRUE(dd::test::ok(other.reparent("v", "b", ElementId("sys"), dropped)));
+    EXPECT_FALSE(dd::test::contains(other.source(), "// two")) << other.source();
+    EXPECT_TRUE(dd::test::contains(other.source(), "  rotate sys 3 zz // one\n"));
+}
+
+TEST(LinesToLines, ANewLineEndsOnANamedLineByItsName)
+{
+    Session session(kCalls);
+    auto update
+        = dd::test::ok(session.connect(Endpoint { "c" }, on_line("named"), std::string("checks")));
+    EXPECT_TRUE(update.minimal);
+    EXPECT_TRUE(update.renamed_lines.empty());
+    EXPECT_EQ(session.source(),
+        replaced(kCalls, "  named = b -> a\n", "  named = b -> a\n  c -> named \"checks\"\n"));
+    EXPECT_EQ(session.model().relationships.find("c->named")->target, on_line("named"));
+    // It starts on one too.
+    dd::test::ok(session.connect(on_line("named"), Endpoint { "c" }));
+    EXPECT_TRUE(dd::test::contains(session.source(), "\n  named -> c\n")) << session.source();
+}
+
+TEST(LinesToLines, ALineWithoutANameTakesOneForIt)
+{
+    Session session(kCalls);
+    dd::test::ok(session.render("v"));
+    // From its label, and the line beside it moves up to the id it leaves.
+    auto update = dd::test::ok(session.connect(Endpoint { "c" }, on_line("a->b")));
+    EXPECT_TRUE(update.minimal);
+    EXPECT_EQ(session.source(),
+        replaced(replaced(kCalls, "  a -> b \"calls", "  calls_the_shop = a -> b \"calls"),
+            "  named = b -> a\n", "  named = b -> a\n  c -> calls_the_shop\n"));
+    EXPECT_EQ(update.renamed_lines,
+        (std::vector<op::RenameRelationships::Rename> {
+            { "a->b", "calls_the_shop" }, { "a->b#2", "a->b" } }));
+    EXPECT_EQ(dsl::apply_edits(kCalls, update.edits), session.source());
+    // Without a label, from its ends.
+    dd::test::ok(session.connect(Endpoint { "c" }, on_line("a->b")));
+    EXPECT_TRUE(dd::test::contains(session.source(), "\n  a_b = a -> b\n")) << session.source();
+    EXPECT_TRUE(dd::test::contains(session.source(), "\n  c -> a_b\n")) << session.source();
+}
+
+TEST(LinesToLines, AnEndMovesOntoALine)
+{
+    Session session(kCalls);
+    // The line is declared in a block, before the one it goes to; its route lets the end go.
+    auto moved = dd::test::ok(session.reconnect("c->a", End::Target, on_line("a->b")));
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_TRUE(moved->update.minimal);
+    EXPECT_EQ(moved->id, "c->calls_the_shop");
+    EXPECT_TRUE(session.model().relationships.contains(moved->id));
+    std::string expected
+        = replaced(kCalls, "    c -> a \"asks\"\n", "    c -> calls_the_shop \"asks\"\n");
+    expected = replaced(expected, "  a -> b \"calls", "  calls_the_shop = a -> b \"calls");
+    expected = replaced(
+        expected, "  route c -> a via 5, 5 to 0.5, 1\n", "  route c -> calls_the_shop via 5, 5\n");
+    EXPECT_EQ(session.source(), expected);
+    // Back on an element.
+    moved = dd::test::ok(session.reconnect(moved->id, End::Target, Endpoint { "b" }));
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_EQ(moved->id, "c->b");
+    EXPECT_TRUE(dd::test::contains(session.source(), "\n    c -> b \"asks\"\n"));
+    // Where it is already: nothing.
+    dd::test::ok(session.reconnect("c->b", End::Target, on_line("named")));
+    const std::string before = session.source();
+    EXPECT_FALSE(dd::test::ok(session.reconnect("c->named", End::Target, on_line("named"))));
+    EXPECT_EQ(session.source(), before);
+}
+
+TEST(LinesToLines, AnEndMovesOntoAParallelLineThatTakesAName)
+{
+    // Naming the first makes the second `a->b`: it is that line which moves, not the first.
+    Session session(kCalls);
+    auto moved = dd::test::ok(session.reconnect("a->b#2", End::Target, on_line("a->b")));
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_TRUE(moved->update.minimal);
+    EXPECT_EQ(moved->id, "a->calls_the_shop");
+    EXPECT_TRUE(dd::test::contains(session.source(),
+        "  calls_the_shop = a -> b \"calls the shop\"  // often\n  a -> calls_the_shop\n"))
+        << session.source();
+}
+
+TEST(LinesToLines, WhatCannotBeSaidIsRefusedAndTheTextStays)
+{
+    Session session(kCalls);
+    dd::test::ok(session.connect(Endpoint { "c" }, on_line("named")));
+    const std::string before = session.source();
+    // On itself, nothing; on a line that ends on it, an error, and neither line takes a name.
+    EXPECT_FALSE(dd::test::ok(session.reconnect("named", End::Source, on_line("named"))));
+    auto ring = session.reconnect("named", End::Source, on_line("c->named"));
+    ASSERT_FALSE(ring.ok());
+    EXPECT_TRUE(dd::test::contains(
+        ring.error().message, "cannot end on itself or on a line that ends on it"))
+        << ring.error().message;
+    EXPECT_FALSE(session.connect(Endpoint { "c" }, on_line("nothing")).ok());
+    EXPECT_FALSE(session.connect(Endpoint { "nothing" }, on_line("a->b")).ok());
+    // Both ends on one line would be drawn as a point.
+    EXPECT_FALSE(session.reconnect("c->named", End::Source, on_line("named")).ok());
+    EXPECT_FALSE(session.connect(on_line("named"), on_line("named")).ok());
+    EXPECT_FALSE(session.connect(on_line("a->b"), on_line("a->b")).ok());
+    EXPECT_EQ(session.source(), before);
+}
+
+TEST(LinesToLines, ANameThatFindsAnElementFirstIsRefused)
+{
+    // `enrol` is a line, and in `a` the element `a.enrol`.
+    const std::string source = R"(// head comment
+model {
+  a = container "A" {
+    enrol = process "E"
+    x = process "X"
+    x -> b "hi"  // tail
+  }
+  b = container "B"
+  enrol = a -> b
+  y = process "Y"
+  y -> b
+}
+
+view v of a {
+  include *
+}
+)";
+    Session session(source);
+    auto inside = session.reconnect("a.x->b", End::Target, on_line("enrol"));
+    ASSERT_FALSE(inside.ok());
+    EXPECT_EQ(inside.error().message,
+        "A line cannot end on the line \"enrol\" here: that name finds the element \"a.enrol\" "
+        "first; give one of them another name");
+    EXPECT_EQ(session.source(), source);
+    // At the top level the name is the line's, for a new line from inside `a` too.
+    EXPECT_TRUE(dd::test::ok(session.connect(Endpoint { "a.x" }, on_line("enrol"))).minimal);
+    auto outside = dd::test::ok(session.reconnect("y->b", End::Target, on_line("enrol")));
+    ASSERT_TRUE(outside.has_value());
+    EXPECT_TRUE(outside->update.minimal);
+    EXPECT_TRUE(dd::test::contains(session.source(), "\n  y -> enrol\n")) << session.source();
+    EXPECT_TRUE(dd::test::contains(session.source(), "// tail")) << session.source();
+}
+
+TEST(LinesToLines, AViewWhereTheNameFindsAnElementGoesByTheMovedLinesName)
+{
+    // The view is of `a`, where `enrol` is an element, and routes the moved line by its ends.
+    const std::string source = R"(// head
+model {
+  a = container "A" {
+    enrol = process "E"
+    x = process "X"
+  }
+  b = container "B"
+  enrol = a -> b "e"
+  a.x -> b "says hi"  // tail
+}
+
+view v of a {
+  include x b
+  layout fixed
+  route x -> b via 1, 1
+}
+)";
+    Session session(source);
+    auto moved = dd::test::ok(session.reconnect("a.x->b", End::Target, on_line("enrol")));
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_TRUE(moved->update.minimal);
+    EXPECT_EQ(moved->id, "says_hi");
+    std::string expected = replaced(source, "  a.x -> b \"says", "  says_hi = a.x -> enrol \"says");
+    expected = replaced(expected, "  route x -> b via", "  route says_hi via");
+    EXPECT_EQ(session.source(), expected);
+    EXPECT_EQ(moved->update.renamed_lines,
+        (std::vector<op::RenameRelationships::Rename> { { "a.x->b", "says_hi" } }));
+    // Without a label, the name says where the line goes now.
+    const std::string bare = replaced(source, " \"says hi\"", "");
+    session.set_source(bare);
+    moved = dd::test::ok(session.reconnect("a.x->b", End::Target, on_line("enrol")));
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_EQ(moved->id, "x_enrol");
+    EXPECT_TRUE(dd::test::contains(session.source(), "\n  route x_enrol via 1, 1\n"))
+        << session.source();
+}
+
+TEST(LinesToLines, ALineTakesNoNameThatAViewsRouteWouldReadAsAnElement)
+{
+    const std::string source = R"(model {
+  a = container "A" {
+    enrol = process "E"
+    x = process "X"
+  }
+  b = container "B"
+  calls = a -> b
+  a.x -> calls "says"
+}
+
+view all {
+  include *
+  layout fixed
+  route a.x -> calls via 10, 20
+}
+
+view v of a {
+  include *
+  include b
+  layout fixed
+  route x -> calls via 300, 200
+}
+)";
+    Session session(source);
+    const Relationship calls = *session.model().relationships.find("calls");
+    auto taken = update_relationship_operation(session.model(), calls, "enrol");
+    ASSERT_FALSE(taken.ok());
+    EXPECT_EQ(taken.error().message,
+        "View \"v\" routes or connects a line that ends on this one, and \"enrol\" is the element "
+        "\"a.enrol\" there: use another name, or name that line first");
+    // The Name field says it while the name is typed.
+    const auto problems = relationship_problems(session.model(), calls, "enrol");
+    ASSERT_EQ(problems.size(), 1u);
+    EXPECT_EQ(problems[0].message, taken.error().message);
+    EXPECT_TRUE(relationship_problems(session.model(), calls, "asks").empty());
+    // Once that line has a name the view goes by it, and in the other view the name is the line's.
+    const std::string named = replaced(source, "  a.x -> calls \"says\"", "  says = a.x -> calls");
+    for (const std::string& free : { replaced(replaced(named, "route a.x -> calls", "route says"),
+                                         "route x -> calls", "route says"),
+             replaced(source, "  route x -> calls via 300, 200\n", "") }) {
+        session.set_source(free);
+        ASSERT_TRUE(session.parsed().diagnostics.empty())
+            << session.parsed().diagnostics[0].message;
+        auto op = update_relationship_operation(
+            session.model(), *session.model().relationships.find("calls"), "enrol");
+        ASSERT_TRUE(op.ok()) << op.error().message;
+        ASSERT_TRUE(op->has_value());
+        EXPECT_TRUE(dd::test::ok(session.apply(**op)).minimal);
+    }
+}
+
+TEST(LinesToLines, ABendInAViewWhereTheNameFindsAnElementNamesTheLine)
+{
+    const std::string source = R"(// head
+model {
+  a = container "A" {
+    enrol = process "E"
+    x = process "X"
+  }
+  b = container "B"
+  enrol = a -> b "e"
+  a.x -> enrol "says"  // tail
+}
+
+view v of a {
+  include *
+  include b
+  layout fixed
+}
+
+view all {
+  include *
+  layout fixed
+}
+)";
+    Session session(source);
+    const std::string named = replaced(source, "  a.x -> enrol", "  says = a.x -> enrol");
+    auto bent = dd::test::ok(session.reroute("v", "a.x->enrol", { { 300, 200 } }));
+    ASSERT_TRUE(bent.has_value());
+    EXPECT_TRUE(bent->minimal);
+    EXPECT_EQ(bent->renamed_lines,
+        (std::vector<op::RenameRelationships::Rename> { { "a.x->enrol", "says" } }));
+    EXPECT_EQ(session.source(),
+        replaced(named, "  include b\n  layout fixed\n",
+            "  include b\n  layout fixed\n  route says via 300, 200\n"));
+    // The name stays while the route needs it.
+    Relationship says = *session.model().relationships.find("says");
+    auto unnamed = update_relationship_operation(session.model(), says, std::nullopt);
+    ASSERT_FALSE(unnamed.ok());
+    EXPECT_EQ(unnamed.error().message,
+        "View \"v\" routes or connects this line, and \"enrol\", which it ends on, is the element "
+        "\"a.enrol\" there, so it keeps a name");
+    // As connectors too; clearing what is not there names nothing.
+    session.set_source(source);
+    EXPECT_FALSE(dd::test::ok(session.set_connector("v", "a.x->enrol", std::nullopt)));
+    EXPECT_EQ(session.source(), source);
+    dd::test::ok(session.set_connector("v", "a.x->enrol", "K"));
+    EXPECT_TRUE(dd::test::contains(session.source(), "\n  connector \"K\" says\n"))
+        << session.source();
+    // Where the name finds the line, the view goes by the ends.
+    session.set_source(source);
+    dd::test::ok(session.reroute("all", "a.x->enrol", { { 300, 200 } }));
+    EXPECT_EQ(session.source(),
+        replaced(source, "  layout fixed\n}\n\nview all {\n  include *\n  layout fixed\n",
+            "  layout fixed\n}\n\nview all {\n  include *\n  layout fixed\n"
+            "  route a.x -> enrol via 300, 200\n"));
+}
+
 TEST(Session, TellsItsListenerAboutEveryChange)
 {
     Session session(kSource);
@@ -824,10 +1710,11 @@ TEST(Session, RendersViewsAndTurnsADropIntoAHint)
     EXPECT_TRUE(rendered.geometry.nodes.contains("b"));
     EXPECT_TRUE(dd::test::contains(rendered.scene.content, "data-id=\"b\""));
     const Box b = *rendered.geometry.nodes.find("b");
-    // Drop `c` well to the right of `b`, level with it: an alignment.
+    // Drop `c` well to the right of `b`, level with it: an alignment, across the flow, so one
+    // layer.
     auto update = dd::test::ok(session.drop("v", "c", Box { b.x + 400, b.y, b.width, b.height }));
     ASSERT_TRUE(update.has_value());
-    EXPECT_TRUE(dd::test::contains(session.source(), "align b c horizontally"));
+    EXPECT_TRUE(dd::test::contains(session.source(), "  align b c\n")) << session.source();
     EXPECT_FALSE(dd::test::contains(session.source(), "pin c below b"));
 }
 
@@ -1207,7 +2094,7 @@ TEST(FixedView, FittingDropsThePinnedSizeAndKeepsThePlace)
     EXPECT_FALSE(session.fit("nope", { "a" }).ok());
 }
 
-TEST(FixedView, FittingAContainerLetsItWrapItsChildren)
+TEST(FixedView, FittingAContainerMakesItAsLargeAsItsChildrenAsk)
 {
     Session session(R"(model {
   shop = system "Shop" {
@@ -1224,17 +2111,14 @@ view v {
 }
 )");
     ASSERT_TRUE(dd::test::ok(session.fit("v", { "shop" })).has_value());
-    EXPECT_FALSE(dd::test::contains(session.source(), "shop at"));
-    EXPECT_FALSE(dd::test::contains(session.source(), "size shop"));
-    EXPECT_TRUE(dd::test::contains(session.source(), "  pin shop.web at 100, 120\n}"));
+    EXPECT_FALSE(dd::test::contains(session.source(), "size"));
+    EXPECT_TRUE(
+        dd::test::contains(session.source(), "  pin shop at 0, 0\n  pin shop.web at 100, 120\n}"));
     auto rendered = dd::test::ok(session.render("v"));
     const Box& shop = *rendered.geometry.nodes.find("shop");
     const Box& web = *rendered.geometry.nodes.find("shop.web");
-    EXPECT_LT(shop.x, web.x);
-    EXPECT_LT(shop.y, web.y);
-    EXPECT_GT(shop.x + shop.width, web.x + web.width);
-    EXPECT_GT(shop.y + shop.height, web.y + web.height);
-    EXPECT_LT(shop.width, 600);
+    EXPECT_EQ(web, (Box { 100, 120, web.width, web.height }));
+    EXPECT_EQ(shop, (Box { 0, 0, 100 + web.width + 20, 120 + web.height + 20 }));
 }
 
 TEST(FixedView, AMoveIsAlwaysExactAndKeepsTheSize)
@@ -1265,7 +2149,7 @@ TEST(LaidOutView, AResizeWritesASizeTheLayoutKeeps)
     EXPECT_FALSE(session.reroute("v", "b->c", { { 1, 2 } }).ok());
 }
 
-TEST(FixedView, FittingAContainerAndAChildDropsTheContainersPinAndTheChildsSize)
+TEST(FixedView, FittingAContainerWithoutASizeChangesOnlyWhatHasOne)
 {
     Session session(R"(model {
   shop = system "Shop" {
@@ -1280,10 +2164,11 @@ view v {
   pin shop.web at 100, 120 size 300, 200
 }
 )");
-    // A container pinned without a size takes a leaf's size there, so fitting it still changes it.
+    // A container pinned without a size is as large as its children ask already.
+    EXPECT_FALSE(dd::test::ok(session.fit("v", { "shop" })).has_value());
     ASSERT_TRUE(dd::test::ok(session.fit("v", { "shop", "shop.web" })).has_value());
-    EXPECT_FALSE(dd::test::contains(session.source(), "shop at"));
-    EXPECT_TRUE(dd::test::contains(session.source(), "  pin shop.web at 100, 120\n}"));
+    EXPECT_TRUE(
+        dd::test::contains(session.source(), "  pin shop at 0, 0\n  pin shop.web at 100, 120\n}"));
     EXPECT_FALSE(dd::test::ok(session.fit("v", { "shop", "shop.web" })).has_value());
 }
 
@@ -1470,6 +2355,248 @@ TEST(FixedView, RemovingEveryBendPointDropsAPlainRoute)
     EXPECT_FALSE(session.reroute("v", "nope", { }).ok());
 }
 
+TEST(FixedView, AnEndDraggedAlongItsBoxIsFixedInTheRoute)
+{
+    Session session(kFixed);
+    // The end the route already fixes, and its other end; the bends stay.
+    auto r = dd::test::ok(session.fix_end("v", "pay", End::Source, Point { 0.5, 1 }));
+    ASSERT_TRUE(r.has_value());
+    EXPECT_TRUE(r->minimal);
+    EXPECT_TRUE(dd::test::contains(session.source(), "from 0.5, 1\n  note")) << session.source();
+    r = dd::test::ok(session.fix_end("v", "pay", End::Target, Point { 0, 1.0 / 3 }));
+    ASSERT_TRUE(r.has_value());
+    EXPECT_TRUE(r->minimal);
+    EXPECT_TRUE(dd::test::contains(session.source(), "from 0.5, 1 to 0, 0.3333\n  note"));
+    const auto bends = dd::test::ok(session.render("v")).geometry.edges.find("pay")->points;
+    EXPECT_GT(bends.size(), 2u);
+    // Nothing when the route says so already.
+    EXPECT_FALSE(
+        dd::test::ok(session.fix_end("v", "pay", End::Target, Point { 0, 0.3333 })).has_value());
+    // Letting both go leaves the bends.
+    ASSERT_TRUE(dd::test::ok(session.fix_end("v", "pay", End::Source, std::nullopt)).has_value());
+    ASSERT_TRUE(dd::test::ok(session.fix_end("v", "pay", End::Target, std::nullopt)).has_value());
+    EXPECT_FALSE(dd::test::ok(session.fix_end("v", "pay", End::Target, std::nullopt)).has_value());
+    EXPECT_FALSE(dd::test::contains(session.source(), " from "));
+    EXPECT_TRUE(dd::test::contains(session.source(), "  route pay via "));
+}
+
+TEST(FixedView, FixingTheEndOfALineWithoutARouteAddsOneAndLettingItGoTakesItAway)
+{
+    const std::string text = R"(model {
+  a = process
+  b = process
+  a -> b  // the one
+}
+
+view v {
+  include *
+  layout fixed
+  pin a at 0, 0 size 100, 50
+  pin b at 300, 0 size 100, 50
+}
+)";
+    Session session(text);
+    auto r = dd::test::ok(session.fix_end("v", "a->b", End::Source, Point { 1, 0.2 }));
+    ASSERT_TRUE(r.has_value());
+    EXPECT_TRUE(r->minimal);
+    EXPECT_TRUE(dd::test::contains(session.source(), "  route a -> b from 1, 0.2\n}"));
+    EXPECT_EQ(dd::test::ok(session.render("v")).geometry.edges.find("a->b")->points.front(),
+        (Point { 100, 10 }));
+    ASSERT_TRUE(dd::test::ok(session.fix_end("v", "a->b", End::Source, std::nullopt)).has_value());
+    EXPECT_EQ(session.source(), text);
+}
+
+TEST(FixedView, OnlyAnEndTheRoutePlacesIsFixed)
+{
+    const std::string text = R"(model {
+  a = process {
+    p = port
+  }
+  b = process
+  a.p -> b
+  loop = b -> b
+  first = a -> b
+  first -> b
+}
+
+view v {
+  include *
+  layout fixed
+}
+
+view w {
+  include *
+}
+)";
+    Session session(text);
+    const Point at { 0, 0.5 };
+    // An end at a port stays at the port; the other end of its line can be fixed.
+    EXPECT_FALSE(dd::test::ok(session.fix_end("v", "a.p->b", End::Source, at)).has_value());
+    // A line from an element to itself, and one that ends on a line, take no `from` and `to`.
+    EXPECT_FALSE(dd::test::ok(session.fix_end("v", "loop", End::Source, at)).has_value());
+    const auto& lines = session.model().relationships;
+    const auto on_line = std::ranges::find_if(
+        lines, [](const Relationship& r) { return r.source.relationship.has_value(); });
+    ASSERT_NE(on_line, lines.end());
+    EXPECT_FALSE(dd::test::ok(session.fix_end("v", on_line->id, End::Target, at)).has_value());
+    // Fractions of the box only, in a fixed view only, of a line there is.
+    for (const Point& off : { Point { -0.1, 0.5 }, Point { 0.5, 1.1 },
+             Point { std::numeric_limits<double>::quiet_NaN(), 0.5 } }) {
+        EXPECT_FALSE(session.fix_end("v", "first", End::Source, off).ok());
+    }
+    EXPECT_FALSE(session.fix_end("w", "first", End::Source, at).ok());
+    EXPECT_FALSE(session.fix_end("v", "nope", End::Source, at).ok());
+    EXPECT_EQ(session.source(), text);
+    ASSERT_TRUE(dd::test::ok(session.fix_end("v", "a.p->b", End::Target, at)).has_value());
+    EXPECT_TRUE(dd::test::contains(session.source(), "  route a.p -> b to 0, 0.5\n"));
+}
+
+TEST(FixedView, TheRowsOfATableKeepTheirLinesEnds)
+{
+    Session session(R"(kind entity = group { shape table }
+kind attribute = component { shape row }
+model {
+  t = entity "T" {
+    id = attribute "id"
+  }
+  b = process
+  t.id -> b
+}
+
+view v {
+  include *
+  layout fixed
+}
+)");
+    const auto drawn = dd::test::ok(session.render("v"));
+    ASSERT_EQ(drawn.geometry.row_tables.count("t.id"), 1u);
+    for (End end : { End::Source, End::Target }) {
+        EXPECT_FALSE(
+            dd::test::ok(session.fix_end("v", "t.id->b", end, Point { 0, 0.5 })).has_value());
+    }
+    EXPECT_EQ(drawn.placed_ends,
+        (std::vector<std::pair<RelationshipId, End>> {
+            { "t.id->b", End::Source }, { "t.id->b", End::Target } }));
+}
+
+TEST(FixedView, TheEndTheLinesOfACategorySetShareStaysAtItsCircle)
+{
+    // A specialization's lines share their target, a union's their source; `d` is not in a set.
+    const std::string text = R"(kind specialization = group { shape category }
+model {
+  a = process
+  b = process
+  c = process
+  is = specialization
+  of = specialization
+  a1 = a -> c in is
+  b1 = b -> c in is
+  c1 = c -> a in of
+  c2 = c -> b in of
+  d = a -> b
+}
+
+view v {
+  include *
+  layout fixed
+}
+
+view w {
+  include *
+}
+)";
+    Session session(text);
+    const auto drawn = dd::test::ok(session.render("v"));
+    EXPECT_EQ(drawn.placed_ends,
+        (std::vector<std::pair<RelationshipId, End>> { { "a1", End::Target }, { "b1", End::Target },
+            { "c1", End::Source }, { "c2", End::Source } }));
+    EXPECT_TRUE(dd::test::ok(session.render("w")).placed_ends.empty()); // laid out, none is fixed
+    const Point at { 0, 0.5 };
+    for (const auto& [line, end] : drawn.placed_ends) {
+        EXPECT_FALSE(dd::test::ok(session.fix_end("v", line, end, at)).has_value()) << line;
+    }
+    EXPECT_EQ(session.source(), text);
+    EXPECT_TRUE(dd::test::ok(session.fix_end("v", "a1", End::Source, at)).has_value());
+    EXPECT_TRUE(dd::test::ok(session.fix_end("v", "c1", End::Target, at)).has_value());
+}
+
+TEST(FixedView, AReconnectedEndIsLetGoInEveryView)
+{
+    const std::string text = R"(model {
+  a = process
+  b = process
+  c = process {
+    p = port
+  }
+  line = a -> b
+  a -> c
+}
+
+view v {
+  include *
+  layout fixed
+  route line via 150, 90 from 1, 0.25 to 0, 0.5
+  route a -> c to 0, 0.75
+}
+
+view w {
+  include *
+  layout fixed
+  route line to 0.5, 0  // the top
+}
+)";
+    Session session(text);
+    // Its other end, its bends and other lines stay; a route with nothing left goes.
+    auto moved = dd::test::ok(session.reconnect("line", End::Target, Endpoint { "c" }));
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_TRUE(moved->update.minimal);
+    EXPECT_EQ(moved->id, "line");
+    EXPECT_TRUE(dd::test::contains(session.source(), "  line = a -> c\n"));
+    EXPECT_TRUE(dd::test::contains(session.source(), "  route line via 150, 90 from 1, 0.25\n"));
+    EXPECT_FALSE(dd::test::contains(session.source(), "route line to"));
+    // A line named by its ends takes its new ones, and at a port the port stays where it was.
+    session.set_source(text);
+    const auto before = dd::test::ok(session.render("v")).geometry;
+    moved = dd::test::ok(session.reconnect("a->c", End::Target, Endpoint { "c.p" }));
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_EQ(moved->id, "a->c.p");
+    EXPECT_FALSE(dd::test::contains(session.source(), "0.75"));
+    const auto after = dd::test::ok(session.render("v")).geometry;
+    EXPECT_EQ(*after.nodes.find("c.p"), *before.nodes.find("c.p"));
+    // Without a fixed end there it is one change, as before.
+    session.set_source(text);
+    moved = dd::test::ok(session.reconnect("a->c", End::Source, Endpoint { "b" }));
+    ASSERT_TRUE(moved.has_value());
+    EXPECT_TRUE(dd::test::contains(session.source(), "  route b -> c to 0, 0.75\n"));
+}
+
+TEST(FixedView, NamesTheOutlinesOfTheElementsDrawnInsideTheirBoxes)
+{
+    Session session(R"(model {
+  a = process
+  d = decision
+  e = system
+  c = system
+}
+style e { shape ellipse }
+style c { shape circle }
+
+view v {
+  include *
+  layout fixed
+}
+)");
+    const auto drawn = dd::test::ok(session.render("v"));
+    EXPECT_EQ(drawn.outlines,
+        (std::vector<std::pair<ElementId, NodeOutline>> { { "d", NodeOutline::Rhombus },
+            { "e", NodeOutline::Ellipse }, { "c", NodeOutline::Circle } }));
+    // Only a fixed view's ends are dragged along them.
+    View added;
+    added.id = "w";
+    dd::test::ok(session.apply(op::AddView { added }));
+    EXPECT_TRUE(dd::test::ok(session.render("w")).outlines.empty());
+}
+
 TEST(FixedView, AScopedPinKeepsTheNameAsWritten)
 {
     Session session(R"(model {
@@ -1609,7 +2736,7 @@ view v {
     }
 }
 
-TEST(FixedView, AnUnpinnedContainerFollowsItsChildrenOrKeepsItsDrawnSize)
+TEST(FixedView, AnUnpinnedContainerThatMovesIsPinnedAndTakesItsChildrenAlong)
 {
     const char* source = R"(model {
   shop = system "Shop" {
@@ -1627,25 +2754,23 @@ view v {
   pin db at 500, 60
 }
 )";
-    {
-        // Moved with all of its children, it stays unpinned and wraps them where they land.
+    // With what it holds selected too, or some of it, or none.
+    using Ids = std::vector<ElementId>;
+    for (const Ids& ids : { Ids { "shop", "shop.web", "shop.api", "db" },
+             Ids { "shop", "shop.web", "db" }, Ids { "db", "shop" } }) {
         Session session(source);
-        const Box before = *dd::test::ok(session.render("v")).geometry.nodes.find("shop");
-        ASSERT_TRUE(dd::test::ok(
-            session.move("v", { "shop", "shop.web", "shop.api", "db" }, Point { 100, 50 }))
-                .has_value());
-        EXPECT_FALSE(dd::test::contains(session.source(), "pin shop at"));
-        const Box after = *dd::test::ok(session.render("v")).geometry.nodes.find("shop");
-        EXPECT_EQ(after, (Box { before.x + 100, before.y + 50, before.width, before.height }));
-    }
-    {
-        // Moved without one of them, it is pinned at the size it was drawn, as the drag showed it.
-        Session session(source);
-        const Box before = *dd::test::ok(session.render("v")).geometry.nodes.find("shop");
-        ASSERT_TRUE(dd::test::ok(session.move("v", { "shop", "shop.web", "db" }, Point { 100, 50 }))
-                .has_value());
-        const Box after = *dd::test::ok(session.render("v")).geometry.nodes.find("shop");
-        EXPECT_EQ(after, (Box { before.x + 100, before.y + 50, before.width, before.height }));
+        const Geometry before = dd::test::ok(session.render("v")).geometry;
+        ASSERT_TRUE(dd::test::ok(session.move("v", ids, Point { 100, 50 })).has_value());
+        EXPECT_TRUE(dd::test::contains(session.source(), "  pin shop at 100, "));
+        EXPECT_TRUE(dd::test::contains(
+            session.source(), "  pin shop.web at 40, 60\n  pin shop.api at 240, 60\n"));
+        const Geometry after = dd::test::ok(session.render("v")).geometry;
+        for (const char* id : { "shop", "shop.web", "shop.api", "db" }) {
+            const Box was = *before.nodes.find(id);
+            EXPECT_EQ(
+                *after.nodes.find(id), (Box { was.x + 100, was.y + 50, was.width, was.height }))
+                << id;
+        }
     }
 }
 
@@ -1765,6 +2890,91 @@ TEST(Views, AddRenameAndRemoveThroughTheText)
     EXPECT_TRUE((session.model().views.keys() == std::vector<std::string> { "overview" }));
 }
 
+TEST(Views, MoveInTheTextAndLeaveWhatEachDraws)
+{
+    const std::string source = "model {\n  a = person\n  b = system\n"
+                               "  login = scenario {\n    a -> b \"x\"\n  }\n}\n"
+                               "// All of it.\nview v {\n  include *\n}\nview w {\n"
+                               "  include a\n}\n";
+    Session session(source);
+    // The text does not write the first one, the view of the scenario.
+    EXPECT_EQ(session.model().views.keys(), (std::vector<std::string> { "login", "v", "w" }));
+    const std::string drawn = dd::test::ok(session.export_svg("w"));
+    const auto update = dd::test::ok(session.move_view("w", "v"));
+    EXPECT_TRUE(update.minimal);
+    EXPECT_EQ(session.source(),
+        "model {\n  a = person\n  b = system\n  login = scenario {\n    a -> b \"x\"\n  }\n}\n"
+        "view w {\n  include a\n}\n// All of it.\nview v {\n  include *\n}\n");
+    EXPECT_EQ(session.model().views.keys(), (std::vector<std::string> { "login", "w", "v" }));
+    EXPECT_EQ(dd::test::ok(session.export_svg("w")), drawn);
+    (void)dd::test::ok(session.move_view("w", "v"));
+    EXPECT_EQ(session.source(), source);
+}
+
+TEST(Views, OnlyThoseOfTheTextMoveInIt)
+{
+    Session session("model {\n  a = person\n  b = system\n  login = scenario {\n    a -> b \"x\"\n"
+                    "  }\n}\nview v {\n  include *\n}\n");
+    const std::string before = session.source();
+    EXPECT_FALSE(session.move_view("login", "v").ok());
+    EXPECT_FALSE(session.move_view("v", "login").ok());
+    EXPECT_FALSE(session.move_view("v", "nope").ok());
+    EXPECT_FALSE(session.move_view("v", "v").ok());
+    EXPECT_EQ(session.source(), before);
+    // A comment on several lines ends on its line, so no patch moves it alone.
+    const std::string tight = "/* All\n   of it. */ view v {\n  include *\n}\nview w {\n"
+                              "  include a\n}\nmodel {\n  a = person\n}\n";
+    Session shared(tight);
+    EXPECT_EQ(shared.move_view("w", "v").error().message,
+        "View \"w\" cannot move there in the text as it is written: move it in the text");
+    EXPECT_EQ(shared.source(), tight);
+}
+
+TEST(Scenarios, TakeATitleAndGiveItBack)
+{
+    const std::string source = "model {\n  a = person\n  shop = system {\n    b = container\n"
+                               "    buy = scenario { // short\n      a -> b \"x\"\n    }\n  }\n}\n";
+    Session session(source);
+    const auto update = dd::test::ok(session.set_scenario_title("shop.buy", "  Buy it "));
+    ASSERT_TRUE(update);
+    EXPECT_TRUE(update->minimal);
+    EXPECT_EQ(session.model().scenarios.find("shop.buy")->name, "Buy it");
+    EXPECT_NE(session.source().find("buy = scenario \"Buy it\" { // short"), std::string::npos);
+    EXPECT_FALSE(dd::test::ok(session.set_scenario_title("shop.buy", "Buy it")));
+    ASSERT_TRUE(dd::test::ok(session.set_scenario_title("shop.buy", " ")));
+    EXPECT_EQ(session.source(), source);
+    EXPECT_FALSE(dd::test::ok(session.set_scenario_title("shop.buy", "")));
+    EXPECT_EQ(
+        session.set_scenario_title("shop", "x").error().message, "Scenario \"shop\" not found");
+    EXPECT_EQ(session.source(), source);
+}
+
+TEST(Scenarios, GoWithTheirViews)
+{
+    Session session("model {\n  a = person\n  b = system\n  login = scenario {\n"
+                    "    a -> b \"x\"\n  }\n}\nview login of login {\n}\n"
+                    "view again of login {\n}\n");
+    EXPECT_TRUE(dd::test::ok(session.remove_scenario("login")).minimal);
+    EXPECT_EQ(session.source(), "model {\n  a = person\n  b = system\n}\n");
+    // What is left is drawn in the view of a text without any.
+    EXPECT_EQ(session.model().views.keys(), (std::vector<std::string> { "default" }));
+    EXPECT_EQ(session.remove_scenario("login").error().message, "Scenario \"login\" not found");
+}
+
+TEST(Scenarios, OfAnotherFileStayAsTheyAre)
+{
+    Session session("import \"b.draw\"\nmodel {\n  c = person\n}\n");
+    session.set_imports("/w/a.draw", [](const std::string&) -> std::optional<std::string> {
+        return "model {\n  a = person\n  b = system\n  hi = scenario \"Hi\" { a -> b \"x\" }\n}\n";
+    });
+    ASSERT_TRUE(session.model().scenarios.contains("hi"));
+    const std::string before = session.source();
+    EXPECT_NE(
+        session.set_scenario_title("hi", "New").error().message.find("b.draw"), std::string::npos);
+    EXPECT_NE(session.remove_scenario("hi").error().message.find("b.draw"), std::string::npos);
+    EXPECT_EQ(session.source(), before);
+}
+
 TEST(Views, RefuseBadNamesTakenNamesAndTheLastView)
 {
     Session session(kSource);
@@ -1871,11 +3081,12 @@ TEST(Views, WithoutViewsTheImpliedDefaultIsWrittenOut)
 namespace {
 
     // Laid out fresh, the second text puts `a` right of `c`; laid out from the first text's layout,
-    // it keeps `a` on the left. So a view that starts from its last layout shows `a` left of `c`.
-    const char* const kOrderFirst
-        = "model {\n  a = process\n  b = process\n  c = process\n  a -> b\n  a -> c\n}\n";
-    const char* const kOrderSecond = "model {\n  d = process\n  c = process\n  b = process\n  a = "
-                                     "process\n  a -> b\n  a -> c\n  d -> c\n}\n";
+    // where the lines put `a` on the left, it keeps it there. So a view that starts from its last
+    // layout shows `a` left of `c`.
+    const char* const kOrderFirst = "model {\n  p = process\n  q = process\n  c = process\n"
+                                    "  a = process\n  p -> a\n  q -> c\n}\n";
+    const char* const kOrderSecond = "model {\n  p = process\n  q = process\n  c = process\n"
+                                     "  a = process\n  p -> a\n  p -> c\n}\n";
 
     bool a_left_of_c(const Geometry& g)
     {
@@ -1951,6 +3162,65 @@ TEST(FieldProblems, NameTheFieldsAnElementEditWouldRefuse)
     // An element that is gone has none.
     edited.id = "shop.gone";
     EXPECT_TRUE(element_problems(source, parsed, edited, "9x").empty());
+}
+
+// What decoration_name_problem lets through, the text can write, and reads back as that name.
+TEST(FieldProblems, ADecorationsNameThatTheTextCannotSay)
+{
+    const std::string source = R"(model {
+  shop = system {
+    api = container
+  }
+  web = process
+}
+view v of shop {
+  include *
+  note memo "Memo"
+  box "Box" around api
+  legend key
+  text t "T"
+  link = memo -> api
+}
+)";
+    const auto parsed = dsl::parse(source);
+    ASSERT_TRUE(parsed.diagnostics.empty());
+    const View& view = *parsed.model.views.find("v");
+    const auto problem = [&](std::size_t index, std::string_view name) {
+        auto found = decoration_name_problem(parsed.model, view, index, name);
+        return found ? found->message : std::string();
+    };
+    EXPECT_EQ(problem(0, ""), "An arrow ends at \"memo\", so it keeps a name");
+    EXPECT_EQ(problem(0, "t"), "The view already has a decoration named \"t\"");
+    EXPECT_EQ(problem(0, "link"), "The view already has a decoration named \"link\"");
+    EXPECT_EQ(problem(0, "api"),
+        "\"api\" is the element \"shop.api\" in this view: name the note otherwise");
+    EXPECT_EQ(
+        problem(3, "web"), "\"web\" is the element \"web\" in this view: name the text otherwise");
+    EXPECT_EQ(problem(0, "a b"),
+        "\"a b\" is not a name: use letters, digits and _, not starting with a digit");
+    EXPECT_EQ(problem(1, "around"), "\"around\" says where a box goes: name it otherwise");
+    EXPECT_EQ(problem(2, "left"), "\"left\" says where a legend goes: name it otherwise");
+    EXPECT_EQ(problem(2, "size"), "\"size\" says how large a legend is: name it otherwise");
+    EXPECT_EQ(problem(9, "a b"), "");
+    // A name is kept, given and taken away; every word but those above is one.
+    EXPECT_EQ(problem(0, "memo"), "");
+    EXPECT_EQ(problem(2, ""), "");
+    EXPECT_EQ(problem(4, ""), "");
+    const std::vector<std::string> words { "note", "text", "box", "legend", "below", "above",
+        "left", "right", "of", "at", "around", "size", "style", "include", "layout", "true" };
+    for (std::size_t index = 0; index < view.decorations.size(); ++index) {
+        for (const std::string& word : words) {
+            Decoration named = view.decorations[index];
+            named.name = word;
+            const auto renamed
+                = dd::test::apply_ok(parsed.model, op::ReplaceDecoration { "v", index, named });
+            const auto again = dsl::parse(dsl::print(renamed));
+            const View* read = again.model.views.find("v");
+            const bool reads = again.diagnostics.empty() && read
+                && read->decorations == renamed.views.find("v")->decorations;
+            EXPECT_EQ(problem(index, word).empty(), reads) << index << " " << word;
+        }
+    }
 }
 
 TEST(FieldProblems, NameTheFieldsARelationshipEditWouldRefuse)
@@ -2097,7 +3367,7 @@ TEST(FixedView, AnAdornmentDoesNotMakeItsParentAContainer)
     dd::test::ok(session.render("v"));
     dd::test::ok(session.fit("v", { "comp" }));
     EXPECT_TRUE(dd::test::contains(session.source(), "pin comp at 170, 180")) << session.source();
-    // An unpinned container moved together with its adornment and its child follows them.
+    // An unpinned container moved together with its adornment and its child is the one pinned.
     Session moved(R"(theme drawio
 model {
   sys = system "Sys" prop "drawio.id" "d1" {
@@ -2119,7 +3389,8 @@ style sys.icon { anchor 1, 0 anchorOffset -24, 4 }
     const Box sys = *before.geometry.nodes.find("sys");
     ASSERT_TRUE(dd::test::ok(moved.move("v", { "sys", "sys.icon", "sys.a" }, Point { 50, 50 }))
             .has_value());
-    EXPECT_FALSE(dd::test::contains(moved.source(), "pin sys at")) << moved.source();
+    EXPECT_TRUE(dd::test::contains(moved.source(), "pin sys at")) << moved.source();
+    EXPECT_TRUE(dd::test::contains(moved.source(), "pin sys.a at 100, 100 size 100, 40\n"));
     EXPECT_FALSE(dd::test::contains(moved.source(), "pin sys.icon")) << moved.source();
     auto after = dd::test::ok(moved.render("v"));
     EXPECT_EQ(
@@ -2469,7 +3740,9 @@ view default {
 
 TEST(Session, ADropBesideAChildPinsAgainstItsContainer)
 {
-    Session session(people(""));
+    // A tree has no first or last layer to pin to, which a layered view would write for a drop
+    // below every box.
+    Session session(people("  layout tree\n"));
     const auto r = dd::test::ok(session.render("default"));
     ASSERT_TRUE(r.geometry.nodes.contains("container1.person1"));
     ASSERT_TRUE(r.geometry.nodes.contains("person3"));
@@ -2482,6 +3755,19 @@ TEST(Session, ADropBesideAChildPinsAgainstItsContainer)
     const auto* pin = std::get_if<PinHint>(&*hint);
     ASSERT_NE(pin, nullptr);
     EXPECT_EQ(pin->reference, "container1");
+}
+
+TEST(Session, ADropBelowEveryBoxOfALayeredViewPinsItLast)
+{
+    // The drop above, in the default layered layout: past every box along the flow.
+    Session session(people(""));
+    const auto r = dd::test::ok(session.render("default"));
+    const Box child = *r.geometry.nodes.find("container1.person1");
+    const Box p = *r.geometry.nodes.find("person3");
+    const Box dropped { child.x, child.y + child.height + 300, p.width, p.height };
+    const auto hint = dd::test::ok(session.drop_hint("default", "person3", dropped, false));
+    ASSERT_TRUE(hint);
+    EXPECT_EQ(*hint, LayoutHint(PinEndHint { { "person3" }, FlowEnd::Last }));
 }
 
 } // namespace editor_test

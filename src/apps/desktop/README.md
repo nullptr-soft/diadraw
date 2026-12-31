@@ -26,7 +26,7 @@ approved.
   Tauri sends its own and ignores the page's; `csp.test.ts` in the web app fails when the two
   differ. Without `'wasm-unsafe-eval'` the webview refuses to compile the C++ core.
 - `src-tauri/capabilities/default.json`: dialogs; read, write and watch files under home,
-  Documents and Desktop
+  Documents and Desktop, and those the user picks in a dialog
 - `src-tauri/src`: the Rust entry point (plugins only; app logic lives in the web UI)
 - `src-tauri/icons`: generated from `icon.svg` with `npm run tauri -- icon app-icon.png` (in `src/apps/desktop`)
 

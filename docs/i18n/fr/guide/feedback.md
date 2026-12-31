@@ -1,14 +1,32 @@
 # Signaler un bogue et donner son avis
 
-Dans chaque application DiaDraw, le bouton **Give Feedback** est toujours visible dans la barre d’outils. Un clic ouvre le formulaire où proposer une idée, formuler un souhait ou signaler une manipulation qui pourrait être plus simple. Utilisez **Report a Bug…** lorsqu’une fonctionnalité ne marche pas comme prévu.
+Deux formulaires mènent aux personnes qui font DiaDraw : l’un pour un bogue, l’autre pour tout le reste.
 
-| Application           | Give Feedback                             | Report a Bug                          |
-| --------------------- | ----------------------------------------- | ------------------------------------- |
-| macOS                 | à droite de la barre d’outils             | menu Aide                             |
-| Linux (GTK)           | barre d’en-tête, à côté du menu principal | menu principal (☰), en haut à droite |
-| Windows               | à droite de la barre d’outils             | menu Aide                             |
-| Web et bureau (Tauri) | à droite de la rangée du haut du ruban    | onglet Help du ruban                  |
+| Vous avez                                                           | Choisissez                |
+| ------------------------------------------------------------------- | ------------------------- |
+| Quelque chose qui ne fonctionne pas comme il devrait                | **Help ▸ Report a bug…**  |
+| Une idée, un souhait ou quelque chose qui pourrait être plus simple | **Help ▸ Give feedback…** |
 
-Le site propose aussi un lien pour donner votre avis en haut de chaque page.
+Les deux se trouvent dans le menu Help de l’application web et de l’application de bureau. Dans VS Code, lancez **DiaDraw: Report a Bug…** ou **DiaDraw: Give Feedback…** depuis la palette de commandes.
 
-Chaque commande ouvre dans votre navigateur un nouveau ticket sur GitHub pour DiaDraw ; le nom de l’application, la version de DiaDraw et votre système sont préremplis. Un compte GitHub est nécessaire pour envoyer le ticket. Rien ne quitte l’application tant que vous n’avez pas cliqué sur **Create** sur GitHub, et votre diagramme n’est jamais joint. Si le problème dépend du diagramme, collez dans le formulaire le plus petit extrait `.draw` qui le reproduit, sans rien inclure que vous ne souhaitiez partager.
+Sans l’application, ouvrez vous-même le [formulaire de bogue](https://github.com/nullptr-soft/diadraw/issues/new?template=bug_report.yml) ou le [formulaire d’avis](https://github.com/nullptr-soft/diadraw/issues/new?template=feedback.yml). Le site propose aussi **Donner un avis** en haut de chaque page.
+
+## Ce qui s’ouvre
+
+Chacun ouvre dans votre navigateur un nouveau ticket sur le GitHub de DiaDraw. Il faut un compte GitHub pour l’envoyer.
+
+Le formulaire de bogue demande ce qui s’est passé, les étapes pour le reproduire et le diagramme. Le formulaire d’avis demande votre avis. Les deux se terminent par trois champs que l’application remplit pour vous :
+
+| Champ            | Rempli avec                                                   |
+| ---------------- | ------------------------------------------------------------- |
+| App              | L’application web, l’application de bureau ou VS Code         |
+| DiaDraw version  | La version que vous utilisez, comme `0.0.32`                  |
+| Operating system | Votre système et votre navigateur, comme `Linux · Chrome 159` |
+
+Le site et les deux liens ci-dessus ne remplissent rien, car ils ne savent pas quelle application vous utilisez.
+
+## Ce qui est envoyé
+
+Rien ne quitte l’application avant que vous envoyiez le formulaire sur GitHub, et votre diagramme n’est jamais joint.
+
+Si le problème dépend du diagramme, collez dans le formulaire le plus petit texte `.draw` qui le montre, et laissez de côté ce que vous ne voudriez pas partager.

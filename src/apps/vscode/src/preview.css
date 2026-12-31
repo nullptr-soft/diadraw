@@ -570,6 +570,7 @@ dd-canvas {
 #panel .inspector-fields {
   gap: 0;
 }
+#steps-panel .scenario-title textarea,
 #panel :is(input:not([type='checkbox'], [type='range']), textarea, select) {
   font: inherit;
   min-height: 25px;
@@ -580,6 +581,7 @@ dd-canvas {
   border-radius: 2px;
   padding: 3px 6px;
 }
+#steps-panel .scenario-title textarea:focus-visible,
 #panel :is(input, textarea, select, summary):focus-visible {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: -1px;
@@ -773,6 +775,13 @@ dd-canvas[data-tone='Dark'],
   min-height: 0;
   font-size: inherit;
   padding: 8px;
+}
+#steps-panel .scenario-title {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 4px 8px;
+  color: var(--muted);
 }
 .steps-tools {
   display: flex;

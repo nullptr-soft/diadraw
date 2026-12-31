@@ -36,6 +36,22 @@ export interface RawSession {
     freeform: boolean,
   ): string;
 
+  /** `group`: `''` for no group. */
+  regroup(
+    viewId: string,
+    id: string,
+    group: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    freeform: boolean,
+  ): string;
+
+  reorders(viewId: string, id: string): string;
+
+  reorder(viewId: string, id: string, way: string): string;
+
   dropHint(
     viewId: string,
     id: string,
@@ -51,6 +67,12 @@ export interface RawSession {
   /** `idsJson`: `["id", …]`. */
   fit(viewId: string, idsJson: string): string;
 
+  /** `tag` is empty for the elements themselves: a source update or `null`. */
+  layer(viewId: string, command: string, idsJson: string, tag: string): string;
+
+  /** `[{ "command", "tag"?, "on", "problem"? }]`. */
+  layerChoices(viewId: string, idsJson: string): string;
+
   rotate(viewId: string, id: string, degrees: number): string;
 
   drawAsConnectors(viewId: string, id: string, label: string): string;
@@ -65,6 +87,19 @@ export interface RawSession {
   move(viewId: string, idsJson: string, dx: number, dy: number): string;
 
   moveDecoration(viewId: string, index: number, x: number, y: number): string;
+
+  resizeDecoration(
+    viewId: string,
+    index: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+  ): string;
+
+  fitDecoration(viewId: string, index: number): string;
+
+  attachDecoration(viewId: string, index: number, element: string, side: string): string;
 
   drawArrow(
     viewId: string,
@@ -85,13 +120,15 @@ export interface RawSession {
   /** `pointsJson`: `[{ "x": …, "y": … }, …]`. */
   reroute(viewId: string, id: string, pointsJson: string): string;
 
+  fixEnd(viewId: string, id: string, end: string, fixed: boolean, x: number, y: number): string;
+
   exportSvg(viewId: string): string;
 
   exportPage(viewId: string): string;
 
-  connect(source: string, target: string, label: string): string;
+  connect(source: string, target: string, toLine: boolean, label: string): string;
 
-  reconnect(id: string, end: string, element: string): string;
+  reconnect(id: string, end: string, target: string, toLine: boolean): string;
 
   create(kind: string, parent: string, name: string, shape: string, viewId: string): string;
 
@@ -108,6 +145,14 @@ export interface RawSession {
   /** `selectionJson` as for `remove`. */
   removeFromView(viewId: string, selectionJson: string): string;
 
+  /** `selectionJson` as for `remove`: `{ "id", "update" }`. */
+  group(viewId: string, selectionJson: string, name: string): string;
+
+  /** `selectionJson` as for `remove`. */
+  ungroup(selectionJson: string): string;
+
+  renameGroup(id: string, name: string): string;
+
   /** `selectionJson` as for `remove`: `[{ "tag", "fill", "stroke", "text", "on" }, …]`. */
   styleSwatches(viewId: string, selectionJson: string): string;
 
@@ -121,6 +166,8 @@ export interface RawSession {
 
   relationshipProblems(relationshipJson: string, name: string): string;
 
+  decorationNameProblem(view: string, index: number, name: string): string;
+
   elementFactsHint(id: string): string;
 
   relationshipFactsHint(id: string): string;
@@ -130,6 +177,10 @@ export interface RawSession {
   markElementFacts(elementJson: string): string;
 
   elementAt(offset: number): string;
+
+  declaredAt(offset: number): string;
+
+  sourceMap(): string;
 
   completionTyped(inserted: string, caret: number): string;
 
@@ -172,6 +223,12 @@ export interface RawSession {
 
   removeView(id: string): string;
 
+  moveView(id: string, past: string): string;
+
+  setScenarioTitle(id: string, title: string): string;
+
+  removeScenario(id: string): string;
+
   renameView(id: string, to: string): string;
 
   scenarioSteps(id: string): string;
@@ -213,6 +270,24 @@ export interface RawGuideIndex {
     vertical: boolean,
     horizontal: boolean,
   ): string;
+
+  delete(): void;
+}
+
+/** A PDF being written (bindings.cpp's PdfDocument). */
+export interface RawPdfDocument {
+  open(inter: Uint8Array): string;
+
+  addPage(svg: string): string;
+
+  pictureCount(): number;
+
+  picture(index: number): string;
+
+  setPicture(index: number, width: number, height: number, rgba: Uint8ClampedArray): string;
+
+  /** The bytes, or `{"error": …}` JSON. */
+  file(): Uint8Array<ArrayBuffer> | string;
 
   delete(): void;
 }
@@ -273,6 +348,8 @@ export interface RawModule {
     group: boolean,
   ): string;
 
+  removeImportProperties(text: string): string;
+
   exportDrawio(modelJson: string, pagesJson: string): string;
 
   exportBpmn(modelJson: string, pagesJson: string): string;
@@ -311,6 +388,7 @@ export interface RawModule {
   GuideIndex: new (
     boxesJson: string,
   ) => RawGuideIndex;
+  PdfDocument: new () => RawPdfDocument;
 }
 
 export interface ModuleOptions {

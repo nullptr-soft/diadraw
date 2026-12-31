@@ -25,7 +25,6 @@ using namespace dd::dsl;
 namespace {
 
     using test::errors;
-    using test::messages;
     using test::warnings;
 
     std::vector<std::string> shown(

@@ -29,6 +29,8 @@ namespace {
         { "group", "group" },
     };
 
+    /// The kind of the dmn library for a type of DMN element, or nothing for one that is not
+    /// imported.
     std::optional<std::string_view> kind_for(std::string_view type)
     {
         for (const auto& [t, k] : kKinds) {

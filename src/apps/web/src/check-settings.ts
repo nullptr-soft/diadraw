@@ -9,6 +9,7 @@ const CHECK_NOTATION = 'diadraw.check.notation';
 /** Storage that may be missing or throw (private windows, blocked site data). */
 type Store = Pick<Storage, 'getItem' | 'setItem'> | undefined;
 
+/** The browser's storage, or undefined where it is blocked. */
 function store(): Store {
   try {
     return globalThis.localStorage;
@@ -26,6 +27,7 @@ export function readCheckNotation(from: Store = store()): boolean {
   }
 }
 
+/** Remembers whether the notation is checked. */
 export function writeCheckNotation(on: boolean, to: Store = store()): void {
   try {
     to?.setItem(CHECK_NOTATION, on ? 'true' : 'false');

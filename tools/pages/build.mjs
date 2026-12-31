@@ -28,7 +28,7 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -71,6 +71,7 @@ if (!existsSync(join(site, 'node_modules'))) {
 // The site's scripts have their own tests (site/scripts/*.test.mjs).
 run('npm', ['test'], { cwd: site });
 run('npm', ['run', 'render-tutorial'], { cwd: site });
+run('npm', ['run', 'render-kinds'], { cwd: site });
 run('npm', ['run', 'check-examples'], { cwd: site });
 run('npm', ['run', 'build'], { cwd: site, env: { SITE_URL: url.origin, SITE_BASE: base } });
 
@@ -94,7 +95,7 @@ console.log(`\nPages: ${out} (for ${url.href})`);
 /**
  * Fails when an href or src in the output's HTML points inside the site but at no file: a page
  * the site does not have, a reference page whose link was not rewritten, an asset outside the
- * base.
+ * base. A link to a section fails too when the site's page has no element with that id.
  */
 function checkLinks(dir, basePath) {
   const files = [];
@@ -110,6 +111,28 @@ function checkLinks(dir, basePath) {
   };
   walk(dir);
   const broken = [];
+  /** Each page's ids, read once: many links lead to the same pages. */
+  const idsOf = new Map();
+  const hasId = (file, id) => {
+    if (!idsOf.has(file)) {
+      const html = readFileSync(file, 'utf8');
+      const ids = Array.from(html.matchAll(/\sid="([^"]*)"/g), ([, value]) =>
+        value.replaceAll('&amp;', '&'),
+      );
+      idsOf.set(file, new Set(ids));
+    }
+    return idsOf.get(file).has(id);
+  };
+  /** A part of an address decoded, or as it is written when its `%` starts no character. */
+  const decoded = (part) => {
+    try {
+      return decodeURIComponent(part);
+    } catch {
+      return part;
+    }
+  };
+  // The app reads its own hashes (a share link), and has no pages to open at a section.
+  const app = join(dir, 'app') + sep;
   for (const file of files) {
     const html = readFileSync(file, 'utf8');
     const page = new URL(
@@ -117,7 +140,7 @@ function checkLinks(dir, basePath) {
       'http://pages.invalid',
     );
     for (const [, link] of html.matchAll(/\s(?:href|src)="([^"]*)"/g)) {
-      if (/^(?:[a-z]+:|\/\/|#)/i.test(link) || link === '') {
+      if (/^(?:[a-z]+:|\/\/|#$)/i.test(link) || link === '') {
         continue;
       }
       const target = new URL(link.replaceAll('&amp;', '&'), page);
@@ -125,12 +148,19 @@ function checkLinks(dir, basePath) {
         broken.push(`${page.pathname}: ${link} (outside ${basePath})`);
         continue;
       }
-      let path = join(dir, decodeURIComponent(target.pathname.slice(basePath.length)));
+      let path = join(dir, decoded(target.pathname.slice(basePath.length)));
       if (target.pathname.endsWith('/')) {
         path = join(path, 'index.html');
       }
       if (!existsSync(path)) {
         broken.push(`${page.pathname}: ${link}`);
+      } else if (
+        target.hash &&
+        path.endsWith('.html') &&
+        !path.startsWith(app) &&
+        !hasId(path, decoded(target.hash.slice(1)))
+      ) {
+        broken.push(`${page.pathname}: ${link} (no such section)`);
       }
     }
   }

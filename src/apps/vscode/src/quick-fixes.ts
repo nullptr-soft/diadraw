@@ -2,6 +2,7 @@ import type { DiaDraw } from '@diadraw/wasm';
 import { fixes } from '@diadraw/web/selection-edits';
 import * as vscode from 'vscode';
 
+/** Offers the names that a misspelt word in a DiaDraw problem may stand for, as quick fixes. */
 export function quickFixes(load: () => Promise<DiaDraw>): vscode.CodeActionProvider {
   return {
     async provideCodeActions(doc, range, context, token) {

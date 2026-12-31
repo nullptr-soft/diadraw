@@ -30,6 +30,7 @@ export abstract class ChipsControl extends LitFieldControl {
     this.classList.add('dd-tags');
   }
 
+  /** What the chips are now. */
   protected abstract chips(): readonly string[];
 
   /** Makes these the chips, or asks for them. */
@@ -44,6 +45,7 @@ export abstract class ChipsControl extends LitFieldControl {
   /** Whether the line suggests a text. */
   protected abstract suggests(text: string): boolean;
 
+  /** What the line suggests, as `<option>`s. */
   protected abstract options(): readonly TemplateResult[];
 
   /** What the empty line says. */
@@ -64,6 +66,7 @@ export abstract class ChipsControl extends LitFieldControl {
     return this.#input.value;
   }
 
+  /** Draws the chips and the line that adds to them. */
   protected override render() {
     const chips = this.chips();
     return html`<span class="dd-chips"
@@ -94,6 +97,10 @@ export abstract class ChipsControl extends LitFieldControl {
       </datalist>`;
   }
 
+  /**
+   * The keys of the line: one that ends it adds what is typed, Backspace in an empty line removes
+   * the last chip, and Escape clears the line.
+   */
   #keydown(e: KeyboardEvent): void {
     const line = e.target as HTMLInputElement;
     if (this.ends(e.key)) {
@@ -124,6 +131,7 @@ export abstract class ChipsControl extends LitFieldControl {
     }
   }
 
+  /** Adds what is typed when the line is left. */
   #changed(e: Event): void {
     e.stopPropagation();
     this.add(e.target as HTMLInputElement, false);

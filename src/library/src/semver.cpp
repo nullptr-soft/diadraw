@@ -25,6 +25,7 @@ namespace {
         Version v;
     };
 
+    /// A version by its numbers, with no prerelease.
     Version v3(double major, double minor = 0, double patch = 0)
     {
         return { major, minor, patch, { } };
@@ -35,6 +36,7 @@ namespace {
         std::string pre;
     };
 
+    /// Reads a version that may be cut short or have an `x` for a number, as ranges allow.
     std::optional<Partial> partial(std::string_view text)
     {
         static const Regex kPartial(
@@ -44,11 +46,11 @@ namespace {
             return std::nullopt;
         }
         Partial p;
-        for (int i = 0; i < 3; ++i) {
-            if (!m->has(static_cast<std::size_t>(i + 1))) {
+        for (std::size_t i = 0; i < 3; ++i) {
+            if (!m->has(i + 1)) {
                 continue;
             }
-            std::string s = m->str(static_cast<std::size_t>(i + 1));
+            std::string s = m->str(i + 1);
             if (s == "x" || s == "X" || s == "*") {
                 continue;
             }
@@ -58,6 +60,7 @@ namespace {
         return p;
     }
 
+    /// Fills a short version with zeros to three numbers.
     std::string fill(std::string_view text)
     {
         std::string t(text);
@@ -100,6 +103,8 @@ namespace {
         return { { op, v3(*a, *b, *c) } };
     }
 
+    /// Reads one side of a range's `||` as comparisons that must all hold: `^1.2` becomes `>=1.2.0`
+    /// and `<2.0.0`. Nothing when it is not valid.
     std::optional<std::vector<Comparator>> comparators(std::string_view term)
     {
         static const Regex kSpaces("\\s+");
@@ -181,6 +186,7 @@ namespace {
         return out;
     }
 
+    /// Whether a version passes one comparison.
     bool test(const Comparator& c, const Version& x)
     {
         int d = compare_versions(x, c.v);
@@ -199,6 +205,7 @@ namespace {
         return false;
     }
 
+    /// The parts of `s` between the separators, empty ones too.
     std::vector<std::string> split_on(std::string_view s, std::string_view sep)
     {
         std::vector<std::string> out;

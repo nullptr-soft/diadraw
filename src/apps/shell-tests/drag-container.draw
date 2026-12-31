@@ -1,0 +1,13 @@
+model {
+  shop = system "Shop" {
+    web = container "Web"
+  }
+  pay = system "Payments"
+  shop -> pay
+}
+
+view main {
+  include *
+  size shop 500, 300
+  pin shop.web at 30, 60
+}

@@ -21,7 +21,7 @@ namespace dd::host::test {
 
 /// An editing session on `text` as the web app's WebAssembly session opens one: with the libraries
 /// its library imports name, for `file`.
-inline editor::Session session_for(std::string text, std::string file = "test.draw")
+inline editor::Session session_for(std::string text, const std::string& file = "test.draw")
 {
     editor::Session session(std::move(text),
         [file](const Model& model) { return resolve_for_model(model, file).set.renderer(); });

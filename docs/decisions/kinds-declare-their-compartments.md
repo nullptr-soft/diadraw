@@ -13,9 +13,9 @@ UUID"`, `slot "id = 42"`, `behavior "entry / notify()"`.
 - **Kinds declare them, as data** (principle 8): a library manifest's kind lists
   `compartments`, each a name or `{ name, title?, keepEmpty?, placement: "corner"? }`; a kind
   in a document writes `compartment name` in its body, after those of its base. The renderer
-  draws whatever the kind declares, in its order, so a new UML kind needs no code. The DSL
-  declares names only for now: a title, an always-shown empty compartment and the corner
-  placement are a library's, and a document's kind could say them later as it says its shape.
+  draws whatever the kind declares, in its order, so a new UML kind needs no code. A
+  document's kind says the options too
+  ([decision](a-documents-kind-gives-its-compartments-options.md)).
 - **A word the kind lacks is an error, and the line is dropped** (principle 4): with any word
   accepted, `tech "Go"` would draw a stray compartment. The message names the kind's
   compartments, or the clause that was meant (`classifier`). Where the core cannot know the kind
@@ -23,7 +23,8 @@ UUID"`, `slot "id = 42"`, `behavior "entry / notify()"`.
   library kind's stray lines as errors too. A style key written as a line keeps its own error,
   that an element's look goes in a style block.
 - **A document's kind draws its compartments in its order**, after its library base's, as a
-  library kind's do. Redeclaring a compartment its base has is a warning.
+  library kind's do. Redeclaring a compartment its base has, without an option, is a
+  warning.
 - **The model stores compartments in the order first written**, each `{ name, lines }`; the
   inspector edits them all in one field, a line each, its word first (`attribute + id: UUID`).
 - **Reserved names**: a compartment cannot be called after another clause, an end's fact, a word

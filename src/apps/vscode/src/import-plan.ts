@@ -3,8 +3,10 @@ import { formats as importFormats } from '@diadraw/web/import-formats';
 
 export { importFormats };
 
+/** A file format that can be imported. */
 export type ImportFormat = keyof typeof importFormats;
 
+/** Whether a value from the webview names an import format. */
 export function isImportFormat(value: unknown): value is ImportFormat {
   return typeof value === 'string' && Object.hasOwn(importFormats, value);
 }

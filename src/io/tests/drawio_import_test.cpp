@@ -160,18 +160,42 @@ TEST(Drawio, MovesAPageDrawnFarFromItsCornerToTheOrigin)
             + R"(" y=")" + js_number_string(y)
             + R"(" width="80" height="40" as="geometry"/></mxCell>)";
     };
-    auto printed = [](const std::string& xml) { return dsl::print(import_drawio(xml).model); };
+    auto printed = [](const std::string& file) { return dsl::print(import_drawio(file).model); };
     const std::string near_corner = printed(page(shape("A", "", 15, 5), R"( gridSize="20")"));
     EXPECT_TRUE(test::contains(near_corner, "pin A at 15, 5 size 80, 40\n")) << near_corner;
     // Without a grid, by draw.io's 10; from negative coordinates, to the right.
     const std::string negative = printed(page(shape("A", "", -45, -23)));
     EXPECT_TRUE(test::contains(negative, "pin A at 5, 7 size 80, 40\n")) << negative;
-    // A label left of the shape and one above it stay on the drawing: they are in a box of the
-    // shape's size beside it.
+    // A label left of the shape and one above it stay on the drawing, which starts where their text
+    // does, not at the box of the shape's size it is aligned in.
     const std::string outside = printed(page(shape("A", "labelPosition=left;align=right;", 810, 500)
         + shape("B", "verticalLabelPosition=top;verticalAlign=bottom;", 1000, 440)));
-    EXPECT_TRUE(test::contains(outside, "pin A at 80, 100 size 80, 40\n")) << outside;
-    EXPECT_TRUE(test::contains(outside, "pin B at 270, 40 size 80, 40\n")) << outside;
+    EXPECT_TRUE(test::contains(outside, "pin A at 20, 80 size 80, 40\n")) << outside;
+    EXPECT_TRUE(test::contains(outside, "pin B at 210, 20 size 80, 40\n")) << outside;
+    // A negative spacing brings a corner's label back into the shape; a name under a small shape,
+    // wider than it, holds the drawing on both sides.
+    const std::string inside = printed(page(shape("A",
+        "labelPosition=left;verticalLabelPosition=top;align=right;verticalAlign=bottom;"
+        "spacingRight=-60;spacingBottom=-30;",
+        800, 400)));
+    EXPECT_TRUE(test::contains(inside, "pin A at 0, 0 size 80, 40\n")) << inside;
+    // A long name above a small shape wraps, and the drawing starts at its first line.
+    std::string words;
+    for (int i = 0; i < 34; ++i) {
+        words += i ? " words" : "Many";
+    }
+    const std::string tall = printed(page(R"(<mxCell id="o" value=")" + words
+        + R"(" style="verticalLabelPosition=top;verticalAlign=bottom;" vertex="1" parent="1"><mxGeometry x="500" y="500" width="40" height="40" as="geometry"/></mxCell>)"));
+    const auto pin = tall.find(" at 40, ");
+    ASSERT_NE(pin, std::string::npos) << tall;
+    EXPECT_GT(std::stoi(tall.substr(pin + 8)), 130) << tall;
+    // A spacing past the renderer's limit moves the text no further than it does.
+    const std::string far = printed(page(shape("A",
+        "labelPosition=left;verticalLabelPosition=top;align=left;spacingLeft=-1e300;", 800, 400)));
+    EXPECT_TRUE(test::contains(far, "pin A at 10080, 30 size 80, 40\n")) << far;
+    const std::string under = printed(page(
+        R"(<mxCell id="o" value="OrderSubmission" style="ellipse;verticalLabelPosition=bottom;verticalAlign=top;" vertex="1" parent="1"><mxGeometry x="500" y="300" width="10" height="10" as="geometry"/></mxCell>)"));
+    EXPECT_TRUE(test::contains(under, "pin OrderSubmission at 50, 0 size 10, 10\n")) << under;
     // A hidden shape, a shape on a hidden layer and a line end naming no cell on the page move
     // with the drawing, but do not hold it where it is.
     const std::string hidden = printed(page(R"(<mxCell id="2" parent="0" visible="0"/>)"
@@ -184,6 +208,40 @@ TEST(Drawio, MovesAPageDrawnFarFromItsCornerToTheOrigin)
     // A grid past draw.io's largest is its default.
     const std::string huge_grid = printed(page(shape("A", "", 805, 3), R"( gridSize="100000")"));
     EXPECT_TRUE(test::contains(huge_grid, "pin A at 5, 3 size 80, 40\n")) << huge_grid;
+}
+
+TEST(Drawio, ALabelCellGivesItsFontAndSideToItsLine)
+{
+    // draw.io writes a dragged label's look on the label's cell, over the line's own.
+    const std::string text
+        = dsl::print(import_drawio(R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="a" value="A" vertex="1" parent="1"><mxGeometry width="80" height="40" as="geometry"/></mxCell>
+    <mxCell id="b" value="B" vertex="1" parent="1"><mxGeometry x="300" width="80" height="40" as="geometry"/></mxCell>
+    <mxCell id="e" style="endArrow=none;fontSize=16;align=left;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+    <mxCell id="l" value="delegate" style="edgeLabel;align=center;verticalAlign=bottom;fontSize=8;fontStyle=2;fontColor=#FF0000;" vertex="1" connectable="0" parent="e"><mxGeometry x="0.2" relative="1" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)")
+                .model);
+    for (const char* look : { "fontSize 8\n", "verticalAlign bottom\n", "fontStyle 2\n" }) {
+        EXPECT_TRUE(test::contains(text, look)) << look << text;
+    }
+    EXPECT_TRUE(test::contains(text, "fontColor \"#ff0000\"\n")
+        || test::contains(text, "fontColor \"#FF0000\"\n"))
+        << text;
+    EXPECT_FALSE(test::contains(text, "align left")) << text;
+    EXPECT_FALSE(test::contains(text, "align center")) << text;
+    // A cell that says nothing of its look does not take the line's.
+    const std::string silent
+        = dsl::print(import_drawio(R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+    <mxCell id="0"/><mxCell id="1" parent="0"/>
+    <mxCell id="a" value="A" vertex="1" parent="1"><mxGeometry width="80" height="40" as="geometry"/></mxCell>
+    <mxCell id="b" value="B" vertex="1" parent="1"><mxGeometry x="300" width="80" height="40" as="geometry"/></mxCell>
+    <mxCell id="e" style="endArrow=none;fontSize=16;align=left;" edge="1" parent="1" source="a" target="b"><mxGeometry relative="1" as="geometry"/></mxCell>
+    <mxCell id="l" value="delegate" style="edgeLabel;html=1;" vertex="1" connectable="0" parent="e"><mxGeometry x="0.2" relative="1" as="geometry"/></mxCell>
+  </root></mxGraphModel></diagram></mxfile>)")
+                .model);
+    EXPECT_FALSE(test::contains(silent, "fontSize 16")) << silent;
+    EXPECT_FALSE(test::contains(silent, "align left")) << silent;
 }
 
 TEST(Drawio, LeavesOutItsPropertiesWhenAsked)

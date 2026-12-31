@@ -9,6 +9,8 @@ import {
   interiorTarget,
   viewChoices,
   viewNameProblem,
+  viewPassed,
+  viewStays,
 } from './views';
 
 const source = `// 🛒 keep this comment
@@ -40,6 +42,7 @@ it('offers the current view and alternatives without changing the document', () 
     'newView',
     'newSequence',
     'renameView',
+    'moveViewUp',
     'removeView',
   ]);
   expect(viewChoices(state)[1]).toMatchObject({ view: 'detail', label: '$(check) detail' });
@@ -64,6 +67,55 @@ it('creates and renames a scoped view, then selects the first remaining view aft
   expect(removed.update?.source).not.toContain('orders');
   expect(removed.update?.source).toContain('// 🛒 keep this comment');
   expect(renderState(session, removed.view ?? state.view, true).view).toBe('overview');
+});
+
+it('moves a view past the one beside it, and says when there is none', () => {
+  const state = renderState(session, 'detail', true);
+  const past = viewPassed(state, 'moveViewUp')!;
+  expect(past).toBe('overview');
+  const moved = editView(session, 'detail', { command: 'moveView', past });
+  expect(moved.view).toBe('detail');
+  expect(moved.update?.edits.length).toBeGreaterThan(0);
+  const after = renderState(session, 'detail', true);
+  expect(after.views).toEqual(['detail', 'overview']);
+  expect(viewPassed(after, 'moveViewUp')).toBeUndefined();
+  expect(viewStays(after, 'moveViewUp')).toBe('“detail” is already the first view in the text.');
+  expect(viewChoices(after).map((item) => item.command)).toContain('moveViewDown');
+  session.addScenario('login', 'overview');
+  expect(viewStays(renderState(session, 'login', true), 'moveViewUp')).toBe(
+    'The text does not write “login”, so it has no place there.',
+  );
+});
+
+it('leaves out removing a scenario that another file declares', async () => {
+  const imported = (await loadDiaDraw()).createSession('import "shop.draw"\n');
+  imported.setImports(
+    '/w/main.draw',
+    () => 'model {\n  a = person\n  buy = scenario "Buy" {\n    a -> a "x"\n  }\n}\n',
+  );
+  try {
+    const state = renderState(imported, 'buy', true);
+    expect(state.steps).toMatchObject({ id: 'buy', name: 'Buy', importedFrom: '/w/shop.draw' });
+    expect(viewChoices(state).map((c) => c.command)).not.toContain('removeScenario');
+  } finally {
+    imported.dispose();
+  }
+});
+
+it('removes a scenario from a view of it, with that view', () => {
+  expect(viewChoices(renderState(session, 'detail', true)).map((c) => c.command)).not.toContain(
+    'removeScenario',
+  );
+  session.addScenario('login', 'overview');
+  const state = renderState(session, 'login', true);
+  expect(state.steps).toMatchObject({ id: 'login', name: 'login' });
+  // The text does not write the view, so only the scenario can go.
+  const commands = viewChoices(state).map((c) => c.command);
+  expect(commands).toContain('removeScenario');
+  expect(commands).not.toContain('removeView');
+  const removed = editView(session, 'login', { command: 'removeScenario', scenario: 'login' });
+  expect(removed.update?.source).not.toContain('login');
+  expect(renderState(session, 'login', true).views).not.toContain('login');
 });
 
 it('keeps the only view and materializes an implicit default when adding a second', () => {
@@ -156,7 +208,11 @@ it('allows an empty sequence and checks names against views, scenarios and eleme
   }
   session.setSource('model {\n}\n');
   const created = createSequence(session, 'default', 'empty', false);
-  expect(renderState(session, created.view, true).steps).toEqual({ id: 'empty', rows: [] });
+  expect(renderState(session, created.view, true).steps).toEqual({
+    id: 'empty',
+    name: 'empty',
+    rows: [],
+  });
   expect(sequencePrompt(session).validateInput('empty')).toBeTruthy();
   expect(Object.keys(session.state().model.elements)).toEqual([]);
 });

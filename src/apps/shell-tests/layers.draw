@@ -1,0 +1,16 @@
+model {
+  user = person "User"
+  api = container "API"
+  mail = container "Mail"
+  orders = database "Orders" tag "store"
+  cache = database "Cache" tag "store"
+  user -> api
+  api -> orders "stores"
+  api -> cache
+  orders -> mail
+}
+
+view main {
+  include *
+  pin mail below orders   // sent last
+}

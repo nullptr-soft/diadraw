@@ -144,18 +144,15 @@ TEST(ModelHead, KeptInJson)
     EXPECT_EQ(*read, o);
 }
 
-TEST(ModelHead, TheOperationsInverseRestoresBoth)
+TEST(ModelHead, TheOperationSetsBoth)
 {
     Model m;
     m.title = "Before";
     auto applied = apply_operation(m, op::DescribeModel { "After", "Now described" });
     ASSERT_TRUE(applied.ok());
-    EXPECT_EQ(applied->model.title, "After");
-    EXPECT_EQ(applied->model.description, "Now described");
-    EXPECT_EQ(applied->inverse, Operation(op::DescribeModel { "Before", std::nullopt }));
-    auto undone = apply_operation(applied->model, applied->inverse);
-    ASSERT_TRUE(undone.ok());
-    EXPECT_EQ(undone->model, m);
+    EXPECT_EQ(applied->title, "After");
+    EXPECT_EQ(applied->description, "Now described");
+    EXPECT_EQ(test::apply_ok(*applied, op::DescribeModel { "Before", std::nullopt }), m);
 }
 
 TEST(ModelHead, AddsATitleRightAfterModel)

@@ -9,10 +9,23 @@
   closing brace of the right body, at that body's indentation.
 - **Every patch is verified**: the patched text must parse without new errors and print to the
   same canonical text as the expected model. If not, or if an operation has no local patch (for
-  example adding a group, or a view whose only `include` would become empty), the file is
-  reprinted from the model and the result says `minimal: false`. The web app tells the user when
-  that happens. A property test runs 300 random five-step edit sequences over the corpus and
-  requires at least 90% of edits to be local patches (in practice nearly all are).
+  example adding a group), the file is reprinted from the model and the result says
+  `minimal: false`. The web app tells the user when that happens. A property test runs 300 random
+  five-step edit sequences over the corpus and requires at least 90% of edits to be local patches
+  (in practice nearly all are).
+- **A text with errors is never reprinted.** The model does not have the lines with an error, so
+  a reprint would delete them. An edit that cannot be patched in is refused there, with the line
+  and the error that are in its way. A patch that mends an error can bring a line to life (`zed -> b`, once an
+  element is named `zed`): what that line says joins the model, as the text is the source of
+  truth. A removal, a rename, a move or hiding can rewrite a line with an error, because the line
+  names what the edit is about, but the same error has to stay on it, or the edit is refused. The
+  line may go whole: with its block, or when its statement is only about what is removed or hidden.
+  A clause that is wrong goes with its statement when the parse has it as a part of that, and else
+  the edit is refused. An edit that would put an
+  error in a text without one is refused as well: the text printed anew would have it too. A name the app
+  makes up (`process1`) is not one that such a line waits for.
+- **Removing an element from a scenario deletes its steps where they are written.** The parse keeps
+  the place of each step, so all other steps and comments stay as they are.
 - **Canonical print equality is the model equality for text.** Derived relationship ids can
   renumber (`a->b#2` becomes `a->b` when the first is deleted). The print writes explicit ids
   (`pay = a -> b`) but not derived ones, and the editor always continues from the re-parsed
@@ -21,7 +34,8 @@
   editor as transactions (`userEvent: input.canvas`), so ⌘Z undoes the last change, whichever
   pane made it. The core `OperationLog` remains for hosts without a text editor.
 - **Removing an element cleans up views**: hints and selectors that name it are removed and a
-  view scoped to it is deleted, so the text never refers to something that is gone. The
+  view scoped to it is deleted, so the text never refers to something that is gone. A view that
+  included nothing else says `include *`, since a view without `include` shows everything. The
   inverse restores them (`replaceView` / `addView`).
 - **A drag drops the node where it is let go.** A plain drag writes `pin x at X, Y` in every
   view; auto layouts arrange the rest around it, as they do for `size` and `rotate`. Option/Alt

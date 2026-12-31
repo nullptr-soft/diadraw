@@ -24,6 +24,11 @@ Options:
   The API token is read from CONFLUENCE_API_TOKEN only, so it stays out of shell history.
 `;
 
+/**
+ * Runs the command line and returns its exit code: 0 on success, 2 when an argument is missing, 1
+ * when no file has a view asked for or two files would be attached under one name. A failure while
+ * reading, drawing or publishing rejects; a `PublishError` holds a message to show as it is.
+ */
 export async function main(argv: readonly string[], env = process.env): Promise<number> {
   const { values, positionals } = parseArgs({
     args: [...argv],

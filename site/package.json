@@ -1,7 +1,7 @@
 {
   "name": "@diadraw/site",
-  "version": "0.0.32",
-  "description": "The DiaDraw website: getting started, tutorial, reference, feedback and contact (Astro + Starlight).",
+  "version": "0.0.33",
+  "description": "The DiaDraw website: how to start, tutorials, the guide, the language, the libraries and the integrations (Astro + Starlight).",
   "type": "module",
   "private": true,
   "license": "MIT",
@@ -11,6 +11,7 @@
   "scripts": {
     "sync-docs": "node scripts/sync-docs.mjs",
     "render-tutorial": "node scripts/render-tutorial.mjs",
+    "render-kinds": "node scripts/render-kinds.mjs",
     "check-examples": "node scripts/check-examples.mjs",
     "readability": "node scripts/readability.mjs",
     "screenshots": "node scripts/screenshots.mjs",

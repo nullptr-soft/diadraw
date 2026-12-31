@@ -1,0 +1,31 @@
+# Two shapes go in a group where the first of them is, and its title is typed at once.
+select api
+add-select db
+group-selection
+type-title Backend
+selection
+# The title changes on the canvas and in the Properties panel.
+rename-group Backend Data stores
+select-group Data stores
+set title Back office
+selection
+# A group and a shape beside it go in another.
+add-select mail
+group-selection
+type-title Company
+# What the inner group holds stays when it is dissolved, and is selected.
+select-group Company/Back office
+ungroup
+selection
+# Shapes of different groups cannot go in one.
+add-select user
+group-selection
+# A step back at a time: the ungrouping, the title, the group round both.
+undo
+undo
+undo
+# Delete takes what is in a group with it, and Undo brings it back.
+select-group Back office
+delete-selection
+undo
+rename-group nobody Nothing
