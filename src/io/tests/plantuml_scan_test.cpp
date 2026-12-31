@@ -266,10 +266,11 @@ TEST(Cost, PlantUmlScannersReadLongLinesInLinearTime)
           }();
     for (std::string_view piece :
         { "(", "(x", ")", ")x", "<<", "-", "a ", "a(", "[", "==", "\"", "\\\"", ":", "|" }) {
-        for (const auto& [name, scan] : scanners) {
+        for (const auto& scanner : scanners) {
+            const std::string& name = scanner.first;
             auto seconds = [&](int n) {
                 const std::string line = repeated(piece, n);
-                return dd::test::fastest_seconds([&] { scan(line); }, 3);
+                return dd::test::fastest_seconds([&] { scanner.second(line); }, 3);
             };
             const double small = seconds(2000), large = seconds(8000);
             EXPECT_LT(large, 9 * small + 0.005) << name << " on [" << piece << "]: " << small

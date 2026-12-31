@@ -21,7 +21,7 @@ model {
 view main {
   include *
   layout layered direction down
-  align user db horizontally
+  align user db
 }
 // typed line
 --- status

@@ -1,64 +1,143 @@
 # Completing as you type
 
-The text pane offers what fits where the caret is, as you type: the statements a block takes, an
-element's clauses, the kinds an element can be, the names of the elements you can reach from
-there, a style key's values, the libraries an `import` can name, and more. Every app does the same, as
-the list comes from one engine in DiaDraw's core: the web app, the desktop app,
-the Confluence macro's editor and, through the language server, VS Code. The design is in
-[one completion engine for every editor](../decisions/one-completion-engine-for-every-editor.md).
+As you type in the text pane, a list under the caret offers what fits there: the statements a
+block takes, an element's kinds and clauses, the names of the elements you can reach, a style
+key's values, the libraries an `import` can name. Pick an item, and DiaDraw writes it for you.
+
+## Try it
+
+Put the caret on an empty line inside a `model { }` block.
+
+1. Type `shop =`. The list opens with the kinds an element can be.
+2. Type a space and `sy`. The list narrows to `system`. Press Enter to write it.
+3. Type ` "Shop"` and a space. The list shows the clauses a declaration takes.
+4. Type `de` and press Tab. The list writes `description`.
+
+The line now reads `shop = system "Shop" description`, ready for the description in quotes.
 
 ## When the list opens
 
-The list opens by itself, under the word being typed, when something fits there:
+The list opens by itself where something fits:
 
-- after `:`, `.`, `=`, `[`, `"` or a space, where a new part of a statement starts (a library's
-  kinds after `uml:`, an element's members after `shop.`, a kind after `=`, a line's kind after
-  `-[`, a library after `import "`, the next clause after a space);
-- at the first letter of a word.
+| After you type             | For example                        | The list shows                  |
+| -------------------------- | ---------------------------------- | ------------------------------- |
+| The first letter of a word | `v` at the top of the file         | `view`                          |
+| A space                    | `shop = system "Shop"` and a space | The clauses a declaration takes |
+| `=`                        | `shop =`                           | The kinds                       |
+| `:`                        | `uml:`                             | The library's kinds             |
+| `.`                        | `shop.`                            | The element's members           |
+| `[`                        | `-[`                               | The kinds of line               |
+| An opening `"`             | `import "`                         | The libraries                   |
 
-Ctrl+Space opens it wherever the caret is (⌥Esc works too on a Mac). Typing on filters it, best first; it closes when the caret leaves the word,
-at a line break, or when nothing fits any more.
+To open it yourself, press Ctrl+Space or choose **Edit ▸ Show completions**. On a Mac, ⌥Esc
+opens it too.
 
-| Key                      | What it does                                    |
-| ------------------------ | ----------------------------------------------- |
-| ↑ and ↓                  | Select the item above or below (round the list) |
-| Page Up and Page Down    | Move the selection a page                       |
-| Enter or Tab, or a click | Write the selected item over the word           |
-| Esc                      | Close the list                                  |
+Right after a closing quote the list stays closed, so Enter there ends the line. Type a space to
+see what can follow.
 
-An item replaces the whole word the caret is in, also the part after the caret. A library's
-fragment writes its fields, and the first one is selected for you to type over.
+Typing on filters the list, with the best match first. The list closes when the caret leaves
+the word, when nothing fits any more, and at Esc. After Esc it stays closed while you type the
+rest of the word, and opens again at the next one.
+
+## The keys
+
+| Key                   | What it does                                               |
+| --------------------- | ---------------------------------------------------------- |
+| ↑ and ↓               | Select the item above or below, round the ends of the list |
+| Page Up and Page Down | Move the selection a page                                  |
+| Enter or Tab          | Write the selected item                                    |
+| Esc                   | Close the list                                             |
+
+A click on an item writes it too. An item replaces the whole word the caret is in, also the
+part after the caret.
+
+While the list is open, Enter writes the selected item and does not end the line. Press Esc
+first to end the line as it is.
 
 ## What it offers where
 
-- **At the start of a statement**: the statements the block takes (`model`, `view`, `style`, …
-  at the top; `include`, `layout`, `notation`, … in a view), and the names of the elements a
-  statement in a model can start with.
-- **After `=`**: the kinds an element can be declared as, your own and those of the libraries the
-  document uses (`uml:class`, `aws:lambda`), each with what it is drawn as.
-- **After a declaration's kind**, or on a line indented under it: the clauses not written yet
-  (`description`, `tag`, `in`, …), and a class's compartment words (`attribute`, `method`). A
-  line indented under any other statement goes on with it too, so nothing that starts a
-  statement is offered there.
-- **After an arrow**: the elements a line can reach, by the shortest name that reaches them from
-  where the line is. After a `.` that starts a name, the top-level elements, named from the top
-  level (`.db`).
-- **In a view**: the elements and kinds `include` and `exclude` take, the layouts and their
-  options, the themes and the notations.
-- **In a style block**: the keys the block styles (`side` only where ports are styled, `labelAt` where lines or
-  ports are) and, after a key, its values (`shape` lists the shapes, `endArrow` the line ends,
-  `labelAt` `start`, `middle` and `end` for a line and `inside` and `outside` for a port). A style block's selector
-  takes kinds, elements, tags and named lines; a named line's rule takes a line's keys.
-- **In a scenario**: the step words, the frames, the participants after `activate`,
-  `deactivate`, `destroy`, an arrow, `new`, `over` and `left of` or `right of`, with `lost` and
-  `found` where a message's end may be one; after `new`, only the participants that have not
-  taken part yet.
-- **In `import "…"`**: the libraries there are, by name without a range; picking one writes
-  the alias DiaDraw gives it too (`import "flowchart" as fc`), unless the line has an `as` or the
-  document already writes the library's kinds under its own name.
-- **In `tag "…"`**: the tags the document uses.
+Beside an item the list says what it is: an element's kind and label, what a library's kind
+draws, a library's version and what it holds.
 
-The list follows the language's rules: it leaves out what the text would refuse or warn about,
-such as a look on a declaration, a removed spelling, a relationship kind after `=`, or a
-participant that `new` cannot create. A few rules that hang on the order of a scenario's steps
-are left to the diagnostics, such as naming a participant destroyed above.
+### In a model
+
+| Where the caret is                                        | What the list offers                                                                   |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| At the start of a line                                    | The elements, to start a line from one, `group`, and the libraries' fragments          |
+| After `=`                                                 | The built-in kinds, your own, and each imported library's alias (`uml:`) for its kinds |
+| After a kind, or on a line indented under the declaration | The clauses not written yet, such as `description`, `tag` and `in`                     |
+| After an arrow                                            | The elements the line can reach, each by the shortest name that reaches it from there  |
+| After `-[`                                                | The kinds of line: `async` and the libraries'                                          |
+| After a `.` that starts a name                            | The top-level elements, named from the top level (`.db`)                               |
+
+A class also gets its compartment words among the clauses: `attribute`, `method` and
+`parameter`.
+
+A fragment is a ready-made piece of a diagram from a library, such as `c4:context`. It writes
+several lines and selects the first name in them for you to type over. The `bpmn`, `c4`, `cmmn`
+and `dmn` libraries have fragments.
+
+### In a view
+
+| Where the caret is           | What the list offers                                                            |
+| ---------------------------- | ------------------------------------------------------------------------------- |
+| At the start of a line       | The statements of a view, such as `include`, `layout` and `theme`               |
+| After `include` or `exclude` | The elements, the kinds, `*` and `tag`; after `include` also `**`               |
+| After `align` or `pin`       | The elements, the kinds, `tag`, and the words that end the line, such as `last` |
+| After `layout`               | The layouts and their options, `direction` and `spacing`                        |
+| After `direction`            | `down`, `left`, `right` and `up`                                                |
+| After `theme`                | The themes                                                                      |
+| After `notation`             | The notations of the imported libraries, such as `er:chen`                      |
+
+### In a style block
+
+| Where the caret is            | What the list offers                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------- |
+| After `style`                 | What a block can style: elements and named lines, kinds, `*`, `relationship`, `tag`, `port` |
+| At the start of a line inside | The keys of what the block styles: a box's (`fill`, `shape`) or a line's (`endArrow`)       |
+| After a key                   | Its values: the shapes after `shape`, the line ends after `endArrow`                        |
+| After `labelAt`               | `start`, `middle` and `end` for a line; `inside` and `outside` for a port                   |
+
+Two keys are offered only where they apply: `side` in a block that styles ports, and `labelAt`
+in one that styles lines or ports.
+
+### In a scenario
+
+| Where the caret is                          | What the list offers                                                              |
+| ------------------------------------------- | --------------------------------------------------------------------------------- |
+| At the start of a step                      | The participants, the frames (`alt`, `loop`), the step words (`note`) and `found` |
+| After an arrow                              | The participants, `lost` and `new`                                                |
+| After `new`                                 | The participants that have not taken part yet                                     |
+| After `activate`, `deactivate` or `destroy` | The participants                                                                  |
+| After `over`, `left of` or `right of`       | The participants                                                                  |
+
+### In quotes
+
+| Where the caret is | What the list offers                                                            |
+| ------------------ | ------------------------------------------------------------------------------- |
+| In `import "…"`    | The libraries, each with its version and what it holds                          |
+| In `tag "…"`       | The tags the rest of the document uses, then the colour tags (`grey`, `red`, …) |
+
+Where DiaDraw gives a library a short alias, picking the library writes the alias too:
+`import "flowchart" as fc`. The alias is left out when the line has an `as` already, and when
+the document writes the library's kinds under its full name (`flowchart:process`).
+
+## What the list leaves out
+
+The list follows the language's rules. It leaves out what the text would refuse or warn about:
+
+- a look on a declaration, such as `shape`, which goes in a style block;
+- a kind of line after `=`;
+- a participant after `new` that has already taken part;
+- a spelling the language has removed;
+- whatever starts a statement, on a line indented under another statement.
+
+A few rules that depend on the order of a scenario's steps are left to the diagnostics, such
+as naming a participant that a step above destroyed.
+
+## In the other editors
+
+The list comes from one engine in DiaDraw's core, so the web app, the desktop app and the
+Confluence macro's editor show the same items in the same order. VS Code gets them through the
+language server and shows them in its own list, with its own keys. The design is in
+[one completion engine for every editor](../decisions/one-completion-engine-for-every-editor.md).

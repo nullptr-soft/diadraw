@@ -472,6 +472,85 @@ view v {
     EXPECT_EQ(jobs->kind, "queue");
 }
 
+TEST(Drawio, ImportsThePushPinFlatInItsHeadsFirstColour)
+{
+    const auto page = [](const std::string& label, const std::string& style) {
+        return "<mxfile><diagram name=\"p\"><mxGraphModel><root><mxCell id=\"0\"/>"
+               "<mxCell id=\"1\" parent=\"0\"/><mxCell id=\"pin\" value=\""
+            + label + "\" style=\"shape=mxgraph.ios.iPin;" + style
+            + "\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"10\" y=\"10\" width=\"10\" "
+              "height=\"25\" as=\"geometry\"/></mxCell></root></mxGraphModel></diagram></mxfile>";
+    };
+    // fillColor is a key draw.io's pin does not read.
+    const ImportResult r = import_drawio(page("",
+        "fillColor=#ffffff;fillColor2=#00dd00;fillColor3=#004400;strokeColor=#006600;"
+        "pinStemColor=#666666;"));
+    // The import always gives both lists: empty, nothing was unknown.
+    ASSERT_TRUE(r.report.unknown_shapes && r.report.unknown_styles);
+    EXPECT_TRUE(r.report.unknown_shapes->empty());
+    EXPECT_TRUE(r.report.unknown_styles->empty());
+    Model drawn = test::as_drawn(r.model);
+    ASSERT_EQ(drawn.elements.size(), 1u);
+    const Element& pin = *drawn.elements.begin();
+    EXPECT_EQ(pin.shape, "pushpin");
+    ASSERT_TRUE(pin.style);
+    EXPECT_EQ(*pin.style->find("fill"), "#00dd00");
+    EXPECT_EQ(*pin.style->find("stroke"), "#006600");
+    EXPECT_FALSE(pin.style->find("verticalLabelPosition"));
+
+    // draw.io's defaults: a black head, and a label over the pin.
+    drawn = test::as_drawn(import_drawio(page("Here", "")).model);
+    const Element& bare = *drawn.elements.begin();
+    ASSERT_TRUE(bare.style);
+    EXPECT_EQ(*bare.style->find("fill"), "#000000");
+    EXPECT_EQ(*bare.style->find("verticalLabelPosition"), "middle");
+
+    // Words that are no colour, and an empty value, are draw.io's default too.
+    for (const char* head : { "", "default", "inherit", "swimlane" }) {
+        const Model m = test::as_drawn(
+            import_drawio(page("", "fillColor2=" + std::string(head) + ";")).model);
+        ASSERT_EQ(m.elements.size(), 1u);
+        ASSERT_TRUE(m.elements.begin()->style);
+        EXPECT_EQ(*m.elements.begin()->style->find("fill"), "#000000") << head;
+    }
+}
+
+TEST(Drawio, ExportsAPushPinWithOneColourInBothOfItsHeadsKeys)
+{
+    const auto exported = [](const std::string& look) {
+        const Model model = dsl::parse("model {\n  p = process \"Here\"\n}\nview Main {\n"
+                                       "  include p\n}\nstyle p {\n  shape pushpin\n"
+            + look + "}\n")
+                                .model;
+        return test::drawio_pages::exported_drawio(model);
+    };
+    const std::string text = exported("  fill \"#dd0000\"\n  stroke \"#660000\"\n");
+    for (const char* key : { "shape=mxgraph.ios.iPin;", "fillColor2=#dd0000;",
+             "fillColor3=#dd0000;", "strokeColor=#660000", "pinStemColor=#660000;" }) {
+        EXPECT_TRUE(test::contains(text, key)) << key << "\n" << text;
+    }
+    EXPECT_FALSE(test::contains(text, "fillColor=")) << text;
+    const Model back = test::as_drawn(import_drawio(text).model);
+    ASSERT_EQ(back.elements.size(), 1u);
+    const Element& pin = *back.elements.begin();
+    ASSERT_TRUE(pin.style && pin.style->find("fill") && pin.style->find("verticalLabelPosition"));
+    EXPECT_EQ(pin.shape, "pushpin");
+    EXPECT_EQ(*pin.style->find("fill"), "#dd0000");
+    EXPECT_EQ(*pin.style->find("verticalLabelPosition"), "bottom");
+
+    // Without a colour of its own the head is white; `none` stays unpainted.
+    EXPECT_TRUE(test::contains(exported(""), "fillColor2=#ffffff;fillColor3=#ffffff;"));
+    EXPECT_TRUE(test::contains(exported("  fill none\n"), "fillColor2=none;fillColor3=none;"));
+
+    // The name is not wrapped to the narrow cell.
+    EXPECT_FALSE(test::contains(text, "whiteSpace")) << text;
+
+    // A name placed over the pin is centred there in draw.io too, not at its top.
+    const std::string over = exported("  verticalLabelPosition middle\n");
+    EXPECT_TRUE(test::contains(over, "verticalLabelPosition=middle;")) << over;
+    EXPECT_FALSE(test::contains(over, "verticalAlign=top")) << over;
+}
+
 TEST(Drawio, ImportsTheDashPatternOfShapesAndDashedEdges)
 {
     const char* xml = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
@@ -1041,6 +1120,7 @@ view v {
   pin sd at 0, 0 size 400, 200
   pin a at 40, 60
   pin b at 240, 60
+  pin sys at 220, 208
 }
 )");
     ASSERT_TRUE(r.diagnostics.empty()) << r.diagnostics.front().message;
@@ -1094,6 +1174,193 @@ view v {
     const Element* sd = back.elements.find("sd");
     ASSERT_NE(sd, nullptr);
     EXPECT_EQ(sd->shape, std::optional<std::string>("frame"));
+}
+
+namespace {
+
+    /// The page of the view `name` of `model` as draw.io.
+    std::string exported(const Model& model, const std::string& name)
+    {
+        auto view = dd::test::ok(resolve_view(model, name));
+        auto geometry = dd::test::ok(layout(view, create_measure()));
+        return export_drawio(model, { DrawioPage { name, geometry.nodes, geometry.edges } });
+    }
+
+    /// The `mxCell` tag of the cell `id`, attributes only.
+    std::string cell_tag(const std::string& drawio, const std::string& id)
+    {
+        const auto at = drawio.find("<mxCell id=\"" + id + "\"");
+        return at == std::string::npos ? "" : drawio.substr(at, drawio.find('>', at) - at);
+    }
+
+    // Two boxes, each with a component icon on its corner, and lines with fixed ends.
+    const char* kBoxesWithIcons = R"(<mxfile><diagram name="Main"><mxGraphModel><root>
+  <mxCell id="0"/><mxCell id="1" parent="0"/>
+  <mxCell id="a" value="«Annotation»&lt;br&gt;&lt;b&gt;One&lt;/b&gt;" vertex="1" parent="1" style="html=1;dropTarget=0;whiteSpace=wrap;">
+    <mxGeometry x="20" width="140" height="50" as="geometry"/></mxCell>
+  <mxCell id="ai" value="" vertex="1" parent="a" style="shape=module;jettyWidth=8;jettyHeight=4;">
+    <mxGeometry x="1" width="20" height="20" relative="1" as="geometry"><mxPoint x="-27" y="7" as="offset"/></mxGeometry></mxCell>
+  <mxCell id="b" value="Two" vertex="1" parent="1" style="html=1;whiteSpace=wrap;">
+    <mxGeometry x="20" y="120" width="140" height="50" as="geometry"/></mxCell>
+  <mxCell id="ab" value="go" edge="1" parent="1" source="a" target="b" style="edgeStyle=orthogonalEdgeStyle;html=1;exitX=0.3333;exitY=1;entryX=1;entryY=0.5;fontSize=14;fontColor=#FF0000;fontStyle=2;">
+    <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="180" y="25"/><mxPoint x="180" y="145"/></Array></mxGeometry></mxCell>
+</root></mxGraphModel></diagram></mxfile>)";
+
+} // namespace
+
+// Imported without draw.io's own properties, so the export has only DiaDraw's looks to go by.
+TEST(Drawio, ExportsAnImportWithoutPropertiesAsItCame)
+{
+    DrawioOptions options;
+    options.keep_properties = false;
+    const ImportResult r = import_drawio(kBoxesWithIcons, options);
+    const std::string drawio = exported(r.model, "Main");
+
+    // An icon on its corner makes a box no container: no fold button, and the text in the middle.
+    const std::string box = cell_tag(drawio, "Annotation");
+    EXPECT_FALSE(dd::test::contains(box, "container=1")) << box;
+    EXPECT_TRUE(dd::test::contains(box, "verticalAlign=middle;")) << box;
+    EXPECT_FALSE(dd::test::contains(box, "verticalAlign=top")) << box;
+    // The bold second line is markup in the label.
+    EXPECT_TRUE(dd::test::contains(box, "value=\"«Annotation»&lt;br&gt;&lt;b&gt;One&lt;/b&gt;\""))
+        << box;
+    // The line keeps its fixed ends and its label's look.
+    const auto at = drawio.find("exitX=");
+    ASSERT_NE(at, std::string::npos) << drawio;
+    EXPECT_TRUE(dd::test::contains(
+        drawio, "exitX=0.3333;exitY=1;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;"))
+        << drawio;
+    for (const char* key : { "fontSize=14;", "fontColor=#FF0000;", "fontStyle=2;" }) {
+        EXPECT_TRUE(dd::test::contains(drawio, key)) << key << "\n" << drawio;
+    }
+
+    // And so a second trip changes nothing.
+    const ImportResult again = import_drawio(drawio, options);
+    EXPECT_EQ(exported(again.model, "Main"), drawio);
+}
+
+// A box with shapes in it is a container, its text where the renderer draws it.
+TEST(Drawio, ExportsABoxHoldingShapesAsAContainerWithItsNameWhereItIsDrawn)
+{
+    DrawioOptions options;
+    options.keep_properties = false;
+    const ImportResult r = import_drawio(
+        test::io_helpers::drawio_page(
+            test::io_helpers::vertex("p", "Mid", "html=1;whiteSpace=wrap;", 0, 0, 200, 100)
+            + test::io_helpers::vertex("c", "C", "html=1;", 20, 60, 60, 30, "p")),
+        options);
+    const std::string mid = cell_tag(exported(r.model, "Main"), "Mid");
+    EXPECT_TRUE(dd::test::contains(mid, "container=1;")) << mid;
+    EXPECT_TRUE(dd::test::contains(mid, "verticalAlign=middle;")) << mid;
+    EXPECT_FALSE(dd::test::contains(mid, "verticalAlign=top")) << mid;
+
+    // One made in DiaDraw is drawn as a boundary, titled at its top whatever a block says.
+    const auto own = dd::test::parse_clean(R"(model {
+  top = process "Top" { a = process "A" }
+}
+view v { include * }
+style top { verticalAlign middle }
+)");
+    const std::string top = cell_tag(exported(own.model, "v"), "top");
+    EXPECT_TRUE(dd::test::contains(top, "verticalAlign=top;")) << top;
+    EXPECT_FALSE(dd::test::contains(top, "verticalAlign=middle")) << top;
+}
+
+TEST(Drawio, ExportsTextThatLooksLikeMarkupAsText)
+{
+    const auto r = dd::test::parse_clean(R"(model {
+  a = process "List<T> & co"
+  b = process "B"
+  a -> b "<<delegate>>"
+  b -> a source "in<T>"
+}
+view v { include * }
+)");
+    const std::string drawio = exported(r.model, "v");
+    EXPECT_TRUE(
+        dd::test::contains(cell_tag(drawio, "a"), "value=\"List&amp;lt;T&amp;gt; &amp;amp; co\""))
+        << drawio;
+    EXPECT_TRUE(dd::test::contains(drawio, "value=\"&amp;lt;&amp;lt;delegate&amp;gt;&amp;gt;\""))
+        << drawio;
+    EXPECT_TRUE(dd::test::contains(drawio, "value=\"in&amp;lt;T&amp;gt;\"")) << drawio;
+    const ImportResult back = import_drawio(drawio);
+    EXPECT_EQ(back.model.elements.begin()->name, "List<T> & co");
+    EXPECT_EQ(back.model.relationships.begin()->label, std::optional<std::string>("<<delegate>>"));
+}
+
+TEST(Drawio, ExportsTheKeywordsOfAClassWithoutRows)
+{
+    const auto r = dd::test::parse_clean(R"(import "uml"
+model {
+  a = uml:class ":Account" classifier "component"
+}
+view v { include * }
+)");
+    const std::string a = cell_tag(exported(r.model, "v"), "a");
+    EXPECT_TRUE(dd::test::contains(a, "value=\"«component»&lt;br&gt;:Account\"")) << a;
+}
+
+TEST(Drawio, ExportsNoStyleKeysHiddenInAValue)
+{
+    const auto r = dsl::parse(R"(model {
+  a = process "A"
+  b = process "B"
+  a -> b
+}
+view v { include * }
+style a { fontColor "red;image=x" }
+style relationship { fontColor "red;image=x" }
+)");
+    const std::string drawio = exported(r.model, "v");
+    EXPECT_FALSE(dd::test::contains(drawio, "image=x")) << drawio;
+}
+
+TEST(Drawio, ExportsTheFontStylesInsideAName)
+{
+    const auto r = dd::test::parse_clean(R"(theme drawio
+model {
+  runs = process "a<b & é\nd"
+  whole = process "one\ntwo"
+  stale = process "one\ntwo\nthree"
+  wrong = process "abc"
+  kept = process "one\ntwo" prop "drawio.label" "one<br>two"
+}
+view v {
+  include *
+  layout fixed
+  pin runs at 0, 0 size 100, 60
+  pin whole at 200, 0 size 100, 60
+  pin stale at 400, 0 size 100, 60
+  pin wrong at 600, 0 size 100, 60
+  pin kept at 800, 0 size 100, 60
+}
+style runs { fontRuns "1:3,7:0,1:12" }
+style whole { fontStyle 5 lineFontStyles 1, 2 }
+style stale { fontStyle 1 lineFontStyles 0, 1 }
+style wrong { fontRuns "9:1" }
+style kept { fontStyle 1 lineFontStyles 1, 1 }
+)");
+    const std::string drawio = exported(r.model, "v");
+    // The text's own markup is escaped, a line break is one code point.
+    const std::string runs = cell_tag(drawio, "runs");
+    EXPECT_TRUE(dd::test::contains(runs,
+        "value=\"&lt;b&gt;&lt;i&gt;a&lt;/i&gt;&lt;/b&gt;&amp;lt;b &amp;amp; "
+        "é&lt;br&gt;&lt;u&gt;&lt;s&gt;d&lt;/s&gt;&lt;/u&gt;\""))
+        << runs;
+    // The tags say all of it, so the cell's own fontStyle adds nothing to them.
+    const std::string whole = cell_tag(drawio, "whole");
+    EXPECT_TRUE(dd::test::contains(
+        whole, "value=\"&lt;b&gt;one&lt;/b&gt;&lt;br&gt;&lt;i&gt;two&lt;/i&gt;\""))
+        << whole;
+    EXPECT_TRUE(dd::test::contains(whole, "fontStyle=0;")) << whole;
+    // Styles that no longer fit the name are left out, as they are when it is drawn.
+    const std::string stale = cell_tag(drawio, "stale");
+    EXPECT_TRUE(dd::test::contains(stale, "value=\"one&#10;two&#10;three\"")) << stale;
+    EXPECT_TRUE(dd::test::contains(stale, "fontStyle=1;")) << stale;
+    EXPECT_TRUE(dd::test::contains(cell_tag(drawio, "wrong"), "value=\"abc\""));
+    // A label kept from draw.io has no tags of ours, so the cell keeps its fontStyle.
+    const std::string kept = cell_tag(drawio, "kept");
+    EXPECT_TRUE(dd::test::contains(kept, "fontStyle=1;")) << kept;
 }
 
 } // namespace drawio_shapes_test

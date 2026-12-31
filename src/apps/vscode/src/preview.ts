@@ -1,11 +1,16 @@
+import type { ShownScenario } from '@diadraw/web/steps-panel';
 import type { RenderedView, StepRow } from '@diadraw/wasm';
 import { formats } from './export-plan';
 
+/** What the preview shows of a document: its views, the one drawn, and the drawing or the error. */
 export interface PreviewState {
   readonly views: readonly string[];
   readonly view: string | undefined;
+  /** The views that the text writes, in the same order; given with a drawing. */
+  readonly writtenViews?: readonly string[];
   readonly drawing?: RenderedView;
-  readonly steps?: { id: string; rows: readonly StepRow[] };
+  /** The scenario that the view draws: its id, its title, the file it is from and its steps. */
+  readonly steps?: ShownScenario & { readonly rows: readonly StepRow[] };
   readonly interfaceLines?: readonly string[];
   readonly names?: Record<string, string>;
   readonly labels?: Record<string, string>;
@@ -40,6 +45,7 @@ const paths = {
   chevron: 'M3 6l5 5 5-5',
   layers: 'M1 5l7-4 7 4-7 4zM1 8l7 4 7-4M1 11l7 4 7-4',
 };
+/** The SVG of a toolbar icon. */
 const icon = (name: keyof typeof paths) =>
   `<svg class="icon ${name}" aria-hidden="true" viewBox="0 0 16 16"><path d="${paths[name]}"/></svg>`;
 

@@ -15,6 +15,7 @@
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/editor/editor.hpp"
 #include "diadraw/model/json.hpp"
+#include "helpers.hpp"
 
 namespace reconnect_test {
 
@@ -27,7 +28,7 @@ namespace {
     /// The operation the canvas would send, applied to `source`; checks the text reads back as the
     /// model the operation produces.
     SourceUpdate reconnect(
-        const std::string& source, const RelationshipId& id, End end, Endpoint to)
+        const std::string& source, const RelationshipId& id, End end, const Endpoint& to)
     {
         ParseResult parsed = parse(source);
         auto op = editor::IdRename(parsed).reconnect(id, end, to);
@@ -241,7 +242,7 @@ TEST(Reconnect, WritesAnEndNoRelativeNameReachesFromTheTopLevel)
     EXPECT_EQ(rel(r, "shop.web->db").target.element, "db");
 }
 
-TEST(Reconnect, UndoesWithItsInverse)
+TEST(Reconnect, ReconnectsBack)
 {
     const std::string src = R"(model {
   order   = container
@@ -259,16 +260,16 @@ view main {
     ParseResult parsed = parse(src);
     auto op = editor::IdRename(parsed).reconnect("order->billing", End::Target, to("ledger"));
     ASSERT_TRUE(op.ok() && op->has_value());
-    auto applied = apply_operation(parsed.model, **op);
-    ASSERT_TRUE(applied.ok());
-    auto undone = apply_operation(applied->model, applied->inverse);
-    ASSERT_TRUE(undone.ok());
-    EXPECT_EQ(print(undone->model), print(parsed.model));
-    EXPECT_EQ(undone->model.relationships.keys(), parsed.model.relationships.keys());
-    // And the inverse patches the text back.
     auto forward = update_source(src, **op, &parsed);
     ASSERT_TRUE(forward.ok());
-    auto back = update_source(forward->source, applied->inverse);
+    auto again
+        = editor::IdRename(forward->result).reconnect("order->ledger", End::Target, to("billing"));
+    ASSERT_TRUE(again.ok() && again->has_value());
+    const Model undone = test::apply_ok(test::apply_ok(parsed.model, **op), **again);
+    EXPECT_EQ(print(undone), print(parsed.model));
+    EXPECT_EQ(undone.relationships.keys(), parsed.model.relationships.keys());
+    // And it patches the text back.
+    auto back = update_source(forward->source, **again);
     ASSERT_TRUE(back.ok());
     EXPECT_TRUE(back->minimal);
     EXPECT_EQ(back->source, src);
@@ -293,9 +294,9 @@ TEST(Reconnect, RefusesMissingElementsPortsAndClashingIds)
     auto swapped = apply_operation(
         m, op::ReconnectRelationship { "r", { "a" }, { "a" }, { { "r", "s" }, { "s", "r" } } });
     ASSERT_TRUE(swapped.ok());
-    EXPECT_EQ(swapped->model.relationships.find("s")->target.element, "a");
-    EXPECT_EQ(swapped->model.relationships.find("r")->source.element, "b");
-    EXPECT_EQ(swapped->model.relationships.keys(), (std::vector<std::string> { "s", "r" }));
+    EXPECT_EQ(swapped->relationships.find("s")->target.element, "a");
+    EXPECT_EQ(swapped->relationships.find("r")->source.element, "b");
+    EXPECT_EQ(swapped->relationships.keys(), (std::vector<std::string> { "s", "r" }));
 }
 
 TEST(Reconnect, RoundTripsThroughJson)

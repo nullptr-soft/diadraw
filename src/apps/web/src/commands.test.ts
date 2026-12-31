@@ -122,6 +122,8 @@ describe('shortcutText', () => {
     expect(shortcutText(with_('Primary+Minus'), 'mac')).toBe('⌘−');
     expect(shortcutText(with_('Ctrl+Alt+P'), 'mac')).toBe('⌃⌥P');
     expect(shortcutText(with_('F1', 'Primary+?'), 'mac')).toBe('⌘?');
+    expect(shortcutText(with_('Alt+Up'), 'mac')).toBe('⌥↑');
+    expect(shortcutText(with_('Alt+Down'), 'pc')).toBe('Alt+↓');
     expect(shortcutText(with_('F1', 'Primary+?'), 'pc')).toBe('F1');
     expect(shortcutText(with_(''), 'mac')).toBe('');
     expect(shortcutText(with_('Primary+Alt+=', '-'), 'mac')).toBe('');
@@ -156,6 +158,11 @@ describe('commandEnabled', () => {
     );
     expect(commandEnabled('elements', { elements: 3, lines: 1 })).toBe(true);
     expect(commandEnabled('elements', { elements: 0, lines: 1 })).toBe(false);
+    expect(commandEnabled('shapes', { ...none, elements: 1 })).toBe(true);
+    expect(commandEnabled('shapes', { ...none, groups: 1 })).toBe(true);
+    expect(commandEnabled('shapes', { elements: 0, lines: 1 })).toBe(false);
+    expect(commandEnabled('groups', { ...none, groups: 2 })).toBe(true);
+    expect(commandEnabled('groups', { elements: 1, lines: 1 })).toBe(false);
     expect(commandEnabled('one-line', { elements: 0, lines: 1 })).toBe(true);
     expect(commandEnabled('one-line', { elements: 1, lines: 1 })).toBe(false);
     expect(commandEnabled('views', none)).toBe(false);
@@ -186,9 +193,18 @@ describe('the built-in table', () => {
       'add-required-interface',
       'switch-interface',
       'fit',
+      'layer',
+      'place-by-layout',
       'remove-from-view',
+      'group',
+      'ungroup',
+      'move-up',
+      'move-down',
+      'move-in',
+      'move-out',
       'draw-connectors',
       'draw-line',
+      'remove-import-properties',
       'clear-canvas',
       'format',
       'indent-size',
@@ -211,6 +227,7 @@ describe('the built-in table', () => {
       'remove-view',
       'open-inside',
       'present',
+      'tutorials',
       'help-pages',
       'help',
       'report-bug',

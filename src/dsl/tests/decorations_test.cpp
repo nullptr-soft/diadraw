@@ -125,6 +125,117 @@ TEST(Decorations, PrintParseRoundTrip)
     EXPECT_EQ(print(again.model), printed);
 }
 
+// `size W, H` follows any place of a note, a text or a legend, and stands alone without one.
+TEST(Decorations, HaveASizeOfTheirOwn)
+{
+    const std::string lines = R"(  note "Beside" right of a size 200, 80
+  note "Anywhere" size 160, 60
+  text title "Title" size 300, 40 { bold true }
+  legend size 240, 120
+  legend key below a size 240, 120
+  legend spacing size 90, 60
+  note "At" at 10, 20 size 200, 80
+)";
+    const std::string source
+        = "model {\n  a = process\n}\n\nview v {\n  include *\n" + lines + "}\n";
+    const auto r = parse(source);
+    EXPECT_TRUE(r.diagnostics.empty()) << ::testing::PrintToString(messages(r));
+    const auto& d = r.model.views.find("v")->decorations;
+    ASSERT_EQ(d.size(), 7u);
+    EXPECT_EQ(d[0].reference, "a");
+    EXPECT_EQ(d[0].width, 200);
+    EXPECT_EQ(d[0].height, 80);
+    EXPECT_FALSE(d[1].placement || d[1].at);
+    EXPECT_EQ(d[1].width, 160);
+    EXPECT_EQ(d[2].height, 40);
+    ASSERT_TRUE(d[2].style);
+    EXPECT_FALSE(d[3].name);
+    EXPECT_EQ(d[3].width, 240);
+    EXPECT_EQ(d[4].name, "key");
+    EXPECT_EQ(d[4].height, 120);
+    EXPECT_EQ(d[5].name, "spacing");
+    EXPECT_EQ(d[5].width, 90);
+    EXPECT_TRUE(has(print(r.model), lines)) << print(r.model);
+    EXPECT_TRUE(test::ok(model_from_json(to_json(r.model))) == r.model);
+
+    // Drawn that large, still beside its element and joined to it.
+    const Geometry g = lay_out(r.model, "v");
+    const Box& a = *g.nodes.find("a");
+    const auto& beside = g.decorations[0];
+    EXPECT_EQ(beside.box.width, 200);
+    EXPECT_EQ(beside.box.height, 80);
+    EXPECT_GE(beside.box.x, a.x + a.width);
+    EXPECT_EQ(beside.connector.size(), 2u);
+    EXPECT_EQ(g.decorations[1].box.width, 160);
+    EXPECT_EQ(g.decorations[3].box.height, 120);
+}
+
+TEST(Decorations, ASizeSaysWhatItLacks)
+{
+    const auto said = [](const std::string& line) {
+        const auto r = parse("model { a = process }\nview v {\n  include *\n  " + line + "\n}\n");
+        return r.diagnostics.empty() ? std::string() : r.diagnostics.front().message;
+    };
+    const std::string both = "Expected a width and a height, as size 200, 80, found \"}\"";
+    for (const char* line : { "note \"x\" size", "note \"x\" below a size", "legend size",
+             "legend key at 1, 2 size", "note \"x\"\n    size", "pin a at 1, 2 size" }) {
+        EXPECT_EQ(said(line), both) << line;
+    }
+    EXPECT_EQ(said("legend size below a"),
+        "Expected a width and a height, as size 200, 80, found \"below\"");
+    // An element's size names it.
+    EXPECT_EQ(said("size"),
+        "Expected an element, its width and its height, as size a 200, 80, found \"}\"");
+    EXPECT_EQ(said("size a"), "Expected a width and a height, as size a 200, 80, found \"}\"");
+    EXPECT_EQ(
+        said("size a 200 80"), "Expected \",\" and a height, as size a 200, 80, found \"80\"");
+    for (const char* line : { "note \"x\" size 200", "text \"x\" at 1, 2 size 200",
+             "legend size 200", "legend below a size 200" }) {
+        EXPECT_EQ(said(line), "Expected \",\" and a height, as size 200, 80, found \"}\"") << line;
+    }
+    for (const char* line : { "note \"x\" size 0, 80", "text \"x\" below a size 200, -1",
+             "legend size -5, -5", "box \"x\" at 1, 2 size 0, 0" }) {
+        EXPECT_EQ(said(line), "A size must be wider and taller than 0") << line;
+    }
+    EXPECT_EQ(said("box \"x\" around a size 200, 80"),
+        "A box around elements is as large as they need: delete its size");
+    // Where it goes comes first.
+    EXPECT_EQ(said("note \"x\" size 200, 80 right of a"),
+        "Unexpected \"right\"; a place goes before the size, as in note \"…\" right of a size 200, "
+        "80");
+    EXPECT_EQ(said("legend size 200, 80 below a"),
+        "Unexpected \"below\"; a place goes before the size, as in legend below a size 200, 80");
+    EXPECT_EQ(said("text \"x\" size 200, 80 at 1, 2"),
+        "Unexpected \"at\"; a place goes before the size, as in text \"…\" at 40, 60 size 200, 80");
+    EXPECT_EQ(said("note \"x\" { bold true } size 200, 80"),
+        "Unexpected \"size\"; a size goes before the look, as in note \"…\" size 200, 80 { fill "
+        "\"#ffffff\" }");
+    EXPECT_EQ(said("legend { italic true }\n    left of a"),
+        "Unexpected \"left\"; a place goes before the look, as in legend left of a { fill "
+        "\"#ffffff\" }");
+    EXPECT_EQ(
+        said("note \"x\" size 200, 80 size 100, 50"), "Unexpected \"size\"; a note has one size");
+    EXPECT_EQ(said("note \"x\" below a size 200, 80 at 1, 2"),
+        "Unexpected \"at\"; a note goes in one place");
+    EXPECT_EQ(said("box \"x\" around a { fill \"#fee\" } size 200, 80"),
+        "Unexpected \"size\"; a box around elements is as large as they need: delete its size");
+    // On a line that does not go on with the note, it is no place of the note's.
+    EXPECT_EQ(said("note \"x\" size 200, 80\n  below a"),
+        "Unexpected \"below\"; expected a view statement, such as include, layout, pin or route");
+    // A hint on the next line is not the note's size, and one indented under it is told so.
+    for (const char* line : { "note \"x\" below a\n  size a 200, 80", "legend\n  size a 200, 80",
+             "note \"x\"\n    size 200, 80" }) {
+        EXPECT_EQ(said(line), "") << line;
+    }
+    for (const char* line : { "note \"x\"", "note \"x\" size 200, 80", "note \"x\" { bold true }",
+             "pin a at 1, 2", "legend below a" }) {
+        for (const char* size : { "\n    size a 200, 80", "\n    size .a 200, 80" }) {
+            EXPECT_TRUE(has(said(std::string(line) + size), "a line indented under a statement"))
+                << line << size;
+        }
+    }
+}
+
 TEST(Decorations, SurviveJson)
 {
     auto r = parse(kSource);
@@ -362,7 +473,7 @@ TEST(Decorations, GoWithARemovedElement)
     auto again = parse(r.source);
     EXPECT_TRUE(again.diagnostics.empty()) << ::testing::PrintToString(messages(again));
     // The model operation agrees with the text patch.
-    auto model = test::apply_ok(parse(kSource).model, op::RemoveElement { "shop.db" }).model;
+    auto model = test::apply_ok(parse(kSource).model, op::RemoveElement { "shop.db" });
     EXPECT_EQ(model.views.find("checkout")->decorations.size(), 5u);
 }
 

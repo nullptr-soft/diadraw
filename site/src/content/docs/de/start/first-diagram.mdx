@@ -1,0 +1,69 @@
+---
+title: Erste Schritte
+description: Öffne DiaDraw, zeichne dein erstes Diagramm und finde dich in der App zurecht.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import AppLink from '../../../../components/AppLink.astro';
+
+DiaDraw läuft in deinem Browser. Du musst nichts installieren und dich nirgends anmelden: Deine Diagramme bleiben auf deinem Computer, solange du sie nicht teilst.
+
+<AppLink>DiaDraw öffnen</AppLink>
+
+## Dein erstes Diagramm
+
+<Steps>
+
+1. Öffne die App. Links steht der Text, daneben die Zeichenfläche, und beide zeigen dasselbe Dokument.
+
+   ![Die App direkt nach dem Öffnen: das Willkommensdokument als Text links und als Diagramm auf der Zeichenfläche](../../../../assets/docs/guide/images/first-open.png)
+
+2. Ersetze den Text durch diesen:
+
+   ```diadraw example
+   model {
+     customer = person "Customer"
+     shop = system "Shop"
+     customer -> shop "buys from"
+   }
+
+   view context {
+     include *
+   }
+   ```
+
+   Die Zeichenfläche zeichnet das Diagramm, während du tippst.
+
+3. Ziehe den Kasten **Shop**. In der Ansicht erscheint eine Zeile `pin shop at …`: Die Zeichenfläche ändert den Text, und der Text ist das, was DiaDraw speichert.
+
+4. Doppelklicke auf einen Kasten, um seine Beschriftung zu ändern. Die Eingabetaste schließt ab, Umschalt+Eingabetaste beginnt eine neue Zeile.
+
+</Steps>
+
+Jede Änderung auf der Zeichenfläche schreibt nur den Teil des Textes neu, den sie betrifft.
+
+Ein Fehler wird im Text unterstrichen, und eine Zeile über der Zeichenfläche sagt, worin er besteht und in welcher Zeile er steht. Der Rest des Dokuments wird weiter gezeichnet.
+
+## Orientierung in der App
+
+[Ein Rundgang durch die App](../tour/) benennt die Teile des Fensters in einem Bild und sagt, wo du ein Diagramm öffnest, speicherst, importierst, exportierst und teilst.
+
+<Aside type="tip">
+  Das [Tutorial](../../learn/tutorial/) baut Schritt für Schritt ein vollständiges Diagramm, und die
+  [Sprachreferenz](../../language/) enthält jede Anweisung.
+</Aside>
+
+## Weitere Möglichkeiten, DiaDraw zu nutzen
+
+Überall läuft dieselbe Engine, eine `.draw`-Datei sieht also an jedem dieser Orte gleich aus:
+
+| Wo               | Was du bekommst                                                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Die Desktop-App  | Die App für macOS, Windows und Linux, mit den Menüs, Fenstern und Dateien des Systems                                                                                                      |
+| VS Code          | Eine Erweiterung mit Hervorhebung, dem Sprachserver der Engine und einer Live-Vorschau. Siehe [DiaDraw in VS Code](../../integrations/vscode/)                                             |
+| Markdown         | ` ```diadraw `-Blöcke, gezeichnet auf Dokumentationsseiten. Siehe [Diagramme in Markdown](../../integrations/markdown/)                                                                    |
+| Confluence       | Diagramme in Confluence-Seiten. Siehe [Diagramme in Confluence](../../integrations/confluence/)                                                                                            |
+| Die Befehlszeile | `diadraw render`, `check`, `format`, `strip` und `import`, für Skripte und CI. Siehe [Die Befehlszeile](../../integrations/command-line/)                                                  |
+| KI-Agenten       | Mit `diadraw mcp` prüfen und zeichnen Claude Code, Claude Desktop und andere Agenten Diagramme und sehen sich das Ergebnis an. Siehe [Zeichnen mit KI-Agenten](../../integrations/agents/) |
+
+[DiaDraw installieren](../install/) sagt, woher du die Desktop-App und die Befehlszeile bekommst und wie du das Übrige aus dem Quellcode baust.

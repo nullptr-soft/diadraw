@@ -14,6 +14,7 @@ export interface ImportSource {
   read(path: string): Promise<string | undefined>;
 }
 
+/** The files that a diagram imports, kept so that the session can read them without waiting. */
 export class ImportedFiles {
   readonly #source: ImportSource | undefined;
   readonly #files = new Map<string, string | undefined>();
@@ -69,6 +70,15 @@ export class ImportedFiles {
     return arrived;
   }
 
+  /** Forgets which files were not there, so that they are asked for again. */
+  forgetMissing(): void {
+    for (const [path, text] of [...this.#files]) {
+      if (text === undefined) {
+        this.#files.delete(path);
+      }
+    }
+  }
+
   /** Fetches every file again; true when one of them changed since. */
   async refresh(): Promise<boolean> {
     const source = this.#source;
@@ -84,6 +94,42 @@ export class ImportedFiles {
       }
     }
     return changed;
+  }
+}
+
+/** What `importFile` works on, which can change while it waits for a file. */
+export interface FileImport {
+  /** Makes the edit; the core's message when it refuses, as while it has not got a file. */
+  edit(): string | undefined;
+
+  /** Where the document's imports are read from now. */
+  files(): ImportedFiles | undefined;
+
+  /** Whether the edit is still wanted: the document is the same, and nobody took it back. */
+  wanted(): boolean;
+}
+
+/**
+ * Makes an edit that imports a file. The core reads the file, and those it imports, to say whether
+ * it can be: each that was not fetched yet is, and then the core is asked again. Gives the core's
+ * message when it refuses for good.
+ */
+export async function importFile(it: FileImport): Promise<string | undefined> {
+  it.files()?.forgetMissing(); // one that was not there may be now
+  for (;;) {
+    const files = it.files();
+    const refused = it.edit();
+    if (refused === undefined) {
+      return undefined;
+    }
+    const more = await files?.fetch();
+    if (!it.wanted()) {
+      return undefined;
+    }
+    // Saved somewhere else meanwhile, it is read there.
+    if (!more && it.files() === files) {
+      return refused;
+    }
   }
 }
 

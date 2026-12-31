@@ -1,0 +1,26 @@
+// The house style.
+theme brand extends forest { // for print too
+  background "#fdf6e3"
+  style person { fill "#08427b" } // blue
+}
+
+theme night extends brand {
+  background "#101418"
+}
+
+theme brand // everywhere
+
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  user -> shop "browses"
+}
+
+view main {
+  include *
+}
+
+view dark {
+  theme night
+  include *
+}

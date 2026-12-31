@@ -1,0 +1,15 @@
+# The Name field renames the declared theme wherever it is named, and Remove theme puts the theme it
+# extends in its place. Comments stay, and one undo takes either back.
+styles
+set theme-name house
+# Not a free name, and not a word.
+set theme-name dark
+set theme-name two words
+undo
+set theme-name house
+remove-theme
+# The view is drawn with a built-in theme now.
+remove-theme
+undo
+view dark
+remove-theme

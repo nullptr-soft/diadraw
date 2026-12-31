@@ -1,7 +1,10 @@
 import { canvasHelp, isApple } from '@diadraw/web/canvas-help';
 
-// VS Code owns panel and workbench shortcuts. Keep the shared canvas gestures
-// and replace the web app's shell bindings with the actual preview controls.
+/**
+ * The web app's canvas guide for `platform`, as it applies to the preview: the canvas gestures
+ * stay, and the shortcuts for panels and the rest of the window, which VS Code owns, become the
+ * preview's own controls.
+ */
 export function interactionGuide(platform: string) {
   const modifier = isApple(platform) ? '⌘' : 'Ctrl+';
   return canvasHelp(platform).map(({ title, entries }) => {
@@ -21,6 +24,14 @@ export function interactionGuide(platform: string) {
           return { action: 'Snap to the grid', keys: 'Grid button' };
         case 'Size to fit the content':
           return { ...entry, keys: 'Double-click a corner' };
+        // Ctrl+G is Go to Line in VS Code.
+        case 'Group what is selected':
+        case 'Dissolve the selected groups':
+          return { ...entry, keys: 'Right-click' };
+        // Alt+↑ and Alt+↓ move lines in the text editor.
+        case 'Move an element up or down in the text':
+        case 'Put a table row in the one above it, or take it out':
+          return { ...entry, keys: 'Right-click' };
         case 'Edit properties':
           return { ...entry, keys: 'Select, then choose Properties' };
         default:

@@ -53,9 +53,9 @@ kinds and facts, and keeps each cell's draw.io look (`drawio.style`, pins, under
   definition (an end's multiplicity is how many of its element take part for one of the other end):
   a ratio (`1`, `N`, `M`) is the entity's end, a `(min,max)` pair and a double line's total
   participation the relationship's, and a written range (`1..N`) stays at the end it is written at,
-  as written in [libraries](../libraries.md#built-in-libraries); a label that is neither a multiplicity
-  nor a role joins the line's label, and one at a relationship's end that is no multiplicity is
-  noted. The export writes the end the line kind's `participationEnd` names (er.participates'
+  as written in [ER diagrams and draw.io](../libraries/er-drawio.md); a label that is neither a
+  multiplicity nor a role joins the line's label, and one at a relationship's end that is no
+  multiplicity is noted. The export writes the end the line kind's `participationEnd` names (er.participates'
   relationship end) back as a pair (`1` as `(1,1)`), by the same grammar the import reads, so it
   comes back at that end, in its normal spelling (`1..N` as `1..*`, `1..1` as `1`); a many alone
   (`*`, `N`, `M`) has no pair of its own and goes as `(0,N)`, so it comes back as `0..*` and draws

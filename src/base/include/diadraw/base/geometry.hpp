@@ -42,6 +42,7 @@ struct Box {
 
     /// The middle of the box.
     [[nodiscard]] constexpr Point center() const { return { x + width / 2, y + height / 2 }; }
+    /// Its width times its height.
     [[nodiscard]] constexpr double area() const { return width * height; }
 
     /// The point at `fraction` of the box (draw.io's relative geometry): 0, 0 is its top left

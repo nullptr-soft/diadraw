@@ -1,0 +1,115 @@
+---
+title: DiaDraw en neuf idées
+description: De quoi est fait un document DiaDraw, en neuf idées, chacune dessinée à partir de texte.
+---
+
+import TryIt from '../../../../components/TryIt.astro';
+import concepts from '../../../../tutorial/concepts.draw?raw';
+
+Un fichier `.draw` a un **modèle**, qui définit les choses une seule fois, et des **vues**, qui les choisissent, les disposent et les dessinent. Toutes les images de cette page viennent d’un seul fichier de ce genre : ouvrez-le dans DiaDraw pour voir le texte de chaque carte.
+
+<TryIt
+  code={concepts}
+  name="concepts"
+  views={['concepts']}
+  showCode={false}
+  label="diadraw.openDiagram"
+/>
+
+## 1. Élément
+
+```diadraw
+web = container "Web app" classifier "React" description "the shop's storefront"
+```
+
+Une chose du modèle, que le canevas dessine comme un bloc. Son nom est `web`, son libellé « Web app », son type `container`, et son classificateur dit avec quoi il est construit.
+
+## 2. Type et bibliothèque
+
+```diadraw
+import "bpmn"
+
+buyer = person "Buyer"
+approve = bpmn:usertask "Approve"
+```
+
+Un type dit ce qu’est un élément, et c’est lui qui le dessine. Certains types sont intégrés (`person`, `database`, `queue`, …) ; les bibliothèques en ajoutent, comme `uml:class`, `bpmn:usertask`, `aws:lambda` et `er:entity`. Voir [les types d’éléments des bibliothèques](../../language/library-element-kinds/) et [les bibliothèques](../../libraries/).
+
+## 3. Imbrication et identifiants
+
+```diadraw
+shop = system "Shop" {
+  api = container "API"
+  store = database "Store"
+}
+```
+
+Les éléments s’imbriquent, et un parent se dessine comme une frontière autour de ses enfants. Beaucoup de types peuvent en contenir d’autres ; certains, comme une personne ou une décision, ne le peuvent pas. Voir [conteneurs et imbrication](../../language/containers/).
+
+Un identifiant est le chemin de noms à points, `shop.api`. Le nom d’un type n’est jamais un identifiant, un mot ne veut donc dire qu’une chose. Voir [Les références](../../language/references-and-diagnostics/#désigner-un-élément).
+
+## 4. Relation
+
+```diadraw
+places = client -> server "places order"
+server ->> bus "order placed"
+order -[uml:composes]-> item
+```
+
+Une relation relie deux éléments, et le canevas la dessine comme une ligne. `->`, `<->` et `->>` sont une ligne simple, une ligne fléchée aux deux bouts et une ligne asynchrone ; un type de relation apporte son propre dessin. Un nom permet à un bloc de style de désigner la ligne. Voir [les relations](../../guide/relationships/).
+
+## 5. Port
+
+```diadraw
+billing = component "Billing" {
+  http = port
+}
+caller -> billing.http "POST /pay"
+```
+
+Un point sur le bord d’un élément où finissent des lignes. C’est un enfant du type intégré `port`, et sa place est un style : `style billing.http { side west }`. Voir [Ports](../../language/ports-and-groups/).
+
+## 6. Compartiments
+
+```diadraw
+order = uml:class "Order"
+  attribute "id: UUID"
+  method "submit()"
+```
+
+Un type déclare des compartiments, et le mot de chacun y ajoute une ligne de texte : `uml:class` dessine ses attributs, puis ses méthodes. Vos propres types déclarent les leurs. Voir [les compartiments](../../language/compartments-and-ends/).
+
+## 7. Vue
+
+```diadraw
+view checkout of shop {
+  include *
+  layout direction right
+}
+```
+
+Une vue choisit (`include`, `exclude`), dispose (`layout`, `pin`, `route`) et dessine une partie du modèle. Un modèle, plusieurs vues : un diagramme de contexte, un diagramme de conteneurs, une séquence. Voir [vues et sélecteurs](../../language/views-and-scenarios/#vues-et-sélecteurs) et [les dispositions](../../guide/layouts/).
+
+## 8. Style et thème
+
+```diadraw
+style container { fill "#438dd5" }
+style tag "external" { dashed true }
+style highlighted { fill "#fde68a" }
+```
+
+L’apparence se trouve dans des blocs de style, jamais sur l’élément lui-même : par type, par étiquette ou par identifiant. Un thème (`default`, `dark`, `mono`, …) se trouve en dessous de tous. Voir [styles et thèmes](../../language/styles-and-themes/).
+
+## 9. Notes et décorations
+
+```diadraw
+note "Check the cache TTL" right of cache
+box "PCI scope" around api db
+legend below db
+```
+
+Les notes, le texte libre, les cadres et les légendes appartiennent à une vue, pas au modèle, si bien que les autres vues restent nettes. Les cadres numérotés de cette page sont des `box`. Voir [notes et décorations](../../language/decorations-and-connectors/).
+
+## Ensuite
+
+Essayez ces idées une par une dans le [tutoriel](../tutorial/), lisez la [référence du langage](../../language/), ou cherchez un mot dans sa [liste de mots-clés](../../language/keywords/).

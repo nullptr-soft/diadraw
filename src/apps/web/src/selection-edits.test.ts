@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { Model, View, Relationship } from '@diadraw/wasm';
-import { copyShapes, pasteShapes, reverseLine, fixes } from './selection-edits';
+import {
+  copyShapes,
+  pasteShapes,
+  reverseLine,
+  fixes,
+  selectedOnceUngrouped,
+} from './selection-edits';
 import { styleOrigins } from './style-fields';
 
 const view: View = {
@@ -38,6 +44,24 @@ const model: Model = {
 };
 
 describe('Canvas edits', () => {
+  it('leaves what was right in the dissolved groups selected', () => {
+    const [a, b] = [model.elements['service.a']!, model.elements['service.b']!];
+    const grouped: Model = {
+      ...model,
+      elements: {
+        ...model.elements,
+        'service.a': { ...a, group: 'service/G' },
+        'service.b': { ...b, group: 'service/G/Inner' },
+      },
+    };
+    const selected = { elements: ['service'], relationships: ['call'], decorations: [0] };
+    expect(selectedOnceUngrouped(grouped, { ...selected, groups: ['service/G'] })).toEqual({
+      elements: ['service', 'service.a'],
+      relationships: ['call'],
+      decorations: [0],
+    });
+  });
+
   it('copies a subtree and its internal lines once, without reusing ids', () => {
     const copy = copyShapes(model, ['service', 'service.a']);
     const { selection, operations, show } = pasteShapes(model, view, copy);

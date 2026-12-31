@@ -277,7 +277,8 @@ TEST(Cost, BpmnBoundaryEventsAttachWithNoLookupPerPair)
     auto page = [](int n) {
         std::string cells;
         for (int i = 0; i < n; ++i) {
-            const double x = 200.0 * (i % 20), y = 200.0 * (i / 20);
+            const int column = i % 20, row = i / 20;
+            const double x = 200.0 * column, y = 200.0 * row;
             const std::string id = std::to_string(i);
             cells += vertex("t" + id, "Task " + id, kBpmnTask, x, y, 120, 80);
             cells += vertex("b" + id, "", bpmn_event("boundInt", "timer"), i % 2 ? x + 105 : x + 60,

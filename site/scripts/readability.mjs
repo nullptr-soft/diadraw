@@ -2,7 +2,7 @@
 // rewrite has a before and an after, and a page that grows past a limit shows up.
 //
 //   npm run readability                  every page with what is over a limit, worst first
-//   npm run readability -- <address>     one page (`reference/dsl/freeform/`): each paragraph, list
+//   npm run readability -- <address>     one page (`language/freeform/`): each paragraph, list
 //                                        item and list over a limit, with its section and first words
 //   npm run readability -- --json        the same numbers as JSON
 //
@@ -41,7 +41,7 @@ const isElement = (node, name) =>
 
 /** What is not prose: code blocks, drawn diagrams, and what a visitor does not read as text. */
 const SKIPPED =
-  'pre, figure, .expressive-code, script, style, svg, button, .sl-anchor-link, .sr-only';
+  'pre, figure, .dd-kinds, .expressive-code, script, style, svg, button, .sl-anchor-link, .sr-only';
 
 function textOf(node, skip = () => false) {
   if (node.type === 'text') {

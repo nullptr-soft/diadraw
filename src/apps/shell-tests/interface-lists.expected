@@ -1,0 +1,22 @@
+ok   provided-interface shop
+ok   set name IOrders
+ok   required-interface shop
+ok   set name IPayment
+ok   undo
+--- text
+import "uml"
+
+model {
+  shop = uml:component "Shop"
+  interface1 = uml:interface "IOrders"
+  shop -[uml:provides]-> interface1
+  interface2 = uml:interface "New interface"
+  shop -[uml:requires]-> interface2
+}
+
+view main {
+  include *
+  notation uml:interfacelists
+}
+--- status
+

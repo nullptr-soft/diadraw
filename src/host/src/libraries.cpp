@@ -3,12 +3,15 @@
 #include "host/libraries.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <random>
 #include <sstream>
+#include <stdexcept>
 
 #include "diadraw/base/js_regex.hpp"
 #include "diadraw/base/text.hpp"
@@ -39,6 +42,7 @@ Rendering and importing never fetch: they use the lockfile, the cache ($DIADRAW_
 
 namespace {
 
+    /// A file's bytes, or nothing when it cannot be opened. A folder may open and give empty text.
     std::optional<std::string> read_text(const fs::path& path)
     {
         std::ifstream in(path, std::ios::binary);
@@ -50,15 +54,20 @@ namespace {
         return ss.str();
     }
 
+    /// Writes a file, making the folders it needs. False when it could not, a write that fails
+    /// only when the file is closed included (write_file).
     bool write_text(const fs::path& path, std::string_view text)
     {
-        std::error_code ec;
-        if (path.has_parent_path()) {
-            fs::create_directories(path.parent_path(), ec);
+        return write_file(path_utf8(path), text);
+    }
+
+    /// Writes a file as write_text does, and throws when it could not: a command must not go on to
+    /// say that it wrote a file which is not there.
+    void must_write(const fs::path& path, std::string_view text)
+    {
+        if (!write_text(path, text)) {
+            throw std::runtime_error("cannot write " + path_utf8(path));
         }
-        std::ofstream out(path, std::ios::binary);
-        out << text;
-        return static_cast<bool>(out);
     }
 
     /// An environment variable as UTF-8 (paths are UTF-8 everywhere, host/files.hpp). On Windows
@@ -76,6 +85,7 @@ namespace {
 #endif
     }
 
+    /// The folder of a library by its name. The slash after a scope becomes two underscores.
     std::string folder(const std::string& name)
     {
         std::string f = name;
@@ -88,6 +98,7 @@ namespace {
     // ── draw.io stencil sets
     // ───────────────────────────────────────────────────────────────────────
 
+    /// The folder of stencil sets that set_drawio_dir gave, or empty when no host gave one.
     std::string& drawio_override()
     {
         static std::string dir;
@@ -162,6 +173,7 @@ const Json* drawio_index() { return disk().drawio_index(); }
 
 namespace {
 
+    /// How much a library holds, in words.
     std::string counts(const Json& b)
     {
         auto size = [&](const char* key) {
@@ -182,6 +194,7 @@ namespace {
         return out;
     }
 
+    /// Prints what a manifest's check found.
     void report(const std::string& where, const std::vector<library::ManifestIssue>& issues)
     {
         for (const auto& i : issues) {
@@ -220,21 +233,22 @@ namespace {
                 if (!asset) {
                     return std::nullopt;
                 }
-                auto text = read_file(path_utf8(*asset), kMaxAssetBytes + 1);
-                return text && text->size() <= kMaxAssetBytes ? std::move(text) : std::nullopt;
+                auto bytes = read_file(path_utf8(*asset), kMaxAssetBytes + 1);
+                return bytes && bytes->size() <= kMaxAssetBytes ? std::move(bytes) : std::nullopt;
             });
         return built;
     }
 
-    std::optional<Json> read_bundle_bytes(const std::string& bytes)
+    /// The JSON text of a built library from the bytes of its file, gzipped (`.ddlib`) or not.
+    std::optional<std::string> bundle_text(std::string bytes)
     {
         bool gz = bytes.size() >= 2 && static_cast<unsigned char>(bytes[0]) == 0x1F
             && static_cast<unsigned char>(bytes[1]) == 0x8B;
         if (!gz) {
-            return library::parse_bundle(bytes);
+            return bytes;
         }
         auto text = io::gunzip(bytes);
-        return text ? library::parse_bundle(*text) : std::nullopt;
+        return text ? std::optional<std::string>(std::move(*text)) : std::nullopt;
     }
 
     /// Loads a library from a folder, a manifest or a bundle file (`.ddlib` or JSON).
@@ -261,18 +275,112 @@ namespace {
             return *built.result.bundle;
         }
         auto bytes = read_text(path);
-        auto bundle = bytes ? read_bundle_bytes(*bytes) : std::nullopt;
+        const auto text = bytes ? bundle_text(std::move(*bytes)) : std::nullopt;
+        auto bundle = text ? library::parse_bundle(*text) : std::nullopt;
         if (!bundle) {
-            throw std::runtime_error(source + " is not a DiaDraw library");
+            // A bundle with a fault in its manifest says which, so that its author can mend it.
+            const auto fault = text ? library::bundle_fault(*text) : std::nullopt;
+            throw std::runtime_error(
+                source + " is not a DiaDraw library" + (fault ? ": " + *fault : std::string()));
         }
-        return *bundle;
+        return std::move(*bundle);
     }
 
+    /// The lockfile at a path, or nothing.
     std::optional<library::Lockfile> read_lockfile(const std::optional<std::string>& file)
     {
         return disk().read_lockfile(file);
     }
 
+    /// Sixteen random hex digits, which another run is very unlikely to have: for the name of a
+    /// file that only this run writes.
+    std::string own_suffix()
+    {
+        std::random_device device;
+        const std::uint64_t value = (std::uint64_t { device() } << 32) | device();
+        constexpr char kHex[] = "0123456789abcdef";
+        std::string out(16, '0');
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            out[i] = kHex[(value >> (4 * i)) & 0xf];
+        }
+        return out;
+    }
+
+    /// Writes a file beside its place and moves it into the place. A write that fails half way (a
+    /// full disk) leaves what was there, and a link in the place is replaced by the file: the file
+    /// it led to is not written. The file beside it has a name of this run's own, which two
+    /// commands at once do not share and a folder from elsewhere cannot hold as a link to another
+    /// file; whatever has that name goes first, since writing follows a link and removing does
+    /// not. False when the file could not be written or moved, with nothing left beside it.
+    bool replace_file(const fs::path& file, std::string_view text)
+    {
+        fs::path beside = file;
+        beside += ".tmp-" + own_suffix();
+        std::error_code ec;
+        fs::remove(beside, ec);
+        if (write_text(beside, text)) {
+            fs::rename(beside, file, ec);
+            if (!ec) {
+                return true;
+            }
+        }
+        fs::remove(beside, ec);
+        return false;
+    }
+
+    /// A folder of a library as a place to write into. The library may come from elsewhere, and
+    /// what it holds does not get to say where a file is written.
+    struct WritePlace {
+        /// The path with its links followed, when that is inside the library. It is the folder,
+        /// or whatever else has its name (a file where `dist` would be), at which a write into
+        /// it then fails.
+        std::optional<fs::path> folder;
+        /// It is a link that leads out of the library, to nothing, or round to itself. Otherwise
+        /// a missing `folder` is one that is not there and could not be made.
+        bool linked_away = false;
+    };
+
+    /// `folder` of the library in `library`, made when it is missing, as a place to write into.
+    /// Making it before the check makes nothing elsewhere: a link to nothing is a name that is
+    /// taken, so no folder is made through it, and a caller's `folder` is the library's own or
+    /// one name below it.
+    WritePlace place_in_library(const fs::path& library, const fs::path& folder)
+    {
+        std::error_code ec;
+        fs::create_directories(folder, ec); // a failure shows below, as nothing to follow
+        if (auto real = path_beneath(library, folder)) {
+            return { std::move(real), false };
+        }
+        // path_beneath takes whatever is inside the library, a folder or not. So what is there
+        // and is neither a folder nor a file is a link, or on Windows a junction.
+        const fs::file_status status = fs::symlink_status(folder, ec);
+        return { std::nullopt,
+            fs::exists(status) && !fs::is_directory(status) && !fs::is_regular_file(status) };
+    }
+
+    /// What a command says of a folder that place_in_library found linked away.
+    std::string linked_away_message(const fs::path& folder)
+    {
+        return path_utf8(folder) + " is a link that does not lead to a folder inside the library";
+    }
+
+    /// How a write into a library's own `dist` folder went.
+    enum class Wrote { Yes, No, LinkedAway };
+
+    /// Writes a command's output into `dist` in the library's folder, where it goes when no `-o`
+    /// names a place. A link in the file's place is replaced by the file (replace_file), and a
+    /// `dist` that is linked away is not written into (place_in_library). The folder that was
+    /// checked is the one written into, not `dist` followed a second time.
+    Wrote write_into_dist(const fs::path& library, const fs::path& file, std::string_view text)
+    {
+        const WritePlace dist = place_in_library(library, file.parent_path());
+        if (!dist.folder) {
+            return dist.linked_away ? Wrote::LinkedAway : Wrote::No;
+        }
+        return replace_file(*dist.folder / file.filename(), text) ? Wrote::Yes : Wrote::No;
+    }
+
+    /// Writes a lockfile, its libraries sorted by name so that it changes as little as it can.
     void write_lockfile(const std::string& file, const library::Lockfile& lock)
     {
         Json libraries = Json::object();
@@ -286,17 +394,25 @@ namespace {
             libraries.set(spec, e);
         }
         Json root(Json::Object { { "lockfileVersion", Json(1) }, { "libraries", libraries } });
-        write_text(file, root.dump_pretty(2) + "\n");
+        // Beside the lockfile, then moved into its place (replace_file): a write that fails half
+        // way leaves the pins that were there, and a lockfile that is itself a link is replaced
+        // by a file.
+        const fs::path target = file;
+        if (!replace_file(target, root.dump_pretty(2) + "\n")) {
+            throw std::runtime_error("cannot write " + path_utf8(target));
+        }
     }
 
+    /// Puts a built library into the cache, and gives the path of its file.
     std::string write_to_cache(const Json& bundle, const std::string& dir)
     {
         fs::path file = fs::path(dir) / folder(bundle.string_at("name"))
             / (bundle.string_at("version") + ".json");
-        write_text(file, library::serialize_bundle(bundle));
+        must_write(file, library::serialize_bundle(bundle));
         return file.string();
     }
 
+    /// The name of the file that `lib pack` writes for a library.
     std::string pack_file_name(const Json& bundle)
     {
         std::string name = bundle.string_at("name");
@@ -309,16 +425,33 @@ namespace {
         return name + "-" + bundle.string_at("version") + ".ddlib";
     }
 
-    std::vector<std::string> init_library(const fs::path& dir, const std::string& name)
+    /// Writes the files of a new library into `dir`, leaving those that are there, and adds the
+    /// paths of the files it wrote to `written`. Throws at the first it could not write.
+    void init_library(
+        const fs::path& dir, const std::string& name, std::vector<std::string>& written)
     {
-        std::vector<std::string> written;
         auto put = [&](const std::string& path, const std::string& text) {
-            fs::path file = dir / path;
+            const fs::path file = dir / path;
+            // A folder that is there may be a link (`shapes`, `fragments`). The file is looked
+            // for and written in the folder that was checked, not in the link followed again.
+            // The library's own folder is the one the user named: one that cannot be written
+            // into says so, whatever it is.
+            const WritePlace place = place_in_library(dir, file.parent_path());
+            if (place.linked_away && file.parent_path() != dir) {
+                throw std::runtime_error(linked_away_message(file.parent_path()));
+            }
+            if (!place.folder) {
+                throw std::runtime_error("cannot write " + path_utf8(file));
+            }
+            const fs::path real = *place.folder / file.filename();
             std::error_code ec;
-            if (fs::exists(file, ec)) {
+            // What is there stays, a link to nothing included: writing would follow the link.
+            if (fs::exists(fs::symlink_status(real, ec))) {
                 return;
             }
-            write_text(file, text);
+            if (!write_text(real, text)) {
+                throw std::runtime_error("cannot write " + path_utf8(file));
+            }
             written.push_back(file.string());
         };
         Json manifest(Json::Object { { "name", Json(name) }, { "version", Json("0.1.0") },
@@ -344,9 +477,9 @@ namespace {
             "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\"><rect x=\"4\" y=\"4\" "
             "width=\"40\" height=\"40\" "
             "rx=\"8\" fill=\"#dbeafe\" stroke=\"#1d4ed8\" stroke-width=\"2\"/></svg>\n");
+        // The shape says which kind it draws, so the fragment writes it as its elements' kind.
         put("fragments/pair.draw",
-            "${from} = component \"${from}\" shape ${alias}:example\n${to} = component \"${to}\" "
-            "shape ${alias}:example\n"
+            "${from} = ${alias}:example \"${from}\"\n${to} = ${alias}:example \"${to}\"\n"
             "${from} -> ${to}\n");
         static const Regex kNonId("[^a-z0-9_]", "gi");
         std::string base
@@ -357,7 +490,6 @@ namespace {
                   "`diadraw lib pack`, "
                   "and import it in a document with:\n\n```\nimport \""
                 + name + "@^0.1\" as " + kNonId.replace(base, "_", true) + "\n```\n");
-        return written;
     }
 
 } // namespace
@@ -489,7 +621,10 @@ int build_drawio(const fs::path& file, const LibOptions& options, const fs::path
             { "mappings", Json(Json::Object { { "drawio", std::move(mapping) } }) },
         });
         fs::path target = out / (name + "-" + version + ".json");
-        write_text(target, library::serialize_bundle(bundle));
+        if (!write_text(target, library::serialize_bundle(bundle))) {
+            std::cerr << "lib build --drawio: cannot write " << path_utf8(target) << "\n";
+            return 1;
+        }
         ++written;
         std::cout << name << "@" << version << ": " << set.shapes.size() << " shapes";
         if (!set.skipped.empty()) {
@@ -509,15 +644,51 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
     std::optional<std::string> target = args.size() > 1 ? std::optional(args[1]) : std::nullopt;
     std::error_code ec;
     fs::path cwd = fs::current_path(ec);
+    // A command that could not write its file says which one, and fails.
+    auto cannot_write = [&](const fs::path& file) {
+        std::cerr << "lib " << sub << ": cannot write " << path_utf8(file) << "\n";
+        return 1;
+    };
+    // Writes the output of `build` or `pack`, and gives 0 or the code to fail with. A place that
+    // `-o` names is written as it is, a device such as /dev/stdout included: the user chose it.
+    // Without `-o` the file goes into the library's own `dist`, which is not trusted to lead
+    // anywhere else (write_into_dist).
+    auto write_output = [&](const fs::path& library, const fs::path& file, std::string_view text) {
+        if (options.output) {
+            return write_text(file, text) ? 0 : cannot_write(file);
+        }
+        switch (write_into_dist(library, file, text)) {
+        case Wrote::Yes:
+            return 0;
+        case Wrote::LinkedAway:
+            std::cerr << "lib " << sub << ": " << linked_away_message(file.parent_path())
+                      << "; name the output with -o\n";
+            return 1;
+        case Wrote::No:
+            break;
+        }
+        return cannot_write(file);
+    };
     if (sub == "init") {
         fs::path dir = fs::weakly_canonical(cwd / target.value_or("."), ec);
         static const Regex kNonName("[^a-z0-9._-]+", "g");
         std::string name = options.name
             ? *options.name
             : kNonName.replace(js::to_lower(dir.filename().string()), "-", true);
-        auto written = init_library(dir, name);
+        std::vector<std::string> written;
+        std::optional<std::string> failure;
+        try {
+            init_library(dir, name, written);
+        } catch (const std::exception& e) {
+            failure = e.what();
+        }
+        // The files it did write are listed before the one it could not.
         for (const auto& f : written) {
             std::cout << "created " << f << "\n";
+        }
+        if (failure) {
+            std::cerr << "lib init: " << *failure << "\n";
+            return 1;
         }
         if (written.empty()) {
             std::cout << dir.string() << " already holds a library\n";
@@ -534,7 +705,10 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
             return 1;
         }
         fs::path out = options.output ? cwd / *options.output : built.dir / "dist" / "library.json";
-        write_text(out, library::serialize_bundle(*built.result.bundle));
+        if (const int failed
+            = write_output(built.dir, out, library::serialize_bundle(*built.result.bundle))) {
+            return failed;
+        }
         std::cout << built.result.bundle->string_at("name") << "@"
                   << built.result.bundle->string_at("version") << ": "
                   << counts(*built.result.bundle) << " → " << out.string() << "\n";
@@ -548,7 +722,10 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
         }
         fs::path dir = options.output ? cwd / *options.output : built.dir / "dist";
         fs::path file = dir / pack_file_name(*built.result.bundle);
-        write_text(file, io::gzip(library::serialize_bundle(*built.result.bundle)));
+        if (const int failed = write_output(
+                built.dir, file, io::gzip(library::serialize_bundle(*built.result.bundle)))) {
+            return failed;
+        }
         std::cout << file.string() << "\n" << integrity_of(*built.result.bundle) << "\n";
         return 0;
     }
@@ -590,7 +767,8 @@ int run_lib(const std::vector<std::string>& args, const LibOptions& options)
                     range = wanted == "*" ? "^" + hit->string_at("version") : wanted;
                 }
             } else {
-                bundle = std::make_shared<const Json>(load_source((cwd / *target).string(), cwd));
+                // As it was typed, so that a URL is told from a path.
+                bundle = std::make_shared<const Json>(load_source(*target, cwd));
                 const fs::path source = fs::weakly_canonical(cwd / *target, ec);
                 const fs::path rel = source.lexically_relative(fs::weakly_canonical(base, ec));
                 // On another drive than the lockfile there is no relative path.

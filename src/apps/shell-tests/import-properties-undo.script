@@ -1,0 +1,3 @@
+# Remove Import Properties is one change: a single undo brings every property back.
+remove-import-properties
+undo

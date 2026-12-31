@@ -1,0 +1,31 @@
+ok   resize-decoration 0 60 40
+ok   resize-decoration 1 40 20
+ok   resize-decoration 2 40 20
+ok   attach-decoration 0 api right
+selected: decoration:0
+ok   selection
+ok   resize-decoration 0 20 0
+ok   attach-decoration 0 api left
+ok   attach-decoration 0 db right
+ok   attach-decoration 2 api right
+ok   undo
+ok   fit-decoration 1
+ok   fit-decoration 0
+ok   undo
+--- text
+// a comment that must survive
+model {
+  api = container "API"
+  db = container "DB"
+  api -> db "reads"
+}
+
+view main {
+  include *
+  layout layered direction down
+  note "Cached for 5 minutes" right of db size 216, 70 // why
+  legend below db { fill "#ffffff" }
+  box "PCI" at -60, -60 size 120, 60
+}
+--- status
+

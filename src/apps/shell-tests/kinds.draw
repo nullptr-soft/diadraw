@@ -1,0 +1,23 @@
+// The work, in phases.
+theme brand {
+  background "#fdf6e3"
+  style phase { stroke "#08427b" } // in the theme
+}
+
+// A phase of the work
+kind phase = process { // drawn large
+  fill "#fef3c7" // pale
+  compartment risk "risks"
+}
+
+style phase { fontSize 14 }
+
+model {
+  draft = phase "Draft" risk "slips" // first
+  review = phase "Review"
+  draft -> review "then"
+}
+
+view main {
+  include *
+}

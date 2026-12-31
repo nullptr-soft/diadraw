@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "diadraw/dsl/parse.hpp"
 #include "diadraw/io/drawio.hpp"
 #include "diadraw/io/plantuml.hpp"
 #include "diadraw/model/views.hpp"
@@ -66,6 +67,21 @@ TEST(ImportedNotes, DrawioNotesAndTextsAreTheViewsWithTheirLook)
     const std::string text = printed(r);
     EXPECT_TRUE(contains(text, "note \"Remember\" at 0, 0 size 120, 40 {")) << text;
     EXPECT_TRUE(contains(text, "text \"Title\" at 0, 100 size 120, 40\n")) << text;
+}
+
+// draw.io keeps shapes with no width or height; the text takes no such size, so theirs is their
+// own.
+TEST(ImportedNotes, ADrawioNoteOfNoSizeIsAsLargeAsItsText)
+{
+    std::string shape = vertex("n", "Remember", "shape=note;");
+    shape.replace(shape.find("width=\"120\""), 11, "width=\"0\"");
+    ImportResult r = import_drawio(page(vertex("a", "Box", "rounded=0;", "", 200) + shape));
+    const auto& notes = r.model.views.begin()->decorations;
+    ASSERT_EQ(notes.size(), 1u);
+    EXPECT_FALSE(notes[0].width || notes[0].height);
+    const std::string text = printed(r);
+    EXPECT_TRUE(contains(text, "note \"Remember\" at 0, 0\n")) << text;
+    EXPECT_TRUE(dsl::parse(text).diagnostics.empty()) << text;
 }
 
 // A decoration would lose each of these, so they stay elements with the note's shape: a cell a

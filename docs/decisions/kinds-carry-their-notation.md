@@ -16,7 +16,10 @@ out of the model, so the kind has to say these things first.
   reads the type from the kind as it read it from the shape. Such an element takes the theme's
   colours and the stereotype of the kind the shape names, as `task "Check" shape bpmn.user_task`
   does. Shapes that name no kind stay shapes only, so icon libraries do not flood the kind
-  completions; the ones that do are offered with the kinds.
+  completions; the ones that do are offered with the kinds. A kind of the library comes before a
+  shape of its name: the reference is the kind, and the shape's `kind` and `facts` are not read
+  for it. The facts were once looked up under both, which gave a kind the facts of a shape of its
+  name; `lib build` warns at such facts now.
 - **A document declares kinds:** `kind phase = process { shape ellipse fill "#fef3c7" }`. The
   model keeps elements under the kind as written; a resolved view draws them as the kind the
   chain comes down to (`kind`), with the declared kinds in `declared_kinds`. Drawing code that

@@ -1,9 +1,7 @@
-import { startCompletion } from '@codemirror/autocomplete';
 import { copyLineDown, deleteCharForward, selectAll } from '@codemirror/commands';
 import { isolateHistory, redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { Compartment, EditorState, type Extension } from '@codemirror/state';
-import { forceLinting } from '@codemirror/lint';
 import { EditorView, keymap } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import type { Diagnostic, FoldRange, FormatWrap, TextEdit } from '@diadraw/wasm';
@@ -28,9 +26,17 @@ import {
   WRAP_PROPERTIES_ID,
 } from './automation-ids';
 import { readCheckNotation, writeCheckNotation } from './check-settings';
-import { completion, type CompletionDriver } from './completion';
-import { diadraw } from './language';
-import { changedRanges, type Range, setFlash, setLinked, sourceMarks } from './source-marks';
+import { completion, type CompletionDriver, showCompletions } from './completion';
+import { diadraw, relint } from './language';
+import {
+  changedRanges,
+  type Range,
+  setFlash,
+  setLinked,
+  setRing,
+  setWritten,
+  sourceMarks,
+} from './source-marks';
 import { tabKey } from './tab-key';
 
 /**
@@ -210,7 +216,9 @@ function adoptPaneStyles(root: ShadowRoot): void {
  * (fold markers in the gutter for `model`, `view` and other blocks), and the core's completion
  * list as the native apps have it (completion.ts). The editor owns
  * the text: canvas edits arrive as transactions (`applyEdits`), so one undo history covers both
- * panes. Fires `dd-change` with `{ text }` whenever the text changes, and `dd-rename-element` with
+ * panes. Fires `dd-change` with `{ text }` whenever the text changes, then `dd-caret` with
+ * `{ offset }` when the reader moved the cursor (typing does too, so a listener of `dd-caret` has
+ * heard of the text it is in), and `dd-rename-element` with
  * `{ offset }` (the cursor) on F2, to rename the element named there, and `dd-reveal` with
  * `{ offset }` from the context menu's Reveal on Canvas. Its heading's menu formats the text (Format
  * Source, or ⇧⌥F) with the indentation, the Wrap choice and Group Statements it holds, which the
@@ -319,6 +327,7 @@ export class TextPane extends HTMLElement {
   /** The menu open in the pane, and where its pointer was (the context menu's offset). */
   #open: { menu: HTMLElement; anchor?: HTMLElement; offset?: number } | undefined;
 
+  /** Closes the menu that is open. */
   #closeMenu(): void {
     if (!this.#open) {
       return;
@@ -345,6 +354,10 @@ export class TextPane extends HTMLElement {
     this.#open = { menu, ...(anchor && { anchor }), ...(offset !== undefined && { offset }) };
   }
 
+  /**
+   * Connects the pane's two menus: the settings behind the button, and the context menu of the
+   * text.
+   */
   #wireMenus(root: ShadowRoot): void {
     const settings = root.querySelector<HTMLElement>('[data-menu-for="source-settings"]')!;
     const context = root.querySelector<HTMLElement>('[data-menu-for="source-context"]')!;
@@ -467,7 +480,7 @@ export class TextPane extends HTMLElement {
     view.focus();
     const { from, to } = view.state.selection.main;
     if (action === 'complete') {
-      startCompletion(view);
+      showCompletions(view);
     }
     if (action === 'select-all') {
       selectAll(view);
@@ -494,6 +507,7 @@ export class TextPane extends HTMLElement {
     }
   }
 
+  /** Whether the editor is dark. */
   get dark(): boolean {
     return this.#dark;
   }
@@ -515,7 +529,7 @@ export class TextPane extends HTMLElement {
   /** Asks for the diagnostics again now, for the same text (after the check was turned on or off). */
   relint(): void {
     if (this.#view) {
-      forceLinting(this.#view);
+      relint(this.#view);
     }
   }
 
@@ -529,6 +543,7 @@ export class TextPane extends HTMLElement {
     return this.shadowRoot!.querySelector<HTMLInputElement>('[data-role="group"]')!.checked;
   }
 
+  /** The choice made in the settings for properties on lines of their own. */
   #wrapChoice() {
     const key = this.shadowRoot!.querySelector<HTMLSelectElement>('[data-role="wrap"]')!.value;
     return WRAP_CHOICES.find((c) => c.key === key) ?? WRAP_CHOICES[0];
@@ -606,15 +621,16 @@ export class TextPane extends HTMLElement {
             if (u.docChanged || u.selectionSet) {
               this.#showStatus();
             }
+            // The change before the cursor: the session has the text when it is asked what is there.
+            if (u.docChanged) {
+              this.dispatchEvent(
+                new CustomEvent('dd-change', { detail: { text: u.state.doc.toString() } }),
+              );
+            }
             // Where the reader puts the cursor, for the canvas to point at (only their own moves).
             if (u.selectionSet && u.view.hasFocus) {
               this.dispatchEvent(
                 new CustomEvent('dd-caret', { detail: { offset: u.state.selection.main.head } }),
-              );
-            }
-            if (u.docChanged) {
-              this.dispatchEvent(
-                new CustomEvent('dd-change', { detail: { text: u.state.doc.toString() } }),
               );
             }
           }),
@@ -630,6 +646,7 @@ export class TextPane extends HTMLElement {
     this.#showStatus();
   }
 
+  /** The text in the editor. */
   get text(): string {
     return this.#view?.state.doc.toString() ?? '';
   }
@@ -661,6 +678,17 @@ export class TextPane extends HTMLElement {
   /** Marks the lines of these ranges as what the canvas has selected (none: no marks). */
   link(ranges: readonly Range[]): void {
     this.#view?.dispatch({ effects: setLinked.of(ranges) });
+  }
+
+  /**
+   * A tutorial's marks: rings round the `rings` ranges (what its step points at) and a tint on the
+   * lines of the `written` ranges (what its step wrote). They follow the text as it is edited,
+   * until the next call; none of either takes them away, and `written` left out keeps the tint.
+   */
+  tutorialMarks(rings: readonly Range[], written?: readonly Range[]): void {
+    this.#view?.dispatch({
+      effects: written ? [setRing.of(rings), setWritten.of(written)] : setRing.of(rings),
+    });
   }
 
   /** Reports the offset under the pointer (`undefined` when it leaves), once a frame at most. */
@@ -707,12 +735,14 @@ export class TextPane extends HTMLElement {
     return { undo: !!state && undoDepth(state) > 0, redo: !!state && redoDepth(state) > 0 };
   }
 
+  /** Undoes the last edit of the text. */
   undo(): void {
     if (this.#view) {
       undo(this.#view);
     }
   }
 
+  /** Redoes the edit that was undone. */
   redo(): void {
     if (this.#view) {
       redo(this.#view);

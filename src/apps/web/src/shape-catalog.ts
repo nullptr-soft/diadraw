@@ -65,6 +65,7 @@ export function matchesQuery(
   );
 }
 
+/** The built-in libraries, and the kinds, shapes and fragments of all of them. */
 export function builtInPalette(dd: DiaDraw) {
   const libraries = dd.libraries().filter((l) => l.builtin);
   const model = using(libraries.map((l) => ({ ...l, alias: defaultAlias(l.name) })));

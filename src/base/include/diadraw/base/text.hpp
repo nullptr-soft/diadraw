@@ -97,6 +97,7 @@ template <class Candidates>
 /// `s` without leading and trailing whitespace (JavaScript `trim`, for the characters the DSL
 /// meets).
 [[nodiscard]] std::string_view trim(std::string_view s);
+/// `s` without trailing whitespace (JavaScript `trimEnd`, for the same characters as trim()).
 [[nodiscard]] std::string_view trim_end(std::string_view s);
 /// A dotted id's parts: `a.b.c` as {a, b, c}.
 [[nodiscard]] std::vector<std::string> split_dots(std::string_view dotted);

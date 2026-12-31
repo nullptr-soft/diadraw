@@ -3,42 +3,98 @@ title: DiaDraw
 description: Diagrams as text and on a canvas, on one model.
 template: splash
 hero:
-  tagline: Write diagrams as text, draw them on a canvas, and keep both in step. One model, many views, and a layout engine you can steer.
-  image:
-    file: ../../assets/logo.svg
+  title: Diagrams as text and on a canvas
+  tagline: 'Write a diagram or draw it. The text and the canvas show one model, so a change in one shows in the other.'
   actions:
-    - text: Get started
-      link: getting-started/
-      icon: right-arrow
     - text: Open the app
       link: app/
       icon: external
+    - text: Get started
+      link: start/first-diagram/
+      icon: right-arrow
       variant: minimal
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Card } from '@astrojs/starlight/components';
 
-<CardGrid stagger>
-  <Card title="One model, two editors" icon="pencil">
-    Define elements and relationships once, then edit them as text or on the canvas. Every canvas
-    edit is written back as a small change to the text, so the text stays the source of truth and
-    diffs cleanly in git.
+<div class="dd-beside">
+
+```diadraw example
+model {
+  customer = person "Customer"
+  shop = container "Web shop"
+  orders = database "Orders"
+  mail = queue "E-mails"
+  bank = system "Payment provider"
+
+  customer -> shop "places orders"
+  shop -> orders "stores orders"
+  shop -> bank "charges cards"
+  shop ->> mail "sends receipts"
+}
+
+view overview {
+  include *
+}
+```
+
+</div>
+
+## Where to go
+
+<div class="dd-cards">
+  <Card title="Learn" icon="open-book">
+    New to DiaDraw? Start with a small diagram.
+
+    - [What DiaDraw is](start/what-is-diadraw/)
+    - [Getting started](start/first-diagram/)
+    - [The tutorial: an online shop in six steps](learn/tutorial/)
+    - [DiaDraw in nine ideas](learn/concepts/)
+
   </Card>
-  <Card title="Many views of one model" icon="seti:folder">
-    A system context, its containers, a sequence of calls: each diagram is a view that picks and
-    arranges parts of the same model.
+  <Card title="Draw" icon="pencil">
+    Start from an example, or from the kind of diagram you need.
+
+    - [Examples](learn/examples/)
+    - [Flowcharts](diagrams/flowcharts/)
+    - [UML diagrams](diagrams/uml/)
+    - [ER diagrams](diagrams/er-diagrams/)
+
   </Card>
-  <Card title="Layout you can steer" icon="setting">
-    Layered, tree, grid, radial, force, fixed and sequence layouts. Dragging a box writes a hint
-    such as `pin db below api`, not coordinates, so the layout stays tidy as the model grows.
+  <Card title="Look up" icon="magnifier">
+    How a feature works, or what a line of text means.
+
+    - [The editor guide](guide/)
+    - [The language](language/)
+    - [Keywords](language/keywords/)
+    - [Shape libraries](libraries/)
+
   </Card>
-  <Card title="Diagrams of every kind" icon="puzzle">
-    C4 and architecture diagrams, flowcharts, UML class, state, activity and sequence diagrams, ER
-    diagrams in crow's foot, Chen, IDEF1X or Barker notation, and BPMN. Add opens a panel of every
-    kind, drawn as it looks on the canvas.
+</div>
+
+## What DiaDraw does
+
+<div class="dd-cards">
+  <Card title="One model, many views" icon="document">
+    Describe each box once. A system context, its containers and a sequence of calls are views of
+    the same model.
   </Card>
-  <Card title="Bring your diagrams" icon="document">
+  <Card title="A layout you can steer" icon="setting">
+    DiaDraw arranges the boxes and routes the lines. Drag a box, and it stays there while the rest
+    makes room.
+  </Card>
+  <Card title="Changes you can review" icon="pencil">
+    An edit on the canvas changes only the lines of text it touches, so a diagram reads well in a
+    Git diff.
+  </Card>
+  <Card title="The notation you need" icon="puzzle">
+    C4, flowcharts, UML, BPMN, ER in four notations, and the icons of AWS and Google Cloud.
+  </Card>
+  <Card title="Your old diagrams too" icon="random">
     Import PlantUML, Mermaid, Structurizr, draw.io and BPMN. Export SVG, PNG, PDF, draw.io and BPMN.
-    A draw.io sequence diagram comes in as a scenario and goes back out as one.
   </Card>
-</CardGrid>
+  <Card title="In the tools you use" icon="rocket">
+    Draw in [Markdown](integrations/markdown/), [Confluence](integrations/confluence/) and [VS
+    Code](integrations/vscode/), or let an [AI agent](integrations/agents/) draw.
+  </Card>
+</div>

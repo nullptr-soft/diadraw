@@ -1,0 +1,36 @@
+ok   styles
+ok   set theme-name house
+ok   set theme-name dark
+ok   set theme-name two words
+ok   undo
+ok   set theme-name house
+ok   remove-theme
+FAIL remove-theme
+ok   undo
+ok   view dark
+ok   remove-theme
+--- text
+// The house style.
+theme house extends forest { // for print too
+  background "#fdf6e3"
+  style person { fill "#08427b" } // blue
+}
+
+theme house // everywhere
+
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  user -> shop "browses"
+}
+
+view main {
+  include *
+}
+
+view dark {
+  theme house
+  include *
+}
+--- status
+

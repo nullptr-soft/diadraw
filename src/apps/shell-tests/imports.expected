@@ -1,0 +1,36 @@
+ok   styles
+ok   set import.uml.alias u
+ok   set import.u.alias tag
+ok   set import.u.alias order
+FAIL remove-import u
+ok   add-import er
+ok   add-import er
+FAIL add-import My-Shapes
+ok   add-import team-shapes@^2
+ok   set import.team_shapes.version ^3
+ok   set import.team_shapes.version newest
+ok   set import.team_shapes.alias team
+ok   remove-import team
+ok   remove-import er
+ok   remove-import er2
+ok   undo
+ok   set import.u.alias uml
+--- text
+// A shop's classes.
+import "uml" // the classes
+import "er" as er2
+
+style uml:class { fill "#eef4ff" }
+
+model {
+  // Written by hand.
+  order = uml:class "Order"
+  item = uml:class "Item"
+  order -[uml:associates]-> item
+}
+
+view main {
+  include order uml:class
+}
+--- status
+

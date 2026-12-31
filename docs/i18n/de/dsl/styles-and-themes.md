@@ -1,6 +1,6 @@
 # Stile und Designs
 
-`theme` wählt die Farben des Dokuments. `style`-Blöcke geben allen Elementen einer Art, allen Objekten mit einem Tag oder allen Beziehungen ein gemeinsames Aussehen:
+`theme` wählt die Farben, mit denen ein Dokument gezeichnet wird. Ein `style`-Block gibt allen Elementen einer Art, allen Elementen oder Linien mit einem Tag, allen Beziehungen oder einem einzelnen Element oder einer einzelnen Linie ein Aussehen:
 
 ```
 theme dark
@@ -11,6 +11,8 @@ style container {
 }
 style tag "external" { fill "#999999" dashed true }
 style relationship async { endArrow open }   // every asynchronous flow
+style component { shape hexagon }   // every component, as a hexagon
+style shop.db { fill "#fee2e2" }    // one element, by its id
 
 model { … }
 
@@ -20,90 +22,129 @@ view checkout of shop {
 }
 ```
 
-- Designs: `default`, `dark` (dunkler Hintergrund) und `mono` (Schwarz auf Weiß mit grauen Füllungen für den Druck), die hellen `ocean`, `forest`, `sunset`, `lavender`, `sand`, `graphite`, `pastel`, `vivid`, `contrast` (Schwarz auf Weiß mit größerer Schrift, für Barrierefreiheit) und die dunklen `blueprint`, `midnight`, `aurora`, `ember` und `terminal`. Das `theme` einer Ansicht hat Vorrang vor dem des Dokuments. Bei unbekanntem Namen erscheint eine Warnung und die Ansicht wird mit `default` gezeichnet. Ohne `theme`-Anweisung verwendet jede Ansicht wie bisher `default`.
-- Selektoren: `*` (alle Elemente), eine Art (`container`), die ID eines Elements (`shop.db`), `tag "…"`, Art oder Element und Tag (`container tag "legacy"`), `relationship`, eine Beziehungsart danach (`relationship async`, `relationship uml:inherits`) sowie `relationship` oder eine Beziehungsart mit Tag (`relationship async tag "legacy"`). Im Selektor sind `relationship` und `tag` Schlüsselwörter. Keine Art, kein Element, keine Linie, kein Szenario und kein Bibliotheksalias darf deshalb einen dieser Namen tragen, und `include` und `exclude` lesen `tag` ebenso. Ein Wort bedeutet eine Sache, denn der Name einer Art ist keine ID (siehe [Semantik](semantics.md)): Der Name einer Art wählt diese Art und jede Art, die auf ihr aufbaut (`style container` erreicht `kind store = container`, `style bpmn:task` die Benutzeraufgaben), und jeder andere Name wählt das eine Element, die eine Linie oder das eine Szenario mit diesem Namen. Wird das Element umbenannt, ändert sich der Selektor mit. Eine Umbenennung, die sich nicht rückgängig machen ließe, wird abgelehnt: auf den Namen eines Blocks, den kein Element als Art verwendet, oder auf eine verwendete Art, während ein Block das Element nennt. `include` und `exclude` einer Ansicht akzeptieren dieselben Elementselektoren (siehe [Ansichten und Selektoren](views-and-scenarios.md#ansichten-und-selektoren)). Eine Art, die weder eingebaut ist noch aus einer verwendeten Bibliothek stammt und an keinem Element vorkommt, erzeugt eine Warnung, da der Block auf nichts wirkt.
-- Jede Blockzeile hat die Form `key value`. Die Schlüssel entsprechen denen des Inline-Stils `style "…"` (siehe oben; unbekannte Schlüssel bleiben erhalten). Ein Wert ist eine Zeichenkette, eine Zahl, ein Wort oder ein punktgetrennter Name. `true` und `false` werden wie bei draw.io als `1` und `0` gespeichert.
-- `shape` in einem Elementblock gibt die Umrissform wie eine `shape`-Klausel an: eine Grundform oder `alias:shape` (`style container { shape cylinder }`). Das eigene `shape` des Elements hat Vorrang, die Form seiner Art nicht. In einem `relationship`-Block wird es mit einer Warnung ignoriert.
-- Rangfolge, beginnend mit der niedrigsten Priorität: Design, Aussehen einer deklarierten Art, `*`-Blöcke, Art-Blöcke, Tag-Blöcke, kombinierte Art-und-Tag-Blöcke, Blöcke, die das Element nennen, und solche mit zusätzlichem Tag (innerhalb einer Stufe gewinnt der spätere Block), schließlich das eigene `style "…"` eines draw.io-Imports. Für ein aus draw.io importiertes Objekt sind die Stufen ab den Tag-Blöcken sein eigener draw.io-Stil. Die `notation` einer Ansicht ändert in dieser Ansicht das Aussehen einer Bibliotheksart auf der Stufe des Aussehens einer Art: über dem Design, unter jedem Stilblock. Eine `c4:instance`, die als ein anderes Element gezeichnet wird, wird wie dieses Element gestaltet und dann ab der Stufe der Art von ihren eigenen Blöcken (zuerst eine an ihr deklarierte Art, also über den `*`-Blöcken). Für eine Beziehung: Design, `relationship`-Blöcke, die Zeichnung ihrer Art, in der Notation der Ansicht, wenn sie eine hat (ein Block für alle Linien lässt das Dreieck einer Vererbung also stehen), Art-Blöcke, Tag-Blöcke, Art-und-Tag-Blöcke, Blöcke, die die Linie nennen, dann das eigene `style "…"` eines draw.io-Imports.
-- Ein `style`-Block ändert nur das, was er setzt: Das Element behält die übrigen Designfarben und seine fette Beschriftung. Der eigene Stil eines importierten Objekts (seine Tag-Blöcke, Art-und-Tag-Blöcke, die Blöcke, die es nennen, und sein `style "…"`) verwendet für ausgelassene Angaben weiterhin das Aussehen von draw.io (weiße Füllung, schwarze Kontur). Blöcke für eine Art mit Kindelementen gestalten deren Begrenzung (`fill`, `stroke`, `strokeWidth`, `dashed`, `rounded`, `fontColor`); die Ecken eines Rahmens sind abgerundet, außer `rounded` ist `false`, oder die Art zeichnet ein Symbol in die Ecke und `rounded` ist nicht gesetzt.
-- `style` und `theme` sind Anweisungen der obersten Ebene; `theme` darf auch in einer Ansicht stehen. In `model { … }` bleiben sie gewöhnliche Namen. `style "…"` an einem aus draw.io importierten Objekt ist sein eigener Stil.
-- `print` schreibt zuerst die Designdeklarationen, dann das gewählte Design und schließlich die Blöcke in ihrer Reihenfolge, mit einem `key value` pro Zeile.
+Fünf Kapitel führen dieses hier weiter:
 
-## Eigene Designs
+| Kapitel                                     | Inhalt                                                   |
+| ------------------------------------------- | -------------------------------------------------------- |
+| [Welcher Stil gewinnt](which-style-wins.md) | Die Reihenfolge, in der Designs, Arten und Blöcke wirken |
+| [Vordefinierte Stile](predefined-styles.md) | Die Farb-Tags, die jedes Design hat, etwa `tag "blue"`   |
+| [Eigene Designs](your-own-themes.md)        | `theme name { … }`, seine Schlüssel und seine Regeln     |
+| [Eigene Arten](your-own-kinds.md)           | `kind name = base { … }` für Elemente                    |
+| [Beziehungsarten](relationship-kinds.md)    | `->>`, `-[kind]->` und `kind name = relationship { … }`  |
 
-Ein Dokument deklariert ein Design mit einem Block und wählt es wie ein eingebautes Design aus:
+## Designs
 
-```
-theme brand extends dark {
-  background "#101418"
-  fontFamily "IBM Plex Sans, sans-serif"
-  style * { fill "#1e293b" }
-  style person { fill "#08427b" stroke "#052e56" fontColor "#ffffff" }
-  style tag "external" { fill "#444444" }
-  style relationship { stroke "#9aa5b1" fontColor "#cbd5e1" }
-}
+`theme` nennt ein eingebautes Design, [ein eigenes](your-own-themes.md) oder das einer Bibliothek:
 
-theme brand
-```
+| Designs                                                                        | Was sie sind                                                                                        |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `default`, `dark`, `mono`                                                      | Das Standarddesign, ein dunkler Hintergrund und Schwarz auf Weiß mit grauen Füllungen für den Druck |
+| `ocean`, `forest`, `sunset`, `lavender`, `sand`, `graphite`, `pastel`, `vivid` | Hell                                                                                                |
+| `contrast`                                                                     | Hell: Schwarz auf Weiß mit größerem Text, für Barrierefreiheit und Projektoren                      |
+| `blueprint`, `midnight`, `aurora`, `ember`, `terminal`                         | Dunkel                                                                                              |
+| `drawio`                                                                       | Die Standardwerte von draw.io, die ein draw.io-Import wählt                                         |
 
-- `extends` nennt ein eingebautes, ein anderes deklariertes oder ein Bibliotheksdesign. Ohne diese Angabe geht das Design von `default` aus. Jedes Design ändert nur die von ihm gesetzten Werte.
-- Designschlüssel: `background`, `fontFamily`, `fontSize`, `smallFontSize`, `boundary` und `boundaryText` (Container- und Gruppenrahmen), `surface` (Aktivierungen, ungefüllte Pfeilspitzen), `dividerFill`, `labelText` (Beschriftungen außerhalb einer Form). `fontSize` ist die Größe, wo keine Regel eine setzt; das `fontSize` einer Regel gilt für das, was sie erreicht.
-- Alles Übrige sind `style`-Regeln, geschrieben wie die des Dokuments: `style *` für jedes Element, `style person` für eine Art (auch die einer Bibliothek, `style uml:class`), `style tag "external"`, `style relationship` für jede Linie und `style relationship uml:inherits` für eine Beziehungsart, jeweils optional mit einem Tag. `style note` färbt auch die Notizdekorationen. Ein Design dient jedem Dokument, daher nennen seine Regeln Arten und Tags, nie ein Element oder eine Linie (ein Fehler), und setzen kein `shape` (ein Fehler: ein Design färbt, was das Dokument zeichnet). Eine Art, die kein Element, keine Deklaration, keine Bibliothek und keine eingebaute Art kennt, ist eine Warnung, wie im Dokument. Die Regeln eines Designs sind eingerückt: Ein `style` am Zeilenanfang beendet ein Design, dem die `}` fehlt, wie beim Dokument.
-- Ein Design ist die unterste Ebene des Aussehens: unter dem Aussehen einer Art (dem einer deklarierten Art oder den Farben einer Bibliotheksart) und den eigenen `style`-Blöcken des Dokuments. Innerhalb des Designs gelten die Regeln in derselben Reihenfolge wie im Dokument (`*`, Art, Tag, Art und Tag; die nähere Art zuerst), und die Regeln eines Designs folgen denen des erweiterten Designs, sodass bei gleicher Spezifität die eigenen gewinnen. `fill`, `stroke` und `fontColor` eines Designs sind die Farben des Elements, die jeder `style`-Block und das Aussehen einer Art überschreiben; eine Beschriftung außerhalb ihrer Form, auf der Zeichenfläche (die eines Strichmännchens, eines Akteurs oder unter einem Symbol), steht in `labelText`, sofern das Dokument kein `fontColor` setzt.
-- `node kind { … }`, `edge` und `edgeText` waren die Schreibweise vor den Regeln und sind Fehler, die nennen, welche Regel zu schreiben ist: `node default` ist `style *`, `node external` ist `style tag "external"`, `edge` ist `style relationship { stroke … }` und `edgeText` dessen `fontColor`.
-- Auch Bibliotheken liefern Designs (siehe [Bibliotheken](../libraries.md#das-manifest)): Mit `use "acme-brand@^1" as acme` wählt `theme acme:corporate` eines davon, und `theme mine extends acme:corporate { … }` baut darauf auf.
-- Unbekannte Schlüssel und `extends`-Ziele, doppelte Namen, Namen eingebauter Designs und `extends`-Zyklen werden gemeldet. Ein nicht auflösbares Design wird als `default` gezeichnet.
+Unter `drawio` sind die Blöcke eines Elements oder einer Linie ihr eigener draw.io-Stil (siehe [Aus draw.io importierte Diagramme](drawio-diagrams.md#das-design-drawio)). Die Seite [Stile und Designs auf der Zeichenfläche](../guide/styles-and-themes.md#eingebaute-designs) im Handbuch beschreibt jedes Design.
 
-## Eigene Arten
+| Geschrieben                                | Was geschieht                                                                 |
+| ------------------------------------------ | ----------------------------------------------------------------------------- |
+| `theme dark` auf der obersten Ebene        | Das Dokument wird mit diesem Design gezeichnet                                |
+| `theme default` in einer Ansicht           | Diese Ansicht wird mit diesem Design gezeichnet: Es ersetzt das des Dokuments |
+| Keine `theme`-Anweisung                    | Jede Ansicht verwendet `default`                                              |
+| Ein unbekannter Name                       | Eine Warnung, und die Zeichnung verwendet `default`                           |
+| Ein zweites `theme` auf der obersten Ebene | Eine Warnung, und das letzte gewinnt                                          |
 
-Ein Dokument deklariert eine Art mit einer Basis, einer Form und einem Aussehen und deklariert Elemente dieser Art wie bei jeder anderen Art:
+## Selektoren
 
-```
-kind phase = process {
-  shape ellipse
-  fill "#fef3c7"
-  strokeWidth 2
-}
+Ein Block beginnt mit einem Selektor, der sagt, was er gestaltet:
 
-model {
-  draft = phase "Draft"
-  review = phase "In review"
-}
-```
+| Selektor                                                       | Was er auswählt                                               |
+| -------------------------------------------------------------- | ------------------------------------------------------------- |
+| `*`                                                            | Jedes Element                                                 |
+| `container`                                                    | Jedes Element der Art                                         |
+| `shop.db`                                                      | Das Element mit dieser ID                                     |
+| `calls`                                                        | Die Linie mit diesem Namen, `calls = a -> b`                  |
+| `tag "legacy"`                                                 | Jedes Element mit dem Tag                                     |
+| `container tag "legacy"`, `shop.db tag "legacy"`               | Die Elemente der Art oder das Element, wenn sie den Tag haben |
+| `relationship`                                                 | Jede Linie                                                    |
+| `relationship async`, `relationship uml:inherits`              | Jede Linie dieser [Beziehungsart](relationship-kinds.md)      |
+| `relationship tag "legacy"`, `relationship async tag "legacy"` | Jede Linie oder jede Linie der Art, die den Tag hat           |
 
-- `= base` nennt die Art, von der sie eine Art ist: eine eingebaute, eine aus einer Bibliothek (`acme:service`) oder eine andere deklarierte Art. Ihre Elemente werden wie die der Basis gezeichnet, in deren Designfarben, solange die Deklaration nichts anderes sagt. Ohne Basis erscheint eine Art als Kasten in den Standardfarben.
-- `shape` ist die Form ihrer Elemente, wenn diese kein eigenes `shape` setzen: eine Grundform oder `alias:shape` einer Bibliothek.
-- `compartment name` erklärt einen Bereich, den ihre Elemente zeichnen, in der geschriebenen Reihenfolge, nach denen ihrer Basis (siehe [Bereiche](compartments-and-ends.md#bereiche)). Ihre Elemente fügen ihm mit seinem Namen Zeilen hinzu: `compartment risk` erlaubt `req = requirement "Login" risk "high"`. Ein Element mit Bereichszeilen nennt seine Klassifikatoren über seinem Namen, wie eine Klasse; bei einer Bibliotheksart, die ihre Beschriftung unter den Namen zeichnet ([`kindLabel`](../libraries.md#elementarten)), zeichnet es diese Beschriftung daher nicht mehr. Eine als `table` oder `row` gezeichnete Art nimmt keine Bereichszeilen auf (ihre Zeilen sind Elemente in ihr): Ein Bereich an ihr ist eine Warnung, eine Zeile darin ein Fehler.
-- Die übrigen Schlüssel sind die eines Stilblocks. Sie werden über das Design gezeichnet (einschließlich `style phase { … }` eines Designs), und die Stilblöcke des Dokuments über sie. Die Schlüssel einer Art haben Vorrang vor denen ihrer Basis.
-- Eine Art baut auf ihrer Basis auf, daher wählt ein Stilblock oder Selektor für eine Art auch die Arten, die auf ihr aufbauen: `style process { … }` und `include process` erreichen die Phasen. Von zwei Blöcken für Arten einer Kette gewinnt der für die nähere Art: `style phase` vor `style process`.
-- `print` schreibt Deklarationen nach den Designs und vor den Stilblöcken. Eingebaute und doppelte Namen, Basen, die keine Arten sind, und Arten, die eine Art von sich selbst sind, werden gemeldet.
+`include` und `exclude` einer Ansicht nehmen dieselben Element-Selektoren an (siehe [Ansichten](views-and-scenarios.md#ansichten-und-selektoren)).
 
-## Beziehungsarten
+### Was ein Name auswählt
 
-Die Art einer Beziehung sagt, was die Linie bedeutet, und zeichnet sie mit der Zeichnung dieser Art. Sie steht im Pfeil:
+Ein Wort bedeutet nur eine Sache, denn der Name einer Art ist keine ID (siehe [Semantik](semantics.md)):
 
-```
-use "uml@^1" as uml
+- Der Name einer Art wählt diese Art und jede darauf aufbauende. `style container` erreicht `kind store = container`, `style bpmn:task` die Benutzeraufgaben und `style bpmn:event` jedes Ereignis.
+- Jeder andere Name wählt das eine Element oder die eine Linie, die ihn trägt.
 
-kind weak = relationship { dashed true dashPattern "2 3" }
-kind ping = async { stroke "#7c3aed" }
+In einem Selektor sind `relationship` und `tag` Schlüsselwörter; keine Art, kein Element, keine Linie, kein Szenario und kein Bibliotheksalias darf also so heißen. `include`, `exclude`, `align` und `pin … first` oder `last` lesen `tag` genauso.
 
-model {
-  book -[uml:inherits]-> item
-  library -[uml:composes]-> item "catalogue"
-  orders ->> billing "order placed"      // -[async]->
-  cache -[weak]-> store
-  a <-[ping]-> b                         // both ends
-}
+### Blöcke, die für nichts gelten
 
-style relationship uml:inherits { stroke "#999999" }
-```
+| Selektor                                                                                                     | Was geschieht                                                                       |
+| ------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Eine Art, die nicht eingebaut ist, nicht aus einer verwendeten Bibliothek stammt und an keinem Element steht | Eine Warnung, denn der Block gilt für nichts                                        |
+| Ein Tag, den kein Element hat                                                                                | Dieselbe Warnung. Wenn Linien den Tag haben, zeigt sie `style relationship tag "…"` |
 
-- `->>` ist die eingebaute Art `async`, gestrichelt gezeichnet. `-[art]->` nennt eine beliebige Art: `async`, eine deklarierte oder `alias:art` einer Bibliothek; `<-[art]->` hat Pfeilspitzen an beiden Enden, außer bei einer Art, deren Richtung ein Fakt ist: eine Assoziation zu beiden Enden ist `-[bpmn:association]-> … towards both`, und `<-[bpmn:association]->` warnt.
-- Die uml-Bibliothek hat `associates`, `connects`, `inherits`, `realizes`, `substitutes`, `binds`, `composes`, `aggregates`, `depends`, `requires`, `provides`, `imports`, `merges`, `applies`, `deploys`, `manifests`, `flows`, `extension`, `extends`, `includes`, `annotates`, `transition`, `controlflow`, `objectflow` und `interrupts`, die bpmn-Bibliothek `messageflow`, `association`, `dataassociation` und `conversationlink`, die flowchart-Bibliothek `transport`, `link`, `deferred`, `jump` und `annotates`. Bibliotheken deklarieren eigene unter `relationships` in ihrem Manifest (siehe [Bibliotheken](../libraries.md#das-manifest)).
-- Die Schlüsselwort-Abhängigkeiten der uml-Bibliothek schreiben ihr Schlüsselwort an die Linie: `-[uml:imports]->` zeichnet «import», wie `-[uml:includes]->` «include» und `-[uml:deploys]->` «deploy» zeichnen. Ein `classifier` an der Linie folgt dem Schlüsselwort (`-[uml:merges]-> classifier "deep"` zeichnet «merge, deep»); ein anderes Schlüsselwort schreibt man als `uml:depends` mit diesem Klassifikator, ein privater Import ist also `-[uml:depends]-> classifier "access"`. Eine unterbrechende Kante (`uml:interrupts`) hat einen Blitz in ihrer Mitte.
-- `kind name = relationship { … }` deklariert eine eigene Beziehungsart; `kind name = async`, `= uml:depends` oder `= weak` baut auf einer anderen auf. Die Schlüssel sind die eines `relationship`-Stilblocks und werden über die Zeichnung der Basis gezeichnet. Eine Beziehungsart hat kein `shape`.
-- Ein Stilblock für eine Beziehungsart beginnt mit `relationship` (`style relationship uml:inherits { … }`), und der Block einer Art erreicht die Arten, die auf ihr aufbauen: `style relationship async` gestaltet auch `ping`, unter dem eigenen Block von `ping`. Das bloße `style async` ist ein Fehler, der diese Schreibweise zeigt, und eine Beziehungsart einer Bibliothek, die diese Bibliothek nicht hat, ist eine Warnung mit der nächstliegenden. Der Name einer Linie bleibt ein bloßer Selektor (`style calls { … }`).
-- Eine unbekannte Art erzeugt eine Warnung, ebenso eine Elementart in einem Pfeil oder eine Beziehungsart an einem Element. Eine Bibliotheksart, die ihre Bibliothek nicht hat, ist eine Warnung, sobald die Bibliothek aufgelöst ist.
-- Tags bleiben freie Bezeichnungen: Sie stehen nicht mehr für die Bedeutung einer Linie.
-- `print` schreibt `->>` für `async`, `-[art]->` für andere Arten und `->` ohne Art.
+### Wenn ein Element umbenannt oder gelöscht wird
+
+Wenn du ein Element umbenennst, wird auch der Selektor umbenannt, der es nennt; wenn du es löschst, wird der Block gelöscht. Für den Namen einer Linie gilt dasselbe.
+
+Eine Umbenennung, die sich nicht rückgängig machen ließe, wird abgelehnt. Das ist eine Umbenennung in den Namen eines Blocks, den kein Element als Art verwendet, oder in den einer verwendeten Art, während ein Block das Element nennt.
+
+## Was ein Block enthält
+
+Jede Zeile eines Blocks ist `key value`. Die Schlüssel führen [Stilschlüssel für Elemente](element-style-keys.md) und [Stilschlüssel für Linien](line-style-keys.md) auf, und unbekannte Schlüssel bleiben erhalten. Ein Block ändert nur, was er setzt: Das Element behält die übrigen Farben des Designs und seine fette Beschriftung.
+
+Ein Wert ist eine Zeichenkette, eine Zahl, ein Wort, ein Name mit Punkten oder, bei einem Schlüssel mit mehreren Zahlen, durch Kommas verbundene Zahlen (`labelOffset 0, 10`). `true` und `false` werden als `1` und `0` gespeichert, wie draw.io sie schreibt. `1` oder `0` bei einem Schlüssel, der ein- oder ausgeschaltet wird, führt zu einer Warnung, die das Wort zeigt.
+
+### `shape`
+
+`shape` im Block eines Elements gibt den Umriss an: eine Grundform oder `alias:shape` (`style container { shape cylinder }`, `style review { shape c4:database }`).
+
+- Der Block, der das Element nennt, gewinnt gegen die anderen, und alle gewinnen gegen die Form der Art.
+- In einem `relationship`-Block wird es ignoriert, mit einer Warnung.
+
+### Der Rahmen eines Containers
+
+Blöcke für eine Art, die Kinder hat, gestalten deren Grenze neu: `fill`, `stroke`, `strokeWidth`, `dashed`, `rounded` und `fontColor`. Die Ecken eines Rahmens sind abgerundet, außer wenn `rounded` auf `false` steht oder wenn die Art in der Ecke ein Symbol zeichnet und `rounded` nicht gesetzt ist.
+
+## Farben
+
+Diese Schlüssel nehmen eine Farbe an:
+
+| Wo                                                       | Schlüssel                                                                       |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Ein Stilblock                                            | `fill`, `stroke`, `fontColor`, `bodyFill`, `iconBackground`                     |
+| [Ein Design](your-own-themes.md#schlüssel-eines-designs) | `background`, `boundary`, `boundaryText`, `surface`, `dividerFill`, `labelText` |
+
+| Geschrieben                                                        | Was es ist                                                                                   |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| `"#dae8fc"`, `"#abc"`                                              | Hexadezimal                                                                                  |
+| `"#dae8fc80"`, `"#abcd"`                                           | Hexadezimal mit Alphawert                                                                    |
+| `aliceblue`, `forestgreen`                                         | Eine der 148 benannten Webfarben, in Kleinbuchstaben                                         |
+| `none`                                                             | Keine Farbe: Es wird nichts gezeichnet                                                       |
+| `rgb(…)`, `transparent`, `currentColor`, `inherit`                 | Wird weitergegeben, wie es geschrieben ist                                                   |
+| `default`, `swimlane`, `fillColor`, `strokeColor`, `light-dark(…)` | Wird weitergegeben, wie es geschrieben ist: die Wörter, die draw.io in einen Import schreibt |
+
+SVG, PNG und PDF zeichnen jeden Namen, und die Farbschaltflächen zeigen ihn. Die Vervollständigung bietet die Namen mit ihrem Hexadezimalwert an.
+
+Jedes davon führt zu einer Warnung:
+
+| Geschrieben                                                  | Was geschieht                                                                                                    |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Ein Name in anderer Groß- und Kleinschreibung, `ForestGreen` | Er wird trotzdem gezeichnet. Die Warnung zeigt ihn in Kleinbuchstaben, wie `print` und die Importe ihn schreiben |
+| Ein Wort, das keine Farbe nennt, `forrestgreen`              | Die Warnung enthält den Namen, der wahrscheinlich gemeint war: did you mean forestgreen?                         |
+| Ein Hexadezimalwert ohne `#`, `"438dd5"`                     | Eine Warnung                                                                                                     |
+| Ein Name nach `#`, `"#Orange"`, wie PlantUML ihn schreibt    | Eine Warnung                                                                                                     |
+| Eine Farbe, die eine Adresse nennt, etwa `url(…)`            | Sie wird nicht gezeichnet                                                                                        |
+
+Ein Farbname ist kein Farb-Tag: `fill red` ist `#ff0000`, `tag "red"` dagegen nimmt das rote Aussehen des Designs (siehe [Vordefinierte Stile](predefined-styles.md)).
+
+## Wohin die Anweisungen gehören
+
+`style` und `theme` sind Anweisungen der obersten Ebene, `theme` darf auch in einer Ansicht stehen. In `model { … }` bleiben sie gewöhnliche Namen.
+
+`print` schreibt zuerst die Deklarationen der Designs, dann das gewählte Design, dann [die Deklarationen der Arten](your-own-kinds.md), dann die Stilblöcke der Reihe nach, mit einem `key value` pro Zeile.

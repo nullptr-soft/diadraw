@@ -21,6 +21,7 @@ namespace {
     /// A NodeStyle's colours as constants.
     struct NodeStyleView {
         std::string_view fill, stroke, text;
+        /// The three colours as a style of a node.
         [[nodiscard]] NodeStyle node() const
         {
             return { std::string(fill), std::string(stroke), std::string(text) };
@@ -151,6 +152,7 @@ const Theme& default_theme()
 
 namespace {
 
+    /// The built-in dark theme.
     Theme dark_theme()
     {
         Theme t = default_theme();
@@ -658,6 +660,7 @@ namespace {
         return t;
     }
 
+    /// The built-in themes, made once.
     const std::vector<Theme>& builtin_themes()
     {
         static const std::vector<Theme> themes = [] {
@@ -783,6 +786,7 @@ std::vector<TagLook> tag_looks(const Theme& t)
 
 namespace {
 
+    /// Puts what a declared theme says over `t`. A size that is not above zero is left out.
     void apply_theme(Theme& t, const ThemeDef& def)
     {
         auto text = [&](std::string_view key, std::string& into) {
@@ -812,6 +816,9 @@ namespace {
         finish_theme(t);
     }
 
+    /// A theme by its name, on top of the one it extends: a declared theme, a library's, or a
+    /// built-in one. Nothing when the name is unknown, or when its chain of `extends` is longer
+    /// than kMaxThemeExtends, as a circle is.
     std::optional<Theme> resolve_theme_at(std::string_view name,
         const std::vector<ThemeDef>& declared, const ThemeResolver& library, int depth)
     {
@@ -853,8 +860,7 @@ Theme theme_for(const ResolvedView& view, const ThemeResolver& library)
     if (!view.theme) {
         return default_theme();
     }
-    auto t = resolve_theme(*view.theme, view.themes, library);
-    return t ? std::move(*t) : default_theme();
+    return resolve_theme(*view.theme, view.themes, library).value_or(default_theme());
 }
 
 } // namespace dd

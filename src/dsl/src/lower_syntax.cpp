@@ -85,6 +85,7 @@ std::string Lowering::block_name(const Node* top) const
     }
 }
 
+/// Whether the node is a block in braces.
 bool Lowering::is_body(NodeType t)
 {
     return t == NodeType::ModelBody || t == NodeType::ViewBody || t == NodeType::SeqBody
@@ -216,7 +217,12 @@ std::string Lowering::expected(const Node& parent, std::size_t index, const Lexe
         }
         return "a number";
     case NodeType::Pin:
-        return "below, above, left of, right of or at after the element";
+        // `pin a b c first`: only `first` and `last` take several elements.
+        if (parent.all(NodeType::QualifiedName).size() > 1 && prev
+            && prev->type == NodeType::QualifiedName && !parent.child(NodeType::Placement)) {
+            return "first or last after the elements";
+        }
+        return "below, above, left of, right of, at, first or last after the element";
     case NodeType::Include:
     case NodeType::Exclude:
         if (found && (found->kind == Lexeme::Kind::Identifier || token_text(found) == "*")
@@ -295,7 +301,7 @@ std::string Lowering::expected(const Node& parent, std::size_t index, const Lexe
         }
         return "the elements the box goes around";
     case NodeType::Resize:
-        return "a width and a height, as size a 160, 80";
+        return "an element, its width and its height, as size a 200, 80";
     case NodeType::Rotate:
         return "an angle in degrees, as rotate a 30";
     // The text comes first: note "…" over a, ref "…" over a b.
@@ -334,7 +340,7 @@ std::string Lowering::expected(const Node& parent, std::size_t index, const Lexe
     case NodeType::Placement:
         return "of and an element, as left of a";
     case NodeType::Size:
-        return "a width and a height";
+        return "a width and a height, as size 200, 80";
     default:
         return "";
     }
@@ -448,6 +454,14 @@ std::string Lowering::missing_message(const Node& parent, std::size_t index, con
         }
     }
     std::string what = expected(parent, index, found);
+    if (parent.type == NodeType::Coord && outer
+        && (outer->type == NodeType::Size || outer->type == NodeType::Resize)) {
+        const Node* element = outer->child(NodeType::QualifiedName);
+        what = std::string(
+                   parent.child(NodeType::Number) ? "\",\" and a height" : "a width and a height")
+            + ", as size " + (element ? std::string(text(*element)) + ' ' : std::string())
+            + "200, 80";
+    }
     // A name a step ends in is on its line: what the next line starts with is beside the point.
     const bool ends_in_name = parent.type == NodeType::Activate
         || parent.type == NodeType::Deactivate || parent.type == NodeType::Destroy
@@ -494,6 +508,7 @@ std::optional<std::string> Lowering::kind_at(const Lexeme* t)
     return std::nullopt;
 }
 
+/// The names declared anywhere in the text, collected once from the tree, for hints in messages.
 const Lowering::DeclaredNames& Lowering::declared_names()
 {
     if (!declared_names_) {
@@ -593,6 +608,55 @@ std::string Lowering::line_rule_hint(const Node* before, const Lexeme* found) co
     return "";
 }
 
+std::string Lowering::misplaced_part(const Node* before, const Lexeme* found) const
+{
+    // On the decoration's line, or on one indented under it.
+    if (!before || line_rule_hint(before, found).empty()
+        || (before->type != NodeType::ViewNote && before->type != NodeType::ViewText
+            && before->type != NodeType::ViewBox && before->type != NodeType::ViewLegend)) {
+        return "";
+    }
+    const bool sized = before->child(NodeType::Size) != nullptr;
+    const bool looks = before->child(NodeType::StyleBody) != nullptr;
+    const std::string kind(text(*before->first_child()));
+    const std::string head = kind + (before->type == NodeType::ViewLegend ? " " : " \"…\" ");
+    const std::string_view word = token_text(found);
+    if (word == "size") {
+        // `size a 200, 80` on a line of its own is an element's, indented by mistake.
+        const Lexeme* next = found + 1;
+        if (starts_its_line(src_, result_.tree.comments, found->from)
+            && next != tokens_->data() + tokens_->size()
+            && line_of(next->from) == line_of(found->from)
+            && (next->kind == Lexeme::Kind::Identifier || token_text(next) == ".")) {
+            return "";
+        }
+        if (before->child(NodeType::Around)) {
+            return "a box around elements is as large as they need: delete its size";
+        }
+        return sized ? "a " + kind + " has one size"
+            : looks
+            ? "a size goes before the look, as in " + head + "size 200, 80 { fill \"#ffffff\" }"
+            : "";
+    }
+    std::string place(word);
+    if (word == "left" || word == "right") {
+        place += " of a";
+    } else if (word == "below" || word == "above") {
+        place += " a";
+    } else if (word == "at") {
+        place += " 40, 60";
+    } else {
+        return "";
+    }
+    if (before->child(NodeType::Placement) || before->child(NodeType::Coord)
+        || before->child(NodeType::Around)) {
+        return "a " + kind + " goes in one place";
+    }
+    return sized ? "a place goes before the size, as in " + head + place + " size 200, 80"
+        : looks  ? "a place goes before the look, as in " + head + place + " { fill \"#ffffff\" }"
+                 : "";
+}
+
 std::string Lowering::unexpected_message(
     const Node& parent, const Lexeme* found, const Node* before)
 {
@@ -637,6 +701,8 @@ std::string Lowering::unexpected_message(
             } else if (word == "sequence") {
                 hint = "steps live in a scenario in the model (name = scenario { … }), drawn by "
                        "view … of name";
+            } else if (std::string order = misplaced_part(before, found); !order.empty()) {
+                hint = std::move(order);
             } else if (direction_named(word)) {
                 // The `layout` just before keeps what it says: its container or algorithm and
                 // its spacing.
@@ -692,7 +758,7 @@ std::string Lowering::unexpected_message(
             }
             break;
         case NodeType::KindBody:
-            hint = "expected shape and a shape name, or key value";
+            hint = "expected shape and a shape name, compartment and its name, or key value";
             break;
         default:
             break;

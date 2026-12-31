@@ -49,6 +49,7 @@ export function mountGuides(
   }
 }
 
+/** Where a drag would drop a shape: its id, its box, and whether it is placed freely. */
 interface Drop {
   id: string;
   box: Box;

@@ -1,6 +1,10 @@
 import { platform } from '@diadraw/web/canvas-help';
 import { interactionGuide } from './interaction-guide';
 
+/**
+ * Shows the mouse and keyboard guide in a dialog. `openShortcuts` runs when the person asks for VS
+ * Code's keyboard shortcuts. Does nothing while another dialog is open.
+ */
 export function showGuide(openShortcuts: () => void) {
   if (document.querySelector('dialog[open]')) {
     return;

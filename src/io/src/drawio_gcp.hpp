@@ -88,6 +88,7 @@ struct Cell {
     /// The Google Cloud logo's style, for draw.io's Google Cloud zone (gcp:cloud); empty for none.
     std::string logo;
 };
+/// That cell for an element. `container` says that it holds others.
 [[nodiscard]] std::optional<Cell> vertex_cell(std::string_view kind, const std::string& name,
     std::span<const std::string> classifiers, const std::optional<std::string>& description,
     const Facts& facts, bool container);

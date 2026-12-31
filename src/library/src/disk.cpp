@@ -12,6 +12,7 @@ namespace dd::library {
 
 namespace {
 
+    /// The folder of a library by its name. The slash after a scope becomes two underscores.
     std::string folder(const std::string& name)
     {
         std::string f = name;
@@ -21,6 +22,7 @@ namespace {
         return f;
     }
 
+    /// Reads JSON from gzipped bytes, or nothing when either step fails.
     std::optional<Json> gzip_json(const std::optional<std::string>& bytes)
     {
         if (!bytes) {

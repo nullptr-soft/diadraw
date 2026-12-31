@@ -7,6 +7,7 @@
 #include <cmath>
 #include <map>
 
+#include "diadraw/dsl/json.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/editor/editor.hpp"
@@ -228,6 +229,74 @@ TEST(Styles, SurviveJson)
     Json plain = to_json(dsl::parse("model { a = process }").model);
     EXPECT_FALSE(plain.get("styles"));
     EXPECT_FALSE(plain.get("theme"));
+}
+
+TEST(Styles, TheSourceMapsJsonSaysWhereBlocksAndThemeStatementsAre)
+{
+    // The comment's letter is two bytes and one UTF-16 unit, so every offset is one less than
+    // its byte.
+    const std::string text = "// \u00c4\ntheme dark\nstyle database {\n  fill teal\n}\n"
+                             "style tag \"external\" { dashed true }\n"
+                             "model { a = database tag \"external\" }\n"
+                             "view plain { include * }\nview light {\n  include *\n"
+                             "  theme default\n}\n";
+    auto r = test::parse_clean(text);
+    const Json map = dsl::source_map_json(r.source_map, text);
+    // The text a span of the JSON covers: every offset is one less than its byte.
+    auto covered = [&](const Json* span) { return test::span_text(text, span, 1); };
+    EXPECT_EQ(covered(map.get("theme")), "theme dark");
+    // One entry per rule of the model, in its order.
+    ASSERT_TRUE(map.get("styles"));
+    const auto& styles = map.get("styles")->as_array();
+    ASSERT_EQ(styles.size(), r.model.styles.size());
+    ASSERT_EQ(styles.size(), 2u);
+    EXPECT_EQ(covered(styles[0].get("decl")), "style database {\n  fill teal\n}");
+    EXPECT_EQ(covered(styles[0].get("selector")), "database");
+    EXPECT_EQ(covered(styles[0].get("body")), "{\n  fill teal\n}");
+    EXPECT_EQ(covered(styles[1].get("decl")), "style tag \"external\" { dashed true }");
+    EXPECT_EQ(covered(styles[1].get("selector")), "tag \"external\"");
+    // A view's own theme statement, and none for a view without one.
+    ASSERT_TRUE(map.get("views"));
+    ASSERT_TRUE(map.get("views")->get("light"));
+    EXPECT_EQ(covered(map.get("views")->get("light")->get("theme")), "theme default");
+    ASSERT_TRUE(map.get("views")->get("plain"));
+    EXPECT_FALSE(map.get("views")->get("plain")->get("theme"));
+    // Of several `theme` statements, the span is of the one that sets the document's theme: a
+    // later one, unless it names no known theme and an earlier one does.
+    const std::string twice = "theme dark\ntheme ocean\nmodel { a = process }\n";
+    auto again = dsl::parse(twice);
+    EXPECT_EQ(again.model.theme, "ocean");
+    EXPECT_EQ(test::span_text(twice, dsl::source_map_json(again.source_map, twice).get("theme")),
+        "theme ocean");
+    const std::string unknown = "theme dark\ntheme nosuch\nmodel { a = process }\n";
+    auto kept = dsl::parse(unknown);
+    EXPECT_EQ(kept.model.theme, "dark");
+    EXPECT_EQ(test::span_text(unknown, dsl::source_map_json(kept.source_map, unknown).get("theme")),
+        "theme dark");
+    // A block that cannot be read gives neither a rule nor an entry, so the block after it still
+    // pairs with its rule.
+    const std::string broken = "style 123 { fill teal }\nstyle database { fill teal }\n"
+                               "model { a = database }\n";
+    auto partly = dsl::parse(broken);
+    // The one thing wrong is the first block's selector.
+    ASSERT_EQ(partly.diagnostics.size(), 1u);
+    EXPECT_EQ(partly.diagnostics[0].line, 1);
+    EXPECT_EQ(partly.diagnostics[0].column, 7);
+    const Json rest = dsl::source_map_json(partly.source_map, broken);
+    ASSERT_EQ(partly.model.styles.size(), 1u);
+    EXPECT_EQ(partly.model.styles[0].kind, "database");
+    ASSERT_TRUE(rest.get("styles"));
+    ASSERT_EQ(rest.get("styles")->as_array().size(), 1u);
+    EXPECT_EQ(test::span_text(broken, rest.get("styles")->as_array()[0].get("decl")),
+        "style database { fill teal }");
+    EXPECT_EQ(
+        test::span_text(broken, rest.get("styles")->as_array()[0].get("selector")), "database");
+    // A document without them keeps the JSON it had.
+    const std::string plain = "model { a = process }\nview v { include * }\n";
+    const Json bare = dsl::source_map_json(dsl::parse(plain).source_map, plain);
+    EXPECT_FALSE(bare.get("styles"));
+    EXPECT_FALSE(bare.get("theme"));
+    EXPECT_FALSE(bare.get("views")->get("v")->get("theme"));
 }
 
 TEST(Styles, RulesApplyByKindThenTagAndTheBlockThatNamesAnItemWins)

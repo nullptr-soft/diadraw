@@ -1,48 +1,99 @@
-# Verweise, Diagnosen und Hin- und Rückweg
+# Verweise
 
-## Verweise
+Eine Linie wird durch ihre Enden oder durch einen eigenen Namen bezeichnet. Ein Element wird durch einen Pfad mit Punkten bezeichnet, der von der Stelle aus, an der er steht, nach außen gesucht wird oder, mit einem `.` davor, von der obersten Ebene aus:
 
-Die ID einer Beziehung ergibt sich aus ihren Endpunkten, sofern sie keinen Namen hat. Abgeleitete IDs folgen der Kante: Wird ein Endpunkt verschoben, ändert sich die ID; beim Löschen der ersten von zwei parallelen Kanten wird aus `a->b#2` die ID `a->b`. Eine Route nennt eine Linie über ihre Enden, `route a -> b #2`, nie über ihre abgeleitete ID: Benennst du ein Element um, werden die Enden auch dort umbenannt, und beim Neuverbinden einer Linie auf der Zeichenfläche werden die Enden ihrer Route umgeschrieben. Gibst du der Kante einen Namen, etwa `pay = a -> b`, behält sie die ID `pay` dauerhaft, auch bei geänderten Endpunkten oder neuer Reihenfolge. `route pay …` gilt weiterhin (wann du eine Kante benennen solltest, erklärt der Abschnitt [Beziehungs-IDs](../guide/relationships.md#beziehungs-ids) im Benutzerhandbuch). Der Name gilt unverändert, unabhängig vom Deklarationsort der Beziehung; der Pfad des umgebenden Elements wird nicht vorangestellt. Unter Beziehungen muss er eindeutig sein, darf aber dem Namen eines Elements entsprechen. Das Benennen einer Kante verschiebt die abgeleiteten IDs der anderen nicht. `print` schreibt eine als Name zulässige ID als `name = …`. Nicht als Name zulässige IDs (etwa aus JSON) lassen sich nicht schreiben und werden beim Einlesen erneut abgeleitet.
+```
+model {
+  db = database "Top DB"
+  shop = system "Shop" {
+    web = container "Web"
+    db = database "Shop DB"
+    web -> db "inner"          // shop.db, the nearest db
+    web -> .db "top"           // the top-level db
+    pay = web -> .shop.db      // a named relationship
+  }
+}
+```
 
-Ein punktgetrennter Verweis wird vom innersten Geltungsbereich nach außen aufgelöst: Innerhalb von `shop { … }` bedeutet `web` also `shop.web`; `shop.web` funktioniert überall. Ansichtsselektoren und Hinweise werden auf dieselbe Weise relativ zum Geltungsbereich der Ansicht aufgelöst. `view checkout of shop { pin db below web }` und `view checkout of shop { route web -> db … }` sind deshalb gültig. Ein Port ist ein Kind, also nennt `api.http` den Port `http` von `api` wie jedes Kind.
+Was das Werkzeug meldet, steht unter [Diagnosen](diagnostics.md) und [Warnungen](warnings.md), und wie eine Änderung auf der Zeichenfläche den Text ändert, unter [Regeln für das Zurückschreiben](round-trip-rules.md).
 
-## Diagnosen
+## Die ID einer Beziehung
 
-Beim Parsen werden keine Ausnahmen ausgelöst. Der Parser erholt sich selbstständig von Syntaxfehlern: Eine nicht lesbare Anweisung wird markiert. Die Eingabe wird bis zum Ende ihres Blocks oder bis zur nächsten Zeile übersprungen, die dort eine gültige Anweisung beginnt. Der Rest der Datei kann somit weiterhin in ein Modell übersetzt werden. Eine Zeile, die innerhalb eines Blocks eine Anweisung der obersten Ebene beginnt (`view v {`, `style …`), beendet diesen Block. Eine fehlende `}` kostet so nur eine Meldung, und der nächste Block wird weiterhin gelesen.
+Die ID einer Beziehung ergibt sich aus ihren Enden, sofern sie keinen Namen hat. Abgeleitete IDs folgen der Beziehung: Ein verschobenes Ende ändert die ID, und wenn du die erste von zwei parallelen löschst, wird aus `a->b#2` `a->b`.
 
-Jeder Syntaxfehler nennt, was der Parser erwartet und was er gefunden hat (`Expected an element kind after =, such as container, found "}"`). Übersprungene Eingabe wird einmal und vollständig zitiert (`Unexpected text "Handles orders"`). Eine Zeile erhält einen Syntaxfehler, für ihren ersten Fehler. Gewohnheiten aus anderen Sprachen bekommen einen Hinweis: ein Doppelpunkt vor einer Beschriftung, `#`-Kommentare, `fill #fff` und `fill:` in Stilblöcken, Kommas in Listen, `person a "A"` statt `a = person "A"`, `classifier` oder `technology` statt `classifier`, ein Bindestrich in einem Namen, die Pfeile `<-` und `--`, `a -> b -> c`, `a -> b` außerhalb von `model`, ein Ansichtstitel, `layout layered right` und mit `end` abgeschlossene Rahmen.
+### Eine durch ihre Enden bezeichnete Linie
 
-Modellfehler stammen aus den Kernoperationen und der Auflösung von Verweisen. Sie werden an der betroffenen Textstelle gemeldet: unbekannte Elemente (mit dem Element, das ein Name vermutlich falsch schreibt, oder mit der Angabe, wie es zu deklarieren ist), unbekannte Beziehungen in `route` und `connector`, doppelte IDs, ein Port außerhalb eines Elements oder mit eigenen Kindern, die entfernte Klausel `port http north` (der Fehler zeigt das zu schreibende Kind und seinen Stilblock) sowie ungültige `use`-Namen, wiederholte Aliase oder ein Alias `tag` oder `relationship`.
+Eine Route bezeichnet eine Linie ohne Namen durch ihre Enden, `route a -> b`, nie durch ihre abgeleitete ID, und nur dann, wenn keine andere Linie diese Enden verbindet. Die Enden folgen den Elementen:
 
-Warnungen gibt es für Zeilen, die sonst nichts oder etwas anderes bewirken würden, als sie besagen:
+- Wenn du ein Element umbenennst, werden auch dort die Enden umbenannt.
+- Wenn du ein Element in einen anderen Container verschiebst, ändern sie sich so, wie sich seine ID ändert.
+- Wenn du eine Linie auf der Zeichenfläche neu verbindest, werden die Enden ihrer Route neu geschrieben.
 
-- eine unbekannte Elementart (mit der vermutlich gemeinten Art oder der Art, die eine als Art verwendete Form zeichnet), eine Bibliotheksart ohne zugehörige `use`-Aliasdeklaration und eine `shape`, die ihrer Art widerspricht;
-- ein Stilschlüssel nahe an einem bekannten, ein Wort, wo ein Stilschlüssel eine Zahl erwartet, ein Stilblock für eine Art, die kein Element hat, eine `side` eines Ports, die nicht `north`, `south`, `east` oder `west` ist, und eine `side` in einem Block für ein Element oder eine Art, die kein Port ist;
-- `classifier`, `description`, `shape` oder `style` zweimal an einer Deklaration sowie `layout`, `theme` oder `notation` zweimal in einer Ansicht (der letzte Eintrag gilt);
-- eine `notation` einer Ansicht, deren Alias kein `use` deklariert, oder eine Notation, die ihre Bibliothek nicht hat;
-- ein Teilnehmer, den eine Sequenzansicht ausschließt, `autonumber` in einer Ansicht, die kein Szenario zeichnet, und in einer Ansicht, die ihr Szenario auf den Kästen zeichnet, `autonumber` (dort wird immer nummeriert), ein `connector` oder eine `route` sowie jede Nachricht mit einem Ende, das die Ansicht nicht zeichnet;
-- eine Ansicht mit Geltungsbereich, die nichts zeigen kann;
-- ein geschlossenes Element mit Kindelementen (ein vordefinierter Prozess), in das keine Ansicht hineinzeichnet (keine `view … of` es und keine Ansicht, die einen Schritt darin nennt), und eine Linie zwischen einer `fc:loop` und einem Schritt in ihr;
-- ein zweiter `connector` für eine Linie in einer Ansicht (der letzte gilt), eine `route` für eine Linie, die die Ansicht als Konnektoren zeichnet, ein Konnektor mit leerer Beschriftung oder mit einer Beschriftung, die schon Linien zu anderen Elementen tragen, ein Konnektor, den die Ansicht nicht zeichnen kann, und einer an einer Linie, die an einer Linie endet (siehe [Konnektoren](decorations-and-connectors.md#konnektoren));
-- `shape` oder `description` an einer Beziehung (ignoriert).
+Auf eine von mehreren Linien zwischen denselben Enden wird nur mit ihrem Namen verwiesen. So verschiebt das Löschen oder Umordnen der anderen nie eine Route oder einen Konnektor auf eine andere Linie.
 
-Zeilen und Spalten beginnen bei 1. Spalten zählen wie in Editoren UTF-16-Codeeinheiten. `diadraw check file.draw` gibt Diagnosen als `file:line:column: error|warning: message` aus.
+Ein `route` mit den Enden einer solchen Linie ist ein Fehler, der nach dem Namen der Linie fragt, ebenso eine Zahl nach den Enden (`route a -> b #2`). Eine abgeleitete ID in Anführungszeichen (`route "a->b#2"`) ist ein Fehler, der die richtige Route zeigt.
 
-## Regeln für den Wechsel zwischen Modell und Text
+### Eine benannte Beziehung
 
-1. **Verlustfreies Parsen.** Der Baum behält Kommentare und Leerraum bei.
-2. **Semantische Änderungen werden zu gezielten Textänderungen.** Hinzufügen, Umbenennen oder Neuverbinden auf der Zeichenfläche ändert den kleinstmöglichen Textabschnitt an der richtigen Stelle. Beim Neuverbinden wird nur der verschobene Endpunkt ersetzt, und zwar durch den kürzesten Verweis, der vom Deklarationsort der Beziehung aus das neue Element erreicht. Außerdem wird jede `route` der Linie mit ihren neuen Enden geschrieben (eine benannte Beziehung behält ihre ID und ihre `route name`; abgeleitete IDs werden neu bestimmt, weshalb parallele Kanten neu nummeriert werden können; siehe [Benutzerhandbuch](../guide/relationships.md#eine-linie-neu-verbinden)). Änderst du im Inspektor die Eigenschaften eines Elements (Art, Name, `classifier`, `shape`, `tag`, `description`, `style`, `prop`), werden nur geänderte Klauseln angepasst: Ein geänderter Wert wird an Ort und Stelle ersetzt, ein geleerter gelöscht und ein neuer nach der letzten Klausel der Deklaration angehängt. Kommentare, Klauselreihenfolge und Elementinhalt bleiben erhalten (siehe [Benutzerhandbuch](../guide/element-properties.md)). Beschriftung, `classifier`, Pfeil, `tag`, `style` und `prop` einer Beziehung werden genauso bearbeitet. Ein neuer Name steht als `name = ` vor der Linie (oder wird samt diesem Präfix entfernt). Jede `route` der Linie folgt: Ein neuer Name wird in die Route geschrieben, und eine Route über einen entfernten Namen wird über die Enden der Linie geschrieben. Auf der Zeichenfläche bearbeitete Stilblöcke und Designs funktionieren ebenso, Eintrag für Eintrag: Geänderte Werte werden an Ort und Stelle ersetzt, Einträge entfernter Schlüssel gelöscht und neue Schlüssel am Blockende angehängt. Neue Blöcke und Designanweisungen stehen neben den anderen ihrer Art (siehe [Handbuch](../guide/styles-and-themes.md)). Im Schritte-Panel bearbeitete Schritte eines Szenarios ändern nur die Zeilen der betroffenen Schritte: Ein geänderter Schritt wird in seiner Zeile neu geschrieben, Einrückung und ein Kommentar am Zeilenende bleiben; ein neuer Schritt steht in einer eigenen Zeile, und ein verschobener Schritt nimmt die Kommentare über ihm mit. Steht nicht jeder Schritt des Blocks in einer eigenen Zeile (etwa ein einzeiliger Rahmen oder ein Blockkommentar), wird der Block ohne die Kommentare darin neu geschrieben, und die App sagt das (siehe [Handbuch](../guide/scenario-steps.md)).
-3. **Geometrische Änderungen werden zu Hinweisen statt zu Koordinaten.** Ziehen schreibt `pin`, `align` oder `order`.
-4. **Auch Freiformobjekte stehen im Text.** Notizen, Texte, Rahmen und Legenden sind Objekte der Ansicht (`note`, `text`, `box`, `legend`; siehe [Notizen und Dekorationen](decorations-and-connectors.md#notizen-und-dekorationen)).
-5. **Import statt Syntaxkompatibilität.** PlantUML, Mermaid, Structurizr und draw.io werden in das Modell importiert; ihre Syntax wird nicht nativ geparst.
+Ein Name für die Beziehung, `pay = a -> b`, gibt ihr dauerhaft die ID `pay`: Sie übersteht geänderte Enden und eine neue Reihenfolge, und `route pay …` gilt weiter. Wann du einer Beziehung einen Namen gibst, sagt [IDs von Beziehungen](../guide/relationships.md#ids-von-beziehungen) im Editor-Handbuch.
 
-## Stolperfallen für Structurizr-Nutzer
+- Der Name wird verwendet, wie er ist, egal wo die Beziehung deklariert ist. Der Pfad des umgebenden Elements wird ihm nicht vorangestellt.
+- Er muss unter den Beziehungen eindeutig sein.
+- Er darf weder die ID eines Elements noch den Namen einer Art wiederholen, denn ein Stilblock bezeichnet die Linie damit.
+- Ein Name für eine Beziehung verschiebt die abgeleiteten IDs der anderen nicht.
+- `print` schreibt eine ID, die ein Name ist, als `name = …`. IDs, die keine Namen sind (etwa aus JSON), lassen sich nicht schreiben und kommen als abgeleitete IDs zurück.
 
-- **`*` und `**`.** In einer `view … of shop` ist `include *` nur die Kindelemente des Shops. `include **` fügt den Shop als Umriss um sie hinzu und die Elemente außerhalb, die eine Linie zu oder von irgendetwas darin haben. Der zweite Stern bedeutet die Nachbarn, keine tiefere Ebene.
-- **Ein benachbartes System ist kein einzelner Kasten.** Structurizr zeichnet ein System neben einer Container-Ansicht als einen Kasten. DiaDraw zeichnet den Nachbarn, den die Linie erreicht, etwa einen Container, in einem Umriss seines Systems.
-- **`softwareSystem` ist `system`.** Die eingebauten Arten sind `person`, `system`, `container` und `component`, daneben `database` und `queue`; die [c4-Bibliothek](../libraries.md) ergänzt weitere.
-- **`technology` ist ein Classifier.** `container "API" classifier "Go"` schreibt, was Structurizr Technologie nennt, an Elementen wie an Linien, und ein Element kann mehrere haben.
-- **Formen sind Arten.** Die Structurizr-Stile `cylinder` und `pipe` sind die Arten `database` und `queue`: `db = database "Orders"` statt eines Stils an einem getaggten Container.
-- **Instanzen erben ihre Linien in der Ansicht.** Eine `c4:instance` übernimmt die Linien dessen, wovon sie `of` ist, gezeichnet zwischen den Instanzen in einer `c4:environment`; es gibt nichts zu kopieren, und eine zwischen zwei Instanzen geschriebene Linie wird anstelle der übernommenen gezeichnet.
+### Eine Linie, die für dich benannt wird
 
-Der Structurizr-Import (siehe [Architektur](../architecture.md#integrations)) schreibt all das für dich, mit `include *` und den einzeln genannten Nachbarn.
+Wo eine Route oder ein Konnektor eine Linie bräuchte, die keinen Namen hat, geben `print` (und damit ein Import) und Änderungen auf der Zeichenfläche ihr einen. Der Bereich Properties benennt eine Linie ohne Namen auf dieselbe Weise, wenn er ihr einen Stil gibt.
+
+| Der Name                                                                                                                                                                           | Zum Beispiel                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| Besteht aus bis zu vier Wörtern der Beschriftung der Linie, ohne Akzente                                                                                                           | `authenticate`, `Prufen` für „Prüfen“ |
+| Entsteht aus den Enden der Linie, wenn ihre Beschriftung keinen Namen ergibt                                                                                                       | `a_b`                                 |
+| Bekommt `_` angehängt, wenn er ein Schlüsselwort ist                                                                                                                               | `via_`                                |
+| Bekommt `2`, `3`, … angehängt, wenn eine Linie, ein Element, eine Art oder ein Stilblock schon so heißt oder wenn er als Wort einer Anweisung oder als Wert (`true`) gelesen würde | `true2`                               |
+
+Den Namen einer solchen Linie kannst du im Bereich Properties nicht leeren; der Versuch wird abgelehnt.
+
+## Ein Element bezeichnen
+
+Ein Verweis mit Punkten wird vom innersten Umfang nach außen aufgelöst: In `shop { … }` bedeutet `web` `shop.web`, und `shop.web` funktioniert überall, wo kein näheres Element diesen Pfad belegt.
+
+Ein Port ist ein Kind, also bezeichnet `api.http` den Port `http` von `api` wie jedes andere Kind.
+
+### Von der obersten Ebene aus
+
+Ein Verweis, der mit einem `.` beginnt, ist die ganze ID eines Elements, gelesen von der obersten Ebene aus, egal wo er steht. In `shop { … }`, wo `db` `shop.db` bedeutet, ist `.db` das `db` der obersten Ebene, und `.shop.db` ist von überall aus `shop.db`.
+
+- Der `.` steht direkt am Namen, und direkt davor steht kein Name: `g.db` ist ein Name, `g .db` sind zwei, wie in `in g .db`.
+- Eine Anweisung beginnt nur am Anfang einer Zeile oder direkt nach dem `{` eines Blocks mit einem solchen Verweis: `web -> g .db` ist ein Fehler, der `g.db` zeigt.
+
+Er funktioniert überall, wo ein Element bezeichnet wird: an den Enden einer Linie, in `on` und `in`, als Element eines Fakts, in den Schritten eines Szenarios und in den Selektoren, Hinweisen, Routen und Dekorationen einer Ansicht.
+
+### Von den Werkzeugen geschrieben
+
+`print`, Importe und Änderungen auf der Zeichenfläche schreiben einen Verweis nur dort von der obersten Ebene aus, wo kein kürzerer Name das Element erreicht.
+
+Eine Änderung auf der Zeichenfläche, nach der ein Verweis ein anderes Element meinen würde, schreibt diesen Verweis an Ort und Stelle so um, statt die Datei neu auszugeben. Solche Änderungen sind das Neuverbinden, das Umbenennen, das Verschieben in einen Container und ein neues Element, das den Namen belegt.
+
+### In einer Ansicht
+
+Selektoren und Hinweise einer Ansicht werden auf dieselbe Weise gegenüber dem Umfang der Ansicht aufgelöst, also ist beides gültig:
+
+```
+model {
+  shop = system "Shop" {
+    web = container "Web"
+    db = database "DB"
+    web -> db
+  }
+}
+view checkout of shop {
+  pin db below web
+}
+view routed of shop {
+  layout fixed
+  route web -> db via 10, 10
+}
+```

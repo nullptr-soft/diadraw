@@ -7,7 +7,9 @@ release is built there by `.github/workflows/release.yml`.
 
 ## A release, step by step
 
-1. **Bump the version** on a branch of the private repository and merge it into `main`:
+1. **Bump the version** on a branch of the private repository and merge it into `main`. In the same
+   change, bring [What is new](guide/releases.md) up to date: **After X.Y.Z** becomes the new
+   version wherever the page says it, with the date under its heading:
 
    ```bash
    npm run version:bump -- patch   # or minor, major, X.Y.Z
@@ -108,7 +110,7 @@ them. With one, Tauri signs the app and both installers:
 ## Cloud sign-in
 
 The desktop app signs in to Google Drive and OneDrive with the Desktop app client and the Microsoft
-app of [cloud storage](guide/cloud-storage.md). Without these the release has no cloud sign-in:
+app of [their setup](cloud-storage-setup.md). Without these the release has no cloud sign-in:
 
 | Name                                   | Kind     | Value                                       |
 | -------------------------------------- | -------- | ------------------------------------------- |

@@ -32,6 +32,18 @@ element's `on` names.
 - **draw.io** keeps both as edges, as its own UML shapes draw them: a dashed, arrowless,
   unlabelled edge from a shape to an edge becomes `on`, and any other edge whose end is an edge a
   line on that line.
+- **The canvas** ends a line on the line it is dropped on, a new one or an end of one, and names
+  that line first when it has no name, as a route does ([the
+  decision](one-of-parallel-lines-is-named-not-numbered.md)): the text has no other way to say it,
+  and refusing would send a person to the text for a name. It does not put both ends of a line on
+  one line, which the text can say and which is drawn as a point. Where an element has the line's
+  name in the block the moved line is declared in, or in one around it, the drop is refused with a
+  message that names both: the language has no other spelling for the line there, and moving the
+  declaration out of its block or renaming either one would change text the person did not touch
+  (principle 5). Where only a view's `route` or `connector` would misread the name, the line that
+  ends there takes a name of its own, at the drop or when the canvas writes the `route` or the
+  `connector`, and the view goes by that. What is `on` a line stays the element's own `on`, set in
+  the inspector: a drop from a note writes the line that was drawn, not a guess at an anchor.
 - **The editor** completes a line's name where an end or an `on` writes it, and the language
   server renames, finds and describes it there. The apps' own text editors rename a line through
   its inspector's Name field, as they always have; the inspector's `on` field takes a line's name

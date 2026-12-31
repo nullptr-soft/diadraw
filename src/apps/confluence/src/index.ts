@@ -30,6 +30,10 @@ function configOf(payload: unknown): unknown {
   );
 }
 
+/**
+ * What Confluence puts in an export, such as PDF or Word, in place of the macro: a caption and the
+ * source as a code block, since the drawing is made in the browser.
+ */
 export function exportAdf(payload: unknown): AdfNode {
   const config = (configOf(payload) ?? {}) as Record<string, unknown>;
   const source = typeof config.source === 'string' ? config.source : '';

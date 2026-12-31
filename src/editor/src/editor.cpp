@@ -75,11 +75,11 @@ std::string new_element_name(const ElementId& id, std::string_view kind_label, b
 
 Created create_operation(const Model& model, const std::string& kind,
     const std::optional<ElementId>& parent, const std::optional<std::string>& name,
-    const std::optional<std::string>& shape)
+    const std::optional<std::string>& shape, const NameSet& others)
 {
     // A library kind (`alias:kind`) names its elements after the kind, not the alias.
     std::string base(kind_name(kind));
-    ElementId id = model.fresh_element_id(base, parent);
+    ElementId id = model.fresh_element_id(base, parent, others);
     Element e = make_element(id, kind, name.value_or("New " + base), parent);
     if (!shape) {
         return { id, op::AddElement { std::move(e) } };
@@ -103,11 +103,11 @@ namespace {
 
 } // namespace
 
-Operation connect_operation(const Model& model, const ElementId& source, const ElementId& target,
+Operation connect_operation(const Model& model, const Endpoint& source, const Endpoint& target,
     const std::optional<std::string>& label, const std::vector<LineConnection>& connections,
     const KindBaseResolver& bases)
 {
-    Endpoint from { source }, to { target };
+    Endpoint from = source, to = target;
     // The line kind its library draws between the two ends' kinds (`connects`): the first that
     // takes them as drawn, else the first that takes them the other way round, and the line then
     // runs from the target (from the comment a line attaches, from the entity that takes part).
@@ -116,8 +116,8 @@ Operation connect_operation(const Model& model, const ElementId& source, const E
         KindBaseResolver fallback;
         const KindBaseResolver& resolve_bases
             = bases ? bases : (fallback = library::builtin_kind_bases(model.libraries));
-        auto lineage = [&](const ElementId& id) {
-            const Element* e = model.elements.find(id);
+        auto lineage = [&](const Endpoint& end) {
+            const Element* e = end.relationship ? nullptr : model.elements.find(end.element);
             return e ? kind_lineage(model.kinds, e->kind, resolve_bases)
                      : std::vector<std::string> { };
         };
@@ -160,6 +160,47 @@ namespace {
 
 } // namespace
 
+namespace detail {
+
+    std::optional<ElementId> named_instead(
+        const Model& model, std::string_view scope, const RelationshipId& line)
+    {
+        // As for something declared there, whatever its own name.
+        if (auto nested = model.element_named_instead(std::string(scope) + ".", line)) {
+            return nested;
+        }
+        // The text cannot give a line the name of an element at the top level, so this only guards
+        // a model made otherwise.
+        return model.elements.contains(line) ? std::optional(line) : std::nullopt;
+    }
+
+    std::optional<MisreadEnd> misread_end(
+        const Model& model, const View& view, const Relationship& line)
+    {
+        for (const Endpoint* end : { &line.source, &line.target }) {
+            if (!end->relationship) {
+                continue;
+            }
+            if (auto element = named_instead(model, view.names_from(), *end->relationship)) {
+                return MisreadEnd { *end->relationship, std::move(*element) };
+            }
+        }
+        return std::nullopt;
+    }
+
+} // namespace detail
+
+namespace {
+
+    /// The error for a name that cannot be an identifier.
+    Error not_a_name(std::string_view name)
+    {
+        return Error { "\"" + std::string(name)
+            + "\" is not a name: use letters, digits and _, not starting with a digit" };
+    }
+
+} // namespace
+
 /// Why relationship `existing` cannot be given `name` (nothing: derive its id from the ends).
 std::optional<Error> relationship_name_problem(
     const Model& model, const Relationship& existing, const std::optional<std::string>& name)
@@ -170,15 +211,25 @@ std::optional<Error> relationship_name_problem(
             return Error { "\"" + *by + "\" names this line, so it keeps a name" };
         }
     }
-    // A route or a connector finds a line by its ends only when no other line joins them.
-    if (!name && name_of(existing) && dsl::LineNamer(model).lines_between(existing) > 1) {
+    // A route or a connector finds a line by its ends only when no other line joins them, and when
+    // the view's names reach what they are on.
+    if (!name && name_of(existing)) {
+        const bool parallel = dsl::LineNamer(model).lines_between(existing) > 1;
         for (const auto& view : model.views) {
-            for (const auto& hint : view.hints) {
-                if (const RelationshipId* line = hint_line(hint); line && *line == existing.id) {
-                    return Error { "View \"" + view.id
-                        + "\" routes or connects this line, and other lines join its ends, so it "
-                          "keeps a name" };
-                }
+            if (std::ranges::none_of(view.hints, [&](const LayoutHint& hint) {
+                    const RelationshipId* line = hint_line(hint);
+                    return line && *line == existing.id;
+                })) {
+                continue;
+            }
+            const std::string routes
+                = "View \"" + view.id + "\" routes or connects this line, and ";
+            if (parallel) {
+                return Error { routes + "other lines join its ends, so it keeps a name" };
+            }
+            if (auto end = detail::misread_end(model, view, existing)) {
+                return Error { routes + "\"" + end->line + "\", which it ends on, is the element \""
+                    + end->element + "\" there, so it keeps a name" };
             }
         }
     }
@@ -186,8 +237,7 @@ std::optional<Error> relationship_name_problem(
         return std::nullopt;
     }
     if (!dsl::is_identifier(*name)) {
-        return Error { "\"" + *name
-            + "\" is not a name: use letters, digits and _, not starting with a digit" };
+        return not_a_name(*name);
     }
     if (model.relationships.contains(*name)) {
         return Error { "Another relationship is already named \"" + *name + "\"" };
@@ -202,6 +252,25 @@ std::optional<Error> relationship_name_problem(
     }
     if (model.is_kind_name(*name)) {
         return Error { "\"" + *name + "\" is a kind's name: name the line otherwise" };
+    }
+    // A hint that names a line by its ends says the line it ends on by its name.
+    for (const auto& view : model.views) {
+        const bool hinted = std::ranges::any_of(view.hints, [&](const LayoutHint& hint) {
+            const RelationshipId* id = hint_line(hint);
+            const Relationship* line = id ? model.relationships.find(*id) : nullptr;
+            return line && !name_of(*line)
+                && (line->source.relationship == existing.id
+                    || line->target.relationship == existing.id);
+        });
+        if (!hinted) {
+            continue;
+        }
+        if (auto element = detail::named_instead(model, view.names_from(), *name)) {
+            return Error { "View \"" + view.id
+                + "\" routes or connects a line that ends on this one, and \"" + *name
+                + "\" is the element \"" + *element
+                + "\" there: use another name, or name that line first" };
+        }
     }
     return std::nullopt;
 }
@@ -263,6 +332,45 @@ Result<std::optional<Operation>> update_relationship_operation(const Model& mode
     return std::optional<Operation> { Operation { op::Batch { std::move(steps) } } };
 }
 
+std::optional<Error> decoration_name_problem(
+    const Model& model, const View& view, std::size_t index, std::string_view name)
+{
+    if (index >= view.decorations.size()) {
+        return std::nullopt;
+    }
+    const Decoration& decoration = view.decorations[index];
+    if (name == decoration.name.value_or(std::string())) {
+        return std::nullopt;
+    }
+    if (name.empty()) {
+        const DecorationEnd end { *decoration.name, true };
+        if (decoration.kind != DecorationKind::Arrow
+            && std::ranges::any_of(view.decorations,
+                [&](const Decoration& d) { return d.from == end || d.to == end; })) {
+            return Error { "An arrow ends at \"" + end.id + "\", so it keeps a name" };
+        }
+        return std::nullopt;
+    }
+    if (!dsl::is_identifier(name)) {
+        return not_a_name(name);
+    }
+    const std::string word(decoration_word(decoration.kind));
+    if (!dsl::names_decoration(decoration.kind, name)) {
+        return Error { "\"" + std::string(name) + "\" says "
+            + (name == "size" ? "how large a " + word + " is" : "where a " + word + " goes")
+            + ": name it otherwise" };
+    }
+    if (std::ranges::any_of(
+            view.decorations, [&](const Decoration& d) { return d.name == name; })) {
+        return Error { "The view already has a decoration named \"" + std::string(name) + "\"" };
+    }
+    if (auto element = detail::named_instead(model, view.names_from(), std::string(name))) {
+        return Error { "\"" + std::string(name) + "\" is the element \"" + *element
+            + "\" in this view: name the " + word + " otherwise" };
+    }
+    return std::nullopt;
+}
+
 std::optional<std::string> element_id_problem(std::string_view source,
     const dsl::ParseResult& parsed, const ElementId& id, std::string_view local_id)
 {
@@ -272,7 +380,7 @@ std::optional<std::string> element_id_problem(std::string_view source,
     if (rename) {
         return std::nullopt;
     }
-    return std::move(rename.error().message);
+    return rename.error().message;
 }
 
 std::optional<std::string> kind_name_problem(const Model& model, std::string_view kind)
@@ -280,22 +388,9 @@ std::optional<std::string> kind_name_problem(const Model& model, std::string_vie
     if (kind.find(':') != std::string_view::npos) {
         return std::nullopt; // a library's kind
     }
-    auto problem = [&](std::string_view what) {
-        return "\"" + std::string(kind) + "\" is " + std::string(what)
+    if (const auto item = item_named(model, kind)) {
+        return "\"" + std::string(kind) + "\" is " + std::string(item->what)
             + "'s name, and a kind's name is not an id";
-    };
-    for (const auto& e : model.elements) {
-        if (last_name(e.id) == kind) {
-            return problem("an element");
-        }
-    }
-    for (const auto& s : model.scenarios) {
-        if (last_name(s.id) == kind) {
-            return problem("a scenario");
-        }
-    }
-    if (model.relationships.contains(kind)) {
-        return problem("a line");
     }
     return std::nullopt;
 }
@@ -437,6 +532,7 @@ Result<std::optional<Operation>> IdRename::reconnect(
 
 namespace detail {
 
+    /// The selected elements and groups, with everything inside the selected groups.
     SelectedElements selected_elements(const Model& model, const Selection& selection)
     {
         // The selected groups with every group inside them.
@@ -592,7 +688,7 @@ std::optional<Operation> delete_operation(
     std::vector<std::pair<std::size_t, GroupId>> by_depth;
     by_depth.reserve(removed_groups.size());
     for (auto g = removed_groups.rbegin(); g != removed_groups.rend(); ++g) {
-        by_depth.emplace_back(depth(*g), std::move(*g));
+        by_depth.emplace_back(depth(*g), *g);
     }
     std::stable_sort(by_depth.begin(), by_depth.end(),
         [](const auto& a, const auto& b) { return a.first > b.first; });

@@ -45,6 +45,9 @@ namespace {
         }
 
     private:
+        /// Adds one message as a numbered line between the drawn elements at its ends, or notes
+        /// that one of them is not drawn. A lost, found or gate message, and one within a single
+        /// box, adds nothing.
         void add(const SequenceMessage& m, std::string number)
         {
             // A lost, found or gate message has no box at one end.

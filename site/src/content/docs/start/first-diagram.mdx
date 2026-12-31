@@ -1,0 +1,75 @@
+---
+title: Getting started
+description: Open DiaDraw, draw your first diagram, and find your way around the app.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import AppLink from '../../../components/AppLink.astro';
+
+DiaDraw runs in your browser. There is nothing to install and nothing to sign up for: your
+diagrams stay on your computer unless you share them.
+
+<AppLink />
+
+## Your first diagram
+
+<Steps>
+
+1. Open the app. The text is on the left and the canvas beside it, and both show the same
+   document.
+
+   ![The app as it first opens: the Welcome document as text on the left and as a diagram on the canvas](../../../assets/docs/guide/images/first-open.png)
+
+2. Replace the text with this:
+
+   ```diadraw example
+   model {
+     customer = person "Customer"
+     shop = system "Shop"
+     customer -> shop "buys from"
+   }
+
+   view context {
+     include *
+   }
+   ```
+
+   The canvas draws the diagram as you type.
+
+3. Drag the **Shop** box. A `pin shop at …` line appears in the view: the canvas edits the text,
+   and the text is what DiaDraw saves.
+
+4. Double-click a box to change its label. Enter finishes, and Shift+Enter starts a new line.
+
+</Steps>
+
+Each change on the canvas rewrites only the part of the text it touches.
+
+A mistake is underlined in the text, and a line above the canvas says what it is and which line
+it is on. The rest of the document keeps drawing.
+
+## Finding your way around
+
+[A tour of the app](../tour/) names the parts of the window in a picture, and says where to open,
+save, import, export and share a diagram.
+
+<Aside type="tip">
+  The [tutorial](../../learn/tutorial/) builds a complete diagram step by step, and the [language
+  reference](../../language/) has every statement.
+</Aside>
+
+## Other ways to use DiaDraw
+
+The same engine runs everywhere, so a `.draw` file looks the same in each of these:
+
+| Where            | What you get                                                                                                                                                               |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The desktop app  | The app for macOS, Windows and Linux, with native menus, windows and files                                                                                                 |
+| VS Code          | An extension with highlighting, the engine's language server and a live preview. See [DiaDraw in VS Code](../../integrations/vscode/)                                      |
+| Markdown         | ` ```diadraw ` blocks drawn on documentation sites. See [Diagrams in Markdown](../../integrations/markdown/)                                                               |
+| Confluence       | Diagrams in Confluence pages. See [Diagrams in Confluence](../../integrations/confluence/)                                                                                 |
+| The command line | `diadraw render`, `check`, `format`, `strip` and `import`, for scripts and CI. See [The command line](../../integrations/command-line/)                                    |
+| AI agents        | `diadraw mcp` lets Claude Code, Claude Desktop and other agents check and render diagrams and look at the result. See [Drawing with AI agents](../../integrations/agents/) |
+
+[Installing DiaDraw](../install/) says how to get the desktop app and the command line tool, and how
+to build the others from source.

@@ -1,0 +1,19 @@
+model {
+  customer = person "Customer"
+  web = container "Web app"
+  old = container "Old API"
+  api = container "API"
+  db = database "Orders"
+  mailer = system "Mailer"
+
+  customer -> web "orders"
+  web -> old "calls"
+  old -> db "writes"
+  api -> db "uses"
+  api -> mailer "notifies"
+}
+
+view main {
+  include *
+  layout direction right
+}

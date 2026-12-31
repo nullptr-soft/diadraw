@@ -16,6 +16,7 @@ namespace dd::io {
 
 namespace {
 
+    /// Whether the character can be in a name.
     bool is_name_char(char c)
     {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
@@ -53,6 +54,7 @@ namespace {
             }
         }
 
+        /// Gives the attributes away, in the order they were written.
         [[nodiscard]] std::vector<std::pair<std::string, std::string>> take() &&
         {
             return std::move(items_);
@@ -89,7 +91,9 @@ namespace {
         std::size_t end = 0; ///< position after `>`
     };
 
-    /// `<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>` at `at`.
+    /// A start or end tag at `at`: `<` or `</`, a name, attributes that each have a quoted value,
+    /// and `>` or `/>`.
+    // <(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>
     bool read_tag(std::string_view s, std::size_t at, Tag& tag)
     {
         std::size_t i = at + 1;
@@ -162,6 +166,7 @@ namespace {
     /// searched to its end once, not once for each.
     class Terminator {
     public:
+        /// Starts at the beginning of a text, which must outlive this.
         explicit Terminator(std::string_view text)
             : text_(text)
         {
@@ -185,6 +190,7 @@ namespace {
         std::size_t absent_from_ = std::string_view::npos; ///< there is none from here on
     };
 
+    /// Whether `s` has `prefix` at `at`.
     bool starts(std::string_view s, std::size_t at, std::string_view prefix)
     {
         return s.size() >= at + prefix.size() && s.compare(at, prefix.size(), prefix) == 0;
@@ -285,11 +291,13 @@ std::unique_ptr<XmlNode> parse_xml(std::string_view xml)
         }
         Tag tag;
         if (read_tag(xml, i, tag)) {
+            const std::size_t start = i;
             i = tag.end;
             if (tag.closing) {
                 if (too_deep > 0) {
                     --too_deep;
                 } else if (stack.size() > 1) {
+                    top->content_end = start;
                     stack.pop_back();
                 }
                 continue;
@@ -301,6 +309,9 @@ std::unique_ptr<XmlNode> parse_xml(std::string_view xml)
             auto node = std::make_unique<XmlNode>();
             node->name = std::move(tag.name);
             node->attrs = std::move(tag.attrs).take();
+            // To the end of the text, for one that is never closed.
+            node->content_begin = tag.end;
+            node->content_end = tag.self_closing ? tag.end : xml.size();
             XmlNode* raw = node.get();
             top->children.push_back(std::move(node));
             if (!tag.self_closing) {

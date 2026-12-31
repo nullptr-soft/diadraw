@@ -20,11 +20,11 @@
 <p align="center">
   <a href="https://nullptr-soft.github.io/diadraw/"><b>Website</b></a> ·
   <a href="https://nullptr-soft.github.io/diadraw/app/"><b>Open the web app</b></a> ·
-  <a href="https://nullptr-soft.github.io/diadraw/getting-started/">Getting started</a> ·
-  <a href="https://nullptr-soft.github.io/diadraw/tutorial/">Tutorial</a> ·
-  <a href="https://nullptr-soft.github.io/diadraw/reference/dsl/">DSL reference</a> ·
+  <a href="https://nullptr-soft.github.io/diadraw/start/first-diagram/">Getting started</a> ·
+  <a href="https://nullptr-soft.github.io/diadraw/learn/tutorial/">Tutorial</a> ·
+  <a href="https://nullptr-soft.github.io/diadraw/language/">DSL reference</a> ·
   <a href="https://github.com/nullptr-soft/diadraw/releases">Downloads</a> ·
-  <a href="https://nullptr-soft.github.io/diadraw/feedback/">Feedback</a>
+  <a href="https://nullptr-soft.github.io/diadraw/about/feedback/">Feedback</a>
 </p>
 
 ---
@@ -91,16 +91,17 @@ The full picture of the apps around it is in [docs/architecture.md](docs/archite
 | 🧑‍💻 **Editors and wikis** | A [VS Code extension](src/apps/vscode/README.md), a [Confluence macro](docs/guide/confluence.md) and [Markdown plugins](docs/guide/markdown.md)                         |
 | 📦 **Your own code**     | Bindings for [Python](bindings/python/README.md), [Node.js](bindings/node/README.md) and [Rust](bindings/rust/README.md)                                                |
 
-New to DiaDraw? Start with [Getting started](https://nullptr-soft.github.io/diadraw/getting-started/)
-and the [tutorial](https://nullptr-soft.github.io/diadraw/tutorial/), then the
+New to DiaDraw? Start with
+[Getting started](https://nullptr-soft.github.io/diadraw/start/first-diagram/) and the
+[tutorial](https://nullptr-soft.github.io/diadraw/learn/tutorial/), then the
 [user guide](docs/guide/README.md) and the [DSL reference](docs/dsl/README.md).
 
 ## 💬 Feedback and help
 
 Found a bug or have an idea? [Open an issue](https://github.com/nullptr-soft/diadraw/issues/new)
-or use the forms on the [feedback page](https://nullptr-soft.github.io/diadraw/feedback/). The web
-app has **Report a bug** and **Give feedback** in its toolbar, and the desktop app has **Report a
-bug…** and **Give feedback…** in its Help menu.
+or use the forms on the
+[feedback page](https://nullptr-soft.github.io/diadraw/about/feedback/). In the web app and the
+desktop app, **Help ▸ Report a bug…** and **Help ▸ Give feedback…** open them.
 
 ---
 
@@ -145,8 +146,9 @@ cmake --preset release && cmake --build --preset release
 ```
 
 `render` writes SVG, PNG or PDF by the output extension. `check` reports errors as
-`file:line:column`, `format` prints canonical source, and `import` converts Mermaid, PlantUML,
-Structurizr and draw.io files (reporting anything it could not carry over). PlantUML covers
+`file:line:column`, `format` prints canonical source, `strip` takes out the properties an import
+kept for the other tool, and `import` converts Mermaid, PlantUML, Structurizr and draw.io files
+(reporting anything it could not carry over). PlantUML covers
 class, object, component, deployment, use case, state, activity, sequence, C4-PlantUML, mindmap
 and WBS diagrams, with the preprocessor and a vendored C4-PlantUML. BPMN 2.0 files import with every diagram as a fixed view, and `render -o out.bpmn` writes BPMN back. DMN (1.1 to 1.5) and CMMN 1.1
 files import as the `dmn` and `cmmn` libraries' kinds, their diagrams as fixed views. Structurizr covers the DSL

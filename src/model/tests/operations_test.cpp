@@ -4,6 +4,8 @@
 
 #include "helpers.hpp"
 
+#include "diadraw/model/history.hpp"
+
 namespace operations_test {
 
 using namespace dd;
@@ -31,11 +33,10 @@ namespace {
 
 } // namespace
 
-TEST(ApplyOperation, AddsAnElementAndReturnsARemovingInverse)
+TEST(ApplyOperation, AddsAnElement)
 {
-    auto [model, inverse] = apply_ok(Model { }, op::AddElement { shop_el() });
+    auto model = apply_ok(Model { }, op::AddElement { shop_el() });
     EXPECT_TRUE(*model.elements.find("shop") == shop_el());
-    EXPECT_TRUE((inverse == Operation { op::RemoveElement { "shop" } }));
 }
 
 TEST(ApplyOperation, DoesNotMutateTheInputModel)
@@ -43,6 +44,149 @@ TEST(ApplyOperation, DoesNotMutateTheInputModel)
     Model before;
     (void)apply_ok(before, op::AddElement { shop_el() });
     EXPECT_TRUE(before.elements.empty());
+}
+
+TEST(ApplyOperation, LeavesTheStylesAndThemesOfTheInputModelAsTheyWere)
+{
+    // A copy of a model shares them until an operation changes one.
+    Model model = base_model();
+    StyleRule web;
+    web.kind = "shop.web";
+    web.style.set("fill", "#ff0000");
+    model.styles.push_back(web);
+    ThemeDef theme;
+    theme.name = "night";
+    model.themes.push_back(theme);
+    const Model before = model;
+    ASSERT_TRUE(before.styles.shares_with(model.styles));
+
+    StyleRule blue = web;
+    blue.style.set("fill", "#0000ff");
+    ThemeDef dark = theme;
+    dark.base = "dark";
+    for (const Operation& op : std::vector<Operation> { op::AddStyleRule { blue, 0 },
+             op::UpdateStyleRule { 0, blue }, op::RemoveStyleRule { 0 },
+             op::ChangeElementId { "shop.web", "shop.site", { }, { }, { } },
+             op::RemoveElement { "shop.web" }, op::UpdateTheme { dark },
+             op::RemoveTheme { "night" } }) {
+        const Model after = apply_ok(model, op);
+        EXPECT_FALSE(after.styles == before.styles && after.themes == before.themes) << op.index();
+        EXPECT_EQ(model.styles.get(), std::vector<StyleRule> { web }) << op.index();
+        EXPECT_EQ(model.themes.get(), std::vector<ThemeDef> { theme }) << op.index();
+        History history(model);
+        ASSERT_TRUE(history.apply(op)) << op.index();
+        EXPECT_EQ(history.undo(), before) << op.index();
+    }
+}
+
+TEST(ApplyOperation, WhatNamesAThemeFollowsItsNewNameOrTakesItsBase)
+{
+    Model model = base_model();
+    ThemeDef brand, night, theirs;
+    brand.name = "brand";
+    brand.base = "night";
+    night.name = "night";
+    night.base = "brand";
+    theirs.name = "theirs";
+    theirs.base = "brand";
+    theirs.imported_from = "house.draw";
+    for (const ThemeDef& t : { brand, night, theirs }) {
+        model.themes.push_back(t);
+    }
+    View v;
+    v.id = "themed";
+    v.theme = "brand";
+    model.views.set(v.id, v);
+    model.theme = "brand";
+
+    const Model renamed = apply_ok(model, op::RenameTheme { "brand", "house" });
+    EXPECT_EQ(renamed.theme, "house");
+    EXPECT_EQ(renamed.themes[0].name, "house");
+    EXPECT_EQ(renamed.themes[1].base, "house");
+    EXPECT_EQ(renamed.themes[2].base, "brand"); // another file says so
+    EXPECT_EQ(renamed.views.find("themed")->theme, "house");
+    EXPECT_EQ(apply_ok(model, op::RenameTheme { "brand", "brand" }), model);
+    EXPECT_TRUE(contains(apply_error(model, op::RenameTheme { "nope", "x" }), "not found"));
+    EXPECT_TRUE(contains(apply_error(model, op::RenameTheme { "brand", "a b" }), "is not a name"));
+    EXPECT_TRUE(
+        contains(apply_error(model, op::RenameTheme { "brand", "night" }), "already declared"));
+
+    const Model removed = apply_ok(model, op::RemoveTheme { "brand" });
+    EXPECT_EQ(removed.theme, "night");
+    EXPECT_EQ(removed.themes[0].name, "night");
+    EXPECT_FALSE(removed.themes[0].base); // not itself
+    EXPECT_EQ(removed.views.find("themed")->theme, "night");
+    const Model last = apply_ok(removed, op::RemoveTheme { "night" });
+    EXPECT_FALSE(last.theme);
+    EXPECT_FALSE(last.views.find("themed")->theme);
+}
+
+TEST(ApplyOperation, WhatNamesAKindFollowsItsNewNameOrTakesItsBase)
+{
+    Model model = build({ op::AddElement { shop_el() } });
+    KindDef phase, late, theirs, weak;
+    phase.name = "phase";
+    phase.base = "system";
+    late.name = "late";
+    late.base = "phase";
+    theirs = late;
+    theirs.name = "theirs";
+    theirs.imported_from = "house.draw";
+    weak.name = "weak";
+    weak.base = "relationship";
+    for (const KindDef& k : { phase, late, theirs, weak }) {
+        model.kinds.push_back(k);
+    }
+    Element shop = *model.elements.find("shop");
+    shop.kind = "phase";
+    model.elements.set("shop", shop);
+    StyleRule rule;
+    rule.kind = "phase";
+    rule.style.set("fill", "#ffffff");
+    model.styles.push_back(rule);
+
+    const Model renamed = apply_ok(model, op::RenameKind { "phase", "stage" });
+    EXPECT_EQ(renamed.kinds[0].name, "stage");
+    EXPECT_EQ(renamed.kinds[1].base, "stage");
+    EXPECT_EQ(renamed.kinds[2].base, "phase"); // another file says so
+    EXPECT_EQ(renamed.elements.find("shop")->kind, "stage");
+    EXPECT_EQ(renamed.styles[0].kind, "stage");
+    EXPECT_EQ(model.styles[0].kind, "phase"); // the input stays as it was
+    EXPECT_EQ(apply_ok(model, op::RenameKind { "phase", "phase" }), model);
+    EXPECT_TRUE(contains(apply_error(model, op::RenameKind { "nope", "x" }), "not found"));
+    EXPECT_TRUE(contains(apply_error(model, op::RenameKind { "phase", "a b" }), "is not a name"));
+    EXPECT_TRUE(contains(apply_error(model, op::RenameKind { "phase", "late" }), "already"));
+    EXPECT_TRUE(contains(apply_error(model, op::RenameKind { "phase", "shop" }), "is an element"));
+
+    const Model removed = apply_ok(model, op::RemoveKind { "phase" });
+    EXPECT_EQ(removed.kinds[0].name, "late");
+    EXPECT_EQ(removed.kinds[0].base, "system");
+    EXPECT_EQ(removed.elements.find("shop")->kind, "system");
+    EXPECT_TRUE(removed.styles.empty());
+
+    KindDef changed = phase;
+    changed.base = "late";
+    EXPECT_TRUE(contains(apply_error(model, op::UpdateKind { changed }), "built on it"));
+    changed.base = "weak";
+    EXPECT_TRUE(contains(apply_error(model, op::UpdateKind { changed }), "one for relationships"));
+    changed.base = "nothing";
+    EXPECT_TRUE(contains(apply_error(model, op::UpdateKind { changed }), "There is no kind"));
+    // What is refused leaves the model it was applied to as it was.
+    for (const char* base : { "late", "weak", "nothing" }) {
+        Model same = model;
+        changed.base = base;
+        EXPECT_FALSE(apply_in_place(same, op::UpdateKind { changed }));
+        EXPECT_EQ(same, model) << base;
+    }
+    changed = phase;
+    changed.imported_from = "house.draw";
+    EXPECT_TRUE(contains(apply_error(model, op::UpdateKind { changed }), "is imported"));
+    changed.name = "mine";
+    EXPECT_TRUE(contains(apply_error(model, op::AddKind { changed, { } }), "is imported"));
+    ThemeDef theme;
+    theme.name = "brand";
+    theme.imported_from = "house.draw";
+    EXPECT_TRUE(contains(apply_error(model, op::AddTheme { theme, { } }), "is imported"));
 }
 
 TEST(ApplyOperation, RejectsDuplicateIdsAndMissingParents)
@@ -70,7 +214,31 @@ TEST(ApplyOperation, KeepsAPortOnAnOwnersEdgeAndEmpty)
     auto web = web_el();
     web.kind = "port";
     EXPECT_TRUE(
-        apply_ok(model, op::UpdateElement { web }).model.elements.find("shop.web")->kind == "port");
+        apply_ok(model, op::UpdateElement { web }).elements.find("shop.web")->kind == "port");
+}
+
+TEST(ApplyOperation, MovesAnElementAfterAnotherAndWhatIsInIt)
+{
+    const auto model
+        = build({ op::AddElement { make_element("alice", "person") }, op::AddElement { shop_el() },
+            op::AddElement { web_el() }, op::AddElement { make_element("bob", "person") } });
+    auto after
+        = [](const ElementId& id, const std::optional<ElementId>& parent, const ElementId& other) {
+              op::MoveElement move { id, parent, { }, { }, { }, { } };
+              move.after = other;
+              return move;
+          };
+    const auto order
+        = [&](const op::MoveElement& move) { return apply_ok(model, move).elements.keys(); };
+    using Ids = std::vector<ElementId>;
+    EXPECT_EQ(order(after("alice", { }, "shop")), (Ids { "shop", "shop.web", "alice", "bob" }));
+    EXPECT_EQ(order(after("shop", { }, "bob")), (Ids { "alice", "bob", "shop", "shop.web" }));
+    // Out of the one it is in, whose id it then loses.
+    EXPECT_EQ(order(after("shop.web", { }, "shop")), (Ids { "alice", "shop", "web", "bob" }));
+    for (const char* wrong : { "shop", "shop.web", "nobody" }) {
+        EXPECT_TRUE(contains(apply_error(model, after("shop", { }, wrong)), "is not one to move"))
+            << wrong;
+    }
 }
 
 TEST(ApplyOperation, KeepsElementsOutOfAKindThatCannotContainThem)
@@ -110,20 +278,19 @@ TEST(ApplyOperation, KeepsElementsOutOfAKindThatCannotContainThem)
         "\"x\" can't be in it")));
 }
 
-TEST(ApplyOperation, RenamesAnElementAndInvertsToTheOldName)
+TEST(ApplyOperation, RenamesAnElement)
 {
     auto model = build({ op::AddElement { shop_el() } });
-    auto [renamed, inverse] = apply_ok(model, op::RenameElement { "shop", "Store" });
+    auto renamed = apply_ok(model, op::RenameElement { "shop", "Store" });
     EXPECT_TRUE(renamed.elements.find("shop")->name == "Store");
-    EXPECT_TRUE(apply_ok(renamed, inverse).model == model);
 }
 
 TEST(ApplyOperation, AddsARelationshipOnlyBetweenExistingElementsAndPorts)
 {
     auto model = build({ op::AddElement { shop_el() }, op::AddElement { web_el() },
         op::AddElement { db_el() }, op::AddElement { sql_el() } });
-    EXPECT_TRUE((*apply_ok(model, op::AddRelationship { writes() }).model.relationships.find("r1")
-        == writes()));
+    EXPECT_TRUE(
+        (*apply_ok(model, op::AddRelationship { writes() }).relationships.find("r1") == writes()));
     EXPECT_TRUE(
         (contains(apply_error(model, op::AddRelationship { places() }), "Endpoint \"customer\"")));
     auto bad_port = make_relationship("r3", { "shop.web.nope" }, { "shop.db" });
@@ -131,26 +298,21 @@ TEST(ApplyOperation, AddsARelationshipOnlyBetweenExistingElementsAndPorts)
         apply_error(model, op::AddRelationship { bad_port }), "Endpoint \"shop.web.nope\"")));
 }
 
-TEST(ApplyOperation, RemovesARelationshipAndRestoresItOnInverse)
+TEST(ApplyOperation, RemovesARelationship)
 {
     auto model = base_model();
-    auto [removed, inverse] = apply_ok(model, op::RemoveRelationship { "r1" });
+    auto removed = apply_ok(model, op::RemoveRelationship { "r1" });
     EXPECT_TRUE(removed.relationships.empty());
-    EXPECT_TRUE(apply_ok(removed, inverse).model == model);
 }
 
-TEST(ApplyOperation, CascadesElementRemovalToDescendantsAndRelationshipsAndUndoesItExactly)
+TEST(ApplyOperation, CascadesElementRemovalToDescendantsAndRelationships)
 {
     auto model = build({ op::AddElement { customer_el() }, op::AddElement { shop_el() },
         op::AddElement { web_el() }, op::AddElement { db_el() }, op::AddElement { sql_el() },
         op::AddRelationship { writes() }, op::AddRelationship { places() } });
-    auto [removed, inverse] = apply_ok(model, op::RemoveElement { "shop" });
+    auto removed = apply_ok(model, op::RemoveElement { "shop" });
     EXPECT_TRUE((removed.elements.keys() == std::vector<std::string> { "customer" }));
     EXPECT_TRUE(removed.relationships.empty());
-    auto restored = apply_ok(removed, inverse).model;
-    EXPECT_TRUE(restored == model);
-    // Order is part of the model: the restored elements come back in their original order here.
-    EXPECT_TRUE(restored.elements.keys() == model.elements.keys());
 }
 
 TEST(ApplyOperation, AppliesBatchesAtomically)
@@ -159,9 +321,33 @@ TEST(ApplyOperation, AppliesBatchesAtomically)
     EXPECT_TRUE((contains(apply_error(Model { }, bad), "already exists")));
 
     Operation ok = op::Batch { { op::AddElement { shop_el() }, op::AddElement { web_el() } } };
-    auto [model, inverse] = apply_ok(Model { }, ok);
+    auto model = apply_ok(Model { }, ok);
     EXPECT_TRUE((model.elements.keys() == std::vector<std::string> { "shop", "shop.web" }));
-    EXPECT_TRUE((apply_ok(model, inverse).model == Model { }));
+}
+
+TEST(ApplyOperation, ABatchRewritesTheHintsOfAViewInOrder)
+{
+    auto pin = [](double x) { return PinAtHint { "shop", x, 0, std::nullopt, std::nullopt }; };
+    Model m;
+    for (const std::string id : { "v", "w" }) {
+        View view;
+        view.id = id;
+        view.hints = { pin(1), pin(2) };
+        m.views.set(id, std::move(view));
+    }
+    const Operation batch
+        = op::Batch { { op::ReplaceHint { "v", 0, pin(3) }, op::ReplaceHint { "v", 1, pin(4) },
+            op::ReplaceHint { "v", 0, pin(5) }, op::ReplaceHint { "w", 1, pin(6) },
+            op::RemoveHint { "v", 1 }, op::ReplaceHint { "v", 0, pin(7) } } };
+    const auto done = apply_operation(m, batch);
+    ASSERT_TRUE(done);
+    EXPECT_EQ(done->views.find("v")->hints, (std::vector<LayoutHint> { pin(7) }));
+    EXPECT_EQ(done->views.find("w")->hints, (std::vector<LayoutHint> { pin(1), pin(6) }));
+    // One that is out of range fails the batch, and changes nothing.
+    Model kept = m;
+    EXPECT_FALSE(apply_operation(kept,
+        op::Batch { { op::ReplaceHint { "v", 0, pin(3) }, op::ReplaceHint { "v", 2, pin(4) } } }));
+    EXPECT_EQ(kept.views, m.views);
 }
 
 TEST(ApplyOperation, AFailedBatchLeavesAnInPlaceModelExactlyAsItWasOrderIncluded)
@@ -176,25 +362,23 @@ TEST(ApplyOperation, AFailedBatchLeavesAnInPlaceModelExactlyAsItWasOrderIncluded
 
 TEST(GroupViewAndHintOperations, AddsAndRemovesGroupsRefusingToRemoveAGroupInUse)
 {
-    auto [model, _] = apply_ok(base_model(), op::AddGroup { { "g", "G", { } } });
+    auto model = apply_ok(base_model(), op::AddGroup { { "g", "G", { } } });
     auto x = make_element("x", "process");
     x.group = "g";
-    auto in_group = apply_ok(model, op::AddElement { x }).model;
+    auto in_group = apply_ok(model, op::AddElement { x });
     EXPECT_TRUE((contains(apply_error(in_group, op::RemoveGroup { "g" }), "not empty")));
-    auto [removed, inverse] = apply_ok(model, op::RemoveGroup { "g" });
+    auto removed = apply_ok(model, op::RemoveGroup { "g" });
     EXPECT_TRUE(removed.groups.empty());
-    EXPECT_TRUE(apply_ok(removed, inverse).model == model);
 }
 
 TEST(GroupViewAndHintOperations, SetsAndClearsRelationshipLabels)
 {
     auto base = base_model();
-    auto [model, inverse] = apply_ok(base, op::SetRelationshipLabel { "r1", std::nullopt });
+    auto model = apply_ok(base, op::SetRelationshipLabel { "r1", std::nullopt });
     EXPECT_FALSE(model.relationships.find("r1")->label.has_value());
-    EXPECT_TRUE(apply_ok(model, inverse).model == base);
 }
 
-TEST(GroupViewAndHintOperations, AddsViewsEditsLayoutAndHintsAndInvertsEachStep)
+TEST(GroupViewAndHintOperations, AddsViewsEditsLayoutAndHints)
 {
     std::vector<Operation> steps {
         op::AddView { make_view("v", "shop") },
@@ -207,20 +391,11 @@ TEST(GroupViewAndHintOperations, AddsViewsEditsLayoutAndHintsAndInvertsEachStep)
         op::RemoveHint { "v", 1 },
     };
     Model model = base_model();
-    std::vector<Model> history;
-    std::vector<Operation> inverses;
     for (const auto& step : steps) {
-        history.push_back(model);
-        auto result = apply_ok(model, step);
-        model = std::move(result.model);
-        inverses.push_back(std::move(result.inverse));
+        model = apply_ok(model, step);
     }
     EXPECT_TRUE((model.views.find("v")->hints
         == std::vector<LayoutHint> { PinAtHint { "shop.web", 10, 20, 120, 60 } }));
-    for (std::size_t i = steps.size(); i-- > 0;) {
-        model = apply_ok(model, inverses[i]).model;
-        EXPECT_TRUE(model == history[i]);
-    }
 }
 
 TEST(GroupViewAndHintOperations, SetsWhatAViewIsOf)
@@ -232,9 +407,7 @@ TEST(GroupViewAndHintOperations, SetsWhatAViewIsOf)
     model.views.set("v", view);
     auto set = [&](const Model& from, std::optional<ElementId> scope,
                    std::optional<ElementId> scenario) {
-        auto [after, inverse]
-            = apply_ok(from, op::SetViewOf { "v", std::move(scope), std::move(scenario) });
-        EXPECT_TRUE(apply_ok(after, inverse).model == from);
+        auto after = apply_ok(from, op::SetViewOf { "v", std::move(scope), std::move(scenario) });
         return after;
     };
     const Model of_shop = set(model, "shop", std::nullopt);
@@ -247,7 +420,7 @@ TEST(GroupViewAndHintOperations, SetsWhatAViewIsOf)
     drawn.include.clear();
     drawn.layout = { "sequence" };
     EXPECT_EQ(*of_login.views.find("v"), drawn);
-    of_login = apply_ok(of_login, op::SetAutonumber { "v", true }).model;
+    of_login = apply_ok(of_login, op::SetAutonumber { "v", true });
     EXPECT_EQ(of_login.views.find("v")->autonumber, true);
     EXPECT_EQ(*set(of_login, std::nullopt, std::nullopt).views.find("v"), make_view("v"));
     // What is said on purpose stays.
@@ -261,7 +434,7 @@ TEST(GroupViewAndHintOperations, SetsWhatAViewIsOf)
 
 TEST(GroupViewAndHintOperations, RefusesSelectorsThatNameNothing)
 {
-    const Model model = apply_ok(base_model(), op::AddView { make_view("v", "shop") }).model;
+    const Model model = apply_ok(base_model(), op::AddView { make_view("v", "shop") });
     auto refusal = [&](op::SetSelectors op) {
         auto result = apply_operation(model, std::move(op));
         return result ? std::string("accepted") : result.error().message;
@@ -289,7 +462,7 @@ TEST(GroupViewAndHintOperations, RefusesSelectorsThatNameNothing)
     }
 }
 
-TEST(GroupViewAndHintOperations, AddsMovesAndRemovesDecorationsAndInvertsEachStep)
+TEST(GroupViewAndHintOperations, AddsMovesAndRemovesDecorations)
 {
     Decoration note { DecorationKind::Note, "memo", "Cached", Placement::Below, "shop.web" };
     Decoration pinned = note;
@@ -305,18 +478,11 @@ TEST(GroupViewAndHintOperations, AddsMovesAndRemovesDecorationsAndInvertsEachSte
     };
     Model model = base_model();
     std::vector<Model> history;
-    std::vector<Operation> inverses;
     for (const auto& step : steps) {
         history.push_back(model);
-        auto result = apply_ok(model, step);
-        model = std::move(result.model);
-        inverses.push_back(std::move(result.inverse));
+        model = apply_ok(model, step);
     }
     EXPECT_TRUE((model.views.find("v")->decorations == std::vector<Decoration> { pinned }));
-    for (std::size_t i = steps.size(); i-- > 0;) {
-        model = apply_ok(model, inverses[i]).model;
-        EXPECT_TRUE(model == history[i]);
-    }
     EXPECT_TRUE(
         (contains(apply_error(history[1], op::RemoveDecoration { "v", 0 }), "out of range")));
     EXPECT_TRUE((
@@ -329,7 +495,7 @@ TEST(GroupViewAndHintOperations, AddsMovesAndRemovesDecorationsAndInvertsEachSte
 
 TEST(GroupViewAndHintOperations, RefusesADecorationTheTextCouldNotWrite)
 {
-    const Model model = apply_ok(base_model(), op::AddView { make_view("v") }).model;
+    const Model model = apply_ok(base_model(), op::AddView { make_view("v") });
     auto refused = [&](const Decoration& d, const std::string& why) {
         EXPECT_TRUE(contains(apply_error(model, op::AddDecoration { "v", d, { } }), why)) << why;
     };
@@ -343,52 +509,55 @@ TEST(GroupViewAndHintOperations, RefusesADecorationTheTextCouldNotWrite)
     refused(around, "Only a box");
     Decoration sized { DecorationKind::Note, { }, "x" };
     sized.width = 10;
+    refused(sized, "needs both a width and a height");
+    sized.height = 0;
+    refused(sized, "wider and taller than 0");
     sized.height = 10;
-    refused(sized, "size goes with its point");
+    (void)apply_ok(model, op::AddDecoration { "v", sized, { } });
+    Decoration framed { DecorationKind::Box };
+    framed.around = { "shop.web" };
+    framed.width = 10;
+    framed.height = 10;
+    refused(framed, "as large as they need");
     refused(Decoration { DecorationKind::Box, { }, "x" }, "around elements, or at a point");
     refused(Decoration { DecorationKind::Legend, { }, "x" }, "no text");
     refused(Decoration { DecorationKind::Text }, "needs its text");
     refused(Decoration { DecorationKind::Note, { }, "x", Placement::Below, "nope" }, "not found");
     // Names are unique in the view, but a decoration keeps its own when it is replaced.
-    const Model named = apply_ok(model,
-        op::AddDecoration { "v", Decoration { DecorationKind::Note, "n", "x" },
-            { } }).model;
+    const Model named = apply_ok(
+        model, op::AddDecoration { "v", Decoration { DecorationKind::Note, "n", "x" }, { } });
     EXPECT_TRUE(
         contains(apply_error(named,
                      op::AddDecoration { "v", Decoration { DecorationKind::Text, "n", "y" }, { } }),
             "already has a decoration named"));
     (void)apply_ok(
         named, op::ReplaceDecoration { "v", 0, Decoration { DecorationKind::Note, "n", "z" } });
-    // An empty text is written `note ""` and reads back, so it is kept, and its removal undoes.
+    // An empty text is written `note ""` and reads back, so it is kept.
     const auto empty = apply_ok(
         model, op::AddDecoration { "v", Decoration { DecorationKind::Note, { }, "" }, { } });
-    const auto removed = apply_ok(empty.model, op::RemoveDecoration { "v", 0 });
-    EXPECT_EQ(
-        apply_ok(removed.model, removed.inverse).model.views.find("v")->decorations.at(0).text, "");
+    EXPECT_EQ(empty.views.find("v")->decorations.at(0).text, "");
 }
 
 TEST(GroupViewAndHintOperations, ValidatesViewScopeAndHintIndexes)
 {
     auto base = base_model();
     EXPECT_TRUE((contains(apply_error(base, op::AddView { make_view("v", "nope") }), "Scope")));
-    auto with_view = apply_ok(base, op::AddView { make_view("v") }).model;
+    auto with_view = apply_ok(base, op::AddView { make_view("v") });
     EXPECT_TRUE((contains(apply_error(with_view, op::RemoveHint { "v", 0 }), "out of range")));
     EXPECT_TRUE((contains(apply_error(with_view, op::ReplaceHint { "v", 0, OrderHint { { "a" } } }),
         "out of range")));
 }
 
-TEST(GroupViewAndHintOperations, RenamesAViewWhereItStandsAndBack)
+TEST(GroupViewAndHintOperations, RenamesAViewWhereItStands)
 {
     auto model = apply_ok(base_model(),
         op::Batch { { op::AddView { make_view("a") }, op::AddView { make_view("b", "shop") },
-            op::AddView { make_view("c") } } })
-                     .model;
-    auto [renamed, inverse] = apply_ok(model, op::RenameView { "b", "inside" });
+            op::AddView { make_view("c") } } });
+    auto renamed = apply_ok(model, op::RenameView { "b", "inside" });
     EXPECT_TRUE((renamed.views.keys() == std::vector<std::string> { "a", "inside", "c" }));
     ASSERT_TRUE(renamed.views.find("inside"));
     EXPECT_TRUE(renamed.views.find("inside")->id == "inside");
     EXPECT_TRUE(renamed.views.find("inside")->scope == std::optional<std::string>("shop"));
-    EXPECT_TRUE(apply_ok(renamed, inverse).model == model);
     EXPECT_TRUE((contains(apply_error(model, op::RenameView { "b", "c" }), "already exists")));
     EXPECT_TRUE((contains(apply_error(model, op::RenameView { "nope", "d" }), "not found")));
     for (const char* bad : { "", "9z", "a b", "x{", "shop.web" }) {
@@ -398,10 +567,29 @@ TEST(GroupViewAndHintOperations, RenamesAViewWhereItStandsAndBack)
     }
 }
 
+TEST(GroupViewAndHintOperations, MovesAViewPastAnother)
+{
+    const auto model = apply_ok(base_model(),
+        op::Batch { { op::AddView { make_view("a") }, op::AddView { make_view("b", "shop") },
+            op::AddView { make_view("c") }, op::AddView { make_view("d") } } });
+    // The order of the views once `id` has moved past `past`.
+    auto order = [&](const char* id, const char* past) {
+        return apply_ok(model, op::MoveView { id, past }).views.keys();
+    };
+    EXPECT_EQ(order("a", "b"), (std::vector<std::string> { "b", "a", "c", "d" }));
+    EXPECT_EQ(order("b", "a"), (std::vector<std::string> { "b", "a", "c", "d" }));
+    EXPECT_EQ(order("a", "d"), (std::vector<std::string> { "b", "c", "d", "a" }));
+    EXPECT_EQ(order("d", "b"), (std::vector<std::string> { "a", "d", "b", "c" }));
+    EXPECT_EQ(apply_ok(model, op::MoveView { "b", "c" }).views.find("b")->scope, "shop");
+    EXPECT_TRUE(contains(apply_error(model, op::MoveView { "a", "nope" }), "not found"));
+    EXPECT_TRUE(contains(apply_error(model, op::MoveView { "nope", "a" }), "not found"));
+    EXPECT_TRUE(contains(apply_error(model, op::MoveView { "a", "a" }), "past itself"));
+}
+
 TEST(GroupViewAndHintOperations, LibrariesUseRefuseATakenAliasUnuseBackToNone)
 {
     LibraryUse aws { "aws-icons", "^1", "aws" };
-    auto [model, inverse] = apply_ok(Model { }, op::UseLibrary { aws, { } });
+    auto model = apply_ok(Model { }, op::UseLibrary { aws, { } });
     ASSERT_TRUE(model.libraries.has_value());
     EXPECT_TRUE(model.libraries->size() == 1);
     EXPECT_TRUE((contains(apply_error(model, op::UseLibrary { aws, { } }), "already in use")));
@@ -412,11 +600,11 @@ TEST(GroupViewAndHintOperations, LibrariesUseRefuseATakenAliasUnuseBackToNone)
     EXPECT_TRUE(contains(
         apply_error(Model { }, op::UseLibrary { { "aws-icons", "^1", "relationship" }, { } }),
         "keyword in a selector"));
-    auto back = apply_ok(model, inverse).model;
+    auto back = apply_ok(model, op::UnuseLibrary { "aws" });
     EXPECT_FALSE(back.libraries.has_value());
 }
 
-TEST(Operations, RemoveElementStripsViewReferencesDropsScopedViewsAndRestoresBothOnUndo)
+TEST(Operations, RemoveElementStripsViewReferencesAndDropsScopedViews)
 {
     auto model = build({ op::AddElement { shop_el() }, op::AddElement { web_el() },
         op::AddElement { db_el() }, op::AddElement { customer_el() } });
@@ -425,27 +613,25 @@ TEST(Operations, RemoveElementStripsViewReferencesDropsScopedViewsAndRestoresBot
     ctx.hints = { PinHint { "shop.db", Placement::Below, "customer" },
         PinAtHint { "customer", 0, 0, { }, { } } };
     model = apply_ok(
-        model, op::Batch { { op::AddView { make_view("inside", "shop") }, op::AddView { ctx } } })
-                .model;
+        model, op::Batch { { op::AddView { make_view("inside", "shop") }, op::AddView { ctx } } });
 
     auto removed = apply_ok(model, op::RemoveElement { "shop" });
-    EXPECT_TRUE(removed.model.views.find("inside") == nullptr);
-    const View* stripped = removed.model.views.find("ctx");
+    EXPECT_TRUE(removed.views.find("inside") == nullptr);
+    const View* stripped = removed.views.find("ctx");
     ASSERT_TRUE(stripped);
     EXPECT_TRUE((stripped->include == std::vector<std::string> { "customer" }));
     EXPECT_TRUE(
         (stripped->hints == std::vector<LayoutHint> { PinAtHint { "customer", 0, 0, { }, { } } }));
-    EXPECT_TRUE(apply_ok(removed.model, removed.inverse).model == model);
 }
 
-TEST(Operations, RouteHintsGoWithTheirRelationshipAndComeBackOnUndo)
+TEST(Operations, RouteHintsGoWithTheirRelationship)
 {
     auto model = base_model();
     View v = make_view("v");
     v.layout = { "fixed", Direction::Down, { } };
     v.hints
         = { RouteHint { "r1", { { 1, 2 } }, { }, { } }, PinAtHint { "shop.web", 0, 0, 10, 10 } };
-    model = apply_ok(model, op::AddView { v }).model;
+    model = apply_ok(model, op::AddView { v });
 
     auto kinds = [](const View& view) {
         std::vector<std::size_t> out;
@@ -457,10 +643,9 @@ TEST(Operations, RouteHintsGoWithTheirRelationshipAndComeBackOnUndo)
     const std::vector<std::size_t> only_pin_at { 1 }; // PinAtHint's index in the variant
 
     auto removed = apply_ok(model, op::RemoveRelationship { "r1" });
-    EXPECT_TRUE(kinds(*removed.model.views.find("v")) == only_pin_at);
-    EXPECT_TRUE(apply_ok(removed.model, removed.inverse).model == model);
+    EXPECT_TRUE(kinds(*removed.views.find("v")) == only_pin_at);
     auto gone = apply_ok(model, op::RemoveElement { "shop.db" });
-    EXPECT_TRUE(kinds(*gone.model.views.find("v")) == only_pin_at);
+    EXPECT_TRUE(kinds(*gone.views.find("v")) == only_pin_at);
 }
 
 TEST(Operations, RemovingAnElementStripsItFromScenarioStepsFramesIncluded)
@@ -477,13 +662,12 @@ TEST(Operations, RemovingAnElementStripsItFromScenarioStepsFramesIncluded)
                         SequenceMessage {
                             .from = "a", .to = "b", .style = MessageStyle::Reply } } } } },
         } };
-    model = apply_ok(model, op::AddScenario { s }).model;
+    model = apply_ok(model, op::AddScenario { s });
     auto removed = apply_ok(model, op::RemoveElement { "c" });
-    const auto& seq = removed.model.scenarios.find("login")->steps;
+    const auto& seq = removed.scenarios.find("login")->steps;
     ASSERT_TRUE(seq.size() == 2);
     const auto& frame = std::get<SequenceFrame>(seq[1]);
     EXPECT_TRUE(frame.sections[0].items.size() == 1);
-    EXPECT_TRUE(apply_ok(removed.model, removed.inverse).model == model);
 }
 
 // A scenario is in the elements' namespace, steps name elements, and a view draws one.
@@ -498,17 +682,15 @@ TEST(Operations, AScenarioSharesTheElementsNames)
             op::AddScenario { { "s", "S", { SequenceMessage { .from = "a", .to = "x" } } } }),
         "\"x\""));
     model = apply_ok(
-        model, op::AddScenario { { "s", "S", { SequenceMessage { .from = "a", .to = "b" } } } })
-                .model;
+        model, op::AddScenario { { "s", "S", { SequenceMessage { .from = "a", .to = "b" } } } });
     EXPECT_TRUE(contains(
         apply_error(model, op::AddElement { make_element("s", "process") }), "is a scenario"));
     View v = make_view("v");
     v.scenario = "s";
-    model = apply_ok(model, op::AddView { v }).model;
-    // Removing the scenario takes its views; undo brings both back.
+    model = apply_ok(model, op::AddView { v });
+    // Removing the scenario takes its views.
     auto removed = apply_ok(model, op::RemoveScenario { "s" });
-    EXPECT_FALSE(removed.model.views.contains("v"));
-    EXPECT_TRUE(apply_ok(removed.model, removed.inverse).model == model);
+    EXPECT_FALSE(removed.views.contains("v"));
 }
 
 // A scenario declared in an element moves with it, and its steps follow renamed elements.
@@ -519,19 +701,16 @@ TEST(Operations, ARenameCarriesScenariosAlong)
         op::AddScenario { { "shop.buy", "Buy", { SequenceActivation { true, "shop.web" } } } } });
     View v = make_view("v");
     v.scenario = "shop.buy";
-    model = apply_ok(model, op::AddView { v }).model;
-    auto [renamed, inverse]
-        = apply_ok(model, op::ChangeElementId { "shop", "store", { }, { }, { } });
+    model = apply_ok(model, op::AddView { v });
+    auto renamed = apply_ok(model, op::ChangeElementId { "shop", "store", { }, { }, { } });
     const Scenario* s = renamed.scenarios.find("store.buy");
     ASSERT_TRUE(s != nullptr);
     EXPECT_EQ(std::get<SequenceActivation>(s->steps[0]).element, "store.web");
     EXPECT_EQ(renamed.views.find("v")->scenario, std::optional<std::string>("store.buy"));
-    EXPECT_TRUE(apply_ok(renamed, inverse).model == model);
 }
 
-// Removing an element takes the scenarios declared in it and their views; undo restores them in
-// an order that applies.
-TEST(Operations, RemovingAnElementTakesItsScenariosAndUndoBringsThemBack)
+// Removing an element takes the scenarios declared in it and their views.
+TEST(Operations, RemovingAnElementTakesItsScenarios)
 {
     auto model = build({ op::AddElement { make_element("shop", "system") },
         op::AddElement { make_element("shop.web", "container", "Web", "shop") },
@@ -543,13 +722,12 @@ TEST(Operations, RemovingAnElementTakesItsScenariosAndUndoBringsThemBack)
                 SequenceActivation { true, "u" } } } } });
     View v = make_view("v");
     v.scenario = "shop.buy";
-    model = apply_ok(model, op::AddView { v }).model;
-    auto [removed, inverse] = apply_ok(model, op::RemoveElement { "shop" });
+    model = apply_ok(model, op::AddView { v });
+    auto removed = apply_ok(model, op::RemoveElement { "shop" });
     EXPECT_FALSE(removed.scenarios.contains("shop.buy"));
     EXPECT_FALSE(removed.views.contains("v"));
     ASSERT_TRUE(removed.scenarios.contains("talk"));
     EXPECT_EQ(removed.scenarios.find("talk")->steps.size(), 1u); // the message to shop.web is gone
-    EXPECT_TRUE(apply_ok(removed, inverse).model == model);
 }
 
 // A rename that would give a scenario the id of an element or of another scenario is refused, and
@@ -575,7 +753,7 @@ TEST(Operations, ScenarioIdsStayUnique)
     both.scenario = "pay";
     EXPECT_TRUE(
         contains(apply_error(model, op::AddView { both }), "of a scenario and of an element"));
-    model = apply_ok(model, op::AddView { make_view("w") }).model;
+    model = apply_ok(model, op::AddView { make_view("w") });
     View missing = make_view("w");
     missing.scenario = "nope";
     EXPECT_TRUE(contains(apply_error(model, op::ReplaceView { missing }), "not found"));
@@ -602,24 +780,22 @@ TEST(ApplyOperation, ARenameTakesAStyleBlockThatNamesTheElementAlong)
 {
     Model model = build({ op::AddElement { shop_el() }, op::AddElement { web_el() },
         op::AddStyleRule { rule_for("shop.web"), { } } });
-    auto [renamed, inverse]
-        = apply_ok(model, op::ChangeElementId { "shop.web", "shop.site", { }, { }, { } });
+    auto renamed = apply_ok(model, op::ChangeElementId { "shop.web", "shop.site", { }, { }, { } });
     EXPECT_EQ(renamed.styles[0].kind, std::optional<std::string>("shop.site"));
-    auto [back, again] = apply_ok(renamed, inverse);
+    auto back = apply_ok(renamed, op::ChangeElementId { "shop.site", "shop.web", { }, { }, { } });
     EXPECT_TRUE(back.styles == model.styles);
 }
 
 // A block whose name is an element and a kind in use styles both; the rename leaves it with the
-// kind, and undoing the rename gives the same model.
+// kind, and so does the rename back.
 TEST(ApplyOperation, ARenameLeavesAStyleBlockWithAKindInUse)
 {
     Model model = build({ op::AddElement { make_element("process", "component", "P") },
         op::AddElement { make_element("b", "process", "B") },
         op::AddStyleRule { rule_for("process"), { } } });
-    auto [renamed, inverse]
-        = apply_ok(model, op::ChangeElementId { "process", "p2", { }, { }, { } });
+    auto renamed = apply_ok(model, op::ChangeElementId { "process", "p2", { }, { }, { } });
     EXPECT_EQ(renamed.styles[0].kind, std::optional<std::string>("process"));
-    auto [back, again] = apply_ok(renamed, inverse);
+    auto back = apply_ok(renamed, op::ChangeElementId { "p2", "process", { }, { }, { } });
     EXPECT_TRUE(back.styles == model.styles);
 }
 
@@ -636,15 +812,14 @@ TEST(ApplyOperation, ARenameDoesNotTakeTheNameOfAStyleBlock)
     model = build({ op::AddElement { make_element("a", "component", "A") },
         op::AddElement { make_element("b", "container", "B") },
         op::AddStyleRule { rule_for("container"), { } } });
-    auto [renamed, inverse]
-        = apply_ok(model, op::ChangeElementId { "a", "container", { }, { }, { } });
+    auto renamed = apply_ok(model, op::ChangeElementId { "a", "container", { }, { }, { } });
     EXPECT_EQ(renamed.styles[0].kind, std::optional<std::string>("container"));
-    auto [back, again] = apply_ok(renamed, inverse);
+    auto back = apply_ok(renamed, op::ChangeElementId { "container", "a", { }, { }, { } });
     EXPECT_TRUE(back.styles == model.styles);
 }
 
-// Taking the block onto a kind in use would style every element of that kind, and undo could not
-// tell the block apart from one written for the kind.
+// Taking the block onto a kind in use would style every element of that kind, and a rename
+// back could not tell the block apart from one written for the kind.
 TEST(ApplyOperation, ARenameOntoAKindInUseIsRefusedWhileABlockNamesTheElement)
 {
     Model model = build({ op::AddElement { make_element("x", "component", "X") },

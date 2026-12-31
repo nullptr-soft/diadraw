@@ -41,12 +41,15 @@ struct PreprocessResult {
     bool c4_dynamic = false;
 };
 
+/// Runs PlantUML's preprocessor as far as an import needs: comments, includes, variables and
+/// macros. What it does not run is in the issues.
 PreprocessResult preprocess(std::string_view source, const PlantUmlOptions& options);
 
 /// Splits call arguments on top-level commas, keeping quoted strings and nested calls whole.
 std::vector<std::string> split_args(std::string_view text);
 
 using Counts = std::vector<std::pair<std::string, double>>;
+/// The count of a key, added at zero the first time.
 inline double& count(Counts& counts, const std::string& key)
 {
     for (auto& [k, v] : counts) {
@@ -101,6 +104,7 @@ struct Parser {
     void implicit() { ++count(stats, "implicit"); }
     /// Counts a styling statement kept only as passthrough.
     void style(int line, const std::string& what);
+    /// Whether the diagram uses this stdlib library.
     [[nodiscard]] bool has_library(std::string_view name) const;
 
     /// Adds the view of what this parser read (its included elements less the hidden ones, its
@@ -112,16 +116,23 @@ struct Parser {
     [[nodiscard]] std::size_t common(std::size_t i);
 
     // The diagram parsers: each reads `lines` as a diagram of its type into `b`.
+    /// Class, object, component, deployment, use case and state diagrams, which share one syntax.
     void parse_structural();
+    /// Sequence diagrams.
     void parse_sequence();
+    /// Activity diagrams in the newer syntax (`:step;`, `if`, `while`).
     void parse_activity();
+    /// Activity diagrams in the older syntax, drawn with arrows between steps.
     void parse_legacy_activity();
+    /// Diagrams written with the macros of C4-PlantUML.
     void parse_c4();
+    /// Mind maps and work breakdowns, which are trees by the marks a line starts with.
     void parse_tree();
 };
 
 // ── common.ts ──────────────────────────────────────────────────────────────────────────────────
 
+/// The text without the spaces around it, and without its quotes, single or double.
 std::string unquote(std::string_view s);
 /// PlantUML text escapes and creole markup to plain text.
 std::string plain_label(std::string_view text);
@@ -139,6 +150,8 @@ struct Block {
     std::string source;
     int line = 1;
 };
+/// The diagrams of a file, each between its `@start` and `@end`. A file without those is one `uml`
+/// diagram.
 std::vector<Block> split_blocks(std::string_view source);
 
 /// Guesses the diagram type of a `@startuml` block, as PlantUML does from its content.
@@ -151,6 +164,7 @@ struct KeywordSpec {
 };
 /// Element kinds for PlantUML element keywords (component, deployment and use case diagrams).
 const std::vector<std::pair<std::string, KeywordSpec>>& element_keywords();
+/// The entry of a keyword, or nullptr.
 const KeywordSpec* element_keyword(std::string_view keyword);
 
 struct Arrow {
@@ -164,12 +178,15 @@ struct Arrow {
 };
 /// An arrow like `<|--`, `*-->`, `..>`, `-up->`, `-[#red,dashed]->`, `--(`.
 const js::Regex& arrow_regex();
+/// Reads what arrow_regex matched.
 Arrow parse_arrow(const js::Match& m);
 
 struct HeadStyle {
     std::string arrow;
     std::optional<std::string> fill;
 };
+/// How an arrowhead of PlantUML is drawn, or nothing for an end without one. One it does not know
+/// is an open arrow.
 std::optional<HeadStyle> head_style(std::string_view head);
 
 /// The pin hint an arrow direction asks for (`a -down-> b` puts b below a).

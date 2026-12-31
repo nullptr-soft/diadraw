@@ -57,9 +57,9 @@ public:
 
     /// True once `shutdown` was requested.
     [[nodiscard]] bool shutting_down() const { return shutdown_; }
-    /// Set once `exit` arrived: 0 after `shutdown`, 1 otherwise (as LSP asks).
     /// How many times it parsed a document's text: once per open or change, which tests guard.
     [[nodiscard]] std::size_t parse_count() const { return parses_; }
+    /// Set once `exit` arrived: 0 after `shutdown`, 1 otherwise (as LSP asks).
     [[nodiscard]] std::optional<int> exit_code() const { return exit_code_; }
 
 private:

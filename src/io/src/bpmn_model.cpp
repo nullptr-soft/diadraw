@@ -8,6 +8,7 @@
 namespace dd::io::bpmn {
 
 namespace {
+    /// Whether the type is one of the set.
     bool in(std::string_view type, std::initializer_list<std::string_view> set)
     {
         for (auto s : set) {

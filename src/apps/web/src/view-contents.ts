@@ -9,6 +9,7 @@ import type { Choice } from './field-editors';
 /** What a view's `include` picks: everything, that and the neighbours, or what it lists. */
 export type Shows = 'all' | 'neighbours' | 'list';
 
+/** A choice of what a view shows. */
 export interface ShowsChoice {
   readonly value: Shows;
   readonly label: string;
@@ -66,6 +67,10 @@ const SUGGESTED = 500;
 /** How many elements **View of** offers: Open Inside goes to any other. */
 const OFFERED = 1000;
 
+/**
+ * What the panel shows of a view's contents: what the view is of, what it shows, and what can be
+ * chosen instead. Undefined when there is no such view.
+ */
 export function viewContents(model: Model, id: string | undefined): ViewContents | undefined {
   const view = viewOf(model, id);
   if (!view) {
@@ -174,12 +179,15 @@ const selectorLines = (model: Model, view: View, field: 'include' | 'exclude'): 
 /** What was typed as a message quotes it: `"db"`, and `tag "old"` as it is. */
 const named = (typed: string): string => (typed.includes('"') ? typed : `"${typed}"`);
 
+/** The view with this id, if the model has it. */
 const viewOf = (model: Model, id: string | undefined): View | undefined =>
   id !== undefined && Object.hasOwn(model.views, id) ? model.views[id] : undefined;
 
+/** Whether two lists have the same selectors in the same order. */
 const same = (a: readonly Selector[], b: readonly Selector[]): boolean =>
   a.length === b.length && a.every((s, i) => s === b[i]);
 
+/** Which of the choices the view's `include` amounts to. */
 function showsOf(view: View): Shows {
   if (view.scenario !== undefined) {
     return view.include.length ? 'list' : 'all';
@@ -203,6 +211,7 @@ interface Parts {
 
 const read = new WeakMap<Model, Parts>();
 
+/** What the pickers offer from a model, worked out once for each model. */
 function partsOf(model: Model): Parts {
   const known = read.get(model);
   if (known) {
@@ -239,7 +248,7 @@ function subjects(model: Model, view: View): Choice[] {
   const paths = new Map<string, string>();
   const out: Choice[] = ids.map((id) => ({
     value: id,
-    label: path(model, id, paths),
+    label: elementPath(model, id, paths),
     group: 'Elements',
   }));
   for (const s of model.scenarios ?? []) {
@@ -254,7 +263,7 @@ function subjects(model: Model, view: View): Choice[] {
 }
 
 /** An element's name after those it is in: `Shop › Web`. `known` holds the ones worked out. */
-function path(model: Model, id: string, known: Map<string, string>): string {
+export function elementPath(model: Model, id: string, known: Map<string, string>): string {
   const chain: string[] = [];
   const seen = new Set<string>(); // the parents of a model read from JSON may form a cycle
   let at: string | undefined = id;
@@ -272,8 +281,10 @@ function path(model: Model, id: string, known: Map<string, string>): string {
   return label;
 }
 
+/** The text on one line, with single spaces. */
 const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
+/** The selectors that the lists suggest: every kind and tag, and the first elements. */
 function suggestions(model: Model, view: View): Choice[] {
   const { kinds, tags, first } = partsOf(model);
   return [
@@ -287,6 +298,7 @@ function suggestions(model: Model, view: View): Choice[] {
   ];
 }
 
+/** The text of a quoted string, without its quotes and escapes. */
 const unquoted = (text: string): string =>
   text
     .replace(/^"/, '')
@@ -382,7 +394,7 @@ const notFound = (model: Model, word: string): Error =>
   );
 
 /** The element a name finds in a view: inside what the view is of first, as the text reads it. */
-function elementNamed(model: Model, view: View, name: string): string | undefined {
+export function elementNamed(model: Model, view: View, name: string): string | undefined {
   const has = (id: string) => (Object.hasOwn(model.elements, id) ? id : undefined);
   if (name.startsWith('.')) {
     return has(name.slice(1));

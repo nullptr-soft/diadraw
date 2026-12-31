@@ -161,6 +161,22 @@ class Dev <<device>> {
     EXPECT_TRUE(dsl::parse(dsl::print(r.model)).diagnostics.empty()) << dsl::print(r.model);
 }
 
+// A titled compartment says what its lines are, so no member goes to one.
+TEST(PlantUml, AUseCaseTakesNoMembers)
+{
+    const ImportResult r = import_plantuml(R"(@startuml
+class Order
+usecase U1
+U1 : ep
+@enduml)");
+    const Element* u1 = r.model.elements.find("U1");
+    ASSERT_TRUE(u1);
+    EXPECT_TRUE(u1->compartments.empty());
+    ASSERT_EQ(r.report.dropped.size(), 1U);
+    EXPECT_NE(r.report.dropped[0].message.find("a uml:usecase has no compartment for them"),
+        std::string::npos);
+}
+
 TEST(PlantUml, KeywordsWithAKindOfTheirOwnImportAsThatKind)
 {
     ImportResult r = import_plantuml(R"(@startuml
@@ -635,6 +651,134 @@ TEST(PlantUml, MacrosThatDoubleComeToAnEnd)
     // A name is a whole word, also next to itself.
     EXPECT_EQ(value_of("!define M ab\n!$x = \"M M,M $M xM Mx\"").first, "ab ab,ab $M xM Mx");
     EXPECT_EQ(value_of(macros + "!define M0 0123456789\nnote \"M40\" as N").second, kTooMuch);
+}
+
+// Arrows between states are transitions, whichever way they point, and a pseudostate is
+// its kind, which says its stereotype.
+TEST(PlantUml, AStateDiagramIsWrittenInTheUmlKinds)
+{
+    ImportResult r = import_plantuml("@startuml\n"
+                                     "state check <<choice>>\n"
+                                     "state split <<fork>>\n"
+                                     "state merge <<join>>\n"
+                                     "state done <<end>>\n"
+                                     "state Paid <<slow>>\n"
+                                     "[*] --> check : start\n"
+                                     "check -up-> split\n"
+                                     "merge <-- split\n"
+                                     "merge -[#red]-> Paid\n"
+                                     "Paid -[dashed]-> done\n"
+                                     "Paid --> Paid : again\n"
+                                     "@enduml\n");
+    EXPECT_TRUE(r.report.dropped.empty());
+    const std::string text = dsl::print(r.model);
+    for (const char* line :
+        { "  check = uml:decision\n", "  split = uml:fork\n", "  merge = uml:join\n",
+            "  done = uml:final\n", "  Paid = uml:state classifier \"slow\"\n",
+            "start1 -[uml:transition]-> check \"start\"\n", "check -[uml:transition]-> split\n",
+            "split -[uml:transition]-> merge\n", "merge -[uml:transition]-> Paid\n",
+            "Paid_done = Paid -[uml:transition]-> done\n",
+            "Paid -[uml:transition]-> Paid \"again\"\n" }) {
+        EXPECT_NE(text.find(line), std::string::npos) << line << "\n" << text;
+    }
+    EXPECT_EQ(text.find("endArrow"), std::string::npos) << text;
+    // Only the dashed one has a look of its own.
+    ASSERT_EQ(r.model.styles.size(), 1u) << text;
+    EXPECT_EQ(r.model.styles[0].kind, "Paid_done");
+    EXPECT_EQ(r.model.styles[0].style.size(), 1u);
+    EXPECT_TRUE(r.model.styles[0].style.find("dashed"));
+    EXPECT_TRUE(dsl::parse(text).diagnostics.empty()) << text;
+}
+
+// `state check <<choice>>` after an arrow that names it makes the state the arrow declared a
+// choice.
+TEST(PlantUml, AStateDeclaredAfterItsArrowsIsStillItsPseudostate)
+{
+    ImportResult r = import_plantuml("@startuml\n"
+                                     "Idle --> check\n"
+                                     "check --> split\n"
+                                     "split --> Late\n"
+                                     "state check <<choice>>\n"
+                                     "state split <<Fork>>\n"
+                                     "state Late <<slow>>\n"
+                                     "Late --> back\n"
+                                     "state back <<history>>\n"
+                                     "@enduml\n");
+    const std::string text = dsl::print(r.model);
+    for (const char* line : { "  Idle = uml:state\n", "  check = uml:decision\n",
+             "  split = uml:fork\n", "  Late = uml:state classifier \"slow\"\n",
+             "  back = process classifier \"history\"\n", "Late -[uml:transition]-> back\n" }) {
+        EXPECT_NE(text.find(line), std::string::npos) << line << "\n" << text;
+    }
+    EXPECT_TRUE(dsl::parse(text).diagnostics.empty()) << text;
+}
+
+// Only an arrow between states is a transition: not one between classes, from an actor or with
+// multiplicities, and one between states is also in a diagram read as another type.
+TEST(PlantUml, OnlyAnArrowBetweenStatesIsATransition)
+{
+    ImportResult mixed = import_plantuml("@startuml\n"
+                                         "allow_mixing\n"
+                                         "[*] --> S\n"
+                                         "state S\n"
+                                         "state T\n"
+                                         "class Order\n"
+                                         "class Item\n"
+                                         "actor U\n"
+                                         "Order --> Item\n"
+                                         "U --> S\n"
+                                         "label L\n"
+                                         "S --> L\n"
+                                         "T -- S\n"
+                                         "T <--> S\n"
+                                         "S \"1\" --> \"2\" T\n"
+                                         "@enduml\n");
+    std::string text = dsl::print(mixed.model);
+    EXPECT_NE(text.find("start1 -[uml:transition]-> S"), std::string::npos) << text;
+    for (const char* line :
+        { "Order -[uml:transition]", "U -[uml:transition]", "S -[uml:tr", "T -[uml:tr" }) {
+        EXPECT_EQ(text.find(line), std::string::npos) << line << "\n" << text;
+    }
+    EXPECT_NE(text.find("Order -[uml:associates]-> Item"), std::string::npos) << text;
+
+    ImportResult components = import_plantuml("@startuml\n"
+                                              "component A\n"
+                                              "component B\n"
+                                              "component C\n"
+                                              "A --> B\n"
+                                              "[D] --> C\n"
+                                              "[E] --> C\n"
+                                              "state S\n"
+                                              "state T <<choice>>\n"
+                                              "S --> T\n"
+                                              "state h <<history>>\n"
+                                              "T --> h\n"
+                                              "@enduml\n");
+    text = dsl::print(components.model);
+    EXPECT_NE(text.find("A_B = A -> B"), std::string::npos) << text;
+    EXPECT_NE(text.find("S -[uml:transition]-> T"), std::string::npos) << text;
+    EXPECT_NE(text.find("T -[uml:transition]-> h"), std::string::npos) << text;
+
+    // An element named `uml` takes the library's usual alias.
+    ImportResult alias
+        = import_plantuml("@startuml\nstate uml <<history>>\numl --> S\nS --> T\n@enduml\n");
+    text = dsl::print(alias.model);
+    EXPECT_NE(text.find("uml -[uml2:transition]-> S"), std::string::npos) << text;
+    EXPECT_NE(text.find("S -[uml2:transition]-> T"), std::string::npos) << text;
+}
+
+// A pseudostate holds nothing, so a state that has contents stays a state.
+TEST(PlantUml, AStateWithContentsIsNotMadeAPseudostate)
+{
+    ImportResult r = import_plantuml("@startuml\n"
+                                     "state Active {\n"
+                                     "  Off --> On\n"
+                                     "}\n"
+                                     "state Active <<end>>\n"
+                                     "@enduml\n");
+    const std::string text = dsl::print(r.model);
+    EXPECT_NE(text.find("Active = uml:state classifier \"end\" {"), std::string::npos) << text;
+    EXPECT_TRUE(dsl::parse(text).diagnostics.empty()) << text;
 }
 
 TEST(PlantUml, IncludesThatNeverEndAreLeftOut)

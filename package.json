@@ -33,13 +33,16 @@
     "pages:preview": "node tools/pages/serve.mjs",
     "pages:deploy": "gh workflow run pages.yml --ref main",
     "pages:publish": "node tools/pages/publish-branch.mjs",
-    "docs:diagrams": "cmake --preset core && cmake --build --preset core --target diadraw_cli && ../diadraw-build/core/diadraw render docs/architecture.draw --view containers -o docs/architecture.svg && ../diadraw-build/core/diadraw render docs/architecture.draw --view engine -o docs/engine.svg"
+    "docs:ts": "typedoc",
+    "docs:rust": "node tools/docs-rust.mjs",
+    "docs:diagrams": "cmake --preset core && cmake --build --preset core --target diadraw_cli && ../diadraw-build/core/diadraw render docs/architecture.draw --view containers -o docs/architecture.svg && ../diadraw-build/core/diadraw render docs/architecture.draw --view engine -o docs/engine.svg && ../diadraw-build/core/diadraw render src/docs/diagrams.draw --view pipeline -o src/docs/pipeline.svg && ../diadraw-build/core/diadraw render src/docs/diagrams.draw --view modules -o src/docs/modules.svg && ../diadraw-build/core/diadraw render src/docs/diagrams.draw --view layered -o src/docs/layered.svg"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",
     "@types/node": "^22.15.0",
     "prettier": "^3.6.0",
     "turbo": "^2.5.0",
+    "typedoc": "^0.28.20",
     "typescript": "^5.8.3",
     "vitest": "^3.2.0"
   },

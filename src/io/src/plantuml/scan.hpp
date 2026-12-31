@@ -34,9 +34,12 @@ struct WholeCall {
 /// `/^\s*([$]?\w+)\s*\(([\s\S]*)\)\s*$/`.
 [[nodiscard]] std::optional<WholeCall> whole_call(std::string_view s);
 
-/// The tokens of a preprocessor expression, as `match_all` of
-/// `/"(?:[^"\\]|\\.)*"|'[^']*'|\d+(?:\.\d+)?|[$%]?[A-Za-z_][\w]*\s*\(|[$%]?[A-Za-z_][\w]*|==|!=|<=|>=|&&|\|\||[-+*\/<>!(),?:]/g`
-/// gives them; whatever no token covers is skipped.
+/// The tokens of a preprocessor expression, as `match_all` with a pattern of these alternatives
+/// gives them: a string in double quotes (with backslash escapes) or single ones, a number, a name
+/// with an optional `$` or `%` before it and the `(` of a call after it, the same without one, a
+/// two-character operator (`==`, `!=`, `<=`, `>=`, `&&`, `||`) and a one-character operator or
+/// punctuation mark. Whatever no token covers is skipped.
+// /"(?:[^"\\]|\\.)*"|'[^']*'|\d+(?:\.\d+)?|[$%]?[A-Za-z_][\w]*\s*\(|[$%]?[A-Za-z_][\w]*|==|!=|<=|>=|&&|\|\||[-+*\/<>!(),?:]/g
 [[nodiscard]] std::vector<std::string> expression_tokens(std::string_view expr);
 
 /// The diagram-type detectors detect_type() counts lines with: one pattern per kind of diagram,

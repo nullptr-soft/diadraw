@@ -6,6 +6,11 @@ import '@diadraw/web/style-panel';
 import type { StylePanel } from '@diadraw/web/style-panel';
 import type { DiagramProperties, Properties, Inspection } from './properties';
 
+/**
+ * Connects the web app's inspector and style panel to the extension, which holds the model: asks
+ * for the properties of what is selected, shows the problems of the text typed, and sends the
+ * edits. `beforeOpen` closes what else uses the panel's place.
+ */
 export function mountProperties(
   send: (type: string, data?: object) => void,
   saved: boolean,
@@ -184,6 +189,21 @@ export function mountProperties(
   styles.addEventListener('dd-document-update', (event) => {
     if (subject?.kind === 'document') {
       commit('fields', (event as CustomEvent).detail.fields);
+    }
+  });
+  styles.addEventListener('dd-theme-remove', (event) => {
+    if (subject?.kind === 'document') {
+      commit('removeTheme', (event as CustomEvent).detail.name);
+    }
+  });
+  styles.addEventListener('dd-kind-update', (event) => {
+    if (subject?.kind === 'document') {
+      commit('kind', (event as CustomEvent).detail);
+    }
+  });
+  styles.addEventListener('dd-import-update', (event) => {
+    if (subject?.kind === 'document') {
+      commit('import', (event as CustomEvent).detail);
     }
   });
   styles.addEventListener('dd-contents-update', (event) => {

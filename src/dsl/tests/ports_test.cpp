@@ -191,10 +191,9 @@ view v { include *
     auto v = test::ok(resolve_view(r.model, "v"));
     Geometry g = test::ok(layout(v, create_measure()));
     const std::string svg = render_svg(v, g);
+    const std::regex view_box(R"re(viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)")re");
     std::smatch m;
-    ASSERT_TRUE(std::regex_search(
-        svg, m, std::regex(R"re(viewBox="(-?[\d.]+) (-?[\d.]+) ([\d.]+) ([\d.]+)")re")))
-        << svg;
+    ASSERT_TRUE(std::regex_search(svg, m, view_box)) << svg;
     const double right = std::stod(m[1]) + std::stod(m[3]);
     const Box& out = *g.nodes.find("b.out");
     // The name starts at the port and is about 27 characters wide.
@@ -348,9 +347,10 @@ view v { include *
   pin b at 10, 20 size 300, 200 }
 )");
     // Fitting the owner keeps its place and drops only its size.
+    const Geometry drawn = test::layout_with_libraries(r.model, "v");
     auto op = test::ok(editor::ViewEdit(r.model, "v").fit({ "b" }));
     ASSERT_TRUE(op.has_value());
-    Model fitted = test::ok(apply_operation(r.model, *op)).model;
+    Model fitted = test::ok(apply_operation(r.model, *op));
     const auto& hints = fitted.views.find("v")->hints;
     ASSERT_EQ(hints.size(), 1u);
     const auto* pin = std::get_if<PinAtHint>(&hints[0]);
@@ -378,7 +378,7 @@ view v { include *
     // The owner is a leaf: its pin says where, not how big.
     auto op = test::ok(editor::ViewEdit(r.model, "v").move(g, { "b" }, { 10, 0 }));
     ASSERT_TRUE(op.has_value());
-    Model moved = test::ok(apply_operation(r.model, *op)).model;
+    Model moved = test::ok(apply_operation(r.model, *op));
     const auto& hints = moved.views.find("v")->hints;
     ASSERT_EQ(hints.size(), 1u);
     const auto* pin = std::get_if<PinAtHint>(&hints[0]);

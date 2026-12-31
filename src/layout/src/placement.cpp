@@ -20,6 +20,7 @@
 #include "diadraw/layout/layout.hpp"
 
 #include "constants.hpp"
+#include "layout_steps.hpp"
 
 namespace dd {
 
@@ -49,31 +50,27 @@ namespace {
 
     // ── Shared frame ─────────────────────────────────────────────────────────────────────────────
 
-    class Frame {
+    class PlacementFrame {
     public:
-        Frame(const LayoutGraph& graph, PlacementEngine engine, Routing routing)
+        /// A layout of `graph` in which `engine` places each level and `routing` draws the lines.
+        PlacementFrame(const LayoutGraph& graph, PlacementEngine engine, Routing routing)
             : g_(graph)
             , engine_(std::move(engine))
             , routing_(routing)
+            , index_(graph.nodes)
+            , rel_(graph.nodes.size())
         {
-            const int n = static_cast<int>(g_.nodes.size());
-            for (int i = 0; i < n; ++i) {
-                index_[g_.nodes[i].id] = i;
+            ends_.reserve(g_.edges.size());
+            for (const auto& e : g_.edges) {
+                ends_.push_back(index_.ends(e));
             }
-            parent_.assign(static_cast<std::size_t>(n), -1);
-            kids_.assign(static_cast<std::size_t>(n), { });
-            for (int i = 0; i < n; ++i) {
-                const auto& p = g_.nodes[i].parent;
-                if (p && index_.count(*p) && index_.at(*p) != i) {
-                    parent_[i] = index_.at(*p);
-                    kids_[parent_[i]].push_back(i);
-                } else {
-                    roots_.push_back(i);
-                }
-            }
-            rel_.resize(static_cast<std::size_t>(n));
         }
 
+        /// Places every level, then the boxes in the picture, and draws the lines. A line to its
+        /// own node is a loop. The first line without ports between two nodes takes the engine's
+        /// own route, where it made one. A line at a port or drawn at right angles goes round the
+        /// nodes, unless its style is `straight` or `perpendicular`, and any other runs straight
+        /// between the edges of the two boxes.
         Geometry run()
         {
             Size root = level(-1);
@@ -82,11 +79,11 @@ namespace {
                 abs[v] = Box { origin.x + rel_[v].x, origin.y + rel_[v].y, rel_[v].width,
                     rel_[v].height };
                 const ContainerPadding pad = container_padding(g_.nodes[v]);
-                for (int k : kids_[v]) {
+                for (int k : index_.children(v)) {
                     place(k, { abs[v].x + pad.left, abs[v].y + pad.top });
                 }
             };
-            for (int r : roots_) {
+            for (int r : index_.children(-1)) {
                 place(r, { kRootPadding, kRootPadding });
             }
 
@@ -96,29 +93,23 @@ namespace {
             }
 
             std::vector<int> leaves;
-            for (std::size_t v = 0; v < g_.nodes.size(); ++v) {
-                if (kids_[v].empty()) {
-                    leaves.push_back(static_cast<int>(v));
+            for (int v = 0; v < index_.size(); ++v) {
+                if (index_.is_leaf(v)) {
+                    leaves.push_back(v);
                 }
             }
             std::set<int> engine_routed;
-            for (const auto& e : g_.edges) {
-                if (!index_.count(e.source) || !index_.count(e.target)) {
+            for (std::size_t ei = 0; ei < g_.edges.size(); ++ei) {
+                const LayoutEdge& e = g_.edges[ei];
+                const auto [s, t] = ends_[ei];
+                if (s < 0 || t < 0) {
                     continue;
                 }
-                int s = index_.at(e.source), t = index_.at(e.target);
                 const Box& sb = abs[s];
                 const Box& tb = abs[t];
-                std::set<int> skip { s, t };
-                for (int p = parent_[s]; p >= 0; p = parent_[p]) {
-                    skip.insert(p);
-                }
-                for (int p = parent_[t]; p >= 0; p = parent_[p]) {
-                    skip.insert(p);
-                }
                 std::vector<Box> obstacles;
                 for (int v : leaves) {
-                    if (!skip.count(v)) {
+                    if (v != s && v != t) {
                         obstacles.push_back(abs[v]);
                     }
                 }
@@ -132,9 +123,9 @@ namespace {
                     && !engine_routed.count(own->second.first)) {
                     engine_routed.insert(own->second.first);
                     Point origin { kRootPadding, kRootPadding };
-                    if (parent_[s] >= 0) {
-                        const ContainerPadding pad = container_padding(g_.nodes[parent_[s]]);
-                        origin = { abs[parent_[s]].x + pad.left, abs[parent_[s]].y + pad.top };
+                    if (const int in = index_.parent(s); in >= 0) {
+                        const ContainerPadding pad = container_padding(g_.nodes[in]);
+                        origin = { abs[in].x + pad.left, abs[in].y + pad.top };
                     }
                     for (const auto& p : own->second.second) {
                         r.points.push_back({ origin.x + p.x, origin.y + p.y });
@@ -146,8 +137,9 @@ namespace {
                     && e.routing != EdgeRouting::Perpendicular) {
                     // Not a straight or `perpendicular` line: route_by_edge_style draws those again
                     // from their ends, so the straight route below does for them.
-                    r.points = route_line(e, sb, tb, obstacles, port_side(s, e.source_port),
-                        port_side(t, e.target_port));
+                    r.points
+                        = route_line(e, sb, tb, obstacles, side_of_port(g_.nodes[s], e.source_port),
+                            side_of_port(g_.nodes[t], e.target_port));
                 } else {
                     Point sc = sb.center();
                     Point tc = tb.center();
@@ -188,26 +180,13 @@ namespace {
         }
 
     private:
-        /// The member of `container`'s children (or of the roots, for -1) that holds node `v`.
-        int member_of(int container, int v) const
-        {
-            for (int cur = v; cur >= 0; cur = parent_[cur]) {
-                if (parent_[cur] == container) {
-                    return cur;
-                }
-            }
-            return -1;
-        }
-
         /// Lays out the children of `container` (the roots for -1) and returns the size they take.
         Size level(int container)
         {
-            const std::vector<int>& members = container < 0 ? roots_ : kids_[container];
-            std::map<int, int> local;
+            const std::vector<int>& members = index_.children(container);
             std::vector<Size> sizes;
             for (int m : members) {
-                local[m] = static_cast<int>(sizes.size());
-                if (kids_[m].empty()) {
+                if (index_.is_leaf(m)) {
                     sizes.push_back({ g_.nodes[m].width, g_.nodes[m].height });
                 } else {
                     Size inner = level(m);
@@ -225,26 +204,28 @@ namespace {
             std::vector<std::pair<int, int>>
                 direct; ///< graph node pair of each level edge, when not lifted
             std::set<std::pair<int, int>> seen;
-            for (const auto& e : g_.edges) {
-                if (!index_.count(e.source) || !index_.count(e.target)) {
+            for (std::size_t ei = 0; ei < g_.edges.size(); ++ei) {
+                const LayoutEdge& e = g_.edges[ei];
+                const auto [s, t] = ends_[ei];
+                if (s < 0 || t < 0) {
                     continue;
                 }
-                int s = index_.at(e.source), t = index_.at(e.target);
-                int a = member_of(container, s), b = member_of(container, t);
+                const int a = index_.child_holding(container, s),
+                          b = index_.child_holding(container, t);
                 if (a < 0 || b < 0 || a == b) {
                     continue;
                 }
                 Size label = e.label.value_or(Size { 0, 0 });
                 if (!seen.insert({ a, b }).second) {
                     for (auto& le : edges) {
-                        if (le.s == local[a] && le.t == local[b]) {
+                        if (le.s == index_.place(a) && le.t == index_.place(b)) {
                             le.label = { std::max(le.label.width, label.width),
                                 std::max(le.label.height, label.height) };
                         }
                     }
                     continue;
                 }
-                edges.push_back({ local[a], local[b], label });
+                edges.push_back({ index_.place(a), index_.place(b), label });
                 direct.push_back(a == s && b == t ? std::pair { s, t } : std::pair { -1, -1 });
             }
 
@@ -274,42 +255,26 @@ namespace {
             return { x1 - x0, y1 - y0 };
         }
 
-        static std::vector<Point> self_loop(const Box& b)
-        {
-            double x = b.x + b.width, q = b.height / 4, cy = b.y + b.height / 2;
-            return { { x, cy - q }, { x + 20, cy - q }, { x + 20, cy + q }, { x, cy + q } };
-        }
-
-        std::optional<PortSide> port_side(int v, const std::optional<std::string>& port) const
-        {
-            if (!port) {
-                return std::nullopt;
-            }
-            for (const auto& p : g_.nodes[v].ports) {
-                if (p.id == *port) {
-                    return p.side;
-                }
-            }
-            return std::nullopt;
-        }
-
         const LayoutGraph& g_;
         PlacementEngine engine_;
         Routing routing_;
-        std::map<std::string, int, std::less<>> index_;
-        std::vector<int> parent_;
-        std::vector<std::vector<int>> kids_;
-        std::vector<int> roots_;
+        const NodeIndex index_;
+        std::vector<std::pair<int, int>> ends_; ///< each line's ends by number
         std::vector<Box> rel_;
         std::map<std::pair<int, int>, std::pair<int, std::vector<Point>>> own_routes_;
     };
 
+    /// Lays out the graph with `engine`. When a hint is not met by that, the constraint pass moves
+    /// nodes until it is, or reports it.
     Geometry run(const LayoutGraph& graph, const std::vector<LayoutHint>& hints,
         PlacementEngine engine, Routing routing)
     {
-        Geometry g = Frame(graph, std::move(engine), routing).run();
+        Geometry g = PlacementFrame(graph, std::move(engine), routing).run();
+        // Judged as apply_constraints judges them: an `align` with no axis in a row where the
+        // layout has no direction.
+        const FlowDirections flow(graph, hints);
         for (const auto& h : hints) {
-            if (!hint_satisfied(h, g.nodes, graph.options.direction)) {
+            if (!hint_satisfied(h, g.nodes, flow, graph.pin_frames)) {
                 g.ignored_hints.push_back(h);
             }
         }
@@ -322,10 +287,12 @@ namespace {
     /// Flow coordinates: `across` and `along` the direction, mapped back to x and y.
     struct Flow {
         Direction dir = Direction::Down;
+        /// Whether the flow goes left or right.
         [[nodiscard]] bool horizontal() const
         {
             return dir == Direction::Right || dir == Direction::Left;
         }
+        /// A size turned so that its height is along the flow.
         [[nodiscard]] Size internal(Size s) const
         {
             return horizontal() ? Size { s.height, s.width } : s;
@@ -402,6 +369,9 @@ namespace {
         std::vector<int> tree_edge; ///< level edge that made each member a child, or -1
     };
 
+    /// Builds the forest over the `n` members of a level. When `directed`, an edge leads from its
+    /// source to its target, and the members nothing points to are the first roots; otherwise it
+    /// leads both ways. Then each member not reached yet roots a tree of its own, in order.
     Forest span(std::size_t n, const std::vector<LevelEdge>& edges, bool directed)
     {
         Forest f;

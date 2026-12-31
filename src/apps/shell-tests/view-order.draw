@@ -1,0 +1,22 @@
+model {
+  user = person "Customer"
+  shop = system "Shop"
+  user -> shop "browses"
+  login = scenario "Log in" {
+    user -> shop "signs in"
+  }
+}
+
+// Everything there is.
+view main {
+  include *
+}
+
+// The people only.
+view people {
+  include user
+}
+
+view shops {
+  include shop
+}

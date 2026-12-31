@@ -13,6 +13,7 @@ import {
 } from '@diadraw/web/shape-catalog';
 import type { CanvasEdit } from './canvas-edit';
 
+/** A shape the gallery offers: a basic kind, or an item of a library. */
 interface Shape {
   label: string;
   ref: string;
@@ -86,6 +87,7 @@ export class Shapes {
     return { tiles, total: found.length };
   }
 
+  /** The picture of a shape, as SVG text, kept after the first time. Empty when it has none. */
   private icon(key: number, { ref, item }: Shape): string {
     const cached = this.#icons.get(key);
     if (cached !== undefined) {
@@ -108,6 +110,10 @@ export class Shapes {
     return picture;
   }
 
+  /**
+   * Adds the shape with this key to the view, importing its library first if needed, and inside the
+   * selected element when that takes it. When something fails, the source stays as it was.
+   */
   insert(session: Session, view: string, key: number, selected?: string): CanvasEdit {
     const shape = this.#choices[key];
     if (!shape || !Number.isSafeInteger(key)) {
@@ -130,18 +136,19 @@ export class Shapes {
           alias = session.newLibraryAlias(name);
           // No range: a built-in library comes with the app (`import "flowchart" as fc`).
           const use = { name, range: '*', alias };
-          model = session.apply({ type: 'useLibrary', use }).model;
+          session.apply({ type: 'useLibrary', use });
+          model = session.state().model;
           addedUse = true;
         }
         if (item.type === 'fragment') {
           const text = this.dd.expandFragment(model, alias, item.id);
           session.setSource(insertFragment(this.dd, session.source, text, view));
-          const state = session.state();
-          const error = state.diagnostics.find((d) => d.severity === 'error');
+          const { diagnostics } = session.state();
+          const error = diagnostics.find((d) => d.severity === 'error');
           if (error) {
             throw new Error(error.message);
           }
-          return { update: { ...state, source: session.source, edits: [], minimal: false } };
+          return { update: { source: session.source, diagnostics, edits: [], minimal: false } };
         }
         const entry = insertion(item, alias);
         kind = entry.kind ?? 'component';
@@ -169,4 +176,5 @@ export class Shapes {
   }
 }
 
+/** One page of the gallery, and how many shapes match in all. */
 export type ShapePage = ReturnType<Shapes['page']>;

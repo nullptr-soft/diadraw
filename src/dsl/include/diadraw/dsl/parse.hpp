@@ -120,6 +120,7 @@ struct RelationshipSource {
 
 struct GroupSource {
     Span decl;
+    Span label;
     Span body;
 };
 
@@ -132,12 +133,28 @@ struct SelectorSource {
     Span statement;
 };
 
+/// Where a step of a scenario is written, and the steps of each of its sections: a frame has them,
+/// and a coregion has one.
+struct StepSource {
+    Span decl;
+    /// A frame's operator and its label (`alt "ok"`), with a comment between them, or the operator
+    /// alone. Other steps have none.
+    std::optional<Span> head;
+    std::vector<std::vector<StepSource>> sections;
+};
+
 struct ScenarioSource {
     Span decl;
     /// The scenario's name before `=`.
     Span name;
+    /// The word `scenario`.
+    Span keyword;
+    /// The quoted title after it, when it has one.
+    std::optional<Span> label;
     /// The `{ … }` of steps, when it has one.
     std::optional<Span> body;
+    /// One for each of the scenario's steps. A step with an error is in neither.
+    std::vector<StepSource> steps;
 };
 
 /// What names the line of a `route` hint, as written.
@@ -165,6 +182,35 @@ struct UnnamedLineRef {
     std::vector<std::string> scope;
 };
 
+/// One `key value` line of a `style` block, a theme or a decoration's look.
+struct EntrySource {
+    std::string key;
+    /// The whole entry, key and value.
+    Span span;
+};
+
+/// The `{ … }` look of a decoration.
+struct LookSource {
+    /// Braces included.
+    Span body;
+    /// Its entries in source order (complete ones only), those the lowering leaves out too.
+    std::vector<EntrySource> entries;
+};
+
+/// Where the parts of a view's decoration are written.
+struct DecorationSource {
+    /// Its `note`, `text`, `box` or `legend`; an arrow has none.
+    Span word;
+    std::optional<Span> name;
+    std::optional<Span> text;
+    /// Where it goes, `below api`, `around api db` or `at 40, 60`; an arrow's `memo -> api`.
+    std::optional<Span> place;
+    std::optional<Span> size; ///< `size 200, 80`
+    /// What the place names, in order: an element, the elements of a box, an arrow's two ends.
+    std::vector<Span> names;
+    std::optional<LookSource> look;
+};
+
 struct ViewSource {
     Span decl;
     /// The view's id after `view`.
@@ -180,9 +226,15 @@ struct ViewSource {
     std::map<std::size_t, RouteSource> routes;
     /// One span per decoration, in the order of `view.decorations`.
     std::vector<Span> decorations;
-    /// The `{ … }` look of each decoration that has one, braces included, in order. Not aligned
-    /// with `decorations`: a decoration without a look, or one the lowering drops, has no entry.
-    std::vector<Span> decoration_looks;
+    /// Where the parts of each are, in the order of `view.decorations`.
+    std::vector<DecorationSource> decoration_parts;
+    /// Where the arrows in its body end at a decoration of the view, in order: also those of an
+    /// arrow with an error, which the view does not have.
+    std::vector<Span> decoration_ends;
+    /// The names in arrows with an error, which the view does not have: their own, and where they
+    /// end at no decoration of the view. A decoration given one of them would take the arrow's end
+    /// or its name.
+    std::vector<std::string> names_in_errors;
     std::vector<SelectorSource> selectors;
     /// The view's `theme …` statement.
     std::optional<Span> theme;
@@ -190,13 +242,6 @@ struct ViewSource {
     std::optional<Span> notation;
     /// Its `autonumber` statements: one counts, and none in a view that is not a scenario's.
     std::vector<Span> autonumber;
-};
-
-/// One `key value` line of a `style` block or a theme.
-struct EntrySource {
-    std::string key;
-    /// The whole entry, key and value.
-    Span span;
 };
 
 /// A `style` block, in the order of `model.styles`. For a block an import brought
@@ -239,6 +284,10 @@ struct KindSource {
     /// `shape "ellipse"`, the text inside the quotes, which is the name: the lowering refuses a
     /// quoted shape with escapes or anything but a name in it.
     std::optional<Span> shape;
+    /// Each of KindDef::compartments, as written.
+    std::vector<Span> compartments { };
+    /// Its `key value` entries, a `shape "ellipse"` among them.
+    std::vector<EntrySource> entries { };
 };
 
 /// A reference to an element (a port is one too) as the text writes it and the lowering resolved
@@ -324,6 +373,19 @@ struct SourceMap {
     }
 };
 
+/// What the text declares at an offset: see declared_at.
+struct Declared {
+    enum class What { Relationship, Element, View };
+    What what = What::Element;
+    /// The id of the relationship, the element or the view.
+    std::string id;
+    bool operator==(const Declared&) const = default;
+};
+
+/// What is declared at the byte offset `at`, both ends of a declaration included: the innermost
+/// relationship there, else the innermost element, else the view. Nothing between declarations.
+[[nodiscard]] std::optional<Declared> declared_at(const SourceMap& map, std::size_t at);
+
 /// Reads the file at `path` (made by import_path, `/` between its parts) for an `import`: its
 /// text, or nothing when it cannot be read. The host's: the core never reads a disk.
 using ImportReader = std::function<std::optional<std::string>(const std::string& path)>;
@@ -399,6 +461,7 @@ struct ParseResult {
 
 /// Parses DiaDraw source into a model. Never fails: problems become diagnostics.
 ParseResult parse(std::string_view source);
+/// The same with options, such as the libraries and how to read imported files.
 ParseResult parse(std::string_view source, const ParseOptions& options);
 
 /// What a host parses with for the libraries a text uses: given its library imports as lowering
@@ -460,6 +523,7 @@ std::string quote_lines(std::string_view text, std::string_view indent);
 /// Parses `key=value;key=value` (draw.io style); empty values are kept, and `true` and `false`
 /// are read as `1` and `0`, as draw.io writes them.
 Style parse_style_text(std::string_view text);
+/// Writes a style as `key=value;key=value`.
 std::string print_style_text(const Style& style);
 /// A `style` block value as written: bare when it is a number or a word, quoted otherwise.
 std::string print_style_value(std::string_view value);

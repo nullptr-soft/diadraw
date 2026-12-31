@@ -51,22 +51,22 @@ view process {
   include *
   layout fixed
   pin shop at 40, 40 size 1240, 440
-  pin shop.sales at 70, 40 size 1210, 200
-  pin shop.warehouse at 70, 240 size 1210, 240
-  pin shop.received at 110, 122 size 36, 36
-  pin shop.check at 190, 110 size 110, 60
-  pin shop.valid at 350, 115 size 50, 50
-  pin shop.reject at 460, 60 size 110, 60
-  pin shop.rejected at 640, 72 size 36, 36
-  pin shop.confirm at 460, 160 size 110, 60
-  pin shop.split at 620, 305 size 50, 50
-  pin shop.pack at 720, 245 size 110, 60
-  pin shop.invoice at 720, 355 size 110, 60
-  pin shop.join at 880, 305 size 50, 50
-  pin shop.ship at 980, 300 size 110, 60
-  pin shop.late at 1044, 344 size 32, 32   // a boundary event, on the task's lower edge
-  pin shop.shipped at 1160, 312 size 36, 36
-  pin shop.escalate at 1130, 400 size 110, 60
+  pin shop.sales at 30, 0 size 1210, 200
+  pin shop.warehouse at 30, 200 size 1210, 240
+  pin shop.received at 70, 82 size 36, 36
+  pin shop.check at 150, 70 size 110, 60
+  pin shop.valid at 310, 75 size 50, 50
+  pin shop.reject at 420, 20 size 110, 60
+  pin shop.rejected at 600, 32 size 36, 36
+  pin shop.confirm at 420, 120 size 110, 60
+  pin shop.split at 580, 265 size 50, 50
+  pin shop.pack at 680, 205 size 110, 60
+  pin shop.invoice at 680, 315 size 110, 60
+  pin shop.join at 840, 265 size 50, 50
+  pin shop.ship at 940, 260 size 110, 60
+  pin shop.late at 1004, 304 size 32, 32   // a boundary event, on the task's lower edge
+  pin shop.shipped at 1120, 272 size 36, 36
+  pin shop.escalate at 1090, 360 size 110, 60
   pin bill at 630, 395 size 40, 50
   route no via 375, 90 from 0.5, 0 to 0, 0.5
   route yes via 425, 140 425, 190 from 1, 0.5 to 0, 0.5

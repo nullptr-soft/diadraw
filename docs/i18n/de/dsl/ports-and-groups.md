@@ -1,8 +1,6 @@
-# Ports und Gruppen
+# Ports
 
-## Ports
-
-Ein Port ist ein Punkt auf dem Rand eines Elements, an dem Linien enden. Er ist ein Kind der eingebauten Art `port` und wird im Rumpf des Elements deklariert, auf dem er sitzt:
+Ein Port ist ein Punkt am Rand eines Elements, an dem Linien enden. Er ist ein Kind der eingebauten Art `port`, deklariert im Rumpf des Elements, an dem er sitzt:
 
 ```
 model {
@@ -16,86 +14,103 @@ model {
 style api.http { side north }
 ```
 
-- `api.http` nennt den Port wie jedes Kind: als Ende einer Linie, in einem Selektor, einem Stilblock oder einem Hinweis. Als Element hat ein Port die Klauseln eines Elements (einen `classifier` für seinen Typ, Tags, eine Beschreibung). Ein Port außerhalb eines Elements oder mit eigenen Kindern ist ein Fehler.
-- Er wird als kleines Quadrat über dem Rand seines Besitzers gezeichnet, mit seinem Namen außen daneben. Der Besitzer bleibt ein Kasten: Ports machen ihn nicht zum Container. Eine Ansicht, die den Besitzer zeichnet, zeichnet auch seine Ports, außer sie schließt sie aus (`exclude api.http`, oder `exclude port` für alle); eine Ansicht, die einen Port nennt (`include api.http`, `include port`), zeichnet seinen Besitzer mit. Ein Port, dessen Besitzer die Ansicht ausschließt oder nur als Umriss eines Nachbarn zeichnet, entfällt, und eine Linie zu ihm geht wie bei jedem Kind zu einem Element, das die Ansicht zeichnet. In einer Sequenz ist ein Port nur dann eine Lebenslinie, wenn ein Schritt ihn nennt; nur in der Ansicht genannt, steht er für die seines Besitzers.
-- Wo er sitzt, ist Darstellung, also ein Stilschlüssel: `side` (`north`, `south`, `east` oder `west`) setzt den Port auf diese Seite, und Linien zu ihm verlassen und erreichen ihn dort; ein anderes Wort ist eine Warnung. Ohne `side` sitzt ein Port dort, wo seine erste Linie auf den Besitzer trifft, oder auf der Westseite, wenn er keine Linie hat. `pin api.http at X, Y` (ein Ziehen auf der Zeichenfläche schreibt eines) schiebt ihn entlang seiner `side` an den Punkt, der dort am nächsten liegt, oder ohne `side` an den nächsten Punkt des Rands. Ports auf einer Seite halten Abstand.
-- Eine Art, die auf `port` aufbaut, ergibt ebenfalls Ports: `kind socket = port { … }` oder die Art einer Bibliothek, die darauf aufbaut.
-- Die Klausel `port http north`, die er ersetzt, ist ein Fehler, der das zu schreibende Kind `http = port` und den Stilblock für seine Seite zeigt.
-- Der PlantUML-Import schreibt `port`, `portin` und `portout` in einer Komponente als ihre Ports.
+Zwei Kapitel führen das weiter. [Bereitgestellte und benötigte Schnittstellen](provided-and-required-interfaces.md) behandelt die Kugeln und Buchsen von UML, [Zugehörigkeit zu Gruppen](belonging-to-groups.md) behandelt `in` für Lanes und andere Gruppen.
 
-## Zugehörigkeit zu Gruppen: `in`
+## Ein Port ist ein Element
 
-Manche Gruppen liegen quer zum Baum der Elemente: die Partitionen (Schwimmbahnen) einer Aktivität, ein unterbrechbarer Bereich, eine Generalisierungsmenge. Ein Element oder eine Linie nennt mit `in` die Gruppen, zu denen es gehört, und bleibt, wo es deklariert ist:
+- `api.http` bezeichnet den Port wie jedes andere Kind: als Linienende, in einem Selektor, einem Stilblock oder einem Hinweis.
+- Als Element hat ein Port die Angaben eines Elements: einen `classifier` für seinen Typ, Tags, eine Beschreibung.
+- Ein Port außerhalb eines Elements oder mit eigenen Kindern ist ein Fehler.
+- Sein Besitzer bleibt ein Kasten: Ports machen ihn nicht zum [Container](containers.md).
+
+## Wie er gezeichnet wird
+
+Ein Port wird als kleines Quadrat auf dem Rand seines Besitzers gezeichnet, mit seinem Namen außen daneben.
+
+| Geschrieben                         | Was gezeichnet wird                                                          |
+| ----------------------------------- | ---------------------------------------------------------------------------- |
+| `style api.http { labelAt inside }` | Der Name innerhalb des Besitzers, neben dem Port. `outside` ist der Standard |
+| Ein Port mit der Beschriftung `""`  | Kein Text daneben, denn UML erlaubt einen Port ohne Namen                    |
+
+Steht der Name innen, wächst ein Besitzer ohne geschriebene Größe, um ihm Platz zu machen; gemessen wird der Name in der Standardschriftgröße des Designs.
+
+## In einer Ansicht
+
+| Die Ansicht                                                               | Was gezeichnet wird                                                                                  |
+| ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Zeichnet den Besitzer                                                     | Auch seine Ports, außer sie schließt sie aus: `exclude api.http` oder für alle `exclude port`        |
+| Nennt einen Port: `include api.http`, `include port`                      | Mit ihm auch den Besitzer des Ports                                                                  |
+| Schließt den Besitzer aus oder zeichnet ihn nur als Umriss eines Nachbarn | Den Port nicht. Eine Linie zu ihm geht wie bei jedem Kind zu einem Element, das die Ansicht zeichnet |
+
+In einer Sequenz ist ein Port nur dann eine Lebenslinie, wenn ein Schritt ihn nennt. Nennt ihn nur die Ansicht, steht er für die seines Besitzers.
+
+## Wo ein Port sitzt
+
+Wo er sitzt, ist eine Frage der Darstellung, also ein Stilschlüssel. `side` (`north`, `south`, `east` oder `west`) setzt den Port auf diese Seite, und Linien zu ihm gehen dort ab und kommen dort an. Ein anderes Wort ergibt eine Warnung.
+
+Ohne `side` sitzt ein Port auf der Seite, auf der seine erste Linie auf den Besitzer trifft, oder auf der Westseite, wenn er keine Linie hat.
+
+- Ports auf einer Seite behalten die Reihenfolge ihrer Deklaration: Der erste ist oben und unten der linke, links und rechts der oberste.
+- Ports auf einer Seite halten Abstand voneinander.
+- `order` führt Kästen auf, keine Ports.
+- Ein Port mit mehr Linien, als im Abstand von 2 px an ihn passen, wächst entlang seiner Seite, außer seine Größe ist geschrieben: `size` oder `pin … at … size` ([Routen](routes.md#ein-bündel-das-für-die-seite-zu-breit-ist)).
+
+### Ports und das Layout
+
+Der Fluss ist die `direction` der Ansicht oder des Containers, in dem der Besitzer des Ports angeordnet wird.
+
+| Eine Linie                                                                                                          | Was das geschichtete Layout tut                                                                    |
+| ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Verlässt ihren Port auf der Seite, auf der der Fluss hinausläuft, oder erreicht ihn auf der, auf der er hereinläuft | Setzt die Elemente, zu denen solche Linien führen, möglichst in dieselbe Reihenfolge wie die Ports |
+| Ist an einem Port auf einer anderen Seite                                                                           | Führt die Linie danach. Sie ordnet die Elemente nicht, zu denen sie führt                          |
+
+In einer fixed-Ansicht behalten die Ports ihre Reihenfolge, auch wenn sich dadurch zwei Linien kreuzen; mit einem `pin` am Port änderst du sie.
+
+### Einen Port anheften
+
+`pin api.http at X, Y` verschiebt den Port, und das Ziehen auf der Zeichenfläche schreibt eine solche Zeile. Der Punkt zählt von der linken oberen Ecke von `api` aus.
+
+- Mit `side` bewegt sich der Port entlang dieser Seite zum nächstgelegenen Punkt.
+- Ohne diesen Schlüssel bewegt er sich zum nächstgelegenen Punkt am Rand seines Besitzers.
+- Die anderen Ports behalten um ihn herum ihre Reihenfolge.
+
+## Portarten
+
+Auch eine Art auf der Grundlage von `port` ergibt Ports: `kind socket = port { … }`, deren Aussehen `labelAt inside` für alle ihre Ports sagen kann, oder eine darauf aufbauende Bibliotheksart. Die Pins der Bibliothek `uml` (`uml:inputpin`, `uml:outputpin`) sowie `uml:entrypoint` und `uml:exitpoint` sind solche Arten, also bleibt eine Aktion mit Pins der Kasten, der sie ist:
 
 ```
-kind partition = group { shape swimlane }
-kind region = group { dashed true }
+import "uml"
 
 model {
-  finance = partition "Finance"
-  logistics = partition "Logistics"
-  europe = partition "Europe"
-  cancellable = region "Cancellable"
-
-  bill = process "Bill" in finance europe cancellable
-  pack = process "Pack" in logistics europe
-  bill -> pack in cancellable          // a line is in a group too
-}
-```
-
-- `in` nennt eine Gruppe oder mehrere, jede vom innersten Bereich nach außen, vorher oder später deklariert, auf derselben Zeile wie `in`. Elemente und Linien können es haben; es ist eine Klausel und wird einmal geschrieben. Auf einer Linie steht es im Kopf, vor den Zeilen `source` und `target` (auf der Zeile eines Endes geschrieben, beendet es dessen Angaben). Nach der ersten Gruppe beendet das Wort einer anderen Klausel oder eine Endangabe (`tag`, `source`, `shared` …), die Zeile eines Bereichs oder ein Text-Fakt die Liste; ein Fakt mit einem Wort oder Namen tut das nicht, daher stehen Fakten vor `in` ([Fakten von Arten](libraries-and-facts.md#fakten-von-arten)). Also steht eine so benannte Gruppe der obersten Ebene zuerst, und eine verschachtelte wird mit einem Pfad mit `.` geschrieben (`p.source`) oder steht zuerst, wenn ein Element dort jeden solchen Pfad belegt.
-- Eine Gruppe ist ein beliebiges Element außer einem Port, und eine Linie ist nie eine. Die Gruppe kann nicht das Element selbst sein, nicht, was es enthält, und nicht, was es umschließt; eine Gruppe zweimal zu nennen ist eine Warnung. Ein Port ist auch in keiner Gruppe: Er sitzt am Rand seines Besitzers, also gehört `in` an den Besitzer. Wird eine Gruppe entfernt, verlieren ihre Mitglieder sie, und eine Umbenennung schreibt ihr `in` um.
-- Wie eine Ansicht eine Gruppe zeichnet, folgt aus ihrer Form. In einer `layered`-Ansicht ist eine als `swimlane` gezeichnete Gruppe eine Bahn: Ihre Mitglieder liegen in ihrem Streifen, und Bahnen liegen quer zum Fluss nebeneinander. Teilen zwei Bahnen ein Mitglied, kreuzen sie sich und bilden ein Raster: Die einen laufen quer zum Fluss, die anderen entlang, wie zweidimensionale Partitionen einer Aktivität. Teilen drei Bahnen je ein Mitglied mit den beiden anderen, können sie kein Raster bilden: Von zwei sich kreuzenden Bahnen, die in dieselbe Richtung liefen, wird die später deklarierte als Kasten um ihre Mitglieder gezeichnet. Eine Gruppe anderer Form wird als Kasten um ihre Mitglieder gezeichnet, wie ein unterbrechbarer Bereich, außer einer Kategoriemenge oder einem exklusiven Bogen, die Linien enthalten (siehe unten). In den Layouts `tree`, `grid`, `radial` und `force` ist jede Gruppe ein Kasten um ihre Mitglieder, in einer `fixed`-Ansicht ebenso jede nicht angeheftete Gruppe; eine Linie zu einer Gruppe endet an ihrem Kasten. Eine Gruppe in einem Container bleibt in ihm.
-- `in` ist nicht `group "Build" { … }`, das die darin geschriebenen Deklarationen gruppiert.
-
-Die Lanes und Gruppen von BPMN sind solche Gruppen. Ein Flussknoten gehört zu seinem Pool und sagt, welche Lane ihn aufführt; ein Wechsel in eine andere Lane ändert also eine Klausel, nicht seine ID:
-
-```
-use "bpmn@^1" as bpmn
-
-model {
-  shop = bpmn:pool "Shop" {
-    sales = bpmn:lane "Sales"
-    billing = bpmn:lane "Billing"
-    review = bpmn:usertask "Review order" loop parallel in sales
-    charge = bpmn:servicetask "Charge card" in billing audited
-    review -> charge
+  ship = uml:action "Ship order" {
+    order = uml:inputpin "order"
+    parcel = uml:outputpin "parcel"
   }
-  audited = bpmn:group "Audited"    // eine Gruppe (ein Kategoriewert) fasst über Lanes und Pools hinweg zusammen
 }
 ```
 
-- Eine `bpmn:lane` besitzt nur ihre untergeordneten Lanes (eine verschachtelte Lane wird in ihrer Lane deklariert). Alles andere, was in einer Lane deklariert ist, ist ein Fehler, der das zu schreibende `in` zeigt.
-- BPMN-Import und -Export lesen und schreiben die Mitglieder einer Lane als ihre `flowNodeRef`s und die einer Gruppe als `categoryValueRef` jedes Flusselements darin.
-- Eine Mitgliedschaft, die BPMN nicht ausdrücken kann, erhält eine Warnung: eine Lane eines anderen Prozesses als dem, in dem das Element direkt deklariert ist (ein anderer Pool, der Pool um seinen Unterprozess oder eine Lane auf oberster Ebene), zwei Lanes desselben Lane-Sets (`in sales billing`) oder eine Lane und die Lane, die sie enthält.
-- Ein automatisches Layout ordnet verschachtelte Lanes noch nicht an: Die äußere Lane wird nicht als Band ihrer untergeordneten Lanes gezeichnet. Eine feste Ansicht und jede importierte Datei zeichnen sie dort, wo sie fixiert sind.
+Jeder behält das Symbol, das ihm seine Art gibt (das Quadrat eines Pins, den Kreis eines Eintrittspunkts), mit seinem Namen dort, wo der eines Ports steht.
 
-### Kategoriemengen und exklusive Bögen
+### Eine andere Form und die Größe
 
-Zwei Formen werden aus den Linien gezeichnet, die `in` ihnen sind, statt um Elemente herum: eine Kategoriemenge und ein exklusiver Bogen. `er:category` und `er:arc` der er-Bibliothek werden so gezeichnet, und eigene Arten eines Dokuments ebenso:
+Ein Port, dem das Dokument ein anderes `shape` gibt, in einem Stilblock oder in einer Art auf der Grundlage von `port`, wird in dieser Form gezeichnet, in der Größe des Ports oder der seiner Art und ebenfalls mit dem Namen dort, wo der eines Ports steht.
 
-```
-kind specialization = group { shape category }
-kind exclusive = group { shape arc }
+- Die Form ändert, wie der Port aussieht, nicht, wie groß er ist. Größer wird er mit `size api.http 20, 20` in einer Ansicht.
+- Eine Bibliotheksart auf der Grundlage von `port` ohne Größe enthält ihren Namen, wie [Wie eine Art gezeichnet wird](../libraries/kind-looks.md#größe) erklärt.
 
-model {
-  customer = system "Customer"
-  individual = system "Person"
-  company = system "Company"
-  byKind = specialization "kind"
-  individual -> customer "P" in byKind
-  company -> customer "C" in byKind
+Die Schlüssel, die die Beschriftung einer Form platzieren (`labelPosition`, `verticalAlign`, `spacingLeft`, …), verschieben keinen Portnamen. In einem Aussehen, das einen Port oder eine Portart nennt, ergeben sie eine Warnung.
 
-  account = system "Account"
-  owner = exclusive "owner"
-  account -> individual "held by" in owner
-  account -> company "held by" in owner
-}
-```
+## Die entfernte Angabe
 
-- Eine **Kategoriemenge** (`category`) ist ein Kreis zwischen dem Element, das ihre Linien teilen, und deren anderen Enden. Teilen die Linien ihr Ziel (eine Spezialisierung: `individual -> customer`), ist es der Obertyp, über dem Kreis gezeichnet, die Untertypen darunter. Teilen sie ihre Quelle (eine Vereinigung, die Kategorie des EER: `vehicleOwner -> individual` und `vehicleOwner -> company`), stehen die Obertypen über dem Kreis, der eine Untertyp darunter, und der Kreis zeigt `∪`. Jede Linie verläuft zwischen dem Kreis und ihrem anderen Ende, und eine Linie, der Stiel, verbindet den Kreis mit dem geteilten Element. Das geteilte Element ist dasjenige, auf dem die meisten Linien der Menge enden, ein Ziel vor einer Quelle; eine Linie der Menge, die nicht darauf endet, wird für sich gezeichnet, mit einer Warnung, und eine Menge ohne Linien wird allein gezeichnet, mit einer Warnung. In einer Ansicht, die das geteilte Element weglässt, hat die Menge keinen Stiel, und ihre Linien verlaufen wie geschrieben.
-- Der Kreis zeigt `d` für eine disjunkte und `o` für eine überlappende Menge, und der Stiel ist doppelt, wenn die Menge vollständig ist: die Fakten `overlap` und `complete`, die die Art der Menge deklariert, wie `er:category` es tut (`byKind = er:category "kind" complete true overlap overlapping` zeichnet `o` und einen doppelten Stiel). Ein nicht geschriebener Fakt nimmt den Vorgabewert der Art, disjunkt und partiell bei `er:category`. Eine Art, die keinen von beiden deklariert, wie die eigene Art eines Dokuments auf `group` mit `shape category`, zeichnet `d` und einen einfachen Stiel, was die Menge auch angibt (mit einer Warnung, dass sie keinen solchen Fakt hat); für die Zeichen baut man die Art des Dokuments auf `er:category` auf. Der Name der Menge, ihr Diskriminator, steht neben dem Kreis, und die Beschriftung einer Linie ist der Wert des Diskriminators für ihren Untertyp.
-- Ein **exklusiver Bogen** (`arc`) wird über seine Linien gezeichnet, nahe dem Element, auf dem sie alle enden, mit einem Punkt auf jeder: Für jede Instanz gilt eine der Linien. Er nimmt im Layout keinen Platz ein, und sein Name wird nicht gezeichnet. Ein Bogen, dessen Linien kein Element teilen oder der nur eine Linie hat, wird nicht gezeichnet, mit einer Warnung.
-- Beide enthalten Linien: Ein Element `in` einem von ihnen, eine Linie, die auf einem Bogen endet, und eine Linie `in` der Menge, auf der sie endet, erhalten eine Warnung. Eine Menge oder ein Bogen mit Elementen darin wird als deren Container gezeichnet, mit einer Warnung.
-- Eine Linie einer Menge kann an einer Zeile oder einem Port enden: Der Stiel endet dann an der Seite dieser Zeile in ihrer Tabelle oder am Port. Eine Linie einer Menge, die mit `connector` gezeichnet wird, erreicht den Kreis über ihren Konnektor an dem Ende, das die Linien der Menge teilen.
-- In einer `fixed`-Ansicht wird eine Linie einer Menge zum Kreis oder von ihm weg geführt, sodass das `to NX, NY` eines `route` auf ihr (in einer Vereinigung, deren Linien am Kreis beginnen, sein `from EX, EY`) relativ zum Kasten des Kreises ist, und der Stiel wird gerade gezeichnet.
+Die Angabe `port http north`, die ein Port als Kind ersetzt, ist ein Fehler. Er zeigt das Kind, das du schreibst, `http = port`, und den Stilblock für seine Seite.
+
+## Was die Importe schreiben
+
+| In der Datei                                                                                                         | Was der Import schreibt                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| PlantUML: `port`, `portin` und `portout` in einer Komponente                                                         | Die Ports der Komponente                                                                                        |
+| draw.io: ein Pin oder ein Eintritts- oder Austrittspunkt am Rand einer Form                                          | Einen Port dieser Form                                                                                          |
+| draw.io: ein Pin oder ein Eintritts- oder Austrittspunkt, der an keinem Formrand liegt oder selbst eine Form enthält | Eine einfache Form, mit einer Meldung im Importbericht                                                          |
+| draw.io: ein kleines leeres Quadrat (höchstens 20 × 20) am Rand einer Form                                           | Den Port dieser Form, auf einer UML-Seite, die eine Komponente hat und keine Zustands- oder Aktivitätsseite ist |
+| draw.io: ein Quadrat mit einem Namen darin, auf einer solchen Seite                                                  | Einen Port nur am Rand einer Komponente oder eines Kastens mit der Überschrift «component»                      |
+| draw.io: jedes andere Quadrat                                                                                        | Eine einfache Form, ohne Meldung                                                                                |

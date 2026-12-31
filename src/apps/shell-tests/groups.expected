@@ -1,0 +1,46 @@
+ok   select api
+ok   add-select db
+ok   group-selection
+ok   type-title Backend
+selected: group:Backend
+ok   selection
+ok   rename-group Backend Data stores
+ok   select-group Data stores
+ok   set title Back office
+selected: group:Back office
+ok   selection
+ok   add-select mail
+ok   group-selection
+ok   type-title Company
+ok   select-group Company/Back office
+ok   ungroup
+selected: api db
+ok   selection
+ok   add-select user
+FAIL group-selection
+ok   undo
+ok   undo
+ok   undo
+ok   select-group Back office
+ok   delete-selection
+ok   undo
+FAIL rename-group nobody Nothing
+--- text
+model {
+  user = person "User"
+  group "Back office" {
+    // Takes the orders.
+    api = container "API"
+    db = database "Orders"
+  }
+  mail = container "Mail"   // a queue, one day
+  api -> db "stores"
+  user -> api
+}
+
+view main {
+  include *
+  pin mail right of api   // beside it
+}
+--- status
+

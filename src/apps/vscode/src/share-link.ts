@@ -6,6 +6,10 @@ import { MAX_SHARED_SOURCE_BYTES, PREFIX, PUBLIC_EDITOR, readAtMost } from '@dia
 const compress = promisify(deflateRaw);
 const expand = promisify(inflateRaw);
 
+/**
+ * A link that opens this source in the web editor. The compressed source is after the `#`, so it is
+ * not sent to the server. Throws when the source is over the share limit.
+ */
 export async function diagramLink(source: string) {
   if (Buffer.byteLength(source) > MAX_SHARED_SOURCE_BYTES) {
     throw new Error('The diagram exceeds the 8 MiB share limit. Share the .draw file instead.');
@@ -14,6 +18,10 @@ export async function diagramLink(source: string) {
   return PUBLIC_EDITOR + '#' + PREFIX + packed.toString('base64url');
 }
 
+/**
+ * The URL the person typed, if it is HTTP or HTTPS with no user name or password. Otherwise throws
+ * a message to show.
+ */
 export function diagramUrl(input: string) {
   let url: URL | undefined;
   try {

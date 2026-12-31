@@ -1,6 +1,6 @@
 import { EditorState } from '@codemirror/state';
 import { describe, expect, it } from 'vitest';
-import { changedRanges, lineMarks } from './source-marks';
+import { changedRanges, lineMarks, rangeMarks } from './source-marks';
 
 const starts = (doc: string, ranges: { from: number; to: number }[]) => {
   const state = EditorState.create({ doc });
@@ -31,6 +31,38 @@ describe('lineMarks', () => {
 
   it('marks nothing for no ranges', () => {
     expect(starts(doc, [])).toEqual([]);
+  });
+});
+
+describe('rangeMarks', () => {
+  const doc = 'shop = system "Shop"';
+  const marked = (ranges: { from: number; to: number }[]) => {
+    const state = EditorState.create({ doc });
+    const out: string[] = [];
+    rangeMarks(state, ranges, 'x').between(0, doc.length, (from, to) => {
+      out.push(doc.slice(from, to));
+    });
+    return out;
+  };
+
+  it('marks each range as it is, in order', () => {
+    expect(
+      marked([
+        { from: 14, to: 20 },
+        { from: 0, to: 4 },
+      ]),
+    ).toEqual(['shop', '"Shop"']);
+  });
+
+  it('clamps a range past the end and leaves out an empty one', () => {
+    expect(marked([{ from: 14, to: 99 }])).toEqual(['"Shop"']);
+    expect(
+      marked([
+        { from: 3, to: 3 },
+        { from: 50, to: 60 },
+        { from: -4, to: 4 },
+      ]),
+    ).toEqual(['shop']);
   });
 });
 

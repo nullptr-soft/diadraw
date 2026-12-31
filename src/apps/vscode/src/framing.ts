@@ -4,6 +4,7 @@ export class MessageReader {
 
   constructor(private readonly onMessage: (body: string) => void) {}
 
+  /** Takes the next piece of the stream and hands over every message that is now complete. */
   push(chunk: Buffer): void {
     this.#buffer = Buffer.concat([this.#buffer, chunk]);
     for (;;) {

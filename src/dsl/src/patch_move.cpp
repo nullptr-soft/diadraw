@@ -1,5 +1,5 @@
-// The source patcher's plans that move an element: changing its id and moving its declaration into
-// another element.
+// The source patcher's plans that move a declaration: changing an element's id, moving it into
+// another element or past another one, and moving a view past another.
 
 #include "patching.hpp"
 
@@ -134,6 +134,7 @@ namespace {
 
 } // namespace
 
+/// The arrow of a view that the span `at` lies in, or nothing.
 std::optional<ArrowAt> arrow_at(const ParseResult& parsed, const Span& at)
 {
     for (const auto& [id, source] : parsed.source_map.views) {
@@ -305,7 +306,7 @@ Plan plan_change_element_id(
             if (!applied) {
                 return nullptr;
             }
-            after = std::move(applied->model);
+            after = std::move(*applied);
         }
         return &*after;
     };
@@ -396,7 +397,187 @@ namespace {
         return out;
     }
 
+    /// Where the line after the one `at` is on starts (the end of the text after its last), or
+    /// nothing when more than blanks and comments follows `at` on it. A comment that ends on
+    /// another line has the rest of that line with it.
+    std::optional<std::size_t> line_after(
+        std::string_view src, const std::vector<Comment>& comments, std::size_t at)
+    {
+        auto next = std::ranges::lower_bound(comments, at, { }, &Comment::from);
+        std::size_t end = line_end(src, at); // once for each line: one can be very long
+        while (next != comments.end() && next->from < end
+            && trim(src.substr(at, next->from - at)).empty()) {
+            at = next->to;
+            end = at > end ? line_end(src, at) : end;
+            ++next;
+        }
+        return trim(src.substr(at, end - at)).empty() ? std::optional(std::min(end + 1, src.size()))
+                                                      : std::nullopt;
+    }
+
+    /// The blanks that a statement right after the group `block` in `body` starts its line with.
+    std::string indent_beside(std::string_view src, const Span& block, const Span& body)
+    {
+        if (body.from < line_start(src, block.from)) {
+            return indent_of(src, block.from);
+        }
+        // It shares its first line with the `{` of the body, so the statements after it say how
+        // deep that body stands, or else its own `}`.
+        const std::size_t close = block.to - 1;
+        const std::size_t line = line_start(src, close);
+        const std::string last = trim(src.substr(line, close - line)).empty()
+            ? indent_of(src, close)
+            : indent_of(src, body.from) + std::string(kBodyIndent);
+        return statement_indent(src, { block.to, body.to }, body.to - 1).value_or(last);
+    }
+
+    /// The lines of a declaration at `run`: also when a comment beside it ends on a later line.
+    Run lines_of(std::string_view src, const std::vector<Comment>& comments, const Span& decl)
+    {
+        Run run = runs_of(src, { decl }).front();
+        const auto end = line_after(src, comments, decl.to);
+        if (!run.own_lines && end && blanks_and_comments(start_of_line(src, decl))) {
+            run.lines.to = *end;
+            run.own_lines = true;
+        }
+        return run;
+    }
+
+    /// Whether a comment shares the first or the last line of `decl` and goes on beyond it.
+    bool shares_a_comments_line(
+        std::string_view src, const std::vector<Comment>& comments, const Span& decl)
+    {
+        const std::size_t first = line_start(src, decl.from), last = line_end(src, decl.to);
+        return std::ranges::any_of(comments, [&](const Comment& c) {
+            return (c.from < first && first < c.to) || (c.from < last && last < c.to);
+        });
+    }
+
+    /// A declaration that leaves its place for one right beside another.
+    struct Leaving {
+        TextEdit gone; ///< takes its lines out, with the blank ones that go along
+        std::string blank; ///< the blank lines to write between it and the other one
+    };
+
+    /// How `run` leaves its place for one beside `other`, the lines of a declaration in the same
+    /// body: the blank lines between the two stay between them, and else one beside `run` goes
+    /// with it, so the text keeps as many as it had.
+    Leaving leaving(std::string_view src, const Run& run, const Lines& other)
+    {
+        if (!run.own_lines) {
+            return { without(src, run), "" };
+        }
+        const Lines& own = run.lines;
+        const auto text
+            = [&](std::size_t from, std::size_t to) { return src.substr(from, to - from); };
+        if (other.to <= own.from && trim(text(other.to, own.from)).empty()) {
+            return { { u32(other.to), u32(own.to), "" }, std::string(text(other.to, own.from)) };
+        }
+        if (own.to <= other.from && trim(text(own.to, other.from)).empty()) {
+            return { { u32(own.from), u32(other.from), "" },
+                std::string(text(own.to, other.from)) };
+        }
+        const TextEdit gone = cut(src, own);
+        return { gone, std::string(text(gone.from, own.from)).append(text(own.to, gone.to)) };
+    }
+
+    /// Takes `run` out of `body`, the body of the element it is declared in, and with it the body
+    /// when there is nothing else in there.
+    TextEdit out_of(std::string_view src, const Run& run, const Span& body)
+    {
+        const Lines own = run.own_lines ? run.lines : Lines { run.first.from, run.first.to };
+        const std::size_t open = body.from + 1, close = body.to - 1;
+        const bool alone = trim(src.substr(open, own.from - open)).empty()
+            && trim(src.substr(own.to, close - own.to)).empty();
+        return alone ? TextEdit { u32(trim_end(src.substr(0, body.from)).size()), body.to, "" }
+                     : without(src, run);
+    }
+
+    /// The length of the line break that `text` ends with; 0 without one.
+    std::size_t break_at_end(std::string_view text)
+    {
+        return text.ends_with("\r\n") ? 2 : text.ends_with('\n') ? 1 : 0;
+    }
+
+    /// Writes `lines` at `at`, the start of a line, or the end of the text, whose last line may
+    /// have no line break: then that has none again.
+    TextEdit insert_at(std::string_view src, std::size_t at, std::string lines)
+    {
+        if (at > 0 && src[at - 1] != '\n') {
+            const auto kept = lines.end() - static_cast<std::ptrdiff_t>(break_at_end(lines));
+            std::rotate(lines.begin(), kept, lines.end());
+        }
+        return { u32(at), u32(at), std::move(lines) };
+    }
+
+    /// Whether the body that starts at `open` has its `}`: without it, the text is cut short there.
+    bool is_closed(std::string_view src, const Node& root, std::uint32_t open)
+    {
+        const Node* at = &root;
+        while (at && at->from != open) {
+            const auto next = std::ranges::upper_bound(at->children, open, { }, &Node::from);
+            at = next == at->children.begin() ? nullptr : &*std::prev(next);
+        }
+        const Node* last = at ? at->last_child() : nullptr;
+        // The last thing in it can end with a `}` too, which is inside that one's node.
+        return last && last->type == NodeType::Punct && src[last->from] == '}';
+    }
+
+    /// Edits that write `run`, as `lines`, right in front of the declaration at `other` or right
+    /// after it, and take it out of its place: by `gone` when that is given. Nothing when a line
+    /// that one of them is on holds something else.
+    Plan put_beside(std::string_view src, const std::vector<Comment>& comments, const Run& run,
+        std::string lines, const Span& other, bool in_front,
+        const std::optional<TextEdit>& gone = std::nullopt)
+    {
+        if (!run.own_lines && shares_a_comments_line(src, comments, run.first)) {
+            return std::nullopt;
+        }
+        // The other one with the comment lines that describe it, and those beside it.
+        const auto end = line_after(src, comments, other.to);
+        const Lines there { comments_above(src, line_start(src, other.from)),
+            end.value_or(next_line(src, other.to)) };
+        // In front of it there may be comments on its line, but not the `{` of a body, or the end
+        // of a comment on several lines.
+        if (in_front ? !blanks_and_comments(start_of_line(src, other)) : !end) {
+            return std::nullopt;
+        }
+        Leaving left = gone ? Leaving { *gone, "" } : leaving(src, run, there);
+        const bool whole_lines = left.gone.from > 0 && src[left.gone.from - 1] == '\n';
+        if (whole_lines && left.gone.to == src.size() && break_at_end(src) == 0) {
+            // The line that is the last now has no line break either: the blank ones above it go
+            // along.
+            const std::size_t rest = trim_end(src.substr(0, left.gone.from)).size();
+            const std::size_t after = next_line(src, rest);
+            left.blank.insert(0, src.substr(after, left.gone.from - after));
+            left.gone.from = u32(after - break_at_end(src.substr(0, after)));
+        }
+        return std::vector<TextEdit> { left.gone,
+            in_front ? insert_at(src, there.from, std::move(lines.append(left.blank)))
+                     : insert_at(src, there.to, std::move(lines.insert(0, left.blank))) };
+    }
+
 } // namespace
+
+Plan plan_move_view(std::string_view src, const ParseResult& parsed, const op::MoveView& o)
+{
+    const auto& views = parsed.source_map.views;
+    const auto view = views.find(o.id), past = views.find(o.past);
+    if (view == views.end() || past == views.end()) {
+        return std::nullopt;
+    }
+    for (const ViewSource* v : { &view->second, &past->second }) {
+        if (!is_closed(src, parsed.tree.root, v->body.from)) {
+            return std::nullopt; // what follows would become a part of it
+        }
+    }
+    const Span &decl = view->second.decl, &other = past->second.decl;
+    const std::vector<Comment>& comments = parsed.tree.comments;
+    const Run run = lines_of(src, comments, decl);
+    auto edits = put_beside(src, comments, run, lines_at(src, run, indent_of(src, other.from), { }),
+        other, other.from < decl.from);
+    return edits ? disjoint(std::move(*edits)) : std::nullopt;
+}
 
 Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op::MoveElement& o)
 {
@@ -416,7 +597,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
     if (!applied) {
         return std::nullopt;
     }
-    const Model& after = applied->model;
+    const Model& after = *applied;
     const ElementId to = o.parent ? *o.parent + "." + local : local;
     const auto moved = parsed.model.renamed_ids(o.id, to);
     const std::vector<std::string> new_parent
@@ -425,20 +606,14 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
     auto scope_of = [&](const Span& at) { return written_in(parsed, at); };
     const std::vector<std::string> old_scope_root = split_dots(o.id);
 
-    // The comment lines right above it (no blank line between) go with it, as they describe it.
-    const std::size_t decl_line = line_start(src, decl.decl.from);
-    const bool own_line = trim(src.substr(decl_line, decl.decl.from - decl_line)).empty();
-    std::size_t first_line = decl_line;
-    if (own_line) {
-        first_line = comments_above(src, decl_line);
+    // The comments right above it (no blank line between) and beside it go with it, as they
+    // describe it.
+    const std::vector<Comment>& comments = parsed.tree.comments;
+    const Run run = lines_of(src, comments, decl.decl);
+    std::vector<TextEdit> outer;
+    if (!o.before && !o.after) {
+        outer.push_back(without(src, run));
     }
-    TextEdit cut = deletion(src, decl.decl);
-    if (cut.from != decl_line) {
-        first_line = decl_line; // not a line of its own: the comments stay
-    } else {
-        cut.from = u32(first_line);
-    }
-    std::vector<TextEdit> outer { cut };
     std::vector<TextEdit> inner;
     for (const auto& ref : map.references) {
         if (ref.target.relationship) {
@@ -496,8 +671,7 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
         }
         *text = written_there(parsed, src, whole, std::move(*text), target);
         if (inside) {
-            inner.push_back(
-                { whole.from - decl.decl.from, whole.to - decl.decl.from, std::move(*text) });
+            inner.push_back({ whole.from, whole.to, std::move(*text) });
         } else {
             outer.push_back({ whole.from, whole.to, std::move(*text) });
         }
@@ -506,72 +680,90 @@ Plan plan_move_element(std::string_view src, const ParseResult& parsed, const op
         return std::nullopt;
     }
 
-    // The declaration as it will read, flush left: its first line, then the others less its indent.
-    std::string text
-        = apply_edits(src.substr(decl.decl.from, decl.decl.to - decl.decl.from), std::move(inner));
-    // A comment after it on its line goes with it, as the deletion takes the whole line.
-    if (const auto rest = after_on_its_line(src, decl.decl); rest && !trim(*rest).empty()) {
-        text.append(trim_end(*rest));
-    }
-    if (first_line < decl_line) {
-        std::string above(src.substr(first_line, decl_line - first_line));
-        text = above.substr(indent_of(src, first_line).size())
-            + std::string(indent_of(src, decl.decl.from)) + text;
-    }
-    const std::string indent = indent_of(src, decl.decl.from);
-    auto lines = split_lines(text);
-    for (std::size_t i = 1; i < lines.size(); ++i) {
-        if (lines[i].starts_with(indent)) {
-            lines[i].erase(0, indent.size());
-        }
-    }
-    text = join(lines, "\n");
+    // The declaration as it will read where the lines start with `indent`.
+    const auto lines_with
+        = [&](const std::string& indent) { return lines_at(src, run, indent, inner); };
+    // Last in `body`, with a blank line after a comment that ends it: that one is not about it.
+    const auto put_in = [&](Span body) {
+        const std::size_t last = line_start(src, body.to - 1);
+        const bool after_a_comment = last > body.from && comments_above(src, last) < last
+            && trim(src.substr(last, body.to - 1 - last)).empty();
+        append(outer,
+            insert_lines(
+                src, body, (after_a_comment ? "\n" : "") + lines_with(inset_of(src, body))));
+    };
 
-    if (o.before) {
-        auto next = map.elements.find(*o.before);
-        if (next == map.elements.end()) {
-            return std::nullopt;
-        }
-        std::size_t ls = line_start(src, next->second.decl.from);
-        if (!trim(src.substr(ls, next->second.decl.from - ls)).empty()) {
-            return std::nullopt;
-        }
-        // Above the comment lines that describe the element it goes in front of.
-        ls = comments_above(src, ls);
-        const std::string at = indent_of(src, next->second.decl.from);
-        for (auto& l : lines) {
-            if (!l.empty()) {
-                l = at + l;
-            }
-        }
-        outer.push_back({ u32(ls), u32(ls), join(lines, "\n") + "\n" });
-    } else if (o.group) {
-        auto g = map.groups.find(*o.group);
+    std::optional<Span> body; // the one it goes into, if there is one yet
+    if (o.group) {
+        // By its id in the text, which the move may change.
+        const auto was = std::ranges::find(o.groups, *o.group,
+            [](const auto& renamed) -> const GroupId& { return renamed.second; });
+        const auto g = map.groups.find(was == o.groups.end() ? *o.group : was->first);
         if (g == map.groups.end()) {
             return std::nullopt;
         }
-        append(outer, insert_into_body(src, g->second.body, text));
+        body = g->second.body;
     } else if (o.parent) {
         auto p = map.elements.find(*o.parent);
         if (p == map.elements.end()) {
             return std::nullopt;
         }
         const ElementSource& parent = p->second;
-        if (parent.body) {
-            append(outer, insert_into_body(src, *parent.body, text));
-        } else {
+        body = parent.body;
+        if (!body && !o.before && !o.after) {
             const std::string at = indent_of(src, parent.decl.from);
-            for (auto& l : lines) {
-                if (!l.empty()) {
-                    l = at + std::string(kBodyIndent) + l;
-                }
-            }
-            outer.push_back(
-                { parent.decl.to, parent.decl.to, " {\n" + join(lines, "\n") + "\n" + at + "}" });
+            outer.push_back({ parent.decl.to, parent.decl.to,
+                " {\n" + lines_with(at + std::string(kBodyIndent)) + at + "}" });
+            return disjoint(std::move(outer));
         }
     } else {
-        append(outer, insert_top_level(src, parsed, text));
+        body = map.model;
     }
+    if (!body && (o.before || o.after)) {
+        return std::nullopt; // the element to go beside is not in that place
+    }
+    if (!body) {
+        append(outer, insert_top_level(src, parsed, std::string(trim_end(lines_with("")))));
+        return disjoint(std::move(outer));
+    }
+    if (const auto& beside = o.before ? o.before : o.after) {
+        const auto found_beside = map.elements.find(*beside);
+        if (found_beside == map.elements.end()) {
+            return std::nullopt;
+        }
+        const ElementSource& other = found_beside->second;
+        for (const std::optional<Span>& block : { decl.body, other.body }) {
+            if (block && !is_closed(src, parsed.tree.root, block->from)) {
+                return std::nullopt; // what follows would become a part of it
+            }
+        }
+        const std::string indent
+            = o.before ? indent_of(src, other.decl.from) : indent_beside(src, other.decl, *body);
+        const std::optional<TextEdit> gone = other.body && is_within(o.id, *beside)
+            ? std::optional(out_of(src, run, *other.body))
+            : std::nullopt;
+        auto edits = put_beside(
+            src, comments, run, lines_with(indent), other.decl, o.before.has_value(), gone);
+        if (!edits) {
+            return std::nullopt;
+        }
+        append(outer, std::move(*edits));
+        return disjoint(std::move(outer));
+    }
+    if (o.after_group) {
+        const auto left = map.groups.find(*o.after_group);
+        if (left == map.groups.end()) {
+            return std::nullopt;
+        }
+        // Another `}` can follow the block on its line: then the block is the last in its body, and
+        // so is the element.
+        const Span& block = left->second.decl;
+        if (const auto line = line_after(src, comments, block.to)) {
+            outer.push_back(insert_at(src, *line, lines_with(indent_beside(src, block, *body))));
+            return disjoint(std::move(outer));
+        }
+    }
+    put_in(*body);
     return disjoint(std::move(outer));
 }
 

@@ -88,6 +88,25 @@ TEST(Bundle, SanitizesAndBuilds)
     ASSERT_TRUE(parse_bundle(text));
 }
 
+// A version that fits is installed and cannot be read, as one built by an older DiaDraw with a
+// fault that this one refuses. "No installed version matches" would name the version that does.
+TEST(LibrarySet, AnInstalledLibraryThatIsNotReadSaysSo)
+{
+    LibrarySource unread;
+    unread.versions
+        = [](const std::string&) { return std::vector<std::string> { "1.0.0", "2.0.0" }; };
+    unread.load = [](const std::string&, const std::string&) -> std::shared_ptr<const Json> {
+        return nullptr;
+    };
+    auto r = resolve_uses({ { "team", "^1", "t" }, { "team", "^3", "u" } }, { unread });
+    ASSERT_EQ(r.unresolved.size(), 2u);
+    EXPECT_EQ(r.unresolved[0].message,
+        "Version 1.0.0 of team is installed, but DiaDraw cannot read its file; add the library "
+        "again from its folder or file with `diadraw lib add`");
+    EXPECT_EQ(r.unresolved[1].message,
+        "No installed version of team matches ^3 (have 1.0.0, 2.0.0); run `diadraw lib add`");
+}
+
 TEST(LibrarySet, ResolvesBuiltinsAndDrawsArt)
 {
     auto r
@@ -256,6 +275,11 @@ TEST(NewLibraryUse, WritesNoRangeAndAFreeAlias)
     Model model;
     EXPECT_EQ(new_library_use(model, "flowchart"), (LibraryUse { "flowchart", "*", "fc" }));
     EXPECT_EQ(new_library_use(model, "uml").alias, "uml");
+    // One that an imported file imports keeps its alias in the document too.
+    Model beside;
+    beside.libraries = { { "uml", "*", "uml", "/p.draw" }, { "er", "*", "fc", "/p.draw" } };
+    EXPECT_EQ(new_library_use(beside, "uml").alias, "uml");
+    EXPECT_EQ(new_library_use(beside, "flowchart").alias, "fc2");
     EXPECT_EQ(
         new_library_use(model, "drawio-aws4").alias, "aws4"); // as the draw.io importer writes it
     EXPECT_EQ(new_library_use(model, "not-built-in"),

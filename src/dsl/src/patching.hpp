@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -31,6 +32,7 @@ inline constexpr std::string_view kBodyIndent = "  ";
 /// Plans return no edits when the operation cannot be expressed as a local patch.
 using Plan = std::optional<std::vector<TextEdit>>;
 
+/// An offset as the tree keeps it, in 32 bits. This does not check that the source is under 4 GB.
 [[nodiscard]] DD_HIDDEN inline std::uint32_t u32(std::size_t n)
 {
     return static_cast<std::uint32_t>(n);
@@ -42,8 +44,19 @@ using Plan = std::optional<std::vector<TextEdit>>;
 
 [[nodiscard]] DD_HIDDEN std::string indent_of(std::string_view src, std::size_t pos);
 
-/// /^\s*(\/\/.*)?$/
+/// Whether `s` is blank or a comment alone: ``/^\s*(\/\/.*)?$/``.
 [[nodiscard]] DD_HIDDEN bool blank_or_comment(std::string_view s);
+
+/// Whether `s` holds nothing but blanks, `// line` and `/* block */` comments.
+[[nodiscard]] DD_HIDDEN bool blanks_and_comments(std::string_view s);
+
+/// The blanks of the least indented line of a body that starts with a token, after the line
+/// of its `{` and before `to`: no statement of the body starts shallower, so a new statement there
+/// goes on with none of them (the line rules). The body is lexed as the parser lexes it, so
+/// comments and strings are read as they are. Nothing when no line starts with a token other than a
+/// brace.
+[[nodiscard]] DD_HIDDEN std::optional<std::string> statement_indent(
+    std::string_view src, Span body, std::size_t to);
 
 /// What follows a statement that nothing else shares a line with, as its line goes whole: blanks
 /// and a `//` comment, without a stray `;` before them. Nothing when something does.
@@ -68,6 +81,15 @@ enum class Entries : std::uint8_t { OnePerLine, SideBySide };
 [[nodiscard]] DD_HIDDEN std::vector<TextEdit> insert_into_body(std::string_view src, Span body,
     const std::string& statement, Entries entries = Entries::OnePerLine);
 
+/// Inserts `lines`, whole lines that stand at inset_of the body, after its last statement: a body
+/// on one line becomes one on several.
+[[nodiscard]] DD_HIDDEN std::vector<TextEdit> insert_lines(
+    std::string_view src, Span body, const std::string& lines);
+
+/// The blanks that a new last statement of `body` starts its line with: those of the body's least
+/// indented statement, else one step in from its `}`.
+[[nodiscard]] DD_HIDDEN std::string inset_of(std::string_view src, Span body);
+
 /// Moves `more` to the end of `to`.
 DD_HIDDEN inline void append(std::vector<TextEdit>& to, std::vector<TextEdit> more)
 {
@@ -81,7 +103,10 @@ DD_HIDDEN inline void append(std::vector<TextEdit>& to, std::vector<TextEdit> mo
 /// The `style` blocks that name one of these elements or relationships by id (not a kind in use,
 /// which the block styles instead), as RemoveElement and RemoveRelationship drop them.
 [[nodiscard]] DD_HIDDEN std::vector<Span> rules_naming(
-    const ParseResult& parsed, const std::vector<std::string>& ids);
+    const ParseResult& parsed, const std::set<std::string, std::less<>>& ids);
+
+/// Whether `op` removes an element or a line: only such an operation can have cascade_steps.
+[[nodiscard]] DD_HIDDEN bool removes(const Operation& op);
 
 /// Whether `op` ends a line on a line or puts an element on one, in a batch too.
 [[nodiscard]] DD_HIDDEN bool puts_on_a_line(const Operation& op);
@@ -109,8 +134,9 @@ DD_HIDDEN inline void append(std::vector<TextEdit>& to, std::vector<TextEdit> mo
 [[nodiscard]] DD_HIDDEN Plan plan_add_element(
     std::string_view src, const ParseResult& parsed, const Element& element);
 
-[[nodiscard]] DD_HIDDEN Plan plan_remove_element(
-    std::string_view src, const ParseResult& parsed, const ElementId& id);
+/// Removes `picked`, none of which goes with another of them, and what goes with each.
+[[nodiscard]] DD_HIDDEN Plan plan_remove_elements(
+    std::string_view src, const ParseResult& parsed, const std::vector<ElementId>& picked);
 
 /// The line comment that runs up to `line_break`, the end of its line, or null (comments are
 /// the parse's, in source order).
@@ -174,19 +200,43 @@ DD_HIDDEN void clause_edits(std::string_view src, const std::vector<ClauseSource
 [[nodiscard]] DD_HIDDEN Plan plan_describe_model(
     std::string_view src, const ParseResult& parsed, const op::DescribeModel& o);
 
+/// Edits that write scenario `after`: its title alone when only that changes, no lines but those of
+/// the steps that are gone, or the whole declaration printed again. Nothing when it would be
+/// printed and holds steps the model does not, which that would delete: some with an error or
+/// nested too deep.
+[[nodiscard]] DD_HIDDEN Plan plan_replace_scenario(
+    std::string_view src, const ParseResult& parsed, const Scenario& after);
+
 /// Edits that turn an element's declaration into `after`'s, clause by clause (see clause_edits).
 [[nodiscard]] DD_HIDDEN Plan plan_update_element(
     std::string_view src, const ParseResult& parsed, const Element& after);
 
-/// Deletes a top-level statement with its lines, and one of the blank lines around it when it
-/// sat between two, so the statements around it keep one blank line apart.
-[[nodiscard]] DD_HIDDEN TextEdit statement_deletion(std::string_view src, Span span);
+/// Whether the body of `block`, a view, a theme or a kind, has its `{` but not its `}`: it takes in
+/// the statements after it then. A block in it that is not closed takes its own `}`.
+[[nodiscard]] DD_HIDDEN bool is_left_open(const Node& block);
+
+/// Edits that delete these statements, each with the blank line it would leave (see cut). Those
+/// with only blank lines between them go as one.
+[[nodiscard]] DD_HIDDEN std::vector<TextEdit> cut_statements(
+    std::string_view src, const std::vector<Span>& decls);
 
 [[nodiscard]] DD_HIDDEN Plan plan_add_style(std::string_view src, const ParseResult& parsed,
     const StyleRule& rule, std::optional<std::size_t> index);
 
 [[nodiscard]] DD_HIDDEN Plan plan_update_style(
     std::string_view src, const ParseResult& parsed, std::size_t index, const StyleRule& rule);
+
+/// Edits that turn a decoration's look from `before` into `after` entry by entry, so that its
+/// layout, its comments, the entries that stay and those the decoration does not take do not
+/// change. The look goes when nothing is left in it. `indent` is that of the decoration's line.
+[[nodiscard]] DD_HIDDEN std::vector<TextEdit> look_edits(std::string_view src,
+    const LookSource& look, const Style& before, const Style& after, std::string_view indent);
+
+/// Edits that turn a view's decoration into another: of its line, only the parts that change (its
+/// name, its text, where it goes, the entries of its look), and the names of the arrows that end at
+/// it when it is renamed.
+[[nodiscard]] DD_HIDDEN Plan plan_replace_decoration(
+    std::string_view src, const ParseResult& parsed, const op::ReplaceDecoration& o);
 
 [[nodiscard]] DD_HIDDEN Plan plan_set_theme(
     std::string_view src, const ParseResult& parsed, const op::SetTheme& o);
@@ -199,13 +249,23 @@ DD_HIDDEN void clause_edits(std::string_view src, const std::vector<ClauseSource
 [[nodiscard]] DD_HIDDEN Plan plan_set_view_of(
     std::string_view src, const ParseResult& parsed, const op::SetViewOf& o);
 
-/// Whether `read`, the model of the text after plan_set_view_of, is `expected` with nothing but
-/// more in view `id`, whose source was `before`: a name in it that found nothing can find an
-/// element from where the view is now, and an `autonumber` that said nothing counts in a scenario's
-/// view.
-/// `expected_text` is `expected` printed.
+/// The view whose text can say more once `op` is written than the model `op` gives: what it had an
+/// error for can read well then. A name in it can find an element from where the view is now, an
+/// `autonumber` can count in a scenario's view, and an arrow can find the decoration that gets the
+/// name it ends at. Null for the other operations.
+[[nodiscard]] DD_HIDDEN const ViewId* view_that_can_grow(const Operation& op);
+
+/// Whether `read`, the model of the text after such an operation, is `expected` with nothing but
+/// more in view `id`. `before` is the text before it, `expected_text` is `expected` printed.
 [[nodiscard]] DD_HIDDEN bool only_adds_to_view(const Model& read, const Model& expected,
-    std::string_view expected_text, const ViewId& id, const ViewSource& before);
+    std::string_view expected_text, const ViewId& id, const ParseResult& before);
+
+/// Whether `read`, the model of a text that lost an error by an edit, is `expected` with nothing
+/// but more: what a statement says that had the error (`zed -> b`, once there is a `zed`).
+/// Something the edit removes or renames that is still there, because the text declares it again,
+/// is not more. `before` is the text before the edit, `expected_text` is `expected` printed.
+[[nodiscard]] DD_HIDDEN bool only_adds(const Model& read, const Model& expected,
+    std::string_view expected_text, const ParseResult& before);
 
 [[nodiscard]] DD_HIDDEN Plan plan_set_autonumber(
     std::string_view src, const ParseResult& parsed, const op::SetAutonumber& o);
@@ -225,8 +285,83 @@ DD_HIDDEN void clause_edits(std::string_view src, const std::vector<ClauseSource
 [[nodiscard]] DD_HIDDEN Plan plan_add_theme(std::string_view src, const ParseResult& parsed,
     const ThemeDef& theme, std::optional<std::size_t> index);
 
+/// Where the text names the kind `name` first, as a base, an element's or a line's kind, or in a
+/// style block or a view; nothing when it does not.
+[[nodiscard]] DD_HIDDEN std::optional<std::size_t> kind_named_at(
+    std::string_view src, const ParseResult& parsed, std::string_view name);
+
+/// Where the text names the theme `name` first, in a `theme` statement or an `extends`; nothing
+/// when it does not.
+[[nodiscard]] DD_HIDDEN std::optional<std::size_t> theme_named_at(
+    std::string_view src, const ParseResult& parsed, std::string_view name);
+
+/// Takes a theme's declaration out, and puts the theme it extends where it was named.
+[[nodiscard]] DD_HIDDEN Plan plan_remove_theme(
+    std::string_view src, const ParseResult& parsed, const std::string& name);
+
+/// Writes a theme's new name where it is declared and where it is named.
+[[nodiscard]] DD_HIDDEN Plan plan_rename_theme(
+    std::string_view src, const ParseResult& parsed, const op::RenameTheme& o);
+
 [[nodiscard]] DD_HIDDEN Plan plan_update_theme(
     std::string_view src, const ParseResult& parsed, const ThemeDef& after);
+
+/// Where the kind of that name is among the document's, or nothing.
+[[nodiscard]] DD_HIDDEN std::optional<std::size_t> kind_index(
+    const ParseResult& parsed, std::string_view name);
+
+/// Puts a new kind among the others, or above the style blocks when there is none.
+[[nodiscard]] DD_HIDDEN Plan plan_add_kind(std::string_view src, const ParseResult& parsed,
+    const KindDef& kind, std::optional<std::size_t> index);
+
+/// Takes a kind's declaration and its style blocks out, and puts the kind it is built on where
+/// elements, lines and other kinds name it.
+[[nodiscard]] DD_HIDDEN Plan plan_remove_kind(
+    std::string_view src, const ParseResult& parsed, const std::string& name);
+
+/// Writes a kind's new name where it is declared and wherever the text names it.
+[[nodiscard]] DD_HIDDEN Plan plan_rename_kind(
+    std::string_view src, const ParseResult& parsed, const op::RenameKind& o);
+
+/// Rewrites what a kind is built on, its shape, and those of its compartments and keys that
+/// changed. Nothing when its compartments change places.
+[[nodiscard]] DD_HIDDEN Plan plan_update_kind(
+    std::string_view src, const ParseResult& parsed, const KindDef& after);
+
+/// Where the text first names something of the library known as `alias` (`uml:class`): the whole
+/// name.
+[[nodiscard]] DD_HIDDEN std::optional<Span> library_named_at(
+    std::string_view src, const ParseResult& parsed, std::string_view alias);
+
+/// Each alias under which the text names something of a library, with the first such name.
+[[nodiscard]] DD_HIDDEN std::map<std::string, Span, std::less<>> libraries_named(
+    std::string_view src, const ParseResult& parsed);
+
+/// Puts the `import` of a library after the last one, or before one at an index; the first goes
+/// after the imported files, or at the top.
+[[nodiscard]] DD_HIDDEN Plan plan_use_library(
+    std::string_view src, const ParseResult& parsed, const op::UseLibrary& o);
+
+/// Takes the `import` of a library out.
+[[nodiscard]] DD_HIDDEN Plan plan_unuse_library(
+    std::string_view src, const ParseResult& parsed, std::string_view alias);
+
+/// Writes a library's new alias in its `import` and in each of the library's names.
+[[nodiscard]] DD_HIDDEN Plan plan_rename_library(
+    std::string_view src, const ParseResult& parsed, const op::RenameLibrary& o);
+
+/// Writes the versions of a library that will do in its `import`.
+[[nodiscard]] DD_HIDDEN Plan plan_set_library_range(
+    std::string_view src, const ParseResult& parsed, const op::SetLibraryRange& o);
+
+/// The edits of `op`, an AddImport or a RemoveImport, in the text of `file`.
+[[nodiscard]] DD_HIDDEN Result<std::vector<TextEdit>> plan_import(
+    std::string_view src, const ParseResult& parsed, const Operation& op, std::string_view file);
+
+/// The first error in `after`, or the first diagnostic at least as severe as `least`, that was not
+/// where it is in `before`, whose text became `after`'s by `edits` (in order); null when each was.
+[[nodiscard]] DD_HIDDEN const Diagnostic* added_problem(const ParseResult& before,
+    const ParseResult& after, const std::vector<TextEdit>& edits, Severity least);
 
 /// The text of a hint that replaces `before`, written as `src[span]`. When both pin or route the
 /// same thing, the head is kept as written (`pin db` in a scoped view, a route by name or by its
@@ -286,8 +421,9 @@ struct ArrowAt {
 
 /// How a declaration in `scope` refers to `end`: the shortest tail of its dotted id
 /// that resolves to it from there, so `api` inside `shop { … }` and `shop.api` outside it; when an
-/// element nearer the scope hides every tail, the id anchored at the top level (`.db`).
-/// Nothing only for an element the model lacks.
+/// element nearer the scope hides every tail, the id anchored at the top level (`.db`). A line is
+/// written by its name. Nothing for an element or a line the model lacks, or a line whose name an
+/// element takes in the scope.
 [[nodiscard]] DD_HIDDEN std::optional<std::string> reference_to(
     const Model& model, const std::vector<std::string>& scope, const Endpoint& end);
 
@@ -404,13 +540,87 @@ private:
 /// lines, and `/* … */` blocks that begin on a line of their own; `ls` when there are none.
 [[nodiscard]] DD_HIDDEN std::size_t comments_above(std::string_view src, std::size_t ls);
 
+/// Whole lines of a text, their line breaks included.
+struct DD_HIDDEN Lines {
+    std::size_t from = 0;
+    std::size_t to = 0;
+};
+
+/// Where the line after the one `at` is on starts, or the end of the text.
+[[nodiscard]] DD_HIDDEN std::size_t next_line(std::string_view src, std::size_t at);
+
+/// What follows a declaration on the line it ends on, when that is blanks and comments.
+[[nodiscard]] DD_HIDDEN std::optional<std::string_view> rest_of_line(
+    std::string_view src, const Span& decl);
+
+/// What is before a declaration on the line it starts on.
+[[nodiscard]] DD_HIDDEN std::string_view start_of_line(std::string_view src, const Span& decl);
+
+/// What `lines` read once `edits` of them are made.
+[[nodiscard]] DD_HIDDEN std::string read_with(
+    std::string_view src, const Lines& lines, std::vector<TextEdit> edits);
+
+/// Edits that move `lines` from `was`, the blanks their statements start with, to `now`. Every line
+/// goes by as much, so what it says of the line above it stays, blank lines stay blank, and a
+/// string says the same. `lines` go on with what starts at `start`, no place in a string or a
+/// comment.
+[[nodiscard]] DD_HIDDEN std::vector<TextEdit> reindented(
+    std::string_view src, const Lines& lines, std::size_t start, std::string was, std::string now);
+
+/// Declarations one after another, with only blanks and comments between them: their lines, with
+/// the comments right above the first; or one that shares a line with something else.
+struct DD_HIDDEN Run {
+    Lines lines;
+    Span first; ///< the first declaration
+    bool own_lines = true;
+};
+
+/// The declarations at `spans`, in source order, in as few runs as they make.
+[[nodiscard]] DD_HIDDEN std::vector<Run> runs_of(
+    std::string_view src, const std::vector<Span>& spans);
+
+/// `run` on lines of its own whose statements start with `now`, once `edits` in it are made, which
+/// leave the blanks its lines start with alone.
+[[nodiscard]] DD_HIDDEN std::string lines_at(std::string_view src, const Run& run,
+    const std::string& now, std::vector<TextEdit> edits = { });
+
+/// Deletes `lines`, with one blank line where they stood between two, or next to one at the start
+/// or the end of their body, or at the start of the text.
+[[nodiscard]] DD_HIDDEN TextEdit cut(std::string_view src, const Lines& lines);
+
+/// Takes a run away from where it stands.
+[[nodiscard]] DD_HIDDEN TextEdit without(std::string_view src, const Run& run);
+
 /// Edits that move an element's declaration into another element's body (or a group's, or the
 /// model block): the declaration is cut where it stands and written again, re-indented, last in
-/// its new body or in front of `before`. Every reference that names a moved element, or that is
+/// its new body, in front of `before` or right after the block of a group it leaves. The comments
+/// right above it and beside it go with it. Every reference that names a moved element, or that is
 /// written in the moved declaration, is written again as it resolves from where it now stands,
 /// and so is any other that the moved name would now hide; references that still resolve are kept
 /// as written. Routes follow the derived ids that change.
 [[nodiscard]] DD_HIDDEN Plan plan_move_element(
     std::string_view src, const ParseResult& parsed, const op::MoveElement& o);
+
+/// Edits that move a view's block past another view's, with the comment lines right above it and
+/// those beside it. What stands between the two stays, and so do the blank lines between them.
+[[nodiscard]] DD_HIDDEN Plan plan_move_view(
+    std::string_view src, const ParseResult& parsed, const op::MoveView& o);
+
+/// Edits that put a `group` block round the declarations of what goes in it, with the comments
+/// right above each and beside it: where the first of them stands, and the others come to it. Its
+/// lines are indented one step more, by as much as the statements round them are. Nothing when one
+/// of the declarations is in another.
+[[nodiscard]] DD_HIDDEN Plan plan_group_elements(
+    std::string_view src, const ParseResult& parsed, const op::GroupElements& o);
+
+/// Edits that take away the two lines of each of these `group` blocks, and leave what is between
+/// them where it is, one step to the left. Comments on the lines that go stay, on lines of their
+/// own. When the blocks are `emptied`, a comment that ends what one leaves gets a blank line after
+/// it. Nothing when one of the blocks is in another.
+[[nodiscard]] DD_HIDDEN Plan plan_ungroup(
+    std::string_view src, const ParseResult& parsed, const op::Ungroup& o);
+
+/// The edit that writes another label for a `group` block.
+[[nodiscard]] DD_HIDDEN Plan plan_rename_group(const ParseResult& parsed, const op::RenameGroup& o);
 
 } // namespace dd::dsl::patching

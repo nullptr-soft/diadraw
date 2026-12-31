@@ -32,6 +32,7 @@ inline char* copy_bytes(std::string_view s) noexcept
     return out;
 }
 
+/// Puts a copy of the message where the caller asked for errors, if it did. The caller frees it.
 inline void set_error(char** error, std::string_view message) noexcept
 {
     if (error) {

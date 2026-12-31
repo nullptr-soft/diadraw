@@ -1,0 +1,23 @@
+# clang-tidy's checks for the C++ sources: bugs, needless copies and what the static analyzer finds;
+# src/README.md ("Checks beyond the unit tests") says how to run them. Style is clang-format's and
+# the reviewers' business, and the checks left out below report far more idioms than mistakes here.
+Checks: >
+  -*,
+  bugprone-*,
+  clang-analyzer-*,
+  misc-definitions-in-headers,
+  misc-redundant-expression,
+  misc-unused-*,
+  performance-*,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-branch-clone,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-inc-dec-in-conditions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-optional-value-conversion,
+  -bugprone-unchecked-optional-access,
+  -clang-analyzer-security.FloatLoopCounter,
+  -performance-enum-size,
+  -performance-inefficient-string-concatenation,
+  -performance-inefficient-vector-operation
+HeaderFilterRegex: '/(src|bindings)/'

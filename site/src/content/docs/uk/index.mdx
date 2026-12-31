@@ -1,40 +1,101 @@
 ---
 title: DiaDraw
-description: Діаграми у вигляді тексту й на полотні на основі однієї моделі.
+description: Діаграми як текст і на полотні, на одній моделі.
 template: splash
 hero:
-  tagline: Описуйте діаграми текстом і малюйте їх на полотні — обидва подання завжди узгоджені. Одна модель, багато подань і рушій компонування, яким ви можете керувати.
-  image:
-    file: ../../../assets/logo.svg
+  title: Діаграми як текст і на полотні
+  tagline: 'Опишіть діаграму текстом або намалюйте її. Текст і полотно показують одну модель, тому зміну в одному одразу видно в іншому.'
   actions:
-    - text: Почати роботу
-      link: getting-started/
-      icon: right-arrow
     - text: Відкрити застосунок
       link: ../app/
       icon: external
+    - text: Почати роботу
+      link: start/first-diagram/
+      icon: right-arrow
       variant: minimal
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Card } from '@astrojs/starlight/components';
 
-<CardGrid stagger>
-  <Card title="Одна модель, два редактори" icon="pencil">
-    Визначте елементи та зв’язки один раз, а потім редагуйте їх у тексті або на полотні. Кожна
-    правка на полотні змінює лише невелику частину тексту, тому текст залишається першоджерелом, а
-    зміни легко порівнювати в git.
+<div class="dd-beside">
+
+```diadraw example
+model {
+  customer = person "Customer"
+  shop = container "Web shop"
+  orders = database "Orders"
+  mail = queue "E-mails"
+  bank = system "Payment provider"
+
+  customer -> shop "places orders"
+  shop -> orders "stores orders"
+  shop -> bank "charges cards"
+  shop ->> mail "sends receipts"
+}
+
+view overview {
+  include *
+}
+```
+
+</div>
+
+## З чого почати
+
+<div class="dd-cards">
+  <Card title="Навчіться" icon="open-book">
+    Ще не знаєте DiaDraw? Почніть із невеликої діаграми.
+
+    - [Що таке DiaDraw](start/what-is-diadraw/)
+    - [Початок роботи](start/first-diagram/)
+    - [Покроковий урок: інтернет-магазин за шість кроків](learn/tutorial/)
+    - [DiaDraw у дев’яти поняттях](learn/concepts/)
+
   </Card>
-  <Card title="Багато подань однієї моделі" icon="seti:folder">
-    Контекст системи, її контейнери, послідовність викликів: кожна діаграма — це подання, яке
-    вибирає та впорядковує частини тієї самої моделі.
+  <Card title="Малюйте" icon="pencil">
+    Почніть із прикладу або з потрібного типу діаграми.
+
+    - [Приклади](learn/examples/)
+    - [Блок-схеми](diagrams/flowcharts/)
+    - [UML-діаграми](diagrams/uml/)
+    - [ER-діаграми](diagrams/er-diagrams/)
+
   </Card>
-  <Card title="Керуйте компонуванням" icon="setting">
-    Доступні пошарове, деревоподібне, сіткове, радіальне, силове й фіксоване компонування та
-    діаграми послідовності. Коли ви перетягуєте блок, зберігається вказівка на кшталт `pin db below
-    api`, а не координати. Тому діаграма залишається охайною, навіть коли модель зростає.
+  <Card title="Знайдіть відповідь" icon="magnifier">
+    Як працює функція або що означає рядок тексту.
+
+    - [Посібник з редактора](guide/)
+    - [Мова DSL](language/)
+    - [Ключові слова](language/keywords/)
+    - [Бібліотеки фігур](libraries/)
+
   </Card>
-  <Card title="Використовуйте свої діаграми" icon="document">
-    Імпортуйте діаграми PlantUML, Mermaid, Structurizr, draw.io та BPMN. Експортуйте у формати SVG,
-    PNG, PDF, draw.io та BPMN.
+</div>
+
+## Що вміє DiaDraw
+
+<div class="dd-cards">
+  <Card title="Одна модель, багато подань" icon="document">
+    Кожен елемент описують один раз. Контекст системи, її контейнери та послідовність викликів — це
+    подання тієї самої моделі.
   </Card>
-</CardGrid>
+  <Card title="Компонування, яким ви керуєте" icon="setting">
+    DiaDraw розміщує елементи й прокладає лінії. Перетягніть елемент, і він залишиться на місці, а
+    решта посунеться.
+  </Card>
+  <Card title="Зміни, які легко переглянути" icon="pencil">
+    Правка на полотні змінює лише ті рядки тексту, яких вона стосується, тому відмінності в Git
+    легко читати.
+  </Card>
+  <Card title="Потрібна вам нотація" icon="puzzle">
+    C4, блок-схеми, UML, BPMN, ER у чотирьох нотаціях, а також іконки AWS і Google Cloud.
+  </Card>
+  <Card title="Ваші наявні діаграми теж" icon="random">
+    Імпортуйте PlantUML, Mermaid, Structurizr, draw.io та BPMN. Експортуйте у SVG, PNG, PDF, draw.io
+    та BPMN.
+  </Card>
+  <Card title="У ваших інструментах" icon="rocket">
+    Малюйте в [Markdown](integrations/markdown/), [Confluence](integrations/confluence/) і [VS
+    Code](integrations/vscode/) або доручіть це [агенту ШІ](integrations/agents/).
+  </Card>
+</div>

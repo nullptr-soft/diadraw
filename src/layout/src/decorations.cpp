@@ -68,10 +68,15 @@ void place_decorations(Geometry& g, const ResolvedView& view, const Measure& mea
     };
     // Placed notes and text must not cover nodes, edge labels or each other; boxes may (that is
     // their job).
-    std::vector<Box> taken;
+    auto turn = [&](std::string_view id) {
+        const double* degrees = g.rotations.find(id);
+        return degrees ? *degrees : 0.0;
+    };
+    std::vector<Box> taken; // turned boxes as they are drawn
     for (const auto& id : g.nodes.keys()) {
         if (id.rfind("group:", 0) != 0) {
-            taken.push_back(*g.nodes.find(id));
+            const Box& b = *g.nodes.find(id);
+            taken.push_back(g.rotations.empty() ? b : b.rotated(turn(id)));
         }
     }
     for (const auto& e : g.edges) {
@@ -105,14 +110,15 @@ void place_decorations(Geometry& g, const ResolvedView& view, const Measure& mea
             if (!d.around.empty()) {
                 double x0 = kInf, y0 = kInf, x1 = -kInf, y1 = -kInf;
                 for (const auto& id : d.around) {
-                    const Box* b = g.nodes.find(id);
-                    if (!b) {
+                    const Box* placed = g.nodes.find(id);
+                    if (!placed) {
                         continue;
                     }
-                    x0 = std::min(x0, b->x);
-                    y0 = std::min(y0, b->y);
-                    x1 = std::max(x1, b->x + b->width);
-                    y1 = std::max(y1, b->y + b->height);
+                    const Box b = placed->rotated(turn(id));
+                    x0 = std::min(x0, b.x);
+                    y0 = std::min(y0, b.y);
+                    x1 = std::max(x1, b.x + b.width);
+                    y1 = std::max(y1, b.y + b.height);
                 }
                 if (x0 == kInf) {
                     continue; // nothing it frames is in the view
@@ -132,7 +138,8 @@ void place_decorations(Geometry& g, const ResolvedView& view, const Measure& mea
         if (d.at) {
             out.box = { d.at->x, d.at->y, size.width, size.height };
         } else {
-            const Box r = *g.nodes.find(*d.reference);
+            const Box& on = *g.nodes.find(*d.reference);
+            const Box r = on.rotated(turn(*d.reference));
             Box b { 0, 0, size.width, size.height };
             switch (*d.placement) {
             case Placement::Below:
@@ -172,7 +179,8 @@ void place_decorations(Geometry& g, const ResolvedView& view, const Measure& mea
             out.box = b;
             if (d.kind == DecorationKind::Note) {
                 Point from = b.center(), to = r.center();
-                out.connector = { b.boundary_point(to), r.boundary_point(from) };
+                out.connector
+                    = { b.boundary_point(to), on.boundary_point(from, turn(*d.reference)) };
             }
         }
         taken.push_back(out.box);
@@ -187,8 +195,14 @@ void place_decorations(Geometry& g, const ResolvedView& view, const Measure& mea
         min_y = std::min(min_y, b.y);
         max_x = std::max(max_x, b.x + b.width);
     };
-    for (const auto& b : g.nodes) {
-        extend(b);
+    if (g.rotations.empty()) {
+        for (const auto& b : g.nodes) {
+            extend(b);
+        }
+    } else {
+        for (const auto& id : g.nodes.keys()) {
+            extend(g.nodes.find(id)->rotated(turn(id)));
+        }
     }
     for (const auto& e : g.edges) {
         if (e.label) {
@@ -282,7 +296,12 @@ namespace {
             if (a.x == b.x && a.y == b.y) {
                 continue;
             }
-            const Point start = from->boundary_point(b), end = to->boundary_point(a);
+            auto turn = [&](const DecorationEnd& end) {
+                const double* degrees = end.decoration ? nullptr : g.rotations.find(end.id);
+                return degrees ? *degrees : 0.0;
+            };
+            const Point start = from->boundary_point(b, turn(*d.from)),
+                        end = to->boundary_point(a, turn(*d.to));
             DecorationGeometry out;
             out.index = i;
             out.connector = { start, end };

@@ -18,6 +18,7 @@ const destinations = [
   ['onedrive', 'OneDrive'],
 ] as const;
 
+/** Where the dialog can open from or save to. */
 type Destination = LocationId | 'device' | 'url';
 
 const NOTES: Record<LocationId, string> = {
@@ -28,6 +29,7 @@ const NOTES: Record<LocationId, string> = {
     'Diagrams are saved as .draw files in your OneDrive, in the Apps › DiaDraw folder. Files you put in that folder show up here too.',
 };
 
+/** The message of whatever was thrown. */
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -86,14 +88,17 @@ export class StoragePanel extends LightElement {
     }
   }
 
+  /** The locations offered. */
   get locations(): StorageLocation[] {
     return this.shownLocations;
   }
 
+  /** Whether the dialog is open. */
   get isOpen(): boolean {
     return this.#dialog.value?.open ?? false;
   }
 
+  /** The location chosen; undefined for this device or a URL. */
   get #location(): StorageLocation | undefined {
     return this.shownLocations.find((l) => l.id === this.current);
   }
@@ -128,15 +133,21 @@ export class StoragePanel extends LightElement {
     await loading;
   }
 
+  /** Closes the dialog. */
   close(): void {
     this.#dialog.value?.close();
   }
 
+  /** Lists the location again and shows a message. */
   async showError(message: string): Promise<void> {
     await this.refresh();
     this.error = message;
   }
 
+  /**
+   * Chooses where to open from or save to. Opening from this device goes straight to the system's
+   * file picker.
+   */
   #select(destination: Destination): void {
     if (destination === 'device' && this.mode === 'open') {
       this.close();
@@ -152,6 +163,10 @@ export class StoragePanel extends LightElement {
     }
   }
 
+  /**
+   * Lists the diagrams at the chosen location. An answer that comes after another choice is
+   * dropped.
+   */
   async refresh(): Promise<void> {
     const generation = ++this.#generation;
     const location = this.#location;
@@ -188,6 +203,7 @@ export class StoragePanel extends LightElement {
     this.items = items;
   }
 
+  /** Draws the dialog. */
   protected override render() {
     const location = this.#location;
     const account = location?.cloud?.account;
@@ -314,6 +330,7 @@ export class StoragePanel extends LightElement {
     </dialog>`;
   }
 
+  /** Asks the app to open the URL typed, if it is HTTP or HTTPS. */
   #openUrl(e: SubmitEvent): void {
     e.preventDefault();
     const url = new FormData(e.target as HTMLFormElement).get('url');
@@ -323,6 +340,7 @@ export class StoragePanel extends LightElement {
     }
   }
 
+  /** The diagrams at a location, or what to say while there are none. */
   #list(location: StorageLocation) {
     if (this.#loading) {
       return html`<p class="library-empty" role="status">Loading…</p>`;
@@ -340,6 +358,7 @@ export class StoragePanel extends LightElement {
       </ul>`;
   }
 
+  /** One diagram, with its buttons to open, rename and delete it. */
   #row(location: StorageLocation, item: StoredFile) {
     const editing = this.editing;
     const current = editing?.location === location.id && editing.id === item.id;
@@ -388,6 +407,12 @@ export class StoragePanel extends LightElement {
     </li>`;
   }
 
+  /**
+   * Asks the app to save under the name typed. For this device it closes the dialog and leaves the
+   * rest to the app. For a location it lists the files again first, since another tab may have
+   * saved one by that name, and asks before replacing it. It does nothing when the list fails,
+   * which it shows, or when the dialog was closed or the name changed meanwhile.
+   */
   async #save(e: SubmitEvent): Promise<void> {
     e.preventDefault();
     const name = this.#name.value!.value.trim();
@@ -429,6 +454,7 @@ export class StoragePanel extends LightElement {
     });
   }
 
+  /** Asks whether to replace a diagram. */
   #confirmReplace(location: StorageLocation, existing: StoredFile): Promise<boolean> {
     const where = location.id === 'browser' ? 'this browser' : location.label;
     return ask(
@@ -436,11 +462,13 @@ export class StoragePanel extends LightElement {
     );
   }
 
+  /** Signs out of the cloud chosen. */
   #signOut(): void {
     this.#location?.cloud?.account.signOut();
     void this.refresh();
   }
 
+  /** Signs in to the cloud chosen, and lists what is there. */
   async #signIn(): Promise<void> {
     const account = this.#location?.cloud?.account;
     if (!account) {
@@ -456,6 +484,7 @@ export class StoragePanel extends LightElement {
     this.#emit('dd-storage-signed-in', { location: account.id });
   }
 
+  /** Deletes a diagram, after asking. */
   async #remove(location: StorageLocation, id: string, name: string): Promise<void> {
     if (!(await ask(`Delete “${name}”? ${location.removeHint}`))) {
       return;
@@ -527,6 +556,7 @@ export class StoragePanel extends LightElement {
     }
   }
 
+  /** Sends an event that reaches the page. */
   #emit(type: string, detail: unknown): void {
     this.dispatchEvent(new CustomEvent(type, { detail, bubbles: true }));
   }

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What every DiaDraw window may do: open and save dialogs, and yes-or-no questions; read (as text or bytes), write and watch the files the user picks or the system opens it with; name its window after its file, and ask before it closes with unsaved changes; sign in to Google Drive and OneDrive through the system browser, and redeem the sign-in at their token endpoints.",
+  "description": "What every DiaDraw window may do: open and save dialogs, and yes-or-no questions; read (as text or bytes), write and watch the files the user picks or the system opens it with; write exports where the user picks; name its window after its file, and ask before it closes with unsaved changes; sign in to Google Drive and OneDrive through the system browser, and redeem the sign-in at their token endpoints.",
   "windows": ["main", "doc-*"],
   "permissions": [
     "core:default",
@@ -13,6 +13,8 @@
     "fs:allow-read-file",
     "fs:allow-read-text-file",
     "fs:allow-write-text-file",
+    "fs:allow-write-file",
+    "fs:allow-exists",
     "fs:allow-watch",
     "fs:allow-unwatch",
     {

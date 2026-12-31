@@ -1,14 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { type DiaDraw, loadDiaDraw, type Placement } from '@diadraw/wasm';
+import { beforeAll, describe, expect, it } from 'vitest';
 import {
+  attachTarget,
+  borderPoint,
+  encloses,
+  endDrop,
+  endGoes,
   gridDots,
   insideTurned,
+  ownTurn,
   portAt,
   reconnects,
+  distanceToLine,
+  lineTakes,
+  lineTakesNew,
+  nearestLine,
+  outermostGroup,
+  pathPoints,
   reparentTarget,
   resizedBox,
   rotateHandle,
   rotatePoint,
   rotatedBounds,
+  sideOf,
   snap,
   turned,
   writtenPoints,
@@ -215,6 +229,355 @@ describe('ports', () => {
   });
 });
 
+describe('a line another line ends on', () => {
+  const ends = {
+    calls: { source: 'a', target: 'b' },
+    asks: { source: 'c', target: '', targetLine: 'calls' },
+    'd->asks': { source: 'd', target: '', targetLine: 'asks' },
+    'a->c': { source: 'a', target: 'c' },
+  };
+
+  it('is any but the line itself, one that ends on it, and the one it is on', () => {
+    expect(lineTakes('a->c', 'calls', ends)).toBe(true);
+    expect(lineTakes('calls', 'a->c', ends)).toBe(true);
+    expect(lineTakes('calls', 'calls', ends)).toBe(false);
+    expect(lineTakes('asks', 'calls', ends)).toBe(false);
+    expect(lineTakes('d->asks', 'calls', ends)).toBe(false);
+    // Where one end is on it, neither goes there: with both on it the line would be a point.
+    expect(lineTakes('calls', 'asks', ends)).toBe(false);
+    expect(lineTakes('calls', 'd->asks', ends)).toBe(true);
+  });
+
+  it('is none its other end is on, nor one that only the notation draws', () => {
+    const chen = {
+      employs: { source: 'a', target: 'b' },
+      '~employs:source': { source: 'a', target: '~employs', partOf: 'employs' },
+      '~a.ssn': { source: 'a', target: 'a.ssn', partOf: '' },
+      asks: { source: '~employs', target: 'c', sourceLine: 'employs' },
+      'c->b': { source: 'c', target: 'b' },
+    };
+    expect(lineTakes('employs', 'asks', chen)).toBe(false);
+    expect(lineTakes('~employs:source', 'asks', chen)).toBe(false);
+    expect(lineTakes('~employs:source', 'c->b', chen)).toBe(true);
+    expect(lineTakes('~employs:source', 'employs', chen)).toBe(false);
+    expect(lineTakes('~a.ssn', 'c->b', chen)).toBe(false);
+    // A new line, from an element or from the box of a line.
+    expect(lineTakesNew('~employs:source', 'c', chen)).toBe(true);
+    expect(lineTakesNew('~employs:source', '~employs', chen)).toBe(false);
+    expect(lineTakesNew('~a.ssn', 'c', chen)).toBe(false);
+    expect(lineTakesNew('c->b', '~employs', chen)).toBe(true);
+    expect(lineTakesNew('constructor', 'c', chen)).toBe(true);
+  });
+
+  it('answers for lines the view does not list, and for ends that go round', () => {
+    expect(lineTakes('gone', 'constructor', ends)).toBe(true);
+    const ring = {
+      x: { source: 'a', target: '', targetLine: 'y' },
+      y: { source: 'a', target: '', targetLine: 'x' },
+      z: { source: 'a', target: 'b' },
+    };
+    expect(lineTakes('x', 'z', ring)).toBe(true);
+  });
+
+  it('is the nearest, or the one that ends on it where both are near', () => {
+    const near = (...of: [string, number][]) => nearestLine(new Map(of), ends);
+    expect(near()).toBeUndefined();
+    expect(near(['calls', 3], ['a->c', 1])).toBe('a->c');
+    expect(near(['calls', 4], ['asks', 0])).toBe('calls');
+    expect(near(['d->asks', 0], ['calls', 4], ['asks', 2])).toBe('calls');
+    expect(near(['d->asks', 0], ['calls', 4])).toBe('d->asks');
+    // Not past a line beside it that is nearer than the one it ends on.
+    expect(near(['asks', 0], ['a->c', 1], ['calls', 5])).toBe('asks');
+    expect(near(['asks', 0], ['a->c', 6], ['calls', 5])).toBe('calls');
+    expect(near(['constructor', 1], ['calls', 5])).toBe('constructor');
+    const ring = {
+      x: { source: 'a', target: '', targetLine: 'y' },
+      y: { source: 'a', target: '', targetLine: 'x' },
+    };
+    expect(
+      nearestLine(
+        new Map([
+          ['x', 0],
+          ['y', 1],
+        ]),
+        ring,
+      ),
+    ).toBeDefined();
+  });
+
+  it('is as far as its nearest segment', () => {
+    const bent = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ];
+    expect(distanceToLine({ x: 50, y: 7 }, bent)).toBe(7);
+    expect(distanceToLine({ x: 104, y: 60 }, bent)).toBe(4);
+    expect(distanceToLine({ x: 0, y: 0 }, bent.slice(0, 1))).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('runs along the path it is drawn with', () => {
+    expect(pathPoints('M0,0 L100,0 L100,-50.5')).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: -50.5 },
+    ]);
+    // A curve passes a quarter of the way from its corner to the middle of its ends, twice.
+    const curve = pathPoints('M0,0 Q100,0 100,100')!;
+    expect(curve[0]).toEqual({ x: 0, y: 0 });
+    expect(curve.at(-1)).toEqual({ x: 100, y: 100 });
+    expect(distanceToLine({ x: 75, y: 25 }, curve)).toBeLessThan(0.1);
+    expect(distanceToLine({ x: 100, y: 0 }, curve)).toBeGreaterThan(30);
+    for (const other of ['', 'M1,1', 'L1,1 L2,2', 'M0,0 A5,5 0 0 1 9,9', 'M0,0 L1,1 M5,5 L6,6']) {
+      expect(pathPoints(other)).toBeUndefined();
+    }
+  });
+});
+
+describe('an end of a line dragged along the border of its box', () => {
+  const plain = { step: 0, middle: 0 };
+  const at = (p: { x: number; y: number }, snapTo = plain, degrees = 0) =>
+    borderPoint(a, degrees, undefined, p, snapTo)?.at;
+
+  it('goes to the nearest point of the border, from inside and outside', () => {
+    expect(at({ x: 97, y: 20 })).toEqual({ x: 1, y: 0.4 });
+    expect(at({ x: 130, y: 20 })).toEqual({ x: 1, y: 0.4 });
+    expect(at({ x: 30, y: 3 })).toEqual({ x: 0.3, y: 0 });
+    expect(at({ x: 30, y: 80 })).toEqual({ x: 0.3, y: 1 });
+    expect(at({ x: -9, y: 10 })).toEqual({ x: 0, y: 0.2 });
+    expect(at({ x: 120, y: -10 })).toEqual({ x: 1, y: 0 });
+    expect(borderPoint({ ...a, height: 0 }, 0, undefined, { x: 5, y: 0 }, plain)).toBeUndefined();
+  });
+
+  it('is written in at most four digits, and drawn where that puts it', () => {
+    const b = { x: 10, y: 10, width: 300, height: 30 };
+    const on = borderPoint(b, 0, undefined, { x: 110, y: 8 }, plain)!;
+    expect(on.at).toEqual({ x: 0.3333, y: 0 });
+    expect(on.point.x).toBeCloseTo(109.99, 6);
+    expect(on.point.y).toBe(10);
+  });
+
+  it('snaps to whole pixels, to the grid and to the middle of a side', () => {
+    expect(at({ x: 33.4, y: 0 })).toEqual({ x: 0.33, y: 0 });
+    expect(at({ x: 33.4, y: 0 }, { step: 10, middle: 5 })).toEqual({ x: 0.3, y: 0 });
+    expect(at({ x: 100, y: 28 }, { step: 10, middle: 5 })).toEqual({ x: 1, y: 0.5 });
+    expect(at({ x: 100, y: 49 }, { step: 20, middle: 5 })).toEqual({ x: 1, y: 0.8 });
+    // The grid is the page's, not the box's.
+    const off = { x: 4, y: 0, width: 100, height: 50 };
+    const on = borderPoint(off, 0, undefined, { x: 32, y: 0 }, { step: 10, middle: 5 });
+    expect(on?.point).toEqual({ x: 30, y: 0 });
+  });
+
+  it('is a place on the unturned box when the box is turned', () => {
+    // Turned a quarter clockwise, the box's top side is on the right, at x = 75.
+    const on = borderPoint(a, 90, undefined, { x: 80, y: 5 }, plain)!;
+    expect(on.at).toEqual({ x: 0.3, y: 0 });
+    expect(on.point.x).toBeCloseTo(75, 9);
+    expect(on.point.y).toBeCloseTo(5, 9);
+  });
+
+  it('follows the shape of a diamond, an ellipse and a circle', () => {
+    const on = (outline: 'rhombus' | 'ellipse' | 'circle', p: { x: number; y: number }) =>
+      borderPoint(a, 0, outline, p, { step: 10, middle: 5 })!;
+    // The place across the page is on the grid, and the shape gives the one down it.
+    expect(on('rhombus', { x: 90, y: 45 }).at).toEqual({ x: 0.8, y: 0.7 });
+    const e = on('ellipse', { x: 90, y: 45 }).at;
+    expect(Math.hypot((e.x - 0.5) * 2, (e.y - 0.5) * 2)).toBeCloseTo(1, 3);
+    // As wide as the box is high.
+    const c = on('circle', { x: 90, y: 45 }).point;
+    expect(Math.hypot(c.x - 50, c.y - 25)).toBeCloseTo(25, 1);
+    // Its outermost points draw the end; so does the very middle, upwards.
+    expect(on('rhombus', { x: 98, y: 27 }).at).toEqual({ x: 1, y: 0.5 });
+    expect(on('circle', { x: 78, y: 27 }).at).toEqual({ x: 0.75, y: 0.5 });
+    expect(on('ellipse', { x: 50, y: 25 }).at).toEqual({ x: 0.5, y: 0 });
+  });
+
+  it('is fixed near the border, let go inside, and nothing happens further out', () => {
+    const drop = (p: { x: number; y: number }, outline?: 'rhombus') =>
+      endDrop(a, 0, outline, p, 20, plain)?.kind;
+    expect(drop({ x: 100, y: 10 })).toBe('fix');
+    expect(drop({ x: 119, y: 10 })).toBe('fix');
+    expect(drop({ x: 121, y: 10 })).toBeUndefined();
+    // Inside, at most a quarter of the smaller side from the border, so the middle stays free.
+    expect(drop({ x: 89, y: 25 })).toBe('fix');
+    expect(drop({ x: 85, y: 25 })).toBe('release');
+    expect(drop({ x: 50, y: 25 })).toBe('release');
+    // The corner of a diamond's box is outside the diamond, and nothing else is there.
+    expect(drop({ x: 78, y: 42 }, 'rhombus')).toBe('fix');
+    expect(drop({ x: 100, y: 50 }, 'rhombus')).toBe('fix');
+    expect(drop({ x: 125, y: 55 }, 'rhombus')).toBeUndefined();
+    expect(drop({ x: 55, y: 25 }, 'rhombus')).toBe('release');
+  });
+
+  it('goes to a free element, unless that is only around the box whose border is near', () => {
+    const own = { id: 'a', bounds: a };
+    const drop = { kind: 'fix', at: { x: 1, y: 0 }, point: { x: 100, y: 0 } } as const;
+    const release = { kind: 'release' } as const;
+    const beside = { id: 'b', free: true, bounds: { ...a, x: 90 } };
+    const around = { id: 'c', free: true, bounds: { x: -20, y: -20, width: 200, height: 100 } };
+    expect(endGoes(beside, own, drop)).toEqual({ target: 'b' });
+    expect(endGoes(around, own, drop)).toEqual({ drop });
+    expect(endGoes(around, own, undefined)).toEqual({ target: 'c' });
+    // What its own box holds is a place to go to, near the border or well inside.
+    const inside = { id: 'a.x', free: true, bounds: { x: 40, y: 10, width: 60, height: 30 } };
+    expect(endGoes(inside, own, drop)).toEqual({ target: 'a.x' });
+    expect(endGoes(inside, own, release)).toEqual({ target: 'a.x' });
+    // A port wins, wherever it is: it has no bounds here.
+    expect(endGoes({ id: 'c.p', free: true }, own, drop)).toEqual({ target: 'c.p' });
+    // Over nothing, its own box, or the other end's, which it cannot go to.
+    expect(endGoes(undefined, own, drop)).toEqual({ drop });
+    expect(endGoes({ id: 'a', free: false, bounds: a }, own, release)).toEqual({ drop: release });
+    expect(endGoes({ ...beside, free: false }, own, drop)).toEqual({ drop });
+    expect(endGoes({ ...beside, free: false }, own, release)).toEqual({});
+    // An end that cannot be fixed only reconnects.
+    expect(endGoes(beside, undefined, undefined)).toEqual({ target: 'b' });
+    expect(endGoes({ id: 'a', free: false, bounds: a }, undefined, undefined)).toEqual({});
+  });
+
+  it('tells a box around another from one beside it', () => {
+    expect(encloses(a, { x: 10, y: 10, width: 20, height: 20 })).toBe(true);
+    expect(encloses(a, a)).toBe(true);
+    expect(encloses(a, { x: 90, y: 10, width: 20, height: 20 })).toBe(false);
+  });
+});
+
+describe('turning containers and what is inside them', () => {
+  let dd: DiaDraw;
+  beforeAll(async () => {
+    dd = await loadDiaDraw();
+  });
+
+  /** Turns `id` until it is drawn at `degrees`, as the canvas does; its turn then, and the text. */
+  const turnTo = (id: string, degrees: number, include: string, turns: string) => {
+    const session = dd.createSession(
+      `model {\n  shop = system {\n    mid = container {\n      db = component\n    }\n    web = container\n  }\n}\nview v {\n  include ${include}\n${turns}}\n`,
+    );
+    const { parents, rotations = {} } = session.render('v');
+    session.rotate('v', id, ownTurn(degrees, rotations[parents[id] ?? ''] ?? 0));
+    return { drawn: session.render('v').rotations?.[id] ?? 0, text: session.source };
+  };
+
+  it('draws it as far turned as it was dragged', () => {
+    const { drawn, text } = turnTo('shop.web', 75, '**', '  rotate shop 30\n');
+    expect(drawn).toBe(75);
+    expect(text).toContain('rotate shop.web 45');
+    expect(turnTo('shop.mid.db', -170, '**', '  rotate shop 30\n').drawn).toBe(-170);
+  });
+
+  it('has no line of its own once it is turned back with its container', () => {
+    const { drawn, text } = turnTo(
+      'shop.web',
+      30,
+      '**',
+      '  rotate shop 30\n  rotate shop.web 45\n',
+    );
+    expect(drawn).toBe(30);
+    expect(text).not.toContain('rotate shop.web');
+  });
+
+  it('offers to turn a container, and not a port', () => {
+    const session = dd.createSession(
+      'model {\n  shop = system {\n    web = container\n    door = port\n  }\n}\nview v {\n  include **\n}\n',
+    );
+    expect(session.render('v').unturnable).toEqual(['shop.door']);
+  });
+
+  it('writes the whole turn when the container around it is not drawn', () => {
+    const { drawn, text } = turnTo('shop.mid.db', 45, 'shop shop.mid.db', '  rotate shop 30\n');
+    expect(drawn).toBe(45);
+    expect(text).toContain('rotate shop.mid.db 45');
+  });
+});
+
+describe('dropping a note on an element', () => {
+  const view = {
+    nodes: {
+      shop: { x: 0, y: 0, width: 400, height: 300 },
+      'shop.web': { x: 100, y: 100, width: 200, height: 50 },
+      orders: { x: 500, y: 0, width: 100, height: 60 },
+      'orders.id': { x: 500, y: 30, width: 100, height: 30 },
+      '~owns': { x: 700, y: 0, width: 40, height: 40 },
+      'group:g': { x: 800, y: 0, width: 200, height: 200 },
+      'shop.web.http': { x: 93, y: 118, width: 14, height: 14 },
+    },
+    elements: ['shop', 'shop.web', 'orders', 'orders.id', '~owns', 'shop.web.http'],
+    holders: ['shop'],
+    rowTables: { 'orders.id': 'orders' },
+    ports: { 'shop.web.http': 'shop.web' },
+  };
+  const at = (x: number, y: number, degrees = 0) => {
+    const found = attachTarget(view, { x, y }, () => degrees, 12);
+    return found && `${found.side} ${found.element}`;
+  };
+
+  it('takes the side the pointer is toward, however wide the element is', () => {
+    expect(at(290, 125)).toBe('right-of shop.web');
+    expect(at(110, 125)).toBe('left-of shop.web');
+    // Nearer to the top in units, but in the right side's part of the box.
+    expect(at(260, 112)).toBe('right-of shop.web');
+    expect(at(220, 105)).toBe('above shop.web');
+    expect(at(220, 145)).toBe('below shop.web');
+    expect(at(200, 125)).toBe('below shop.web'); // its very middle
+  });
+
+  it('takes a container that holds others by its border only', () => {
+    expect(at(6, 200)).toBe('left-of shop');
+    expect(at(395, 200)).toBe('right-of shop');
+    expect(at(200, 292)).toBe('below shop');
+    expect(at(50, 200)).toBeUndefined();
+    expect(at(450, 200)).toBeUndefined();
+  });
+
+  it("puts one beside a table's row, not above or below it", () => {
+    expect(at(552, 58)).toBe('right-of orders.id');
+    expect(at(548, 32)).toBe('left-of orders.id');
+    expect(at(550, 5)).toBe('above orders');
+  });
+
+  it('puts one beside a port on the edge that it is drawn on', () => {
+    expect(at(96, 125)).toBe('left-of shop.web.http');
+    expect(at(105, 125)).toBe('left-of shop.web.http');
+    // On an owner turned a quarter, x 175..225 and y 25..225, a port of its left edge is on top.
+    const nodes = { ...view.nodes, 'shop.web.http': { x: 193, y: 18, width: 14, height: 14 } };
+    const turned = { ...view, nodes, elements: ['shop.web', 'shop.web.http'] };
+    expect(attachTarget(turned, { x: 200, y: 30 }, () => 90, 12)).toEqual({
+      element: 'shop.web.http',
+      side: 'above',
+    });
+  });
+
+  it('takes a turned container by its border as drawn', () => {
+    // 5 in from its right edge, and 50 in, turned 30° about 200, 150.
+    expect(at(368.9, 247.5, 30)).toBe('right-of shop');
+    expect(at(329.9, 225, 30)).toBeUndefined();
+  });
+
+  it('takes no box drawn for a line nor a group', () => {
+    expect(at(720, 20)).toBeUndefined();
+    expect(at(805, 100)).toBeUndefined();
+  });
+
+  it('goes by where a turned element is drawn', () => {
+    // A quarter turn stands shop.web up: x 175..225, y 25..225.
+    const turned = { ...view, elements: ['shop.web'] };
+    const side = (x: number, y: number) => attachTarget(turned, { x, y }, () => 90, 12)?.side;
+    expect(side(200, 40)).toBe('above');
+    expect(side(220, 125)).toBe('right-of');
+    expect(side(290, 125)).toBeUndefined();
+  });
+
+  it('marks the side', () => {
+    const ends = (side: Placement) =>
+      sideOf(a, side)
+        .map((p) => `${p.x},${p.y}`)
+        .join(' ');
+    expect(ends('above')).toBe('0,0 100,0');
+    expect(ends('below')).toBe('0,50 100,50');
+    expect(ends('left-of')).toBe('0,0 0,50');
+    expect(ends('right-of')).toBe('100,0 100,50');
+  });
+});
+
 describe('moving a node between containers', () => {
   const view = {
     algorithm: 'fixed',
@@ -235,18 +598,27 @@ describe('moving a node between containers', () => {
     attached: [],
     rowTables: {},
     closedToDrops: ['shop.door'],
+    groups: [],
   };
   const upright = () => 0;
 
   it('goes into the container under the pointer', () => {
-    expect(reparentTarget(view, 'shop.web', { x: 515, y: 170 }, upright)).toBe('edge');
-    expect(reparentTarget(view, 'loose', { x: 600, y: 170 }, upright)).toBe('edge');
+    expect(reparentTarget(view, 'shop.web', { x: 515, y: 170 }, upright)).toEqual({
+      parent: 'edge',
+    });
+    expect(reparentTarget(view, 'loose', { x: 600, y: 170 }, upright)).toEqual({ parent: 'edge' });
   });
 
   it('goes into a box that holds nothing yet, the smallest under the pointer', () => {
-    expect(reparentTarget(view, 'loose', { x: 500, y: 90 }, upright)).toBe('edge.cdn');
-    expect(reparentTarget(view, 'shop.web', { x: 230, y: 90 }, upright)).toBe('shop.db');
-    expect(reparentTarget(view, 'shop.web', { x: 30, y: 420 }, upright)).toBe('loose');
+    expect(reparentTarget(view, 'loose', { x: 500, y: 90 }, upright)).toEqual({
+      parent: 'edge.cdn',
+    });
+    expect(reparentTarget(view, 'shop.web', { x: 230, y: 90 }, upright)).toEqual({
+      parent: 'shop.db',
+    });
+    expect(reparentTarget(view, 'shop.web', { x: 30, y: 420 }, upright)).toEqual({
+      parent: 'loose',
+    });
   });
 
   it('never goes into a port, a table or its row, an attached box or a box drawn for a line', () => {
@@ -266,9 +638,9 @@ describe('moving a node between containers', () => {
     };
     expect(reparentTarget(more, 'loose', { x: 100, y: 640 }, upright)).toBeUndefined();
     expect(reparentTarget(more, 'loose', { x: 100, y: 680 }, upright)).toBeUndefined();
-    expect(reparentTarget(more, 'loose', { x: 295, y: 5 }, upright)).toBe('shop');
+    expect(reparentTarget(more, 'loose', { x: 295, y: 5 }, upright)).toEqual({ parent: 'shop' });
     expect(reparentTarget(more, 'loose', { x: 820, y: 20 }, upright)).toBeUndefined();
-    expect(reparentTarget(more, 'loose', { x: 3, y: 100 }, upright)).toBe('shop');
+    expect(reparentTarget(more, 'loose', { x: 3, y: 100 }, upright)).toEqual({ parent: 'shop' });
   });
 
   it("never goes into an element that can't contain others, but into the container round it", () => {
@@ -284,28 +656,22 @@ describe('moving a node between containers', () => {
       closedToDrops: [...view.closedToDrops, 'alice', 'edge.bob'],
     };
     expect(reparentTarget(actors, 'loose', { x: 910, y: 310 }, upright)).toBeUndefined();
-    expect(reparentTarget(actors, 'loose', { x: 630, y: 90 }, upright)).toBe('edge');
+    expect(reparentTarget(actors, 'loose', { x: 630, y: 90 }, upright)).toEqual({ parent: 'edge' });
   });
 
-  it("never goes into a group's frame or a connector's circle, which are no elements", () => {
-    const framed = {
+  it("never goes into a connector's circle, which is no element", () => {
+    const drawn = {
       ...view,
       nodes: {
         ...view.nodes,
-        'group:Backend': { x: 800, y: 300, width: 200, height: 200 },
-        'group:shop/Data': { x: 170, y: 40, width: 130, height: 90 },
         'connector:source:loose->edge': { x: 70, y: 430, width: 30, height: 30 },
       },
     };
-    expect(reparentTarget(framed, 'loose', { x: 810, y: 310 }, upright)).toBeUndefined();
-    expect(reparentTarget(framed, 'loose', { x: 85, y: 445 }, upright)).toBeUndefined();
-    // Over a group's frame inside a container, it goes into the container, as beside the frame.
-    expect(reparentTarget(framed, 'loose', { x: 175, y: 45 }, upright)).toBe('shop');
-    expect(reparentTarget(framed, 'edge.cdn', { x: 810, y: 310 }, upright)).toBe('');
+    expect(reparentTarget(drawn, 'loose', { x: 85, y: 445 }, upright)).toBeUndefined();
   });
 
   it('goes out of its container onto empty canvas, and stays inside it', () => {
-    expect(reparentTarget(view, 'shop.web', { x: 85, y: 390 }, upright)).toBe('');
+    expect(reparentTarget(view, 'shop.web', { x: 85, y: 390 }, upright)).toEqual({ parent: '' });
     expect(reparentTarget(view, 'shop.web', { x: 105, y: 150 }, upright)).toBeUndefined();
   });
 
@@ -315,5 +681,139 @@ describe('moving a node between containers', () => {
     expect(
       reparentTarget({ ...view, algorithm: 'sequence' }, 'shop.web', { x: 515, y: 170 }, upright),
     ).toBeUndefined();
+  });
+});
+
+describe('moving a node between groups', () => {
+  // `shop` holds the group Data round db and cache, and web beside it. At the top level, All holds
+  // the group Backend, round api and jobs, and mail; Solo is round one shape, `alone`.
+  const nodes = {
+    shop: { x: 0, y: 0, width: 400, height: 200 },
+    'group:shop/Data': { x: 130, y: 40, width: 260, height: 120 },
+    'shop.db': { x: 150, y: 70, width: 100, height: 60 },
+    'shop.cache': { x: 270, y: 70, width: 100, height: 60 },
+    'shop.web': { x: 10, y: 70, width: 100, height: 60 },
+    'group:All': { x: 500, y: 0, width: 500, height: 200 },
+    'group:All/Backend': { x: 520, y: 40, width: 260, height: 120 },
+    api: { x: 540, y: 70, width: 100, height: 60 },
+    jobs: { x: 660, y: 70, width: 100, height: 60 },
+    mail: { x: 860, y: 70, width: 100, height: 60 },
+    'group:Solo': { x: 0, y: 300, width: 200, height: 120 },
+    alone: { x: 50, y: 330, width: 100, height: 60 },
+    user: { x: 500, y: 330, width: 100, height: 60 },
+  };
+  const group = (
+    id: string,
+    parent: string | null,
+    elements: readonly string[],
+    members: readonly string[] = elements,
+  ) => ({ id, node: `group:${id}`, parent, elements, members });
+  const view = {
+    algorithm: 'layered',
+    nodes,
+    elements: Object.keys(nodes).filter((id) => !id.startsWith('group:')),
+    holders: ['shop'],
+    ports: {},
+    parents: { 'shop.db': 'shop', 'shop.cache': 'shop', 'shop.web': 'shop' },
+    scope: null,
+    attached: [],
+    rowTables: {},
+    closedToDrops: [],
+    groups: [
+      group('shop/Data', null, ['shop.db', 'shop.cache']),
+      group('All', null, ['mail'], ['api', 'jobs', 'mail']),
+      group('All/Backend', 'All', ['api', 'jobs']),
+      group('Solo', null, ['alone']),
+    ],
+  };
+  const drop = (id: string, x: number, y: number) => reparentTarget(view, id, { x, y }, () => 0);
+
+  it('goes into the group whose frame it is dropped on, the smallest under the pointer', () => {
+    expect(drop('user', 525, 50)).toEqual({ group: 'All/Backend' });
+    expect(drop('user', 820, 50)).toEqual({ group: 'All' });
+    // One in a container: into that container too.
+    expect(drop('user', 135, 50)).toEqual({ group: 'shop/Data' });
+    expect(drop('shop.web', 135, 50)).toEqual({ group: 'shop/Data' });
+    // A shape in the group can hold it too, as anywhere.
+    expect(drop('user', 550, 80)).toEqual({ parent: 'api' });
+  });
+
+  it('goes from one group into another, and from an inner one into the one round it', () => {
+    expect(drop('api', 135, 50)).toEqual({ group: 'shop/Data' });
+    expect(drop('api', 820, 50)).toEqual({ group: 'All' });
+    expect(drop('mail', 525, 50)).toEqual({ group: 'All/Backend' });
+  });
+
+  it('goes out of its group off the frame, and stays in its container', () => {
+    expect(drop('shop.db', 60, 180)).toEqual({ group: '' });
+    expect(drop('api', 1100, 100)).toEqual({ group: '' });
+    // Off the container, it goes out of that.
+    expect(drop('shop.db', 450, 100)).toEqual({ parent: '' });
+    // Its container is not drawn: only the group is left.
+    expect(
+      reparentTarget({ ...view, parents: {} }, 'shop.db', { x: 450, y: 100 }, () => 0),
+    ).toEqual({ group: '' });
+  });
+
+  it('stays in its group on its own frame', () => {
+    expect(drop('shop.db', 135, 50)).toBeUndefined();
+    expect(drop('mail', 820, 50)).toBeUndefined();
+  });
+
+  it('takes the frame along when it is alone in it', () => {
+    expect(drop('alone', 300, 500)).toBeUndefined();
+    // Into another group or a container it goes without it.
+    expect(drop('alone', 525, 50)).toEqual({ group: 'All/Backend' });
+    expect(drop('alone', 60, 180)).toEqual({ parent: 'shop' });
+    // Alone in the inner group, it stays in both on the outer frame, and off that leaves both.
+    const alone = {
+      ...view,
+      elements: view.elements.filter((id) => id !== 'jobs'),
+      groups: [group('All', null, ['mail'], ['api', 'mail']), group('All/Backend', 'All', ['api'])],
+    };
+    const from = (x: number, y: number) => reparentTarget(alone, 'api', { x, y }, () => 0);
+    expect(from(820, 50)).toBeUndefined();
+    expect(from(1100, 100)).toEqual({ group: '' });
+  });
+
+  it('never goes into a group inside itself, and takes what it holds along', () => {
+    expect(drop('shop', 135, 50)).toBeUndefined();
+    // Alone in its group with what is in it.
+    const round = { ...view, groups: [group('Shops', null, ['shop'], ['shop', 'shop.web'])] };
+    expect(reparentTarget(round, 'shop', { x: 1100, y: 100 }, () => 0)).toBeUndefined();
+  });
+
+  it('goes by where a turned frame is drawn', () => {
+    // A quarter turn stands Backend's frame up: x 590..710, y -30..230.
+    const turned = (id: string) => (id === 'group:All/Backend' ? 90 : 0);
+    expect(reparentTarget(view, 'user', { x: 600, y: 220 }, turned)).toEqual({
+      group: 'All/Backend',
+    });
+    expect(reparentTarget(view, 'user', { x: 525, y: 50 }, turned)).toEqual({ group: 'All' });
+  });
+});
+
+describe('outermostGroup', () => {
+  /** A drawn group in `parent`, holding `elements`. */
+  const group = (id: string, parent: string | null, elements: string[] = []) => ({
+    id,
+    parent,
+    elements,
+  });
+
+  it('is the one round all the groups an element is in', () => {
+    const groups = [group('c', 'b', ['x']), group('b', 'a'), group('a', null, ['y'])];
+    expect(outermostGroup(groups, 'x')?.id).toBe('a');
+    expect(outermostGroup(groups, 'y')?.id).toBe('a');
+    expect(outermostGroup(groups, 'z')).toBeUndefined();
+  });
+
+  it('is the last one drawn when the group round it is not', () => {
+    expect(outermostGroup([group('c', 'b', ['x']), group('b', 'gone')], 'x')?.id).toBe('b');
+  });
+
+  it('is found also when groups are inside one another in a ring', () => {
+    expect(outermostGroup([group('a', 'b', ['x']), group('b', 'a')], 'x')).toBeDefined();
+    expect(outermostGroup([group('a', 'a', ['x'])], 'x')?.id).toBe('a');
   });
 });

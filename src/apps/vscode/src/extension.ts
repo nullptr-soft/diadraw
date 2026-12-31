@@ -1,25 +1,34 @@
 import { EMPTY_DIAGRAM } from '@diadraw/web/clear-canvas';
 import { FIRST_RUN_EXAMPLE, welcome } from '@diadraw/web/first-run';
+import { showsElement } from '@diadraw/web/selection-edits';
 import { registerHelp } from './help';
 import { catalog, choices } from './examples';
 import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
-import { declarations, destination } from './navigation';
+import { declarations, destination, shownOf } from './navigation';
 import type { DiaDraw, Selection, Session, SourceMap } from '@diadraw/wasm';
 import { loadDiaDraw } from '@diadraw/wasm';
 import { nodeFileSystem } from '@diadraw/wasm/node';
 import * as vscode from 'vscode';
 import type { LanguageClientOptions, ServerOptions } from 'vscode-languageclient/node';
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node';
-import { type CanvasEdit, editCanvas, editStep, patches, previewDrop } from './canvas-edit';
+import {
+  type CanvasEdit,
+  editCanvas,
+  editStep,
+  patches,
+  previewDrop,
+  stayedInPlace,
+} from './canvas-edit';
 import { clearDiagram } from './clear';
 import { menuCommands } from './canvas-menu';
 import { ShapeClipboard, shapeCommands } from './clipboard';
-import { editConnection } from './connections';
+import { connectionTargets, editConnection } from './connections';
 import { renderOnce, renderState } from './diagram';
 import { formatting } from './formatting';
-import { exportFiles } from './export';
+import { exportFiles, plainMessage } from './export';
 import { exportPlan, isFormat, type Format } from './export-plan';
+import { layerItems } from './layers';
 import { openDiagram } from './open-diagram';
 import { present } from './presentation-host';
 import { previewHtml, type PreviewState } from './preview';
@@ -28,6 +37,9 @@ import {
   describeDiagram,
   describeProperties,
   editDiagram,
+  removeTheme,
+  editImport,
+  editKind,
   editContents,
   editLayout,
   editProperties,
@@ -47,9 +59,17 @@ import {
   sequencePrompt,
   viewChoices,
   viewCommands,
+  viewPassed,
   type ViewCommand,
   viewNameProblem,
+  viewStays,
 } from './views';
+import {
+  canRemoveView,
+  fileName,
+  scenarioRemovalQuestion,
+  viewRemovalQuestion,
+} from '@diadraw/web/view-removal';
 
 const examples = catalog();
 
@@ -69,9 +89,14 @@ function diadraw(): Promise<DiaDraw> {
   return core;
 }
 
+/** The path of a document on disk, or undefined for one that has none, such as an unsaved one. */
 const fileOf = (doc: vscode.TextDocument): string | undefined =>
   doc.uri.scheme === 'file' ? doc.uri.fsPath : undefined;
 
+/**
+ * Called by VS Code when the extension starts: runs the language server, and registers the sidebar,
+ * the quick fixes and every command.
+ */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   const module = context.asAbsolutePath(path.join('dist', 'server.cjs'));
   const serverOptions: ServerOptions = {
@@ -171,10 +196,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 }
 
+/** Called by VS Code when the extension stops: shuts the language server down. */
 export async function deactivate(): Promise<void> {
   await client?.stop();
 }
 
+/**
+ * Asks for a URL or a share link, reads the diagram there with a 30-second limit, and opens it as a
+ * new document.
+ */
 async function openUrl(context: vscode.ExtensionContext) {
   const input = await vscode.window.showInputBox({
     title: 'Open Diagram from URL',
@@ -231,6 +261,10 @@ async function openUrl(context: vscode.ExtensionContext) {
   }
 }
 
+/**
+ * Saves one view of the active document as an SVG file, without opening a preview. Asks which view
+ * when there are several.
+ */
 async function exportSvg(): Promise<void> {
   const doc = vscode.window.activeTextEditor?.document;
   if (doc?.languageId !== 'diadraw') {
@@ -247,7 +281,9 @@ async function exportSvg(): Promise<void> {
   }
   const outcome = renderOnce(dd, doc.getText(), fileOf(doc), view);
   if (outcome.svg === undefined) {
-    void vscode.window.showErrorMessage(`DiaDraw: ${outcome.error ?? 'nothing to export'}`);
+    void vscode.window.showErrorMessage(
+      `DiaDraw: ${plainMessage(outcome.error ?? 'nothing to export')}`,
+    );
     return;
   }
   const target = await vscode.window.showSaveDialog({
@@ -289,6 +325,10 @@ class Preview {
     borderColor: new vscode.ThemeColor('editor.findMatchHighlightBorder'),
   });
 
+  /**
+   * Shows what the text cursor is on in the preview, opening the preview if needed. The request
+   * waits until the webview is ready.
+   */
   static async reveal(context: vscode.ExtensionContext) {
     const editor = vscode.window.activeTextEditor;
     if (editor?.document.languageId !== 'diadraw') {
@@ -307,23 +347,31 @@ class Preview {
     }
   }
 
-  private sourceMap() {
+  /** Whether the session has the document's text, so what it says of offsets holds there. */
+  private inStep(): boolean {
+    return this.session.source === this.doc.getText();
+  }
+
+  /** The source map of the document, from the session's own parse; undefined before a sync. */
+  private sourceMap(): SourceMap | undefined {
     if (this.#mapped?.version !== this.doc.version) {
-      this.#mapped = {
-        version: this.doc.version,
-        map: this.dd.parse(this.doc.getText()).sourceMap,
-      };
+      if (!this.inStep()) {
+        return undefined;
+      }
+      this.#mapped = { version: this.doc.version, map: this.session.sourceMap() };
     }
     return this.#mapped.map;
   }
 
+  /**
+   * Carries out the waiting `reveal` request: switches to the view the cursor was on, or selects
+   * and scrolls to the element or line. Drops the request if the text changed in the meantime.
+   */
   private revealPending() {
     const request = this.#pendingReveal;
     this.#pendingReveal = undefined;
-    const state = this.#state;
     if (
       !request ||
-      !state ||
       request.doc !== this.doc ||
       this.doc.isClosed ||
       request.version !== this.doc.version ||
@@ -332,32 +380,51 @@ class Preview {
     ) {
       return;
     }
-    const target = destination(this.sourceMap(), request.offset, state);
+    if (!this.inStep()) {
+      this.sync();
+    }
+    const state = this.#state;
+    if (!state) {
+      return;
+    }
+    const target = destination(this.session.declaredAt(request.offset), state);
     if (target.view !== undefined) {
       this.render(target.view);
       this.send({ type: 'focusCanvas' });
     } else if (target.selection) {
       this.send({ type: 'reveal', id: target.id, selection: target.selection });
     } else {
-      void vscode.window.showInformationMessage('DiaDraw: ' + target.message);
+      void vscode.window.showInformationMessage('DiaDraw: ' + plainMessage(target.message));
     }
   }
 
+  /**
+   * Highlights on the canvas what the text cursor of `editor` is on, or clears the highlight when
+   * the cursor is elsewhere or the drawing is behind the text.
+   */
   private linkCursor(editor: vscode.TextEditor | undefined) {
     if (!this.#ready || !this.panel.visible || !this.#state?.drawing || this.#editing) {
       return;
     }
     const id =
-      editor?.document === this.doc && !this.#timer
-        ? destination(this.sourceMap(), this.doc.offsetAt(editor.selection.active), this.#state).id
+      editor?.document === this.doc && !this.#timer && this.inStep()
+        ? destination(
+            this.session.declaredAt(this.doc.offsetAt(editor.selection.active)),
+            this.#state,
+          ).id
         : undefined;
     this.send({ type: 'linked', id });
   }
 
+  /**
+   * Highlights the declarations of `selection` in the editors that show the document, scrolls to
+   * the first one, and returns their ranges. Without a selection it clears them.
+   */
   private mark(selection?: Selection) {
+    const map = selection && !this.#timer && !this.doc.isClosed ? this.sourceMap() : undefined;
     const ranges =
-      selection && !this.#timer && !this.doc.isClosed
-        ? declarations(this.sourceMap(), this.#state?.view, selection).map(
+      selection && map
+        ? declarations(map, this.#state?.view, selection).map(
             ({ from, to }) =>
               new vscode.Selection(this.doc.positionAt(from), this.doc.positionAt(to)),
           )
@@ -373,6 +440,9 @@ class Preview {
     return ranges;
   }
 
+  /**
+   * Shares the active diagram: the one in the text editor, or else the one in the active preview.
+   */
   static async share(context: vscode.ExtensionContext) {
     const doc = vscode.window.activeTextEditor?.document;
     if (doc?.languageId === 'diadraw') {
@@ -385,6 +455,7 @@ class Preview {
     }
   }
 
+  /** Makes a share link of the current text and shows it in the preview's dialog. */
   private async requestShare() {
     if (this.doc.isClosed || this.#link) {
       return;
@@ -404,6 +475,10 @@ class Preview {
     }
   }
 
+  /**
+   * Copies the link shown in the share dialog `id` to the clipboard, and tells the dialog if it
+   * worked.
+   */
   private async copyShare(id: number) {
     // Only copy the host-generated snapshot that the dialog displayed.
     if (!this.#link || id !== this.#shareId || !this.panel.active) {
@@ -418,11 +493,13 @@ class Preview {
     }
   }
 
+  /** Opens a new unsaved document with this content, and its preview beside it. */
   static async createDocument(context: vscode.ExtensionContext, content: string) {
     const doc = await vscode.workspace.openTextDocument({ language: 'diadraw', content });
     await Preview.showDocument(context, doc);
   }
 
+  /** Shows a document as text and opens its preview beside it. */
   static async showDocument(context: vscode.ExtensionContext, doc: vscode.TextDocument) {
     // Reuse the current source group when invoked from its adjacent canvas.
     const active = [...Preview.#open.values()].find((p) => p.panel.active);
@@ -437,6 +514,7 @@ class Preview {
     Preview.show(doc, context, await diadraw());
   }
 
+  /** Shows the interaction guide in the active preview. Returns false when no preview is active. */
   static guide() {
     const preview = [...Preview.#open.values()].find((item) => item.panel.active);
     if (!preview) {
@@ -450,6 +528,7 @@ class Preview {
     return true;
   }
 
+  /** Shows the examples: in the active preview's dialog, or else in a VS Code picker. */
   static async chooseExample(context: vscode.ExtensionContext) {
     const active = [...Preview.#open.values()].find((p) => p.panel.active);
     if (active) {
@@ -472,6 +551,7 @@ class Preview {
     }
   }
 
+  /** Opens the example with this name as a new document. An unknown name does nothing. */
   private static async openExample(context: vscode.ExtensionContext, name: unknown) {
     const entry = examples.flatMap((g) => g.entries).find((item) => item.name === name);
     if (entry) {
@@ -479,10 +559,12 @@ class Preview {
     }
   }
 
+  /** Runs a view command, such as New View, on the active preview. */
   static manageActiveView(command: ViewCommand) {
     return [...Preview.#open.values()].find((preview) => preview.panel.active)?.manageView(command);
   }
 
+  /** Runs a shape or canvas menu command in the active preview. */
   static shapeCommand(action: string) {
     for (const preview of Preview.#open.values()) {
       if (preview.panel.active && action === 'revealInSource' && !preview.#ready) {
@@ -495,6 +577,10 @@ class Preview {
     }
   }
 
+  /**
+   * Empties the active diagram, from its preview or its text editor, with `clearDiagram`, which
+   * asks first when unsaved text would be lost.
+   */
   static async clearCanvas() {
     // VS Code can retain the adjacent text editor while the webview is active.
     const active = () => [...Preview.#open.values()].find((item) => item.panel.active);
@@ -511,6 +597,7 @@ class Preview {
     }
   }
 
+  /** Opens the steps outline in the active preview, or says that its view has no scenario. */
   static showSteps(): void {
     for (const preview of Preview.#open.values()) {
       if (preview.panel.active) {
@@ -525,6 +612,9 @@ class Preview {
     }
   }
 
+  /**
+   * Opens the properties panel in the active preview: those of the selection, or of the diagram.
+   */
   static showProperties(diagram = false): void {
     for (const preview of Preview.#open.values()) {
       if (preview.panel.active) {
@@ -533,6 +623,10 @@ class Preview {
     }
   }
 
+  /**
+   * What the sidebar acts on: the preview of the active text editor, or else the active preview.
+   * Undefined when there is none, or it has nothing drawn.
+   */
   static target(): Target | undefined {
     const doc = vscode.window.activeTextEditor?.document;
     const preview = doc
@@ -567,6 +661,7 @@ class Preview {
     private openExport: boolean,
   ) {}
 
+  /** Starts an import: in the active preview's dialog, or else with VS Code's own pickers. */
   static async importDiagram() {
     const active = [...Preview.#open.values()].find((p) => p.panel.active);
     if (active) {
@@ -576,6 +671,7 @@ class Preview {
     }
   }
 
+  /** Presents the active diagram in its own panel, starting at the view its preview shows. */
   static async present(context: vscode.ExtensionContext) {
     const editor = vscode.window.activeTextEditor;
     const preview = editor
@@ -587,6 +683,7 @@ class Preview {
     }
   }
 
+  /** Opens the export dialog of the active preview. */
   static exportActive(): void {
     for (const preview of Preview.#open.values()) {
       if (preview.panel.active) {
@@ -595,6 +692,11 @@ class Preview {
     }
   }
 
+  /**
+   * Opens the preview of a document, or brings the existing one forward: there is one for each
+   * document. `mode` says where it goes (beside the text, or in its place) and which dialog to
+   * open.
+   */
   static show(
     doc: vscode.TextDocument,
     context: vscode.ExtensionContext,
@@ -726,6 +828,15 @@ class Preview {
           if (source) {
             void preview.connectTo(source.id, state);
           }
+        } else if (m.type === 'layer' && state.drawing && state.view && !preview.#busy) {
+          const { drawing } = state;
+          const ids: unknown[] = Array.isArray(m.ids) ? m.ids : [];
+          void preview.pickLayer(
+            state.view,
+            ids.filter(
+              (id): id is string => typeof id === 'string' && Object.hasOwn(drawing.nodes, id),
+            ),
+          );
         } else if (m.type === 'connection' && state.drawing && state.view && !preview.#busy) {
           const subject = visibleSubject(state.drawing, m.kind, m.id);
           if (!subject) {
@@ -762,6 +873,15 @@ class Preview {
           void preview.edit((view) => editCanvas(session, view, m.action, m.detail));
         } else if (m.type === 'stepEdit' && state.steps) {
           void preview.edit((view) => editStep(session, view, m));
+        } else if (
+          m.type === 'scenarioTitle' &&
+          m.id === state.steps?.id &&
+          typeof m.title === 'string'
+        ) {
+          void preview.edit((view) => ({
+            update: session.setScenarioTitle(m.id, m.title),
+            view,
+          }));
         } else if (
           m.type === 'pickStep' &&
           state.steps &&
@@ -809,6 +929,12 @@ class Preview {
           } else if (subject.kind === 'document') {
             if (m.type === 'property' && m.action === 'fields') {
               void preview.edit((view) => editDiagram(session, view, m.value));
+            } else if (m.type === 'property' && m.action === 'removeTheme') {
+              void preview.edit((view) => removeTheme(session, view, m.value));
+            } else if (m.type === 'property' && m.action === 'kind') {
+              void preview.edit((view) => editKind(session, view, m.value));
+            } else if (m.type === 'property' && m.action === 'import') {
+              void preview.edit((view) => editImport(dd, session, view, m.value));
             } else if (m.type === 'property' && m.action === 'layout') {
               void preview.edit((view) => editLayout(session, view, m.value));
             } else if (m.type === 'property' && m.action === 'contents') {
@@ -832,14 +958,14 @@ class Preview {
         } else if (m.type === 'selected' && state.drawing) {
           preview.mark(m.selection);
           preview.#selected =
-            typeof m.element === 'string' && Object.hasOwn(state.drawing.nodes, m.element)
+            typeof m.element === 'string' && showsElement(state.drawing, m.element)
               ? m.element
               : undefined;
         } else if (
           m.type === 'identifier' &&
           typeof m.id === 'string' &&
           state.drawing &&
-          Object.hasOwn(state.drawing.nodes, m.id)
+          showsElement(state.drawing, m.id)
         ) {
           void preview.rename(m.id);
         } else if (
@@ -885,12 +1011,17 @@ class Preview {
     return preview;
   }
 
+  /** Posts a message to the webview, with the revision of the drawing it belongs to. */
   private send(message: object): void {
     if (!this.#disposed) {
       void this.panel.webview.postMessage({ ...message, revision: this.#revision });
     }
   }
 
+  /**
+   * Shows the source with the selection's declarations selected, or runs undo or redo there. Undo
+   * belongs to the text editor, so it gets the focus for the command and the canvas takes it back.
+   */
   private async sourceCommand(
     command: 'source' | 'undo' | 'redo',
     selection?: Selection,
@@ -938,6 +1069,10 @@ class Preview {
     }
   }
 
+  /**
+   * Runs one view command, asking for the name or the confirmation it needs. Stops when the drawing
+   * changed while a prompt was open.
+   */
   private async manageView(command: ViewCommand): Promise<void> {
     const state = this.#state;
     if (!state?.view || this.#editing || this.#busy) {
@@ -1025,19 +1160,54 @@ class Preview {
         return;
       }
       if (command === 'removeView') {
-        if (state.views.length < 2) {
+        const { view = '', writtenViews = [] } = state;
+        if (!canRemoveView({ current: view, writtenViews })) {
           void vscode.window.showInformationMessage(
-            'DiaDraw: Keep at least one view in the diagram.',
+            writtenViews.includes(view)
+              ? 'DiaDraw: Keep at least one view in the diagram.'
+              : `DiaDraw: The text does not write “${view}”, so there is no view to remove.`,
           );
           return;
         }
         const answer = await vscode.window.showWarningMessage(
-          `Remove “${state.view}” from this diagram?`,
+          viewRemovalQuestion(this.session.state().model.views, view),
           { modal: true },
           'Remove',
         );
         if (answer === 'Remove' && current()) {
           await this.edit((view) => editView(this.session, view, { command: 'removeView' }));
+        }
+        return;
+      }
+      if (command === 'removeScenario') {
+        const { model } = this.session.state();
+        const scenario = model.scenarios?.find((s) => s.id === state.steps?.id);
+        if (!scenario || scenario.importedFrom !== undefined) {
+          void vscode.window.showInformationMessage(
+            scenario
+              ? `DiaDraw: “${scenario.id}” is declared in ${fileName(scenario.importedFrom!)}. Remove it there.`
+              : 'DiaDraw: Choose a view of a scenario to remove the scenario.',
+          );
+          return;
+        }
+        const answer = await vscode.window.showWarningMessage(
+          scenarioRemovalQuestion(model.views, scenario),
+          { modal: true },
+          'Remove',
+        );
+        if (answer === 'Remove' && current()) {
+          await this.edit((view) =>
+            editView(this.session, view, { command: 'removeScenario', scenario: scenario.id }),
+          );
+        }
+        return;
+      }
+      if (command === 'moveViewUp' || command === 'moveViewDown') {
+        const past = viewPassed(state, command);
+        if (past === undefined) {
+          void vscode.window.showInformationMessage(`DiaDraw: ${viewStays(state, command)}`);
+        } else {
+          await this.edit((view) => editView(this.session, view, { command: 'moveView', past }));
         }
         return;
       }
@@ -1058,6 +1228,10 @@ class Preview {
     }
   }
 
+  /**
+   * Asks for the connectors' label, then draws the relationship as connectors. An empty label draws
+   * it as a line again.
+   */
   private async promptConnectors(view: string, id: string) {
     const revision = this.#revision;
     try {
@@ -1084,15 +1258,10 @@ class Preview {
     }
   }
 
+  /** Asks what to connect the shape `source` to, and draws the line. */
   private async connectTo(source: string, state: PreviewState) {
     const revision = this.#revision;
-    const items = state
-      .drawing!.elements.filter((id) => id !== source)
-      .map((id) => ({
-        label: state.names?.[id] || id,
-        description: id,
-        id,
-      }));
+    const items = connectionTargets(state, source);
     if (!items.length) {
       void vscode.window.showInformationMessage('DiaDraw: Add another shape to connect to.');
       return;
@@ -1103,7 +1272,7 @@ class Preview {
     });
     if (picked && !this.#disposed && revision === this.#revision) {
       await this.edit((view) =>
-        editCanvas(this.session, view, 'connect', { source, target: picked.id }),
+        editCanvas(this.session, view, 'connect', { source, target: picked.target }),
       );
     }
     // A native picker returns focus to the webview frame. Restore the canvas
@@ -1111,12 +1280,44 @@ class Preview {
     this.focusAfterPicker();
   }
 
+  /** Asks where the layout is to put the shapes `ids` of `view`, and tells it. */
+  private async pickLayer(view: string, ids: readonly string[]) {
+    const revision = this.#revision;
+    try {
+      const choices = this.session.layerChoices(view, ids);
+      const items = layerItems(choices);
+      if (!items.length) {
+        const why = choices.find((c) => c.problem !== undefined)?.problem;
+        void vscode.window.showInformationMessage(
+          `DiaDraw: ${why ?? 'Select a shape that the layout places'}.`,
+        );
+        return;
+      }
+      const picked = await vscode.window.showQuickPick(items, { title: 'Layer' });
+      if (picked && !this.#disposed && revision === this.#revision) {
+        await this.edit((now) =>
+          editCanvas(this.session, now, 'layer', {
+            command: picked.command,
+            ids,
+            ...(picked.tag !== undefined && { tag: picked.tag }),
+          }),
+        );
+      }
+    } catch (error) {
+      void vscode.window.showErrorMessage('DiaDraw: ' + String(error));
+    } finally {
+      this.focusAfterPicker();
+    }
+  }
+
+  /** Gives the focus back to the canvas after a VS Code picker, if the preview is still active. */
   private focusAfterPicker() {
     if (!this.#disposed && this.panel.active) {
       this.send({ type: 'focusCanvas' });
     }
   }
 
+  /** Asks for a kind of step and inserts it into the scenario at `row`. */
   private async pickStep(id: string, row: number | undefined): Promise<void> {
     const revision = this.#revision;
     try {
@@ -1139,6 +1340,7 @@ class Preview {
     }
   }
 
+  /** Asks for the theme, base theme or notation of the diagram, and sets it. */
   private async pickDiagramField(view: string, field: string): Promise<void> {
     const revision = this.#revision;
     const inspected = this.#inspected;
@@ -1158,6 +1360,7 @@ class Preview {
     }
   }
 
+  /** Asks for a new identifier for the element and renames it. */
   private async rename(id: string): Promise<void> {
     const revision = this.#revision;
     const value = await vscode.window.showInputBox({
@@ -1172,6 +1375,11 @@ class Preview {
     }
   }
 
+  /**
+   * Applies one change to the diagram: `change` edits the session, and the text edits it returns go
+   * to the document as one undo step. Draws again whether or not it worked. `adding` tells the
+   * person when the new shape is not in the view shown.
+   */
   private async edit(change: (view: string) => CanvasEdit, adding = false): Promise<void> {
     const view = this.#state?.view;
     if (!view || this.#editing || this.#busy) {
@@ -1193,6 +1401,7 @@ class Preview {
     }
     clearTimeout(this.#timer);
     this.#editing = true;
+    const drawn = this.#state?.drawing;
     let applied: CanvasEdit | undefined;
     try {
       const result = change(view);
@@ -1233,10 +1442,15 @@ class Preview {
             `DiaDraw: Added ${id} to the model. View ${view} does not show it.`,
           );
         }
+        const stays = applied && stayedInPlace(applied, view, drawn, this.#state?.drawing);
+        if (stays) {
+          void vscode.window.showInformationMessage(`DiaDraw: ${stays}`);
+        }
       }
     }
   }
 
+  /** Opens the export dialog, drawing the latest text first. */
   private requestExport(): void {
     this.openExport = true;
     if (this.session.source !== this.doc.getText()) {
@@ -1246,6 +1460,7 @@ class Preview {
     }
   }
 
+  /** Exports the view shown, or all of them, asks where to save, and says what was left out. */
   private async export(format: Format, all: boolean): Promise<void> {
     const state = this.#state;
     if (this.#busy || !state?.view || !state.drawing) {
@@ -1260,11 +1475,21 @@ class Preview {
     const views = all ? state.views : [state.view];
     const { names } = exportPlan(path.basename(this.doc.fileName), views, format);
     try {
-      const files = await exportFiles(this.dd, this.session, views, format, (svg) =>
-        rasterize(this.panel, svg),
+      const notes: string[] = [];
+      const files = await exportFiles(
+        this.dd,
+        this.session,
+        views,
+        format,
+        (svg) => rasterize(this.panel, svg),
+        (note) => notes.push(note),
       );
       if (!this.#disposed) {
         const saved = await saveFiles(this.doc.uri, format, names, files);
+        if (saved && notes.length > 0) {
+          const more = notes.length > 1 ? ` (and ${notes.length - 1} more like it)` : '';
+          void vscode.window.showWarningMessage(`DiaDraw: ${plainMessage(notes[0]!)}${more}`);
+        }
         this.send({ type: 'done', saved });
       }
     } catch (error) {
@@ -1274,6 +1499,9 @@ class Preview {
     }
   }
 
+  /**
+   * Gives the session the document's text now, and draws it. `applied` is the edit that led here.
+   */
   private sync(applied?: CanvasEdit): void {
     clearTimeout(this.#timer);
     this.#timer = undefined;
@@ -1284,12 +1512,17 @@ class Preview {
     this.render(applied?.view ?? this.#state?.view, applied);
   }
 
+  /** Draws the document again 250 ms after the last change to its text. */
   schedule(): void {
     clearTimeout(this.#timer);
     this.mark();
     this.#timer = setTimeout(() => this.sync(), 250);
   }
 
+  /**
+   * Draws `view` and sends it to the webview under a new revision, with the selection and step the
+   * edit `applied` leaves. Messages about older revisions are ignored from here on.
+   */
   render(view = this.#state?.view, applied?: CanvasEdit): void {
     this.mark();
     const previous = this.#state?.view;
@@ -1299,7 +1532,7 @@ class Preview {
     }
     if (
       !this.#state.drawing ||
-      (this.#selected && !Object.hasOwn(this.#state.drawing.nodes, this.#selected))
+      (this.#selected && !showsElement(this.#state.drawing, this.#selected))
     ) {
       this.#selected = undefined;
     }
@@ -1309,14 +1542,8 @@ class Preview {
     this.send({
       type: 'render',
       ...this.#state,
-      selection: applied?.selection && {
-        relationships: applied.selection.relationships.filter(
-          (id) => this.#state?.drawing && Object.hasOwn(this.#state.drawing.ends, id),
-        ),
-        elements: applied.selection.elements.filter(
-          (id) => this.#state?.drawing && Object.hasOwn(this.#state.drawing.nodes, id),
-        ),
-      },
+      selection: applied?.selection && shownOf(this.#state.drawing, applied.selection),
+      editLabel: applied?.editLabel,
       row: applied?.row,
       stepResult: applied?.stepResult,
       renamedLines: applied?.update?.renamedLines,

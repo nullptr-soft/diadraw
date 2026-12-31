@@ -2,7 +2,7 @@
   "name": "diadraw-vscode",
   "displayName": "DiaDraw",
   "description": "DiaDraw diagrams as code: highlighting, diagnostics, outline, go to definition, completion and a live preview, all from the DiaDraw core compiled to WebAssembly.",
-  "version": "0.0.32",
+  "version": "0.0.35",
   "publisher": "diadraw",
   "private": true,
   "license": "MIT",
@@ -204,8 +204,23 @@
         "category": "DiaDraw"
       },
       {
+        "command": "diadraw.moveViewUp",
+        "title": "Move View Up",
+        "category": "DiaDraw"
+      },
+      {
+        "command": "diadraw.moveViewDown",
+        "title": "Move View Down",
+        "category": "DiaDraw"
+      },
+      {
         "command": "diadraw.removeView",
         "title": "Remove View…",
+        "category": "DiaDraw"
+      },
+      {
+        "command": "diadraw.removeScenario",
+        "title": "Remove Scenario…",
         "category": "DiaDraw"
       },
       {
@@ -244,6 +259,11 @@
         "category": "DiaDraw"
       },
       {
+        "command": "diadraw.layer",
+        "title": "Layer…",
+        "category": "DiaDraw"
+      },
+      {
         "command": "diadraw.reverseConnection",
         "title": "Reverse Connection",
         "category": "DiaDraw"
@@ -256,6 +276,36 @@
       {
         "command": "diadraw.removeFromView",
         "title": "Remove from This View",
+        "category": "DiaDraw"
+      },
+      {
+        "command": "diadraw.groupSelection",
+        "title": "Group Selection",
+        "category": "DiaDraw"
+      },
+      {
+        "command": "diadraw.ungroup",
+        "title": "Ungroup",
+        "category": "DiaDraw"
+      },
+      {
+        "command": "diadraw.moveUp",
+        "title": "Move Up",
+        "category": "DiaDraw"
+      },
+      {
+        "command": "diadraw.moveDown",
+        "title": "Move Down",
+        "category": "DiaDraw"
+      },
+      {
+        "command": "diadraw.moveIn",
+        "title": "Move into the Row Above",
+        "category": "DiaDraw"
+      },
+      {
+        "command": "diadraw.moveOut",
+        "title": "Move out of Its Row",
         "category": "DiaDraw"
       },
       {
@@ -466,7 +516,19 @@
           "when": "activeWebviewPanelId == diadraw.preview"
         },
         {
+          "command": "diadraw.moveViewUp",
+          "when": "activeWebviewPanelId == diadraw.preview"
+        },
+        {
+          "command": "diadraw.moveViewDown",
+          "when": "activeWebviewPanelId == diadraw.preview"
+        },
+        {
           "command": "diadraw.removeView",
+          "when": "activeWebviewPanelId == diadraw.preview"
+        },
+        {
+          "command": "diadraw.removeScenario",
           "when": "activeWebviewPanelId == diadraw.preview"
         },
         {
@@ -498,6 +560,10 @@
           "when": "false"
         },
         {
+          "command": "diadraw.layer",
+          "when": "false"
+        },
+        {
           "command": "diadraw.reverseConnection",
           "when": "false"
         },
@@ -507,6 +573,30 @@
         },
         {
           "command": "diadraw.removeFromView",
+          "when": "false"
+        },
+        {
+          "command": "diadraw.groupSelection",
+          "when": "false"
+        },
+        {
+          "command": "diadraw.ungroup",
+          "when": "false"
+        },
+        {
+          "command": "diadraw.moveUp",
+          "when": "false"
+        },
+        {
+          "command": "diadraw.moveDown",
+          "when": "false"
+        },
+        {
+          "command": "diadraw.moveIn",
+          "when": "false"
+        },
+        {
+          "command": "diadraw.moveOut",
           "when": "false"
         },
         {
@@ -640,13 +730,18 @@
         },
         {
           "command": "diadraw.editLabel",
-          "when": "webviewId == diadraw.preview && webviewSection == diadrawCanvas && (diadrawSelection == element || diadrawSelection == relationship)",
+          "when": "webviewId == diadraw.preview && webviewSection == diadrawCanvas && (diadrawSelection == element || diadrawSelection == relationship || diadrawSelection == group)",
           "group": "1_selection@4"
         },
         {
           "command": "diadraw.sizeToFit",
           "when": "webviewId == diadraw.preview && webviewSection == diadrawCanvas && (diadrawSelection == element || diadrawSelection == elements)",
           "group": "1_selection@6"
+        },
+        {
+          "command": "diadraw.layer",
+          "when": "webviewId == diadraw.preview && webviewSection == diadrawCanvas && diadrawElements",
+          "group": "2_edit@7"
         },
         {
           "command": "diadraw.reverseConnection",
@@ -677,6 +772,36 @@
           "command": "diadraw.removeFromView",
           "when": "webviewId == diadraw.preview && webviewSection == diadrawCanvas && diadrawShapes",
           "group": "2_edit@4"
+        },
+        {
+          "command": "diadraw.groupSelection",
+          "when": "webviewId == diadraw.preview && webviewSection == diadrawCanvas && diadrawShapes",
+          "group": "2_edit@5"
+        },
+        {
+          "command": "diadraw.ungroup",
+          "when": "webviewId == diadraw.preview && webviewSection == diadrawCanvas && diadrawGroups",
+          "group": "2_edit@6"
+        },
+        {
+          "command": "diadraw.moveUp",
+          "when": "webviewId == diadraw.preview && webviewSection == diadrawCanvas && diadrawSelection == element",
+          "group": "3_order@1"
+        },
+        {
+          "command": "diadraw.moveDown",
+          "when": "webviewId == diadraw.preview && webviewSection == diadrawCanvas && diadrawSelection == element",
+          "group": "3_order@2"
+        },
+        {
+          "command": "diadraw.moveIn",
+          "when": "webviewId == diadraw.preview && webviewSection == diadrawCanvas && diadrawSelection == element && diadrawRow",
+          "group": "3_order@3"
+        },
+        {
+          "command": "diadraw.moveOut",
+          "when": "webviewId == diadraw.preview && webviewSection == diadrawCanvas && diadrawSelection == element && diadrawInnerRow",
+          "group": "3_order@4"
         },
         {
           "command": "diadraw.addShape",

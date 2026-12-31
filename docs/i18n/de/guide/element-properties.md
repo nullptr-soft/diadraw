@@ -1,59 +1,122 @@
 # Eigenschaften auf der Zeichenfläche bearbeiten
 
-Ein Element ist mehr als ein Kasten mit Namen. Seine Art bestimmt, wie es gezeichnet wird. `classifier` und `description` ergänzen Details, `shape` wählt den Umriss, Tags gruppieren es für die Gestaltung, `style` ändert sein Aussehen und `prop` speichert weitere Angaben, die du am Element behalten möchtest:
+Ein Element ist mehr als ein Kasten mit einem Namen. Seine Art entscheidet, wie es gezeichnet wird, `classifier` und `description` ergänzen Einzelheiten, `shape` wählt einen Umriss, Tags fassen es zum Gestalten zusammen, `style` ändert sein Aussehen, und `prop` speichert alles andere, was du bei ihm aufheben willst:
 
-```
+```diadraw example
 model {
-  db = database "Orders DB" classifier "Postgres" tag "pii" prop "owner" "Ann"
+  web = container "Web app" classifier "React"
+  db = database "Orders DB" classifier "Postgres" tag "pii" prop "owner" "Ann" description "Orders and their lines."
+  web -> db "writes"
 }
 ```
 
-Du kannst das alles im Text schreiben, musst es aber nicht. Wähle ein einzelnes Element auf der Zeichenfläche aus: Seine Eigenschaften erscheinen im Bereich daneben, dem Inspektor. Wählst du eine einzelne Beziehung aus (per Klick auf ihre Linie), zeigt der Inspektor stattdessen die Beziehung; siehe [Beziehungen](#beziehungen).
+All das kannst du im Text schreiben, aber du musst nicht. Wähle auf der Zeichenfläche ein Element aus, und der [Bereich Properties](panels.md#der-bereich-properties) neben der Zeichenfläche zeigt seine Felder.
 
-## Der Inspektor
+## Was der Bereich zeigt
 
-Der Eigenschaftenbereich bleibt unabhängig von der Auswahl neben der Zeichenfläche, sodass sich das Diagramm beim Auswählen nicht verschiebt. Ist genau ein Element oder eine Beziehung ausgewählt, erscheint der Inspektor. Ohne Auswahl zeigt der Bereich [Design und Stile des Dokuments](styles-and-themes.md#design-und-stile-des-dokuments); bei mehreren ausgewählten Objekten zeigt er deren Anzahl. Bei einem Element trägt der Inspektor dessen ID als Titel.
+| Ausgewählt     | Der Bereich zeigt                                                                                                                                                                               |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nichts         | Das Dokument: seine [Ansicht, sein Design und seine Stile](styles-and-themes.md#design-und-stile-des-dokuments) sowie [Titel und Beschreibung](#titel-und-beschreibung-des-modells) des Modells |
+| Ein Element    | [Die Felder des Elements](#die-felder-eines-elements), unter seiner Beschriftung, seiner Art und seiner ID                                                                                      |
+| Eine Linie     | [Die Felder der Beziehung](relationship-properties.md)                                                                                                                                          |
+| Eine Anmerkung | [Ihre eigenen Felder](annotating-a-view.md#eine-bearbeiten)                                                                                                                                     |
+| Mehreres       | Wie viele ausgewählt sind, und nichts zum Bearbeiten                                                                                                                                            |
 
-| Feld          | Schreibt                              | Eingabe                                                                                                |
-| ------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Kind          | die Art hinter `=`                    | `container`, `database`, `person`, … oder `alias:kind` einer Bibliothek                                |
-| Name          | die Beschriftung in Anführungszeichen | beliebiger Text; bei leerem Feld dient der Bezeichner des Elements als Name                            |
-| Classifiers   | ein `classifier "…"` je Eintrag       | durch Kommas getrennt: `entity, Java`                                                                  |
-| Shape         | `shape …`                             | eine Grundform wie `cylinder` oder `hexagon` oder eine Bibliotheksform                                 |
-| Tags          | ein `tag "…"` pro Tag                 | durch Kommas getrennt: `external, legacy`                                                              |
-| Description   | `description "…"`                     | beliebiger Text                                                                                        |
-| Compartments  | eine Zeile pro Eintrag unter dem Kopf | eine Zeile pro Eintrag, zuerst das Wort seines Compartments: `attribute + id: UUID`, `method + pay()`  |
-| Attached to   | `on …`                                | die vollständige Id des Elements, an das dieses angeheftet ist, etwa die Aufgabe eines Randereignisses |
-| In groups     | `in …`                                | die vollständigen Ids der Gruppen, zu denen es gehört, durch Kommas getrennt: `finance, europe`        |
-| Facts         | eine Klausel `name value` je Zeile    | eine pro Zeile, die Fakten, die seine Art deklariert, etwa `key true`; der Hinweis listet sie auf      |
-| Style         | den Block `style ID { … }`            | `key=value`-Paare, getrennt durch `;`: `fill=#dae8fc;stroke=#6c8ebf`                                   |
-| Properties    | ein `prop "…" "…"` pro Schlüssel      | ein `key=value` pro Zeile                                                                              |
-| Shared styles | die zutreffenden `style`-Blöcke       | ein `selector: key=value;…` pro Zeile (siehe [Stile und Designs](styles-and-themes.md))                |
+Der Bereich bleibt neben der Zeichenfläche, egal was ausgewählt ist. Etwas auszuwählen verschiebt das Diagramm also nie.
 
-In der Web-App schlagen Kind und Shape beim Tippen die eingebauten Namen vor. Shape und Style bearbeiten den eigenen Stilblock des Elements, der es benennt (`style orders { shape cylinder fill "#fff" }`): Die erste Änderung schreibt ihn über das Modell, Leeren beider Felder entfernt ihn. Ein aus draw.io importiertes Element (mit `prop "drawio.id"`) behält seine Form an der Deklaration und sein Aussehen in den Tag-Blöcken, die der Import dafür schreibt, etwa `style tag "blue ellipse" { … }`. Die [DSL-Referenz](../dsl/freeform.md) listet sie auf.
+## Die Felder eines Elements
 
-### Bedienelemente in den Apps für macOS, Web und Linux
+Die Felder stehen in vier Rubriken. **General** und **Appearance** sind anfangs offen, **Layout** und **Advanced** eingeklappt.
 
-Für die meisten Felder bieten die Apps eigene Bedienelemente statt reiner Texteingabe an. Jedes schreibt denselben Text wie oben beschrieben.
+Klicke auf den Titel einer Rubrik, um sie zu öffnen oder einzuklappen. Die App merkt sich in diesem Browser für jedes Dokument, welche Rubriken du geöffnet hast. Zeig auf den Titel eines Feldes, um zu sehen, wie der Text es nennt.
 
-- **Kind und Shape** bieten Auswahllisten und nehmen auch neu eingetippte Werte an. Kind listet die eingebauten Arten und die der Dokumentbibliotheken auf, Shape die Grundformen und Bibliotheksformen (leer bedeutet die Form der gewählten Art).
-- **Classifiers und Tags** sind Token-Felder: Tippe einen Eintrag und ein Komma; jedes Feld schlägt die im Dokument schon verwendeten Klassifikatoren bzw. Tags vor.
-- **Description** wächst mit dem Text. Die Eingabetaste beginnt eine neue Zeile, das Verlassen des Feldes übernimmt die Änderung.
-- **Style** ist ein visueller Editor. Für Elemente gibt es Farbschaltflächen für Füllung, Linie und Text sowie Einstellungen für Linienbreite, Strichelung, abgerundete Ecken, Deckkraft, Schriftgröße, Fett-, Kursiv- und Unterstreichungsformatierung sowie Ausrichtung und Position der Beschriftung. Für Beziehungen gibt es Linienfarbe, Breite, Strichelung und Muster (gepunktet, Strich-Punkt, …), Doppellinie, rechtwinklige Führung, Kurven und abgerundete Ecken, Anfang und Ende (Pfeile, Rauten, Kreise, Balken, Krähenfüße, jeweils mit Vorschau) samt Füllung sowie Farbe und Größe der Beschriftung. Jede Einstellung schreibt einen Schlüssel und lässt die übrigen unverändert. Zurücksetzen auf den Standardwert (bei Farben auch das ⓧ daneben) entfernt den Schlüssel. Schlüssel ohne eigenes Bedienelement bleiben unter **Other** als `key=value;…` erhalten. **Clear style** entfernt den gesamten Stil.
-- **Farbschaltflächen** öffnen eine Palette mit Vorgaben: Graustufen von Weiß bis Schwarz, dann helle, kräftige und dunkle Varianten von zehn Farbtönen. Dieselben Farbfelder halten die Farben über Elemente und Diagramme hinweg einheitlich. **Custom…** öffnet die Farbauswahl des Systems für andere Farben, **Default** entfernt den Schlüssel. Alle Apps (macOS, Linux, Web) bieten dieselben Farbfelder.
-- **Properties** ist eine Tabelle von Schlüsseln und Werten. Bearbeite eine Zelle, füge mit + eine Zeile hinzu oder wähle eine aus und entferne sie mit −.
+### Die Rubrik General
 
-Die Web-App unterscheidet sich in einigen Details: Tags erscheinen als kleine Felder mit × zum Entfernen (Eingabetaste oder Komma fügt das eingegebene Tag hinzu, die Rückschritttaste im leeren Feld entfernt das letzte). Style lässt sich mit dem Dreieck am Titel einklappen und zeigt dann den Stiltext. Jede Eigenschaftszeile hat ein eigenes −. Für „Arrow“ einer Beziehung gibt es drei Schaltflächen mit der jeweiligen Linie. Das Feld „Name“ zeigt die aus den Enden abgeleitete ID ausgegraut, bis du einen Namen einträgst.
+| Feld      | Was es schreibt                       | Wie du es ausfüllst                                                                                                                           |
+| --------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Label** | Die Beschriftung in Anführungszeichen | Beliebiger Text. Bleibt es leer, ist die Beschriftung `""`, und der Kasten hat keinen eigenen Text; tippe die ID ein, um sie wieder zu zeigen |
+| **Kind**  | Die Art nach `=`                      | `container`, `database`, `person`, … oder `alias:kind` aus einer Bibliothek                                                                   |
+| **Shape** | `shape …` in `style ID { … }`         | Eine Grundform wie `cylinder` oder `hexagon` oder die Form einer Bibliothek. Siehe [sein eigenes Aussehen](element-look.md)                   |
 
-Die Linux-App (GTK) bietet dieselben Bedienelemente mit einigen Unterschieden in der Darstellung: Kind und Shape sind Eingabefelder mit einer ▾-Schaltfläche, die nach Bibliothek gruppierte Optionen zeigt. Classifiers und Tags erscheinen als Felder mit × zum Entfernen. Ein Eingabefeld darunter fügt per Eingabetaste oder Komma einen Eintrag hinzu (sein ▾ listet die Klassifikatoren bzw. Tags des Dokuments auf). Jede Eigenschaftszeile hat ihr eigenes −. **Custom…** in einer Farbpalette öffnet die GNOME-Farbauswahl.
+**Kind** ist eine Auswahlliste, die auch einen getippten Wert annimmt. Sie enthält die eingebauten Arten und die aus den Bibliotheken des Dokuments.
 
-### Eine Änderung übernehmen
+### Die Rubrik Appearance
 
-Eine Feldänderung wird übernommen, wenn du die Eingabetaste drückst oder in ein anderes Feld wechselst. Escape stellt den vorherigen Wert wieder her. Leerst du Shape, Description oder Style, entfällt die entsprechende Eigenschaft. Leerst du Classifiers, Tags oder Properties, werden alle zugehörigen Einträge entfernt.
+**Appearance** ist das eigene Aussehen des Elements: seine Farben, seine Linie, sein Text und bei einem Port seine Seite. [Das Aussehen eines Elements](element-look.md) beschreibt die Einstellungen und den Farbwähler.
 
-Im Beschreibungsfeld beginnt die Eingabetaste eine neue Zeile. Verlasse das Feld zum Übernehmen (in der Web-App auch mit ⌘Enter / Strg+Enter). In der Eigenschaftentabelle übernimmt die Eingabetaste die Zelle.
+### Die Rubrik Layout
 
-Die Zeichenfläche zeigt die Beschreibung in kleinerer Schrift unter Name und Klassifikatoren und macht das Feld so hoch, dass sie hineinpasst (bei langen Zeilen auch breiter, bis 240 px, Rauten und Ellipsen bis 320 px). Längere Zeilen werden umbrochen, Zeilenumbrüche und Leerzeilen bleiben erhalten. Kreise, Beschriftungen außerhalb der Form (Akteure, `labelPosition`, `verticalLabelPosition`), Zeichnungen mit innenliegender Beschriftung oder eigenem `style` und Elemente, die als Rahmen um ihre Kinder gezeichnet werden, zeigen nur den Namen. Eine mehrzeilige Beschreibung wird als Blockstring in den Text geschrieben, Zeile für Zeile, eingerückt unter dem Element:
+| Feld                               | Was es schreibt                          | Wie du es ausfüllst                                                                                    |
+| ---------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Direction**, bei einem Container | `layout of … direction …` in der Ansicht | In welche Richtung sein Inhalt läuft; siehe [Container](layouts.md#container)                          |
+| **Attached to**                    | `on …`                                   | Die vollständige ID des Elements, an dem dieses hängt, etwa die Aufgabe eines angehefteten Ereignisses |
+| **In groups**                      | `in …`                                   | Die vollständigen IDs der Gruppen, zu denen es gehört, durch Kommas getrennt: `finance, europe`        |
+
+### Die Rubrik Advanced
+
+**Advanced** beginnt mit den Farbfeldern der [vordefinierten Stile](styles-and-themes.md#vordefinierte-stile) und endet mit [Shared styles](styles-and-themes.md#gemeinsame-stile-eines-elements), den Stilblöcken, die für das Element gelten.
+
+| Feld             | Was es schreibt                      | Wie du es ausfüllst                                                                                    |
+| ---------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| **Id**           | Die ID vor `=`                       | Ein Name wie `orders`. Alle Verweise folgen ihm: siehe [Ein Element umbenennen](renaming.md)           |
+| **Classifiers**  | Je Eintrag ein `classifier "…"`      | [Chips](#chips-und-zeilen), etwa `entity` und `Java`                                                   |
+| **Description**  | `description "…"`                    | Beliebiger Text. Siehe [unten](#beschreibungen)                                                        |
+| **Tags**         | Je Tag ein `tag "…"`                 | Chips, etwa `external` und `legacy`                                                                    |
+| **Facts**        | Je eine Angabe `name value`          | Einer pro Zeile, die Fakten, die seine Art deklariert, etwa `trigger message`                          |
+| **Compartments** | Je Eintrag eine Zeile unter dem Kopf | Einer pro Zeile, zuerst das Wort für seinen Teil des Kastens: `attribute + id: UUID`, `method + pay()` |
+| **Properties**   | Ein `prop "…" "…"` pro Schlüssel     | Eine Zeile für jeden Schlüssel                                                                         |
+
+Die Hilfe unter **Facts** zählt die Fakten der Elementart auf.
+
+### Chips und Zeilen
+
+**Classifiers** und **Tags** zeigen jeden Eintrag als Chip, und **Properties** ist eine Tabelle aus Schlüsseln und Werten.
+
+| Ziel                                          | So geht es                                                                                                          |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Einen Klassifikator oder einen Tag hinzufügen | Tippe ihn ein und drücke dann die Eingabetaste oder ein Komma. Das Feld schlägt die vor, die das Dokument verwendet |
+| Einen entfernen                               | Klicke auf sein **×**, oder drücke im leeren Feld die Rücktaste, um den letzten zu entfernen                        |
+| Eine Eigenschaft hinzufügen                   | Klicke auf **+** und tippe dann Schlüssel und Wert ein                                                              |
+| Eine Eigenschaft ändern                       | Bearbeite ihren Schlüssel oder ihren Wert und drücke die Eingabetaste                                               |
+| Eine Eigenschaft entfernen                    | Klicke auf ihr **−**                                                                                                |
+
+## Eine Änderung übernehmen
+
+| Feld                                          | Wann sie gilt                                                                                                        |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Ein einzeiliges Feld                          | Wenn du die Eingabetaste drückst oder nach dem Ändern zu einem anderen Feld gehst                                    |
+| **Label**                                     | Ebenso. Umschalt+Eingabe beginnt eine neue Zeile                                                                     |
+| **Description**, **Facts**, **Compartments**  | Wenn du das Feld verlässt oder Ctrl+Eingabe drückst (⌘Eingabe auf dem Mac). Die Eingabetaste beginnt eine neue Zeile |
+| Eine Liste, ein Häkchen, eine Farbe, ein Chip | Sofort                                                                                                               |
+
+Escape setzt ein Feld zurück. Jede Änderung ist ein Rückgängig-Schritt, gemeinsam mit dem Texteditor: Ctrl+Z (⌘Z auf dem Mac) auf einer der beiden Seiten nimmt sie zurück.
+
+Eine Beschriftung kann mehrere Zeilen haben, im Feld **Label** eines Elements oder einer Beziehung und in dem Feld, das ein Doppelklick auf eine Form oder Linie auf der Zeichenfläche öffnet. Im Text ist der Zeilenumbruch `\n`: `web -> db "reads\nand writes"`.
+
+Leerst du **Shape**, **Description** oder **Attached to**, verschwindet diese Eigenschaft. Leerst du **Compartments** oder entfernst jeden Chip oder jede Zeile, verschwinden sie alle.
+
+### Werte, die abgelehnt werden
+
+Ein Wert, der abgelehnt würde, ist beim Tippen rot umrandet, und der Tooltip des Feldes sagt, warum. Die Umrandung verschwindet, sobald der Wert gültig ist.
+
+| Feld                | Abgelehnt                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| **Id**              | Ein Wert, der kein Name ist, oder ein Name, der schon vergeben ist                       |
+| **Kind**, **Shape** | Ein Wert, der kein Name ist, etwa mit Leerzeichen oder anderen Satzzeichen               |
+| **Other**           | Ein Schlüssel mit `=` oder `;` darin. Auch ein Wert kann kein `;` enthalten, wie im Text |
+| **Shared styles**   | Eine Zeile, die sich nicht lesen lässt oder die nicht für das Element gilt               |
+| **Compartments**    | Eine Zeile, deren erstes Wort keiner der Abschnitte der Art ist                          |
+
+Eine `uml:class` hat die Abschnitte `parameter`, `attribute` und `method`, und ein `container` hat keinen. Wird eine Art oder eine Form abgelehnt, sagt auch die Statuszeile, warum, und es wird nichts geschrieben.
+
+Auch eine Bearbeitung, die einen Fehler in den Text brächte, wird abgelehnt. Eine Meldung unten auf der Zeichenfläche sagt, warum, und es wird nichts geschrieben. Zwei Beispiele:
+
+- Der Fakt `abstract true`, weil der Text `abstract` als Teil des Aussehens des Elements liest.
+- Eine neue Art in **Kind**, die die Abschnitte des Elements nicht annimmt. Leere zuerst **Compartments**.
+
+## Beschreibungen
+
+In **Description** beginnt die Eingabetaste eine neue Zeile. Eine mehrzeilige Beschreibung wird als Blockstring geschrieben, eine Textzeile pro Zeile, eingerückt unter dem Element:
 
 ```
 model {
@@ -65,96 +128,77 @@ model {
 }
 ```
 
-So kannst du sie auch im Text schreiben: `"""` öffnet und schließt sie, und die gemeinsame Einrückung der Zeilen gehört nicht zur Beschreibung (siehe die [DSL-Referenz](../dsl/syntax.md#lexikalische-regeln)).
+So kannst du sie auch im Text tippen. `"""` öffnet und schließt sie, und die Einrückung, die alle Zeilen gemeinsam haben, gehört nicht zur Beschreibung (siehe die [DSL-Referenz](../dsl/syntax.md#blockstrings)).
 
-Jede Änderung ist ein einzelner Rückgängig-Schritt, gemeinsam mit dem Texteditor: ⌘Z nimmt sie auf beiden Seiten zurück.
+Die Zeichenfläche zeichnet die Beschreibung unter Beschriftung und Klassifikatoren, in kleinerer Schrift. Der Kasten wird dafür höher und bei langen Zeilen breiter: bis zu 240 px oder 320 px bei einer Raute oder einer Ellipse. Längere Zeilen werden umbrochen, und Zeilenumbrüche und Leerzeilen bleiben erhalten.
+
+Nur die Beschriftung zeigen:
+
+- Kreise;
+- Beschriftungen, die außerhalb der Form stehen: Akteure, `labelPosition` und `verticalLabelPosition`;
+- Zeichnungen, die ihre Beschriftung innen haben;
+- Importe aus draw.io mit einem eigenen `style`;
+- Elemente, die als Grenze um ihre Kinder gezeichnet sind.
+
+## Titel und Beschreibung des Modells
+
+Ein Modell kann sagen, wie es heißt und wovon es handelt. Beides steht im Kopf des Blocks `model`, geschrieben wie Beschriftung und Beschreibung eines Elements:
+
+```
+model "Order system" description """
+  How an order goes from the shop to the warehouse.
+
+  Owned by the checkout team.
+""" {
+  shop = system "Shop"
+}
+```
+
+Klicke auf eine leere Stelle der Zeichenfläche, und der Bereich Properties zeigt beides als die ersten zwei Felder unter **General**:
+
+| Feld            | Was es schreibt                  | Wie du es ausfüllst                                                                       |
+| --------------- | -------------------------------- | ----------------------------------------------------------------------------------------- |
+| **Title**       | Die Beschriftung nach `model`    | Beliebiger Text in einer Zeile. Leer entfernt sie                                         |
+| **Description** | `description "…"` nach dem Titel | Beliebiger Text. Die Eingabetaste beginnt eine neue Zeile, leer entfernt die Beschreibung |
+
+Der Titel ändert sich, wenn du die Eingabetaste drückst oder das Feld verlässt, die Beschreibung, wenn du es verlässt. Escape setzt das Feld zurück. Eine Beschreibung mit mehr als einer Zeile wird als Blockstring geschrieben.
+
+Beides gehört zum Modell, nicht zu einer Ansicht. Es sagt nichts darüber, wie das Diagramm gezeichnet wird, und keine Ansicht zeichnet es: Die Überschrift einer Ansicht ist eine Dekoration [`text`](../dsl/decorations-and-connectors.md).
 
 ## Beziehungen
 
-Der Inspektor einer Beziehung trägt ihre Schreibweise als Titel, etwa `web -> db` oder `checkout = web -> db`, und bietet folgende Felder:
+Wähle eine Linie aus, und der Bereich zeigt die Beziehung. Siehe [Eigenschaften einer Beziehung auf der Zeichenfläche](relationship-properties.md).
 
-| Feld                                             | Schreibt                           | Eingabe                                                                                                               |
-| ------------------------------------------------ | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| Label                                            | Beschriftung in Anführungszeichen  | beliebiger Text; leer bedeutet keine Beschriftung                                                                     |
-| Source role                                      | `source "…"`                       | die Rolle der Quelle, etwa `owner`; leer hat sie keine                                                                |
-| Source multiplicity                              | `source multiplicity "…"`          | der Text am Quellende, etwa `1`; leer bleibt dieses Ende frei                                                         |
-| Source navigable                                 | `navigable` oder `not navigable`   | Auswahl: offene Pfeilspitze, Kreuz oder nicht angegeben                                                               |
-| Source aggregation                               | `shared` oder `composite`          | Auswahl: hohle oder gefüllte Raute an diesem Ende, oder nicht angegeben (die Vorgabe der Art, falls vorhanden)        |
-| Source owned                                     | `owned`                            | owned zeichnet den Besitzpunkt; nicht angegeben schreibt nichts (die Vorgabe der Art kann das Ende trotzdem besitzen) |
-| Source qualifiers                                | ein `qualifier "…"` pro Zeile      | einer pro Zeile, etwa `id: UUID`                                                                                      |
-| Target role                                      | `target "…"`                       | die Rolle des Ziels, etwa `lines`                                                                                     |
-| Target multiplicity                              | `target multiplicity "…"`          | der Text am Zielende, etwa `0..*`                                                                                     |
-| Target navigable, aggregation, owned, qualifiers | dasselbe an `target`               | wie bei der Quelle                                                                                                    |
-| In groups                                        | `in …`                             | die vollständigen Ids der Gruppen, zu denen die Linie gehört, durch Kommas getrennt                                   |
-| Classifiers                                      | ein `classifier "…"` je Eintrag    | durch Kommas getrennt: `HTTPS, JSON`                                                                                  |
-| Arrow                                            | `->` oder `<->`                    | Auswahl: eine Pfeilspitze oder Pfeilspitzen an beiden Enden                                                           |
-| Kind                                             | die Art im Pfeil                   | `async`, `uml:inherits`, …; leer hat die Linie keine Art                                                              |
-| Name                                             | `name =` vor der Linie             | ein Bezeichner wie `checkout`; bei leerem Feld wird die ID abgeleitet                                                 |
-| Tags                                             | ein `tag "…"` pro Tag              | durch Kommas getrennt: `async, legacy`                                                                                |
-| Style                                            | den Block `style ID { … }`         | `key=value`-Paare, getrennt durch `;`: `stroke=#c00;dashed=1`                                                         |
-| Properties                                       | ein `prop "…" "…"` pro Schlüssel   | ein `key=value` pro Zeile                                                                                             |
-| Facts                                            | eine Klausel `name value` je Zeile | eine pro Zeile, die Fakten, die die Art der Linie deklariert, etwa `identifying true`; der Hinweis listet sie auf     |
+## Was mit deinem Text passiert
 
-Die Auswahl eines Pfeils oder der Navigierbarkeit, Aggregation oder des Besitzes eines Endes gilt sofort; die anderen Felder verhalten sich wie bei Elementen. Die Endpunkte stehen nicht im Inspektor. Bearbeite zum Neuverbinden den Text. Ein Ende, das die Art einer Linie vorgibt (`uml:composes` gibt eine composite-Quelle vor), erscheint nicht in seinen Auswahllisten; sie zeigen nur, was die Linie selbst schreibt.
+Maßgeblich bleibt der Text. Jede Änderung im Bereich wird also zu einer Änderung in der Datei, und der Bereich schreibt so wenig wie möglich:
 
-### Eine Beziehung im Inspektor benennen
+| Änderung                          | Im Text                                                                                               |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Ein geänderter Wert               | Wird dort ersetzt, wo du ihn geschrieben hast: Eine neue Art ersetzt nur die Art, auch in einem Pfeil |
+| Eine geleerte Eigenschaft         | Wird gelöscht, samt dem Leerzeichen davor                                                             |
+| Eine neue Eigenschaft             | Kommt hinter die letzte in der Zeile, vor einen `{ … }`-Rumpf oder einen Kommentar                    |
+| Die neue Beschriftung einer Linie | Kommt direkt hinter ihr Ziel, wo Beschriftungen stehen                                                |
+| Tags und Klassifikatoren          | Die behaltenen bleiben, wo sie sind, und neue kommen ans Ende                                         |
 
-Das Feld „Name“ enthält die ID der Beziehung, wenn du ihr eine gegeben hast (siehe [Benannte Beziehungen](relationships.md#benannte-beziehungen)). Bei einer von den Enden abgeleiteten ID bleibt es leer. Trägst du einen Namen ein, erscheint `name = ` vor der Linie; leerst du das Feld, entfällt dieser Teil. Die Linie bleibt unter ihrer neuen ID ausgewählt. Ihre `route` übernimmt den neuen Namen (oder, wenn du den Namen leerst, die Enden der Linie). So bleiben manuell gesetzte Knickpunkte erhalten. Gibst du der Linie in
-
-```
-model {
-  …
-  web -> db "writes"
-}
-
-view main {
-  route web -> db via 200, 80
-}
-```
-
-den Namen `calls`, ändern sich zwei Stellen:
-
-```
-  calls = web -> db "writes"
-  …
-  route calls via 200, 80
-```
-
-Das Benennen oder Entfernen eines Namens kann die abgeleiteten IDs anderer Linien zwischen denselben Elementen ändern, da `#2`, `#3` die vorherigen unbenannten Linien mitzählen. Ihre Routen nennen sie über ihre Enden, wobei `#2` jede Linie zählt, benannt oder nicht, sodass keine manuell geführte Linie ihre Route verliert. Ist ein Name kein gültiger Bezeichner oder schon von einer Beziehung belegt, wird er abgelehnt; die Statuszeile erklärt, warum.
-
-## Was sich im Text ändert
-
-Der Text bleibt maßgeblich. Jede Änderung im Inspektor ändert deshalb die Datei, aber der Inspektor schreibt so wenig wie möglich:
-
-- Ein geänderter Wert wird dort ersetzt, wo du ihn geschrieben hast. So bleibt `classifier "React" tag "edge"` in dieser Reihenfolge, wenn du den Klassifikator änderst, und ein neuer Pfeil ersetzt nur den Pfeil.
-- Eine geleerte Eigenschaft wird samt vorangestelltem Leerzeichen gelöscht.
-- Eine neue Eigenschaft wird nach der letzten Eigenschaft der Zeile und vor einem etwaigen `{ … }`-Block oder Kommentar eingefügt. Eine neue Beziehungsbeschriftung folgt unmittelbar auf das Ziel, wo Beschriftungen stehen.
-- Beibehaltene Tags bleiben an ihrem Platz, neue kommen ans Ende.
-
-Kommentare, Ausrichtung, der Inhalt des Elements und alles andere in der Datei bleiben unverändert. Änderst du einen Klassifikator im Inspektor, wird aus
+Kommentare, Ausrichtung, der Rumpf des Elements und alles andere in der Datei bleiben unberührt. Änderst du die Beschriftung im Bereich, wird aus
 
 ```
     web = container "Web app" classifier "React" tag "edge"  // storefront
 ```
 
-folgender Text:
+dies:
 
 ```
-    web = container "Web app" classifier "Vue" tag "edge"  // storefront
+    web = container "Storefront" classifier "React" tag "edge"  // storefront
 ```
 
 ## Gut zu wissen
 
-- **Ein Objekt auf einmal.** Wähle ein einzelnes Element oder eine einzelne Beziehung zum Bearbeiten aus. Bei Mehrfachauswahl zeigt der Bereich nur die Anzahl. Per Doppelklick auf eine Linie lässt sich ihre Beschriftung weiterhin direkt bearbeiten.
-- **Element-IDs ändern sich nicht.** Der Inspektor bearbeitet die Eigenschaften eines Elements, nicht seinen Platz im Modell. Um den Bezeichner zu ändern, das Element einem anderen Elternelement unterzuordnen oder Ports hinzuzufügen, bearbeite den Text. Eine Ausnahme bildet die ID einer Beziehung, die über „Name“ geändert werden kann.
-- **Beziehungen ignorieren `shape` und `description`.** Der Inspektor bietet sie nicht an, und im Text lösen sie eine Warnung aus.
-- **Arten und Formen sind Namen.** Enthält eine Art oder Form Leerzeichen oder sonstige Satzzeichen, wird sie abgelehnt. Die Statuszeile erklärt den Grund; es wird nichts geschrieben.
-- **Stilschlüssel** dürfen weder `=` noch `;` enthalten, Werte kein `;`, wie im Text.
-- **Ein Wert, der abgelehnt würde, wird schon beim Tippen rot umrandet**, und der Tooltip des Felds
-  sagt warum: eine Id, die kein Name oder schon vergeben ist, eine Art oder Form, die kein Name ist,
-  ein Stilschlüssel mit `=` oder `;`, eine Zeile der gemeinsamen Stile, die nicht lesbar ist oder
-  nicht für das Element gilt, eine Compartments-Zeile, deren erstes Wort keiner der Bereiche der Art ist
-  (eine `uml:class` hat `parameter`, `attribute` und `method`, ein `container` keinen), und ein Beziehungsname, der kein Name oder schon vergeben ist. Sobald
-  der Wert gültig ist, verschwindet der Rahmen.
-- **Das Aussehen einer ganzen Art** gehört in einen `style`-Block statt in das Style-Feld jedes Elements. Mit „Shared styles“ bearbeitest du die auf das Element zutreffenden Blöcke (siehe [Stile und Designs auf der Zeichenfläche](styles-and-themes.md)).
-- **Verfügbar in:** der Web-App und den Apps für macOS und Linux (GTK). Die Windows-App hat noch keinen Inspektor.
+| Worum es geht                 | Was du wissen solltest                                                                                                                           |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Eines auf einmal              | Wähle zum Bearbeiten ein einzelnes Element oder eine einzelne Linie aus. Sind mehrere ausgewählt, sagt der Bereich nur, wie viele                |
+| Ein Element löschen           | Sein eigener Stilblock verschwindet mit ihm, so wie er ihm folgt, wenn du [es umbenennst](renaming.md)                                           |
+| Das Aussehen einer ganzen Art | Es gehört in einen `style`-Block, nicht in **Appearance** bei jedem Element. **Shared styles** bearbeitet die Blöcke, die für das Element gelten |
+| Ein Port                      | Füge einen mit [**Diagram ▸ Add port**](relationships.md#ports-und-schnittstellen-auf-der-zeichenfläche-hinzufügen) hinzu                        |
+| Wo es das gibt                | Web-App und Desktop-App                                                                                                                          |

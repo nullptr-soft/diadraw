@@ -24,6 +24,7 @@ import {
   type MacroConfig,
 } from './diagram.js';
 
+/** The page's element with this id. */
 function element<T extends HTMLElement>(id: string): T {
   return document.getElementById(id) as T;
 }
@@ -47,6 +48,7 @@ const status = element<HTMLParagraphElement>('status');
 /** The view the user picked; kept while the text changes, even if a typo hides it for a while. */
 let chosenView: string | undefined;
 
+/** Gives a picker these options, replacing the ones it has only when they differ. */
 function setOptions(select: HTMLSelectElement, values: readonly string[], selected: string): void {
   const current = [...select.options].map((o) => o.value);
   if (current.length !== values.length || current.some((v, i) => v !== values[i])) {
@@ -61,10 +63,12 @@ function setOptions(select: HTMLSelectElement, values: readonly string[], select
   select.value = selected;
 }
 
+/** The configuration to save: the text, and the view if one was chosen. */
 function config(): MacroConfig {
   return { source: text.text, ...(chosenView && { view: chosenView }) };
 }
 
+/** Draws the text and updates the pickers and the list of problems. */
 function redraw(dd: DiaDraw): void {
   const drawing = draw(dd, config(), 'dd-');
   setOptions(
@@ -154,6 +158,10 @@ function followColourMode(): void {
   new MutationObserver(follow).observe(root, { attributeFilter: ['data-color-mode'] });
 }
 
+/**
+ * Starts the editor on the macro's saved configuration, or on the starter diagram when it has no
+ * text.
+ */
 async function main(): Promise<void> {
   await view.theme.enable().catch(() => undefined);
   const context = await view.getContext();

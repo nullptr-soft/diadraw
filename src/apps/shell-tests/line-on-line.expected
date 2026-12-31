@@ -1,0 +1,28 @@
+ok   connect audit shop->pay
+ok   reconnect desk->shop target shop->pay
+ok   undo
+ok   redo
+ok   reconnect takes_money source audit->takes_money
+ok   reconnect desk->shop_pay target audit
+--- text
+model {
+  shop = container "Shop"
+  pay = container "Payments"
+  audit = container "Audit"
+  desk = container "Help desk"
+  takes_money = shop -> pay "takes money"  // on every order
+  shop_pay = shop -> pay
+  desk -> audit "asks"
+  audit -> takes_money
+}
+
+view main {
+  include *
+  layout fixed
+  pin shop at 0, 0 size 160, 80
+  pin pay at 480, 0 size 160, 80
+  pin audit at 160, 260 size 160, 80
+  pin desk at 0, 260 size 100, 80
+}
+--- status
+

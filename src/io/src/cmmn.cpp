@@ -34,6 +34,8 @@ namespace {
         { "userEventListener", "usereventlistener" },
     };
 
+    /// The kind of the cmmn library for a type of plan item, or nothing for one that is not
+    /// imported.
     std::optional<std::string_view> kind_for(std::string_view type)
     {
         for (const auto& [t, k] : kKinds) {
@@ -44,6 +46,7 @@ namespace {
         return std::nullopt;
     }
 
+    /// Whether the type is a task of any sort.
     bool is_task(std::string_view type)
     {
         return type == "task" || type == "humanTask" || type == "processTask" || type == "caseTask"
@@ -65,6 +68,7 @@ namespace {
         return ascii_lowered(trimmed);
     }
 
+    /// A fact with one word as its value.
     Fact word(std::string name, std::string value)
     {
         return Fact { std::move(name), { std::move(value) }, FactValueKind::Word };

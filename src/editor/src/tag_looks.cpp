@@ -60,11 +60,13 @@ namespace {
     struct StyledItems {
         std::vector<const Element*> elements;
         std::vector<const Relationship*> lines;
+        /// Whether there is nothing to style.
         [[nodiscard]] bool empty() const { return elements.empty() && lines.empty(); }
 
         /// Whether every item has the tag.
         [[nodiscard]] bool all_tagged(std::string_view tag) const;
     };
+    /// Those items of a selection, or an error for an id the model does not have.
     Result<StyledItems> styled_items(const Model& model, const Selection& selection)
     {
         StyledItems out;
@@ -109,6 +111,7 @@ namespace {
             && !(!items.lines.empty() && look.line.empty());
     }
 
+    /// Whether the tags have this one.
     bool has_tag(const std::vector<std::string>& tags, std::string_view tag)
     {
         return std::ranges::find(tags, tag) != tags.end();

@@ -1,0 +1,27 @@
+style tag "external" {
+  fill "#64748b"
+  fontColor white
+  dashed true
+}
+
+model {
+  customer = person "Customer"
+  web = container "Web app"
+  api = container "API"
+  db = database "Orders"
+  cache = database "Cache"
+  bank = system "Bank" tag "external"
+  mail = system "Mail"
+
+  customer -> web "orders"
+  web -> api "calls"
+  api -> db "saves"
+  api -> cache "reads"
+  api -> bank "charges"
+  api -> mail "sends"
+}
+
+view main {
+  include *
+  layout direction right
+}

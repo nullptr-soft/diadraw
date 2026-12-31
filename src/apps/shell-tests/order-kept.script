@@ -1,0 +1,3 @@
+# The view's own line says which one comes first, so only the text changes, and a message says so.
+select db
+reorder up

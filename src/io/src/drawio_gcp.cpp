@@ -173,8 +173,8 @@ namespace {
         { "virtual_private_cloud", "vpc" },
     } };
 
-    /// draw.io's first Google Cloud set (`mxgraph.gcp.<section>.cloud_sql`), by the name's last
-    /// part, sorted.
+    /// draw.io's first Google Cloud set, by the last part of the shape's name (`cloud_sql` in its
+    /// `mxgraph.gcp` section), sorted.
     constexpr std::array<Name, 38> kGcp1Products { {
         { "app_engine", "appengine" },
         { "beyondcorp", "beyondcorp" },
@@ -239,6 +239,7 @@ namespace {
         std::unordered_map<std::string, std::string> by_name; // squeezed name → kind
     };
 
+    /// The products of the gcp library, read once.
     const Products& products()
     {
         static const Products all = [] {
@@ -442,6 +443,8 @@ namespace {
         std::optional<std::string_view> kind;
         const Category* category = nullptr;
     };
+    /// The product or category of an icon, by the shape's name in any of draw.io's three sets of
+    /// Google Cloud icons.
     std::optional<Icon> icon_of(std::string_view shape)
     {
         if (shape.starts_with("mxgraph.gcp3.")) {
@@ -535,6 +538,7 @@ namespace {
     /// Whether a vertex is drawn as draw.io's Google Cloud zones are: a plain filled box with no
     /// outline (or the optional component's dashed blue one), no shadow.
     enum class Look { None, Zone, Optional };
+    /// How the vertex looks as a zone: not like one, like a zone, or like an optional component.
     Look zone_look(const Vertex& v)
     {
         const std::string* shape = value_of(*v.style, "shape");

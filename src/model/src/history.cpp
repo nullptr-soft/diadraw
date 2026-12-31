@@ -1,55 +1,113 @@
 #include "diadraw/model/history.hpp"
 
+#include <algorithm>
+#include <cassert>
+#include <cstddef>
+#include <type_traits>
+
 namespace dd {
 
 std::vector<Operation> History::operations() const
 {
     std::vector<Operation> out;
-    out.reserve(done_.size());
-    for (const auto& e : done_) {
-        out.push_back(e.operation);
+    out.reserve(done_);
+    for (std::size_t i = 0; i < done_; ++i) {
+        out.push_back(*steps_[i].operation);
     }
     return out;
 }
 
 Result<const Model*> History::apply(const Operation& operation)
 {
-    auto inverse = apply_in_place(model_, operation);
-    if (!inverse) {
-        return inverse.error();
+    // The step is added first, after the undone ones: nothing can fail once the model has changed.
+    steps_.push_back({ std::make_shared<const Operation>(operation),
+        needs_model() ? std::make_shared<const Model>(model_) : nullptr });
+    try {
+        // Not on a copy: each step would copy the lists of the whole model.
+        if (auto applied = apply_in_place(model_, operation); !applied) {
+            steps_.pop_back();
+            return applied.error();
+        }
+    } catch (...) {
+        restore();
+        if (!steps_.empty()) {
+            steps_.pop_back();
+        }
+        throw;
     }
-    done_.push_back({ operation, std::move(*inverse) });
-    undone_.clear();
-    notify(operation);
+    // It takes the place of the undone ones.
+    static_assert(std::is_nothrow_move_assignable_v<Step>);
+    steps_.erase(steps_.begin() + static_cast<std::ptrdiff_t>(done_), steps_.end() - 1);
+    ++done_;
+    notify();
     return &model_;
+}
+
+/// Whether the next step keeps the model: when none of the kStepsPerModel - 1 before it does, as
+/// for the first step, which has none before it.
+bool History::needs_model() const
+{
+    const auto next = steps_.begin() + static_cast<std::ptrdiff_t>(done_);
+    return std::none_of(next - static_cast<std::ptrdiff_t>(std::min(done_, kStepsPerModel - 1)),
+        next, [](const Step& step) { return step.before; });
+}
+
+/// The model as it is after the first `count` steps, of which there must be more: the last model
+/// kept up to there, and the steps from it on applied again.
+Model History::model_after(std::size_t count) const
+{
+    assert(count < steps_.size());
+    std::size_t from = count;
+    while (!steps_[from].before) {
+        assert(from > 0); // the first step has one
+        --from;
+    }
+    Model model = *steps_[from].before;
+    for (; from < count; ++from) {
+        [[maybe_unused]] const auto applied = apply_in_place(model, *steps_[from].operation);
+        assert(applied); // it was not refused the first time, on the same model
+    }
+    return model;
+}
+
+/// Puts the model back after an operation that threw, and may have done half of what it does. With
+/// no memory for that either, the history starts again from the model as it is, so that no step
+/// says something else than the model.
+void History::restore() noexcept
+{
+    try {
+        model_ = model_after(done_);
+    } catch (...) {
+        steps_.clear();
+        done_ = 0;
+    }
 }
 
 const Model& History::undo()
 {
-    if (done_.empty()) {
+    if (done_ == 0) {
         return model_;
     }
-    Entry entry = std::move(done_.back());
-    done_.pop_back();
-    // An inverse always applies to the model its operation produced.
-    auto redo_op = apply_in_place(model_, entry.inverse);
-    (void)redo_op;
-    undone_.push_back(std::move(entry));
-    notify(undone_.back().inverse);
+    model_ = model_after(done_ - 1);
+    --done_;
+    notify();
     return model_;
 }
 
 const Model& History::redo()
 {
-    if (undone_.empty()) {
+    if (!can_redo()) {
         return model_;
     }
-    Entry entry = std::move(undone_.back());
-    undone_.pop_back();
-    auto inverse = apply_in_place(model_, entry.operation);
-    (void)inverse;
-    done_.push_back(std::move(entry));
-    notify(done_.back().operation);
+    try {
+        [[maybe_unused]] const auto applied = apply_in_place(model_, *steps_[done_].operation);
+        assert(applied); // it was not refused the first time, on the same model
+    } catch (...) {
+        restore();
+        throw;
+    }
+    ++done_;
+    notify();
     return model_;
 }
 
@@ -62,12 +120,13 @@ History::Subscription History::subscribe(Listener listener)
 
 void History::unsubscribe(Subscription id) { listeners_.erase(id); }
 
-void History::notify(const Operation& operation)
+/// Tells every listener that the model changed.
+void History::notify()
 {
     // Copy, so a listener may unsubscribe itself.
     auto listeners = listeners_;
     for (const auto& [_, listener] : listeners) {
-        listener(model_, operation);
+        listener(model_);
     }
 }
 

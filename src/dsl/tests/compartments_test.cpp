@@ -48,6 +48,15 @@ model {
         return test::compartment_lines_of(e, name);
     }
 
+    std::vector<std::string> names_of(const KindDef& kind)
+    {
+        std::vector<std::string> out;
+        for (const auto& c : kind.compartments) {
+            out.push_back(c.name);
+        }
+        return out;
+    }
+
 } // namespace
 
 TEST(Compartments, TheUmlKindsDeclareThem)
@@ -60,8 +69,36 @@ TEST(Compartments, TheUmlKindsDeclareThem)
         (std::vector<std::string> { "behavior" }));
     EXPECT_EQ(library::builtin_kind_compartments("uml", "usecase"),
         (std::vector<std::string> { "extension" }));
+    EXPECT_EQ(library::builtin_kind_compartments("uml", "component"),
+        (std::vector<std::string> { "provided", "required" }));
+    // Titled lists hold no classifier's members, so an importer puts none there.
+    EXPECT_FALSE(library::builtin_member_compartments("uml", "component"));
+    EXPECT_FALSE(library::builtin_member_compartments("uml", "usecase"));
+    EXPECT_TRUE(library::builtin_member_compartments("uml", "state"));
     EXPECT_TRUE(library::builtin_kind_compartments("uml", "actor").empty());
     EXPECT_TRUE(library::builtin_kind_compartments("nope", "class").empty());
+}
+
+TEST(Compartments, AComponentListsItsInterfaces)
+{
+    ParseResult r = parse(R"(import "uml"
+
+model {
+  shop = uml:component "Shop"
+    required "IPayment"
+    provided "IOrders"
+}
+)");
+    EXPECT_TRUE(errors(r).empty() && warnings(r).empty());
+    const Element& shop = *r.model.elements.find("shop");
+    EXPECT_EQ(lines(shop, "provided"), (std::vector<std::string> { "IOrders" }));
+    EXPECT_EQ(lines(shop, "required"), (std::vector<std::string> { "IPayment" }));
+    EXPECT_EQ(parse(print(r.model)).model.elements.find("shop")->compartments, shop.compartments);
+    // The word of the line kind, `uml:provides`, is the likeliest slip.
+    const auto slip = errors(
+        parse("import \"uml\"\nmodel {\n  a = uml:component \"A\" provides \"IOrders\"\n}\n"));
+    ASSERT_EQ(slip.size(), 1U);
+    EXPECT_NE(slip[0].find("provided"), std::string::npos) << slip[0];
 }
 
 TEST(Compartments, LinesLowerIntoTheirCompartments)
@@ -188,7 +225,7 @@ model {
     EXPECT_EQ(errors(r),
         (std::vector<std::string> {
             "\"requirement\" has no compartment \"slot\"; its compartments are risk, verify" }));
-    EXPECT_EQ(r.model.kinds[0].compartments, (std::vector<std::string> { "risk", "verify" }));
+    EXPECT_EQ(names_of(r.model.kinds[0]), (std::vector<std::string> { "risk", "verify" }));
     EXPECT_EQ(declared_compartments(r.model.kinds, "table"), (std::vector<std::string> { "key" }));
     EXPECT_EQ(r.model.elements.find("t")->compartments,
         (std::vector<Compartment> { { "key", { "id" } }, { "attribute", { "total" } } }));
@@ -208,8 +245,9 @@ TEST(Compartments, ACompartmentsNameIsNotAClause)
         (std::vector<std::string> { "\"tag\" is a word of the language, so it cannot name a "
                                     "compartment; give it another name" }));
     EXPECT_EQ(warnings(r),
-        (std::vector<std::string> { "Compartment \"risk\" is declared twice; remove one" }));
-    EXPECT_EQ(r.model.kinds[0].compartments, (std::vector<std::string> { "risk" }));
+        (std::vector<std::string> {
+            "Compartment \"risk\" is already declared here; the last one wins" }));
+    EXPECT_EQ(names_of(r.model.kinds[0]), (std::vector<std::string> { "risk" }));
     ParseResult line = parse("kind weak = relationship {\n  compartment risk\n}\n");
     EXPECT_EQ(warnings(line),
         (std::vector<std::string> {
@@ -265,7 +303,7 @@ TEST(Compartments, TravelThroughJson)
     compartments.push(std::move(c));
     bad.set("compartments", std::move(compartments));
     EXPECT_FALSE(element_from_json(bad).ok());
-    KindDef k { "entity", "uml:class", std::nullopt, { }, { "key" } };
+    KindDef k { "entity", "uml:class", std::nullopt, { }, { { "key" } } };
     EXPECT_EQ(test::ok(kind_from_json(to_json(k))), k);
 }
 
@@ -496,9 +534,304 @@ TEST(Compartments, AKindReadFromJsonHasNamesTheTextCanWrite)
     };
     auto ok = read(R"(["risk","risk","verify"])");
     ASSERT_TRUE(ok.ok());
-    EXPECT_EQ(ok->compartments, (std::vector<std::string> { "risk", "verify" }));
+    EXPECT_EQ(names_of(*ok), (std::vector<std::string> { "risk", "verify" }));
     EXPECT_FALSE(read(R"(["fill"])").ok());
     EXPECT_FALSE(read(R"(["a b"])").ok());
+}
+
+namespace {
+
+    const char* const kOptions = R"dd(import "uml"
+
+kind requirement = process {
+  compartment risk "risks"
+  compartment verify "verified by"
+}
+
+kind record = process {
+  compartment field { keepEmpty true }
+}
+
+kind template = process {
+  compartment input { placement corner }
+  compartment step
+}
+
+kind entity = uml:class {
+  compartment attribute "columns"
+  compartment note "notes" { keepEmpty true }
+}
+
+kind bare = entity {
+  compartment attribute "" { keepEmpty false }
+}
+
+model {
+  login = requirement "Log in"
+    risk "stolen password"
+    verify "login test"
+  order = record "Order"
+  deploy = template "Deploy"
+    input "service: Name"
+    step "build"
+  table = entity "Table"
+  plain = bare "Plain"
+    attribute "id"
+}
+
+view all {
+  include *
+}
+)dd";
+
+    std::vector<std::string> kind_messages(const std::string& body, const std::string& base = "")
+    {
+        ParseResult r = parse("import \"uml\"\nkind k" + (base.empty() ? "" : " = " + base) + " {\n"
+            + body + "\n}\n");
+        std::vector<std::string> out = errors(r);
+        for (auto& w : warnings(r)) {
+            out.push_back(std::move(w));
+        }
+        return out;
+    }
+
+    using Messages = std::vector<std::string>;
+
+} // namespace
+
+TEST(CompartmentOptions, LowerPrintAndTravelThroughJson)
+{
+    ParseResult r = parse(kOptions);
+    EXPECT_TRUE(errors(r).empty()) << errors(r)[0];
+    EXPECT_TRUE(warnings(r).empty()) << warnings(r)[0];
+    EXPECT_EQ(print(r.model), kOptions);
+    const auto& entity = r.model.kinds[3].compartments;
+    ASSERT_EQ(entity.size(), 2u);
+    EXPECT_EQ(entity[0], (CompartmentDef { "attribute", "columns", std::nullopt, false }));
+    EXPECT_EQ(entity[1], (CompartmentDef { "note", "notes", true, false }));
+    EXPECT_TRUE(r.model.kinds[2].compartments[0].corner);
+    // Each kind the same after a trip through JSON; one that is only named is its name there.
+    for (const KindDef& kind : r.model.kinds) {
+        auto back = kind_from_json(to_json(kind));
+        ASSERT_TRUE(back.ok()) << kind.name;
+        EXPECT_EQ(*back, kind);
+    }
+    EXPECT_EQ(to_json(r.model.kinds[2]).get("compartments")->as_array()[1].as_string(), "step");
+    auto bad = kind_from_json(
+        *Json::parse(R"({"name":"k","compartments":[{"name":"a","placement":"top"}]})"));
+    EXPECT_FALSE(bad.ok());
+    // The options may share a line or take one each.
+    EXPECT_EQ(parse("kind k {\n  compartment a \"A\" {\n    keepEmpty true\n    placement "
+                    "corner\n  }\n  fill \"#ffffff\"\n}\n")
+                  .model.kinds[0]
+                  .compartments,
+        (std::vector<CompartmentDef> { { "a", "A", true, true } }));
+}
+
+TEST(CompartmentOptions, AKindChangesOnlyWhatItSaysOfAnInheritedOne)
+{
+    Model model = parse(kOptions).model;
+    EXPECT_EQ(declared_compartment_defs(model.kinds, "bare"),
+        (std::vector<CompartmentDef> {
+            { "attribute", "", false, false }, { "note", "notes", true, false } }));
+    const auto art = test::builtin_art(model).kinds("uml:class");
+    ASSERT_TRUE(art);
+    const auto defs = declared_compartment_defs(model.kinds, "entity");
+    const auto drawn = drawn_compartments(art->compartments, defs);
+    ASSERT_EQ(drawn.size(), 4u); // parameter, attribute, method, note
+    EXPECT_TRUE(drawn[0].corner);
+    EXPECT_EQ(drawn[1].name, "attribute");
+    EXPECT_EQ(drawn[1].title, "columns");
+    EXPECT_TRUE(drawn[1].keep_empty); // as uml:class has it
+    EXPECT_EQ(drawn[3].title, "notes");
+}
+
+TEST(CompartmentOptions, DrawTheTitleTheEmptyCompartmentAndTheCorner)
+{
+    Model model = parse(kOptions).model;
+    const auto scene = test::render_with_libraries(model, "all");
+    const auto geometry = test::layout_with_libraries(model, "all");
+    auto svg = [&](const char* id) { return test::item_svg(scene, "dd-node", id); };
+    const std::string login = svg("login");
+    EXPECT_LT(login.find(">risks<"), login.find(">stolen password<")) << login;
+    EXPECT_LT(login.find(">stolen password<"), login.find(">verified by<")) << login;
+    EXPECT_NE(svg("order").find("<path d=\"M"), std::string::npos) << svg("order"); // a line
+    const std::string deploy = svg("deploy");
+    EXPECT_NE(deploy.find("stroke-dasharray=\"4 3\""), std::string::npos) << deploy;
+    // The dashed box follows the round corner of a box drawn with one.
+    EXPECT_NE(deploy.find(" Q"), std::string::npos) << deploy;
+    const std::string table = svg("table");
+    EXPECT_LT(table.find(">columns<"), table.find(">notes<")) << table;
+    EXPECT_EQ(svg("plain").find(">columns<"), std::string::npos);
+    // The box is measured with the headings it draws.
+    EXPECT_GT(geometry.nodes.find("table")->height, geometry.nodes.find("plain")->height);
+}
+
+TEST(CompartmentOptions, AMistakeSaysWhatToWrite)
+{
+    EXPECT_EQ(kind_messages("compartment risk title \"risks\""),
+        (Messages {
+            "A compartment's title goes after its name: write compartment risk \"risks\"" }));
+    EXPECT_EQ(kind_messages("compartment risk { title \"risks\" }"),
+        (Messages {
+            "A compartment's title goes after its name: write compartment risk \"risks\"" }));
+    EXPECT_EQ(kind_messages("compartment risk \"a\" { title \"b\" }"),
+        (Messages {
+            "A compartment's title goes after its name, where \"a\" is: delete this one" }));
+    EXPECT_EQ(kind_messages("compartment risk keepEmpty true"),
+        (Messages { "A compartment's options go in a block: write compartment risk { keepEmpty "
+                    "true }" }));
+    EXPECT_EQ(kind_messages("compartment risk { keepEmty true }"),
+        (Messages { "A compartment has no option \"keepEmty\"; did you mean keepEmpty?" }));
+    EXPECT_EQ(kind_messages("compartment risk { fill \"#ffffff\" }"),
+        (Messages { "A compartment has no option \"fill\"; it takes keepEmpty and placement" }));
+    EXPECT_EQ(kind_messages("compartment risk { keepEmpty 1 }"),
+        (Messages { "\"keepEmpty\" is on or off: write true or false, not 1" }));
+    EXPECT_EQ(kind_messages("compartment risk { placement top }"),
+        (Messages { "A compartment's only placement is corner, not \"top\"" }));
+    // Outside a compartment's block, the message names the compartment it follows, and no other.
+    EXPECT_EQ(kind_messages("compartment risk \"R\" title \"S\" keepEmpty true"),
+        (Messages { "A compartment's title goes after its name, where \"R\" is: delete this one",
+            "A compartment's options go in a block: write compartment risk \"R\" { keepEmpty true "
+            "}" }));
+    EXPECT_EQ(kind_messages("compartment risk fill \"#ffffff\" title \"S\" placement corner"),
+        (Messages { "\"title\" is no key of a kind; a compartment's title goes after its name, as "
+                    "in compartment risk \"risks\"",
+            "\"placement\" is no key of a kind; it goes in a compartment's block, as in "
+            "compartment risk { placement corner }" }));
+    // A value the option does not take is not turned into one it does.
+    EXPECT_EQ(kind_messages("compartment risk keepEmpty \"false\""),
+        (Messages { "\"keepEmpty\" goes in a compartment's block and is true or false, as in "
+                    "compartment risk { keepEmpty true }" }));
+    EXPECT_EQ(kind_messages("compartment risk placement top"),
+        (Messages { "\"placement\" goes in a compartment's block and is only ever corner, as in "
+                    "compartment risk { placement corner }" }));
+    EXPECT_EQ(kind_messages("compartment risk { title \"R\" keepEmpty true }"),
+        (Messages { "A compartment's title goes after its name: write compartment risk \"R\" { "
+                    "keepEmpty true }" }));
+    EXPECT_EQ(kind_messages("compartment risk { title \"R\" title \"S\" }"),
+        (Messages { "A compartment's title goes after its name: write compartment risk \"R\"",
+            "A compartment's title goes after its name, where \"R\" is: delete this one" }));
+    // Each message has all that was written for the compartment so far.
+    EXPECT_EQ(kind_messages("compartment risk { keepEmpty true } title \"T\" placement corner"),
+        (Messages { "A compartment's title goes after its name: write compartment risk \"T\" { "
+                    "keepEmpty true }",
+            "A compartment's options go in a block: write compartment risk \"T\" { keepEmpty true "
+            "placement corner }" }));
+    EXPECT_EQ(kind_messages("compartment risk { keepEmpty true keepEmpty false }"),
+        (Messages { "`keepEmpty` is already set in this block; the last one wins" }));
+}
+
+TEST(CompartmentOptions, TheCornerHoldsOneAndShowsItsLinesAlone)
+{
+    EXPECT_EQ(
+        kind_messages("compartment a { placement corner }\ncompartment b { placement corner }"),
+        (Messages { "Only one compartment goes in the corner, and \"a\" is there: delete the "
+                    "placement of \"b\"" }));
+    EXPECT_EQ(kind_messages("compartment b { placement corner }", "uml:class"),
+        (Messages { "Only one compartment goes in the corner, and \"parameter\" is there: delete "
+                    "the placement of \"b\"" }));
+    const std::string alone = " is drawn in the corner, which shows its lines alone, without ";
+    EXPECT_EQ(kind_messages("compartment parameter \"T\"", "uml:class"),
+        (Messages { "Compartment \"parameter\"" + alone + "a title: remove it here" }));
+    EXPECT_EQ(kind_messages("compartment a \"A\" { keepEmpty true placement corner }"),
+        (Messages { "Compartment \"a\"" + alone
+            + "a title or keepEmpty: write compartment a { placement corner }" }));
+    // Written on one already in the corner, that says nothing the drawing can show.
+    EXPECT_EQ(kind_messages(
+                  "compartment parameter \"T\" { keepEmpty true placement corner }", "uml:class"),
+        (Messages {
+            "Compartment \"parameter\"" + alone + "a title or keepEmpty: remove it here" }));
+    EXPECT_EQ(kind_messages("compartment parameter \"T\" { keepEmpty false }", "uml:class"),
+        (Messages { "Compartment \"parameter\"" + alone + "a title: remove it here" }));
+    EXPECT_EQ(kind_messages("compartment a \"A\" { placement corner }", "relationship"),
+        (Messages { "A relationship kind has no compartments: a line draws none" }));
+    // One moved there says so of what it had, and not once it takes that away.
+    EXPECT_EQ(kind_messages("compartment attribute { placement corner }", "uml:signal"),
+        (Messages { "Compartment \"attribute\"" + alone
+            + "keepEmpty: write compartment attribute { keepEmpty false placement corner }" }));
+    EXPECT_EQ(
+        kind_messages("compartment attribute { keepEmpty false placement corner }", "uml:signal"),
+        Messages { });
+    // The second is drawn under the name, so its lines are not lost.
+    const std::vector<CompartmentDef> two { { "a", std::nullopt, std::nullopt, true },
+        { "b", std::nullopt, std::nullopt, true } };
+    const auto drawn = drawn_compartments({ }, two);
+    EXPECT_TRUE(drawn[0].corner);
+    EXPECT_FALSE(drawn[1].corner);
+}
+
+TEST(CompartmentOptions, ACompartmentWrittenTwiceIsItsLastLine)
+{
+    ParseResult r = parse("kind k {\n  compartment a \"1\"\n  compartment b\n  compartment a { "
+                          "keepEmpty true }\n}\n");
+    EXPECT_EQ(warnings(r),
+        (Messages { "Compartment \"a\" is already declared here; the last one wins" }));
+    EXPECT_EQ(r.model.kinds[0].compartments,
+        (std::vector<CompartmentDef> { { "a", std::nullopt, true, false }, { "b" } }));
+}
+
+TEST(CompartmentOptions, AWarningIsAtTheCompartmentAndACycleAddsNone)
+{
+    const std::string source = "import \"uml\"\nkind k = uml:class {\n  compartment method\n}\n";
+    ParseResult r = parse(source);
+    ASSERT_EQ(r.diagnostics.size(), 1u);
+    EXPECT_EQ(r.diagnostics[0].span.from, source.find("compartment"));
+    EXPECT_TRUE(warnings(parse("kind k = k {\n  compartment a\n}\n")).empty());
+}
+
+TEST(CompartmentOptions, ALegendsSampleDrawsTheEmptyCompartment)
+{
+    Model model
+        = parse("kind record = process {\n  compartment field { keepEmpty true }\n}\nmodel {\n"
+                "  a = record \"A\"\n}\nview all {\n  include *\n  legend\n}\n")
+              .model;
+    const std::string svg = test::render_with_libraries(model, "all");
+    const auto legend = svg.find("dd-legend");
+    ASSERT_NE(legend, std::string::npos);
+    // The line under the name, in the sample as in the element.
+    EXPECT_NE(svg.find("stroke-width=\"1\"/>", legend), std::string::npos) << svg.substr(legend);
+}
+
+// The renderer looks only at the compartments that concern an element; what it draws is the same.
+TEST(CompartmentOptions, AnElementsCompartmentsAreThoseOfItsKindsThatItDraws)
+{
+    const std::vector<KindCompartment> library { { "attribute", std::nullopt, true, false },
+        { "method", std::nullopt, true, false }, { "parameter", std::nullopt, false, true } };
+    Element e;
+    e.take_compartments(std::make_shared<const CompartmentSet>(std::vector<CompartmentDef> {
+        { "zeta", "Z", std::nullopt, false }, { "method", std::nullopt, false, false },
+        { "unused", "U", std::nullopt, false }, { "empty", std::nullopt, true, false },
+        { "alpha", std::nullopt, std::nullopt, true } }));
+    e.add_compartment_line("zeta", "z");
+    std::vector<std::string> names;
+    for (const auto& c : drawn_compartments(library, e)) {
+        names.push_back(std::string(c.name) + (c.title.empty() ? "" : " " + std::string(c.title))
+            + (c.keep_empty ? " kept" : "") + (c.corner ? " corner" : ""));
+    }
+    EXPECT_EQ(names,
+        (Messages {
+            "attribute kept", "method", "parameter corner", "zeta Z", "empty kept", "alpha" }));
+    Element plain; // names alone order its compartments, and there is nothing to share
+    plain.add_compartment_line("own", "1");
+    plain.add_compartment_line("b", "2");
+    plain.add_compartment_line("a", "3");
+    plain.take_compartments(
+        std::make_shared<const CompartmentSet>(std::vector<CompartmentDef> { { "a" }, { "b" } }));
+    EXPECT_FALSE(plain.kind_compartments.set);
+    ASSERT_EQ(plain.compartments.size(), 3u);
+    EXPECT_EQ(plain.compartments[0].name, "a");
+    EXPECT_EQ(plain.compartments[1].name, "b");
+    EXPECT_EQ(plain.compartments[2].name, "own");
+}
+
+TEST(CompartmentOptions, JsonsRepeatedCompartmentIsItsLastOne)
+{
+    const auto json = Json::parse(
+        R"({"name":"k","compartments":[{"name":"a","title":"1"},"b",{"name":"a","keepEmpty":true}]})");
+    ASSERT_TRUE(json.ok());
+    EXPECT_EQ(test::ok(kind_from_json(json.value())).compartments,
+        (std::vector<CompartmentDef> { { "a", std::nullopt, true, false }, { "b" } }));
 }
 
 } // namespace compartments_test

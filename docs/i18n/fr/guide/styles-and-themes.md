@@ -1,8 +1,8 @@
 # Styles et thèmes sur le canevas
 
-L’apparence d’un diagramme provient de trois sources. Le **thème** définit les couleurs et les polices utilisées pour l’ensemble du dessin. Les **blocs de style** donnent une apparence commune à tous les éléments d’un type, aux objets portant une étiquette ou à toutes les relations. Le **style local** d’un élément (champ Style de l’[inspecteur](element-properties.md)) ne change que cet élément. Dans le texte, ces trois sources se présentent ainsi :
+L’apparence d’un diagramme vient de trois endroits : le **thème**, les **blocs de style** pour les types et les étiquettes, et le bloc qui nomme un élément ou une ligne. Vous pouvez changer les trois depuis le canevas, et chaque modification arrive dans votre texte.
 
-```
+```diadraw example
 theme brand extends dark {
   background "#101418"
   style person { fill "#08427b" stroke "#052e56" fontColor "#ffffff" }
@@ -10,102 +10,206 @@ theme brand extends dark {
 
 theme brand
 
-style container {
-  fill "#438dd5"
-}
+style container { fill "#438dd5" }
 style tag "external" { fill "#999999" dashed true }
 style relationship tag "legacy" { dashed true }
+style shop.db { shape cylinder fill "#f5a623" }
+
+model {
+  customer = person "Customer"
+  shop = system "Shop" {
+    web = container "Web app"
+    db  = container "Orders DB"
+    web -> db "writes" tag "legacy"
+  }
+  mail = system "Mail service" tag "external"
+  customer -> shop.web "places order"
+  shop.web -> mail "sends receipts"
+}
+
+view main {
+  include customer shop.web shop.db mail
+}
 ```
 
-La [référence du DSL](../dsl/styles-and-themes.md) recense tous les sélecteurs et toutes les clés. Ce chapitre explique comment les modifier depuis le canevas : vous pouvez tout régler sans quitter le diagramme et chaque modification se retrouve dans votre texte.
+Une couleur s’écrit en hexadécimal, comme ci-dessus, ou avec l’un des noms de couleurs du web : `fill aliceblue` et `stroke forestgreen` dessinent la même chose que `"#f0f8ff"` et `"#228b22"`.
 
-## Quel réglage utiliser ?
+[Les thèmes sur le canevas](themes.md) explique comment choisir un thème et créer le vôtre, et la [référence du DSL](../dsl/styles-and-themes.md) contient tous les sélecteurs et toutes les clés.
 
-- Utilisez un **bloc de style** si l’apparence dépend d’un type ou d’une étiquette : « toutes les bases de données sont orange », « tout ce qui porte l’étiquette `external` est gris avec un contour en tirets ». Tout nouvel élément de ce type ou portant cette étiquette hérite du style sans intervention.
-- Utilisez le champ **Style** de l’élément pour celui qui doit se distinguer des autres.
-- Utilisez un **thème** pour tout le diagramme : arrière-plan, couleur des traits, police et couleurs par défaut de chaque type. Choisissez un thème intégré (`default`, `dark`, `mono` pour l’impression, `ocean`, `blueprint` et d’autres, voir la [référence du DSL](../dsl/README.md)) ou créez le vôtre.
+## Lequel utiliser, et quand
 
-Quand plusieurs réglages s’appliquent, le plus précis l’emporte : d’abord le thème, puis les blocs `*`, les blocs de type, ceux d’étiquette, ceux combinant type et étiquette, et enfin le style propre à l’élément.
+| L’apparence concerne                                                   | Utilisez                                                                                                                | Dans le texte          |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Un type ou une étiquette : « toutes les bases de données sont orange » | Un [bloc de style](#blocs-de-style), aussi dans le champ [Shared styles](#les-styles-partagés-dun-élément) d’un élément | `style database { … }` |
+| Le seul élément ou la seule ligne qui diffère                          | Son [propre bloc](#lapparence-dun-élément)                                                                              | `style shop.db { … }`  |
+| Un élément qui n’a besoin que d’une couleur                            | Un [style prédéfini](#styles-prédéfinis)                                                                                | `tag "blue"`           |
+| Tout le diagramme : fond, polices, couleurs                            | Un [thème](themes.md)                                                                                                   | `theme ocean`          |
 
-## Styles partagés d’un élément
+Les nouveaux éléments de ce type, ou portant cette étiquette, prennent d’eux-mêmes le style du bloc.
 
-Sélectionnez un seul élément : le champ **Shared styles** apparaît en bas de l’inspecteur. Il énumère les blocs de style applicables à cet élément, un par ligne, dans leur ordre d’écriture :
+Quand plusieurs s’appliquent, le plus précis l’emporte : le thème, puis les blocs `*`, les blocs de type, les [styles prédéfinis](#styles-prédéfinis) du thème, les blocs d’étiquette, les blocs de type avec étiquette, et enfin le propre bloc de l’élément.
+
+## Styles prédéfinis
+
+Le moyen le plus rapide de colorer quelque chose est un **style prédéfini**. Sélectionnez un élément ou une ligne et ouvrez **Advanced** dans le panneau Properties. La section commence par une rangée d’échantillons : gris, rouge, orange, jaune, vert, bleu-vert, bleu, violet et rose.
+
+| Vous cliquez sur      | Ce qui se passe                                                                 |
+| --------------------- | ------------------------------------------------------------------------------- |
+| Un échantillon        | L’élément reçoit son étiquette, `tag "blue"` dans le texte, et prend sa couleur |
+| Un autre échantillon  | Son étiquette remplace la première                                              |
+| L’échantillon enfoncé | L’étiquette est retirée                                                         |
+
+Les autres étiquettes, dont `external`, restent telles quelles. Un élément importé de draw.io garde sa propre apparence et ne montre pas d’échantillons.
+
+```diadraw example
+model {
+  api = container "API" tag "blue"
+  db  = database "Orders DB" tag "green"
+  jobs = queue "Jobs" tag "orange"
+  api -> db "writes" tag "red"
+  api -> jobs "queues"
+}
+```
+
+Les couleurs viennent du thème. Un bloc bleu est bleu clair avec un texte foncé dans un thème clair, et bleu foncé avec un texte clair dans un thème sombre.
+
+Un style prédéfini compte comme un bloc d’étiquette. Il l’emporte sur les couleurs propres à un type, il agit donc aussi sur les formes des bibliothèques, et sur vos blocs `*` et vos blocs de type. Vos propres blocs d’étiquette et les blocs qui nomment l’élément l’emportent toujours sur lui.
+
+### Vos propres styles prédéfinis
+
+Un thème à vous peut en ajouter d’autres, avec n’importe quelles clés, en donnant une règle à une étiquette :
+
+```
+theme brand extends default {
+  style tag "critical" { fill "#fee2e2" stroke "#b91c1c" strokeWidth 3 }
+}
+```
+
+Son échantillon apparaît après les neuf couleurs. Un style qui dit plus qu’une couleur, comme `critical`, reste quand vous cliquez sur une couleur. S’il définit les mêmes couleurs, le clic est refusé et la ligne d’état vous demande de le retirer d’abord.
+
+## L’apparence d’un élément
+
+Sélectionnez un élément. **Shape**, sous **General**, et les réglages sous **Appearance** écrivent le bloc qui le nomme, comme `style shop.web { fill "#15803d" }`. [L’apparence d’un élément](element-look.md) décrit les réglages, le sélecteur de couleurs et les mentions qui disent d’où vient chaque valeur.
+
+L’apparence propre d’une ligne se trouve sous **Connection style** ; voir [Extrémités et styles de ligne](line-styles.md#les-choisir-dans-lapplication).
+
+## Les styles partagés d’un élément
+
+Sélectionnez un élément et ouvrez **Advanced**. Son champ **Shared styles** énumère les blocs de style qui s’appliquent à cet élément, un par ligne, dans l’ordre où ils sont écrits :
 
 ```
 container: fill=#438dd5
 tag "external": fill=#999999;dashed=1
 ```
 
-Chaque ligne contient un sélecteur, deux-points, puis les clés au format du champ Style (paires `key=value` séparées par `;`). Modifier ce champ modifie les blocs :
+Chaque ligne se compose d’un sélecteur, d’un deux-points et des clés sous la forme `key=value`, séparées par `;`. Modifier le champ modifie les blocs :
 
-| Votre action                                 | Effet sur le texte                                   |
-| -------------------------------------------- | ---------------------------------------------------- |
-| modifier une valeur                          | réécrit la ligne correspondante du bloc              |
-| ajouter une clé à une ligne                  | ajoute la clé à la fin du bloc                       |
-| retirer une clé                              | supprime sa ligne dans le bloc                       |
-| ajouter une ligne comme `database: fill=red` | ajoute un bloc `style` après les blocs affichés      |
-| supprimer une ligne                          | supprime son bloc                                    |
-| modifier le sélecteur d’une ligne            | change le sélecteur du bloc sans toucher à son corps |
+| Vous                                          | Le texte                                          |
+| --------------------------------------------- | ------------------------------------------------- |
+| changez une valeur                            | cette ligne du bloc est réécrite                  |
+| ajoutez une clé à une ligne                   | la clé est ajoutée à la fin du bloc               |
+| retirez une clé                               | sa ligne dans le bloc est supprimée               |
+| ajoutez une ligne, comme `database: fill=red` | un nouveau bloc `style`, après les blocs affichés |
+| supprimez une ligne                           | son bloc est supprimé                             |
+| changez le sélecteur d’une ligne              | le sélecteur du bloc change, son contenu reste    |
 
-Modifier ce champ change l’apparence de **tous** les éléments auxquels le bloc s’applique, pas seulement de la sélection : c’est le but. Pour ne changer que cet élément, utilisez plutôt son champ Style.
+Une modification faite ici change le style de **tous** les éléments auxquels le bloc s’applique, pas seulement de l’élément sélectionné ; c’est le but. Pour ne changer que cet élément, utilisez plutôt [sa propre apparence](#lapparence-dun-élément).
 
-Le champ accepte uniquement les sélecteurs qui s’appliquent à l’élément sélectionné : son type, son identifiant, ses étiquettes, son type ou son identifiant et une de ses étiquettes, ou `*`. Une ligne avec son identifiant (`shop.db: fill=#fee2e2`) ne modifie que cet élément ; une clé `shape` donne sa forme. Une ligne visant un autre type ou les relations est refusée avec un message dans la ligne d’état. Pour les modifier, désélectionnez tout (voir ci-dessous).
+### Les sélecteurs que le champ accepte
 
-## Thème et styles du document
+Le champ n’accepte que les sélecteurs qui s’appliquent à l’élément sélectionné :
 
-Cliquez sur une zone vide du canevas. Tant que rien n’est sélectionné, le panneau des propriétés à côté du canevas présente le document :
+| Sélecteur                                              | Exemple                    |
+| ------------------------------------------------------ | -------------------------- |
+| Son type                                               | `container`                |
+| Une de ses étiquettes                                  | `tag "external"`           |
+| Son type, ou son identifiant, et une de ses étiquettes | `container tag "external"` |
+| Tous les éléments                                      | `*`                        |
+| Son identifiant                                        | `shop.db`                  |
 
-- **Theme** : l’instruction `theme` du document. Saisissez un thème intégré (par exemple `default`, `dark`, `ocean`), le nom d’un thème déclaré ou un thème de bibliothèque (`acme:corporate`). Vider le champ supprime l’instruction.
-- **This view’s theme** : le `theme` de la vue active, qui remplace celui du document uniquement pour cette vue. Un champ vide signifie que la vue utilise le thème du document.
-- **Style blocks** : tous les blocs de style du document, y compris ceux des relations comme `relationship tag "legacy": dashed=1`, un par ligne comme ci-dessus.
+Une ligne avec son identifiant, comme `shop.db: fill=#fee2e2`, ne donne un style qu’à cet élément, comme un bloc dans le texte. Une clé `shape` donne son contour, comme le fait une clause `shape`. Le champ n’affiche pas ce bloc : c’est l’apparence propre de l’élément.
 
-### Créer votre propre thème
+Une ligne pour un autre type, ou pour les relations, est refusée, et la ligne d’état dit pourquoi : `style person does not apply to shop.db; edit it with nothing selected`.
 
-Saisissez dans Theme (ou This view’s theme) un nom de thème encore inutilisé, par exemple `night`. DiaDraw le déclare pour vous à partir du thème qu’il remplace, puis le sélectionne :
+## Le thème et les styles du document
 
-```
-theme night extends dark {}
+Cliquez sur une partie vide du canevas. Tant que rien n’est sélectionné, le panneau Properties montre le document, en six sections :
 
-theme night
-```
+| Section        | Contenu                                                                                                                                                   |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **View**       | Ce que montre la vue actuelle, et sa [disposition](layouts.md#régler-la-disposition-depuis-le-canevas)                                                    |
+| **General**    | Le [titre et la description](element-properties.md#le-titre-et-la-description-du-modèle) du modèle, et le [thème](themes.md#choisir-un-thème) du document |
+| **Appearance** | [L’apparence du canevas](themes.md#lapparence-du-canevas) : son fond, **Show kind text** et **Preview export**                                            |
+| **Styles**     | Tous les [blocs de style](#blocs-de-style) du document                                                                                                    |
+| **Kinds**      | Chaque [type que vous avez déclaré](#vos-propres-types)                                                                                                   |
+| **Advanced**   | Le thème et la notation de cette vue, et [le thème que vous avez déclaré](themes.md#un-thème-à-vous)                                                      |
 
-Quand la vue est dessinée avec un thème déclaré dans le document, le panneau affiche sa section, **Theme night**, avec trois champs supplémentaires :
+**Styles**, **Kinds** et **Advanced** sont repliées au départ, et l’application retient les sections que vous avez ouvertes.
 
-- **Extends** : le thème de départ. Un champ vide signifie `default`.
-- **Theme keys** : une paire `key=value` par ligne : `background`, `fontFamily`, `fontSize`, `boundary` et les autres clés énumérées dans la [référence du DSL](../dsl/styles-and-themes.md#vos-propres-thèmes).
-- **Rules** : les règles `style` du thème, en liste comme les blocs de style ci-dessus : un sélecteur (`*`, un type, une étiquette, `relationship`, un type de relation) et ses clés dans l’éditeur de style. Une règle de thème nomme des types et des étiquettes, pas un élément ni un trait, et ne fixe aucune forme. Le `fontColor` d’une personne ne colore son nom que lorsqu’une `shape` la représente comme un bloc rempli. Une étiquette hors de sa forme (celle d’un bonhomme bâton, d’un acteur ou sous une icône) repose sur le canevas et prend la couleur `labelText`.
+### Blocs de style
 
-Les thèmes intégrés ou de bibliothèque ne sont pas modifiables sur place : créez votre propre thème qui en dérive.
+**Styles** a une ligne pour chaque bloc de style du document, y compris ceux des relations. Une ligne montre le sélecteur du bloc et un court résumé de ses clés, comme `fill=#438dd5`.
 
-### Dans les applications macOS, web et Linux
+| Pour                               | Faites ceci                                                                                       |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------- |
+| Changer ce qu’un bloc met en forme | Choisissez ou tapez son sélecteur                                                                 |
+| Changer ses clés                   | Ouvrez la ligne avec **▸** et utilisez ses réglages, les mêmes que pour un élément                |
+| Supprimer le bloc                  | Cliquez sur **−**                                                                                 |
+| Ajouter un bloc                    | Cliquez sur **Add style block**, donnez un sélecteur à la nouvelle ligne, puis définissez une clé |
 
-Ces applications présentent les champs sous forme de commandes qui écrivent le même texte :
+Un sélecteur est `*`, `relationship`, un type, un type de relation comme `relationship async`, ou une étiquette comme `tag "external"` ou `relationship tag "legacy"`. Une nouvelle ligne est écrite dans le texte dès qu’elle a sa première clé.
 
-- **Theme**, **This view’s theme** et **Extends** sont des listes modifiables contenant les thèmes intégrés, ceux de vos bibliothèques et ceux déclarés dans le document. Vous pouvez aussi saisir un nouveau nom.
-- **Style blocks** est une liste avec une ligne par bloc. Choisissez ou saisissez son sélecteur (`*`, `relationship`, un type, `relationship async`, `tag "external"`, `relationship tag "legacy"`). Dépliez la ligne avec le triangle pour modifier ses clés dans le même éditeur de style que celui de l’inspecteur d’élément ; − supprime la ligne. **Add style block** ajoute une ligne.
-- **Theme keys** propose un bouton de couleur pour chaque clé de couleur (`background`, `boundary`, etc.) et un champ de texte pour `fontFamily` et les tailles de police. Les boutons proposent la même palette prédéfinie que l’inspecteur, avec Custom… pour toute autre couleur. Le × à côté d’un bouton retire la clé : le thème reprend alors la valeur du thème dont il dérive. Les clés non affichées dans le panneau sont conservées.
-- **Rules** est une liste comme Style blocks, une ligne par règle du thème : choisissez ou saisissez son sélecteur, puis ouvrez la ligne pour modifier ses clés dans l’éditeur de style, qui omet `shape`.
+### Vos propres types
 
-Dans l’application web, les champs de thème suggèrent les thèmes intégrés et ceux déclarés dans le document ; le triangle d’un bloc de style le replie en un résumé de ses clés sur une ligne.
+**Kinds** a une ligne pour chaque [type que le document déclare](../dsl/your-own-kinds.md), y compris ceux des relations. Une ligne montre le nom du type et un court résumé : sur quoi il est construit, sa forme et son apparence.
 
-Dans l’application Linux (GTK), Theme, This view’s theme et Extends sont des champs avec un ▾ qui liste les thèmes. Style blocks et Rules présentent des listes de blocs dont le ▸ ouvre l’éditeur de style. Theme keys propose des boutons de couleur.
+| Pour                    | Faites ceci                                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------------------------------- |
+| Ajouter un type         | Cliquez sur **Add kind**, choisissez sur quoi il est construit et tapez son nom                      |
+| Renommer un type        | Tapez le nouveau nom à la place de l’ancien. Tout ce qui a ce type suit                              |
+| Changer ce qu’il dit    | Ouvrez la ligne avec **▸** : sur quoi il est construit, sa forme, ses compartiments et son apparence |
+| Ajouter un compartiment | Cliquez sur **Add compartment** dans la ligne ouverte et nommez-le. Il peut ensuite avoir un titre   |
+| Supprimer un type       | Cliquez sur **−**. Ce qui a ce type prend sa base, et ses blocs de style disparaissent               |
+
+Un nouveau type est écrit dans le texte dès qu’il a un nom, et **Add shape** et le champ **Kind** d’un élément le proposent alors. Un type de relation est construit sur `relationship`, `async` ou un autre type de relation, et n’a ni forme ni compartiments.
+
+Quand une modification est impossible, l’application dit pourquoi et ne touche pas au texte :
+
+- Le nom est déjà pris par un autre type, même intégré, par un élément, une relation ou un scénario, ou le texte l’emploie déjà comme type sans le déclarer.
+- Un élément ou une relation a le type modifié, et sa nouvelle base ne lui convient pas.
+- Le type à supprimer sert à une vue pour choisir ses éléments, ou des éléments l’ont et il n’est construit sur rien ou l’est sur `note`.
+- Des éléments ont des lignes dans un compartiment qui disparaîtrait ou changerait de nom.
+
+Un type venu d’un [fichier importé](../dsl/models-in-several-files.md) figure aussi dans la liste, et se modifie dans ce fichier.
+
+## Thèmes intégrés
+
+[Les thèmes sur le canevas](themes.md#thèmes-intégrés) énumère les dix-huit thèmes intégrés, de `default` à `terminal`, et dit comment en choisir un.
 
 ## Appliquer une modification
 
-Les champs fonctionnent comme dans l’inspecteur d’élément : après une modification, appuyez sur Entrée ou quittez le champ pour la valider ; Échap rétablit sa valeur. Les champs multilignes (Shared styles, Style blocks, Theme keys, Rules) se valident quand vous les quittez, ou avec ⌘Entrée / Ctrl+Entrée dans l’application web. Sur macOS, Entrée valide Shared styles et ⌥Entrée commence une nouvelle ligne. Dans les deux applications, les commandes de thème et de styles appliquent immédiatement un choix ou une couleur sélectionnée.
+Un champ de texte s’applique quand vous appuyez sur Entrée ou quand vous le quittez après une modification, et Échap remet l’ancienne valeur. **Shared styles**, qui a plusieurs lignes, s’applique quand vous le quittez ou avec Ctrl+Entrée (⌘Entrée sur Mac). Une couleur, un choix ou une case à cocher s’applique aussitôt.
 
-Chaque modification forme une seule étape d’annulation partagée avec l’éditeur de texte : ⌘Z l’annule de chaque côté.
+Chaque modification est une étape d’annulation, commune avec l’éditeur de texte : Ctrl+Z (⌘Z sur Mac) d’un côté ou de l’autre l’annule.
 
-## Effet sur le texte
+## Ce qui arrive à votre texte
 
-Le texte fait toujours foi et le panneau le modifie le moins possible :
+Le texte reste la source de vérité, et le panneau y change le moins de choses possible :
 
-- une valeur modifiée est réécrite sur place, ce qui préserve les commentaires et l’alignement de la ligne ;
-- la ligne d’une clé retirée est supprimée ; un bloc écrit sur une seule ligne, comme `style tag "external" { fill "#999999" dashed true }`, reste sur une ligne ;
-- les nouvelles clés vont à la fin de leur bloc, les nouveaux blocs après les autres blocs de style (ou au-dessus du bloc `model` s’il n’y en a pas), et une nouvelle instruction de sélection du thème après les déclarations de thèmes ;
-- l’ordre dans lequel vous avez écrit les entrées est préservé, quel que soit l’ordre de saisie dans le champ.
+| Modification                      | Dans le texte                                                                         |
+| --------------------------------- | ------------------------------------------------------------------------------------- |
+| Une valeur changée                | Réécrite là où elle est, les commentaires et l’alignement de cette ligne restent donc |
+| Une clé retirée                   | Sa ligne est supprimée. Un bloc écrit sur une ligne reste sur une ligne               |
+| Une nouvelle clé                  | Va à la fin de son bloc                                                               |
+| Un nouveau bloc                   | Va après les autres blocs de style, ou au-dessus de `model` s’il n’y en a pas         |
+| Une nouvelle instruction de thème | Va après les déclarations de thèmes                                                   |
+| Un thème renommé                  | Son nom change partout où le texte le nomme                                           |
+| Un thème supprimé                 | Ses lignes disparaissent, et ce qui le nommait nomme le thème qu’il étend             |
+| Un nouveau type                   | Va après les autres types, ou au-dessus des blocs de style                            |
+| Un type renommé                   | Son nom change partout où le texte le nomme                                           |
+| Un type supprimé                  | Ses lignes et ses blocs de style disparaissent, et ce qui le nommait nomme sa base    |
 
-Par exemple, changer la couleur de remplissage des conteneurs dans le panneau transforme :
+L’ordre dans lequel vous avez écrit les choses est conservé, quel que soit celui dans lequel vous les tapez dans un champ. Changer le remplissage du conteneur depuis le panneau transforme
 
 ```
 style container {
@@ -114,7 +218,7 @@ style container {
 }
 ```
 
-en :
+en
 
 ```
 style container {
@@ -125,9 +229,17 @@ style container {
 
 ## À savoir
 
-- **`true` et `false`** sont enregistrés sous la forme `1` et `0`, comme dans draw.io : `dashed true` apparaît donc comme `dashed=1` dans les champs. Une entrée non modifiée conserve le mot que vous avez écrit.
-- Les **valeurs** ne peuvent pas contenir `;` dans les champs de style, comme dans les styles locaux. En revanche, les clés de thème étant écrites à raison d’une par ligne, leurs valeurs peuvent en contenir.
-- **Plusieurs blocs avec le même sélecteur** figurent sur des lignes distinctes ; s’ils définissent la même clé, le dernier l’emporte.
-- **Un thème comportant deux blocs `node` pour un même type** est réécrit lorsque vous modifiez les couleurs de ce type depuis le panneau, car le panneau ne peut pas savoir quel bloc vous visiez.
-- **Renommer ou supprimer une déclaration de thème** se fait dans le texte ; le panneau modifie le thème utilisé pour dessiner la vue.
-- **Disponibilité :** applications web, macOS et Linux (GTK). L’application Windows ne possède pas encore d’inspecteur.
+| Sujet                                  | Ce qu’il faut savoir                                                                                                                                                              |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `true` et `false`                      | Ils apparaissent comme `1` et `0` dans les champs, tels que draw.io les écrit : `dashed true` est `dashed=1`. Une entrée que vous ne changez pas garde le mot que vous avez écrit |
+| `;` dans une valeur                    | Impossible dans **Shared styles** et **Other**, où `;` sépare les clés                                                                                                            |
+| Le nom d’un type                       | Aucun élément ne le porte : `database = component "…"` est une erreur, donc `style database { … }` désigne toujours le type                                                       |
+| Les types fondés sur un type           | Un bloc pour ce type les atteint : `style container` s’applique aussi à un `kind store = container`, et `style bpmn:task` aux tâches utilisateur                                  |
+| Plusieurs blocs avec le même sélecteur | Ils apparaissent sur plusieurs lignes. Le dernier l’emporte quand ils définissent la même clé                                                                                     |
+| Où c’est possible                      | L’application web et l’application de bureau                                                                                                                                      |
+
+### Pools et couloirs
+
+Les pools et les couloirs se dessinent en bandes (swimlanes) de par leur type. Un `bpmn:pool` ou un `bpmn:lane` porte son nom le long du côté gauche, comme les outils BPMN le dessinent, et `style bpmn:pool { horizontal true }` le met en haut.
+
+Un couloir placé par une disposition automatique est une bande en travers du flux ; son nom va donc là où le flux laisse de la place : sur le côté quand le flux va vers la droite, en haut quand il descend.

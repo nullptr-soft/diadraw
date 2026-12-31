@@ -29,16 +29,25 @@ export function renderState(
         Object.keys(drawing.ends).map((id) => [id, state.model.relationships[id]?.label ?? '']),
       );
       const id = state.model.views[chosen]?.scenario;
+      const scenario = state.model.scenarios?.find((s) => s.id === id);
       return {
         views,
         view: chosen,
+        writtenViews: state.views.filter((v) => !v.implied).map((v) => v.id),
         drawing,
         interfaceLines: Object.keys(drawing.ends).filter(
           (id) => state.model.relationships[id]?.kind && session.isInterfaceLine(id),
         ),
         names,
         labels,
-        ...(id && { steps: { id, rows: session.scenarioSteps(id).rows } }),
+        ...(scenario && {
+          steps: {
+            id: scenario.id,
+            name: scenario.name,
+            ...(scenario.importedFrom !== undefined && { importedFrom: scenario.importedFrom }),
+            rows: session.scenarioSteps(scenario.id).rows,
+          },
+        }),
       };
     }
     return { views, view: chosen, svg: session.exportSvg(chosen) };

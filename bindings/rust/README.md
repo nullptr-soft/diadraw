@@ -34,6 +34,9 @@ cargo test
 cargo run --example diadraw -- render ../../corpus/c4-02-banking.draw banking.svg containers
 ```
 
+`npm run docs:rust` in the repository root writes the crates' documentation with rustdoc to
+`../diadraw-build/rust/doc`, without building the core.
+
 The first build configures the core from this checkout into Cargo's target folder (Release, only
 the libraries, nothing installed) and downloads its pinned dependencies (miniz, lunasvg) from
 github.com, as every CMake build does. To use one in another project, depend on it by path or git:

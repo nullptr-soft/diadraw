@@ -395,6 +395,24 @@ dd-app .menu > button.danger {
   color: var(--error);
 }
 
+/* A view dragged to another place in its menu, and the edge of the item where it would go. */
+dd-app .menu > button[data-dragged] {
+  cursor: grabbing;
+  opacity: 0.5;
+}
+
+dd-app .menu > button[data-drop] {
+  border-radius: 0;
+}
+
+dd-app .menu > button[data-drop='before'] {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+dd-app .menu > button[data-drop='after'] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 /* The tick of a checked item, or an item's icon, in a column of their own. */
 dd-app .menu .check {
   display: grid;
@@ -495,6 +513,219 @@ dd-app .zoom-control .zoom-fit {
   padding: 0 0.6rem;
   border-left: 1px solid var(--border);
   border-radius: 0 5px 5px 0;
+}
+
+/*
+ * A tutorial's bar, along the bottom under both panes (docs/design/onboarding.md). The app is a
+ * column, so the panes end above the bar and it covers nothing of the diagram.
+ */
+dd-tutorial {
+  flex: none;
+}
+
+dd-tutorial[hidden] {
+  display: none;
+}
+
+dd-app .tutorial-bar {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 22px;
+  padding: 12px 16px 12px 22px;
+  background: var(--bg);
+  border-top: 1px solid var(--border);
+  box-shadow: 0 -6px 18px rgb(15 23 42 / 0.06);
+  line-height: 1.5;
+}
+
+:root.dark dd-app .tutorial-bar {
+  box-shadow: 0 -6px 18px rgb(0 0 0 / 0.35);
+}
+
+/* The offer to a newcomer has no steps to count: its words start at the bar's edge. */
+dd-app .tutorial-bar.offer {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* Beside a diagram the person arrived with, the offer is one line and leaves that diagram the room. */
+dd-app .tutorial-bar.brief {
+  padding-block: 7px;
+}
+
+dd-app .tutorial-bar.brief .tutorial-text {
+  max-width: none;
+}
+
+dd-app .tutorial-progress {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+dd-app .tutorial-dots {
+  display: flex;
+  gap: 4px;
+}
+
+dd-app .tutorial-dots i {
+  width: 22px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+dd-app .tutorial-dots i.on {
+  background: var(--accent);
+}
+
+dd-app .tutorial-words {
+  min-width: 0;
+}
+
+dd-app .tutorial-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+dd-app .tutorial-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--success, #16a34a);
+  color: var(--bg);
+}
+
+dd-app .tutorial-check .ui-icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2.4;
+}
+
+dd-app .tutorial-text,
+dd-app .tutorial-note {
+  max-width: 760px;
+  margin: 0;
+  font-size: 13.5px;
+}
+
+dd-app .tutorial-note {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+dd-app .tutorial-bar code {
+  padding: 1px 6px 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--soft);
+  font-family: Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+dd-app .tutorial-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+dd-app .tutorial-actions button.tool.primary,
+dd-app .tutorial-actions button.tool.quiet {
+  padding: 0 0.9rem;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+dd-app .tutorial-actions button.tool.quiet {
+  border-color: var(--border);
+  color: var(--accent);
+}
+
+dd-app .tutorial-actions button.tool:is(.plain, .icon-only) {
+  color: var(--muted);
+}
+
+dd-app .tutorial-choice {
+  padding: 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+dd-app .tutorial-choice:hover {
+  background: var(--panel);
+}
+
+dd-app .tutorial-choice strong {
+  display: block;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+dd-app .tutorial-choice small {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+
+dd-app .tutorial-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+dd-app .tutorial-bar button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A control a tutorial's step points at, as the canvas and the text ring what it points at there. */
+dd-app .tutorial-ring {
+  border-radius: 8px;
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+@media (max-width: 760px) {
+  dd-app .tutorial-bar,
+  dd-app .tutorial-bar.offer {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 8px;
+    padding: 12px 14px;
+  }
+  dd-app .tutorial-progress {
+    grid-auto-flow: column;
+    justify-content: start;
+    align-items: center;
+    gap: 10px;
+  }
+  dd-app .tutorial-actions {
+    flex-wrap: wrap;
+  }
 }
 
 /*
@@ -979,6 +1210,13 @@ dd-app dialog.palette-popup[open] {
 }
 
 /* The steps of a scenario's view: one line of the language per row, indented in frames. */
+.steps-panel .scenario-title {
+  display: grid;
+  grid-template-columns: 30% minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
 .steps-tools {
   display: flex;
   gap: 0.3rem;
@@ -1518,6 +1756,10 @@ dd-canvas.night {
   position: fixed;
   pointer-events: none;
 }
+/* While a name or a label is edited on the canvas, its field can grow to where the toolbar is. */
+dd-canvas[data-editing] ~ .selection-tools {
+  visibility: hidden;
+}
 .selection-tools:not([hidden]),
 .connecting,
 .first-shape {
@@ -1648,6 +1890,7 @@ dd-app .zoom-control .zoom-fit svg {
   gap: 0;
 }
 .panel-section-body > label:has(> input),
+.panel-section-body > label:has(> textarea.lines),
 .panel-section-body > label:has(> select) {
   display: grid;
   grid-template-columns: 30% minmax(0, 1fr);
@@ -1932,24 +2175,6 @@ dd-app .address button {
   background: white;
   padding: 16px;
   border: 1px solid var(--border);
-}
-.print-pages {
-  display: none;
-}
-@media print {
-  body:has(.print-pages) dd-app {
-    display: none;
-  }
-  .print-pages {
-    display: block;
-  }
-  .print-pages img {
-    display: block;
-    width: 100%;
-    height: 96vh;
-    object-fit: contain;
-    break-after: page;
-  }
 }
 @media (max-width: 980px) {
   dd-app {

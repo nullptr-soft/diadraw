@@ -396,6 +396,7 @@ namespace lowering {
         }
     }
 
+    /// What an imported file declares under this id, or nothing.
     std::optional<Lowering::Taken> Lowering::imported_name(std::string_view id) const
     {
         if (merged_.empty()) {
@@ -414,6 +415,7 @@ namespace lowering {
         return std::nullopt;
     }
 
+    /// The word with its article, for a message.
     std::string_view Lowering::a_what(std::string_view what)
     {
         return what == "Element" ? "an element" : what == "Scenario" ? "a scenario" : "a line";
@@ -443,13 +445,17 @@ namespace lowering {
 
 namespace {
 
-    /// A path split at `/` and `\`: its root (`/`, `C:/` or empty for a relative path) and its
-    /// parts, `.` left out and `..` taken back where a part before it can be.
+    /// A path split at slashes and backslashes: its root (`/`, `C:/` or empty for a relative path)
+    /// and its parts, a single dot left out and a double one taken back where a part before it can
+    /// be.
     struct SplitPath {
         std::string root;
         std::vector<std::string> parts;
     };
 
+    /// Adds the parts of `text` to a path. Empty parts and single dots add nothing. Two dots take
+    /// back the part before them; with none before, they are dropped after a root and kept in a
+    /// relative path.
     void add_parts(SplitPath& path, std::string_view text)
     {
         std::size_t start = 0;
@@ -472,8 +478,10 @@ namespace {
         }
     }
 
+    /// Whether `c` separates parts of a path, on any system.
     bool is_separator(char c) { return c == '/' || c == '\\'; }
 
+    /// Splits a path into its root, such as `/`, `C:/` or a share, and its parts.
     SplitPath split_path(std::string_view text)
     {
         SplitPath out;
@@ -506,6 +514,7 @@ namespace {
         return out;
     }
 
+    /// The path with `/` between its parts.
     std::string join_path(const SplitPath& path)
     {
         std::string out = path.root;

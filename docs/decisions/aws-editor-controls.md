@@ -16,7 +16,8 @@ library ships AWS's icons](the-aws-library.md).
 - **The order is the manifest's.** Add takes a library's categories in the order they first come
   in its manifest and keeps the kinds' order inside each, so `tools/gen/aws_library.mjs` writes
   the kinds in exactly Add's order, each category once, and no app needs code of its own for it.
-  [Libraries](../libraries.md) says so of every library's `kinds`. The web's gallery shows a
+  [Where libraries show up](../libraries/where-libraries-show-up.md) says so of every library's
+  `kinds`. The web's gallery shows a
   library's sections in its kinds' order, as the native apps do, when every shape of the library
   is another look of a kind in a category that holds kinds (aws's alternate icons); a library with
   sections of shapes alone (C4's) keeps the order it had.

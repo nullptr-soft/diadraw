@@ -11,6 +11,7 @@ namespace {
 
     class LunaRasterizer final : public Rasterizer {
     public:
+        /// Its name, for messages and tests.
         [[nodiscard]] std::string name() const override { return "lunasvg"; }
 
         [[nodiscard]] Result<std::string> png(

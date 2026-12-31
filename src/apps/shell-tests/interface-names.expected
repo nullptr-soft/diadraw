@@ -1,0 +1,20 @@
+ok   select orders
+ok   set name ISales
+ok   set name IBilling
+ok   undo
+--- text
+import "uml"
+
+model {
+  shop = uml:component "Shop" provided "ISales" provided "IAdmin"
+  crm = uml:component "CRM" required "ISales"
+  orders = uml:interface "ISales"
+  shop -[uml:provides]-> orders
+  crm -[uml:requires]-> orders
+}
+
+view main {
+  include *
+}
+--- status
+

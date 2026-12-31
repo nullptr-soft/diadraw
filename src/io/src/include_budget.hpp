@@ -46,6 +46,8 @@ public:
         open_.push_back(std::move(key));
         return std::nullopt;
     }
+    /// Ends the file that the last successful `enter` started. Call it only when `enter` returned
+    /// nothing.
     void leave() { open_.pop_back(); }
 
     /// Why nothing more is read, for the report.

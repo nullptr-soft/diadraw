@@ -70,11 +70,14 @@ namespace {
 
     constexpr std::string_view kTooLarge = "The decompressed data is larger than ";
 
+    /// The message for a file that unpacks to more than `limit` bytes.
     std::string too_large_message(std::size_t limit)
     {
         return std::string(kTooLarge) + describe_size(limit);
     }
 
+    /// Decompresses with miniz, up to `limit` bytes. `flags` are its own, such as whether a zlib
+    /// header comes first.
     Result<std::string> tinfl(std::string_view bytes, int flags, std::size_t limit)
     {
         // tinfl_decompress_mem_to_heap, with the output capped: the buffer grows by doubling up to
@@ -201,6 +204,8 @@ std::uint32_t crc32(std::string_view bytes, std::uint32_t crc)
 
 namespace {
 
+    /// Adds the bytes to `out` compressed, as a bare deflate stream. False when miniz ran out of
+    /// memory.
     bool append_deflated(std::string& out, std::string_view bytes)
     {
         std::size_t size = 0;

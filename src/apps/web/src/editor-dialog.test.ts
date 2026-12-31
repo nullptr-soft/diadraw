@@ -8,6 +8,26 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('Keyboard shortcuts dialog', () => {
+  it('shows an arrow key as the menus do and stores it by the name the browser gives it', () => {
+    const dialog = new EditorDialog();
+    document.body.append(dialog);
+    const keys: Record<string, string> = { 'move-up': 'Alt+ArrowUp', save: 'Ctrl+S' };
+    const changed = vi.fn();
+    dialog.editKeys(keys, changed);
+    const field = dialog.querySelector<HTMLInputElement>('[name=key]')!;
+    expect(dialog.querySelector('option')!.textContent).toBe('move up · Alt+↑');
+    expect(field.value).toBe('Alt+↑');
+    const press = new KeyboardEvent('keydown', { key: 'ArrowDown', altKey: true, shiftKey: true });
+    press.getModifierState = () => false; // happy-dom has none
+    field.dispatchEvent(press);
+    expect(field.value).toBe('Alt+Shift+↓');
+    dialog.querySelector<HTMLButtonElement>('button[type=submit]')!.click();
+    expect(keys['move-up']).toBe('Alt+Shift+ArrowDown');
+    expect(changed).toHaveBeenCalledOnce();
+  });
+});
+
 describe('Share link dialog', () => {
   it('keeps the original named snapshot selectable on clipboard failure', async () => {
     const dialog = new EditorDialog();

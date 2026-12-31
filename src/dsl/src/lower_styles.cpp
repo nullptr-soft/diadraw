@@ -91,6 +91,7 @@ namespace {
             + example + ", or a web colour name, such as forestgreen" };
     }
 
+    /// Whether `v` is made of digits and dots, with a minus sign or not.
     bool is_number_text(std::string_view v)
     {
         std::size_t i = !v.empty() && v[0] == '-' ? 1 : 0;
@@ -156,6 +157,7 @@ namespace {
 
 } // namespace
 
+/// Whether the document declares a theme of that name.
 bool Lowering::declared_theme(std::string_view name) const
 {
     return std::any_of(result_.model.themes.begin(), result_.model.themes.end(),
@@ -709,6 +711,8 @@ std::vector<EntrySource> Lowering::entries(const Node& body)
     return out;
 }
 
+/// The value of a `key value` entry as text, without its quotes. Several numbers are joined by
+/// commas, and `true` and `false` become 1 and 0.
 std::optional<std::string> Lowering::decl_value(const Node& decl)
 {
     const Node* str = decl.child(NodeType::String);
@@ -735,6 +739,8 @@ std::optional<std::string> Lowering::decl_value(const Node& decl)
     return std::nullopt;
 }
 
+/// A theme's declaration: what it extends, its keys and its rules. The old spellings are reported
+/// with what to write now.
 void Lowering::theme_def(const Node& node)
 {
     const Node* name_node = node.child(NodeType::Name);
@@ -851,6 +857,8 @@ void Lowering::theme_cycles()
     }
 }
 
+/// The document's `theme name`. It is written once; of several the last wins, but an unknown theme
+/// does not replace a known one.
 void Lowering::theme_decl(const Node& node)
 {
     bool known = false;
@@ -878,6 +886,7 @@ void Lowering::theme_decl(const Node& node)
     theme_known_ = known;
 }
 
+/// A `style` block, added to the model as a rule.
 void Lowering::style_block(const Node& node)
 {
     const Node* selector = node.child(NodeType::StyleSelector);
@@ -894,6 +903,7 @@ void Lowering::style_block(const Node& node)
     result_.source_map.styles.push_back(style_source(node, *selector, *body));
 }
 
+/// Where the parts of a `style` block are in the text.
 StyleSource Lowering::style_source(const Node& node, const Node& selector, const Node& body)
 {
     const Node* kind = selector.child(NodeType::ElementKind);

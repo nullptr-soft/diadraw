@@ -42,6 +42,8 @@ namespace {
         return start + byte_offset(row, static_cast<std::size_t>(std::max(0.0, character)));
     }
 
+    /// A byte offset as the protocol's position: the line, and the UTF-16 units before it on the
+    /// line, both from 0.
     Json position_at(const std::string& text, std::size_t offset)
     {
         offset = std::min(offset, text.size());
@@ -57,6 +59,7 @@ namespace {
                 Json(utf16_length(std::string_view(text).substr(start, offset - start))) } });
     }
 
+    /// A span as the protocol's range.
     Json range_of(const std::string& text, const dsl::Span& span)
     {
         return Json(Json::Object {
@@ -81,6 +84,7 @@ namespace {
         return path;
     }
 
+    /// The protocol's number (`SymbolKind`) for a kind of symbol.
     int symbol_kind(const std::string& kind)
     {
         if (kind == "element") {
@@ -98,6 +102,7 @@ namespace {
         return 2; // Module
     }
 
+    /// A symbol with its children as the protocol's `DocumentSymbol`.
     Json symbol_json(const std::string& text, const lsp::Symbol& s)
     {
         Json::Array children;
@@ -110,6 +115,7 @@ namespace {
             { "children", Json(std::move(children)) } });
     }
 
+    /// The protocol's number (`CompletionItemKind`) for a kind of item.
     int completion_kind(const std::string& kind)
     {
         if (kind == "keyword") {
@@ -130,6 +136,7 @@ namespace {
         return 15; // Snippet
     }
 
+    /// The string, or "" for anything else.
     std::string text_of(const Json* v) { return v && v->is_string() ? v->as_string() : ""; }
 
 } // namespace
@@ -180,12 +187,14 @@ Server::Server(Send send, LibraryResolver libraries, dsl::ImportReader imports)
 {
 }
 
+/// Sends the answer to the request `id`.
 void Server::respond(const Json& id, Json result)
 {
     send_(Json(Json::Object {
         { "jsonrpc", Json("2.0") }, { "id", id }, { "result", std::move(result) } }));
 }
 
+/// Sends an error as the answer to the request `id`; `code` is one of JSON-RPC's.
 void Server::respond_error(const Json& id, int code, const std::string& message)
 {
     send_(Json(Json::Object { { "jsonrpc", Json("2.0") }, { "id", id },
@@ -193,6 +202,7 @@ void Server::respond_error(const Json& id, int code, const std::string& message)
             Json(Json::Object { { "code", Json(code) }, { "message", Json(message) } }) } }));
 }
 
+/// Sends the client a message that it does not answer.
 void Server::notify(const std::string& method, Json params)
 {
     send_(Json(Json::Object {
@@ -205,6 +215,7 @@ void Server::update_libraries(Document& doc, const std::string& uri)
     update_libraries(doc, uri, doc.parsed.model.libraries);
 }
 
+/// Gives the document the libraries it uses, resolved again only when its imports changed.
 void Server::update_libraries(
     Document& doc, const std::string& uri, const std::optional<std::vector<LibraryUse>>& used)
 {
@@ -253,6 +264,8 @@ void Server::parse(Document& doc, const std::string& uri)
     std::erase_if(doc.by_uses, [&](const auto& entry) { return !used.contains(entry.first); });
 }
 
+/// Sends the client everything wrong in the document: the parser's diagnostics, and what checking
+/// it against its libraries finds.
 void Server::publish(const std::string& uri, Document& doc)
 {
     update_libraries(doc, uri);

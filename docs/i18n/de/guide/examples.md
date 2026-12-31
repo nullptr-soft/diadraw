@@ -1,29 +1,128 @@
 # Beispiele
 
-Jede App enthält Beispieldiagramme zum Öffnen, Lesen und Ändern. Unter macOS, Linux und Windows findest du sie unter **File › Examples**, in der Web-App unter **Examples** auf der Registerkarte **Help** des Menübands. Das gewählte Beispiel öffnet sich als neues, unbenanntes Dokument. Änderungen berühren das Original nicht; speichere das Dokument unter einem eigenen Namen, um es zu behalten.
+Die Web-App, die Desktop-App und VS Code bringen diese siebzehn Diagramme mit, zum Öffnen, Lesen und Ändern. Auf der Website ist jedes hier gezeichnet, mit einem Link, der es in der Web-App öffnet.
 
-| Beispiel                      | Was es zeigt                                                                                                                                                                                        |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bpmn-01-order-process`       | BPMN-Prozess in einem Pool mit zwei Lanes: Nachrichten-Startereignis, Benutzer-, Sende-, manuelle und Serviceaufgaben, exklusive und parallele Gateways, angeheftetes Zeitereignis und Datenausgabe |
-| `bpmn-02-claim-collaboration` | BPMN-Kollaboration zweier Pools mit Nachrichtenflüssen, ereignisbasiertem Gateway, Geschäftsregelaufgabe, Datenspeicher und Textanmerkung                                                           |
-| `c4-01` … `c4-04`             | C4-System- und Containerdiagramme, Gruppen und eine frei platzierte Notiz                                                                                                                           |
-| `er-01-company`               | Das ER-Modell einer Firma, viermal gezeichnet: Krähenfuß, Chen (`notation er:chen`), IDEF1X und Barker                                                                                              |
-| `flow-01` … `flow-04`         | Flussdiagramme mit Entscheidungen und Schleifen                                                                                                                                                     |
-| `uml-01-class-library`        | UML-Klassendiagramm: Attribute und Operationen, Schnittstelle, abstrakte Klasse, Vererbung, Realisierung, Komposition, Aggregation und Multiplizitäten                                              |
-| `uml-02-sequence-checkout`    | UML-Sequenzdiagramm: Aktivierungen, je ein `loop`- und `alt`-Rahmen, Antworten, eine asynchrone Nachricht und eine Notiz                                                                            |
-| `uml-03-activity-order`       | UML-Aktivitätsdiagramm: Start- und Endknoten, Entscheidung und Zusammenführung, Parallelisierung und Synchronisation                                                                                |
-| `uml-04-state-order`          | UML-Zustandsautomat: Übergänge mit Ereignissen, Bedingungen und Aktionen sowie ein zusammengesetzter Zustand                                                                                        |
-| `uml-05-use-case-shop`        | UML-Anwendungsfalldiagramm: Akteure, Systemgrenze, «include» und «extend», Generalisierung von Akteuren                                                                                             |
-| `uml-06-component-shop`       | UML-Komponentendiagramm: Komponenten, angebotene Schnittstellen als Lollipops und benötigte Schnittstellen                                                                                          |
+So öffnest du eines in deiner App:
 
-Die Beispiele sind die `.draw`-Dateien im Ordner `corpus/` des Repositorys. Sie dienen auch als Test- und Benchmarkdokumente: Jede Datei muss sich ohne Warnung parsen lassen, und jede Ansicht muss unter Beachtung sämtlicher Hinweise angeordnet werden können.
+| Wo                      | Wie                                                         |
+| ----------------------- | ----------------------------------------------------------- |
+| Web-App und Desktop-App | Wähle **File ▸ Examples…** und dann ein Beispiel            |
+| VS Code                 | Führe **DiaDraw: Open Example…** aus der Befehlspalette aus |
 
-## Wie die UML- und BPMN-Beispiele gezeichnet werden
+Ein Beispiel öffnet sich als neues Dokument, deine Änderungen berühren das Beispiel selbst also nicht. In der Web-App und der Desktop-App nimmt es den Platz des geöffneten Diagramms ein, und die App fragt vorher, wenn dieses ungespeicherte Änderungen hat. Rückgängig bringt das alte nicht zurück.
 
-DiaDraw kennt keine eigenen UML- oder BPMN-Diagrammtypen. Die Beispiele verwenden die normale DSL:
+## BPMN
 
-- **Klassendiagramme** verwenden die Art `uml:class` der Bibliothek uml (`use "uml@^1"`) mit einer Zeile `attribute "…"` oder `method "…"` in ihren Bereichen für jedes Mitglied sowie `classifier "…"` für den Stereotyp. Die Enden einer Assoziation sind Klauseln unter der Linie, `source "owner" multiplicity "1"` und `target multiplicity "0..*" navigable`. Die Linienarten sind die Beziehungsarten der Bibliothek, etwa `-[uml:inherits]->`, `-[uml:associates]->` und `-[uml:composes]->`, die ihre Notation mitbringen.
-- **Sequenzdiagramme** sind Szenarien im Modell, jedes von einer Ansicht `of` ihm gezeichnet (siehe [DSL-Referenz](../dsl/views-and-scenarios.md#szenarien)).
-- **Aktivitäts- und Zustandsdiagramme** verwenden die Knoten `uml:initial` und `uml:final`, die Balken `uml:fork` und `uml:join` und die Kästen `uml:state` der Bibliothek uml, dazu `decision` für Entscheidungen und Zusammenführungen.
-- **Anwendungsfalldiagramme** verwenden `uml:actor` und `uml:usecase` innerhalb eines `system`-Elements, das als Systemgrenze gezeichnet wird.
-- **BPMN** verwendet die eingebaute Bibliothek `bpmn` (`use "bpmn@^1" as bpmn`): eine Art je BPMN-Element (`bpmn:usertask "Prüfen"`), mit dem, was BPMN als Markierung zeichnet, als Fakt (`bpmn:start "Bestellung" trigger message`), und ihre Arten `bpmn:pool` und `bpmn:lane` werden als Swimlanes gezeichnet, in einer [festen Ansicht](fixed-views.md), wie BPMN-Werkzeuge einen Prozess anordnen. Ein angeheftetes Ereignis (`bpmn:boundary`) wird am Rand der Aufgabe fixiert und `on` seiner Aufgabe geschrieben, damit es beim BPMN-Export angeheftet bleibt. Die Flussknoten gehören zum Pool und sagen nach ihren Fakten, welche Lane sie aufführt (`check = bpmn:usertask "Bestellung prüfen" in sales`).
+### Bestellprozess (Order process)
+
+Ein Pool mit zwei Bahnen, exklusive und parallele Gateways und ein Timer am Rand einer Aufgabe.
+
+[Bestellprozess](../../corpus/bpmn-01-order-process.draw)
+
+### Schadensbearbeitung (Claim collaboration)
+
+Zwei Pools, die Nachrichten austauschen, ein Gateway, das auf ein Ereignis wartet, ein Datenspeicher und eine Textanmerkung.
+
+[Schadensbearbeitung](../../corpus/bpmn-02-claim-collaboration.draw)
+
+## C4
+
+### Kasse im Shop (Shop checkout)
+
+Eine Ladenoberfläche und ihre Dienste, jeder Kasten von Hand platziert. Eine zweite Ansicht zeigt das Innere der Kassen-API.
+
+[Kasse im Shop](../../src/apps/web/src/checkout.draw)
+
+### Bank (Banking)
+
+Der Systemkontext einer Internetbank. Eine zweite Ansicht zeigt ihre Container.
+
+[Bank](../../corpus/c4-02-banking.draw)
+
+### Ereignisplattform (Event platform)
+
+Dienste rund um einen Ereignisbus. Eine zweite Ansicht fügt das Berichtswesen hinzu.
+
+[Ereignisplattform](../../corpus/c4-03-event-platform.draw)
+
+### Freie Notizen (Freeform notes)
+
+Eine Notiz an einem eigenen Platz und eine Linie mit Pfeilen an beiden Enden.
+
+[Freie Notizen](../../corpus/c4-04-freeform-notes.draw)
+
+## ER
+
+### Firma (Company)
+
+Ein Modell in vier Notationen, jede in einer eigenen Ansicht: Krähenfuß, wie hier, Chen, IDEF1X und Barker.
+
+[Firma](../../corpus/er-01-company.draw)
+
+## Flussdiagramm
+
+### Anmeldung (Login)
+
+Eine Entscheidung und eine Schleife für einen weiteren Versuch.
+
+[Anmeldung](../../corpus/flow-01-login.draw)
+
+### Auftragsabwicklung (Order fulfilment)
+
+Zweige, die parallel laufen, und ihre Zusammenführung.
+
+[Auftragsabwicklung](../../corpus/flow-02-order-fulfilment.draw)
+
+### CI-Pipeline (CI pipeline)
+
+Gruppen für die Stufen einer Pipeline. Die Web-App öffnet beim ersten Mal dieses Beispiel, als **Welcome**, und danach dein letztes Diagramm.
+
+[CI-Pipeline](../../corpus/flow-03-ci-pipeline.draw)
+
+### Supportanfrage (Support ticket)
+
+Mehrere Entscheidungen, eine Schleife zurück in die Warteschlange und zwei Arten, die in der Datei deklariert sind.
+
+[Supportanfrage](../../corpus/flow-04-support-ticket.draw)
+
+## UML
+
+### Bibliothek als Klassendiagramm (Class library)
+
+Attribute und Operationen, eine Schnittstelle, eine abstrakte Klasse und die Linien zwischen Klassen mit ihren Multiplizitäten.
+
+[Bibliothek als Klassendiagramm](../../corpus/uml-01-class-library.draw)
+
+### Ablauf an der Kasse (Sequence checkout)
+
+Nachrichten und Antworten, ein `loop`- und ein `alt`-Rahmen, eine asynchrone Nachricht und eine Notiz.
+
+[Ablauf an der Kasse](../../corpus/uml-02-sequence-checkout.draw)
+
+### Aktivität: eine Bestellung (Activity order)
+
+Eine Entscheidung und ihre Zusammenführung, eine Gabelung und eine Vereinigung.
+
+[Aktivität: eine Bestellung](../../corpus/uml-03-activity-order.draw)
+
+### Zustände einer Bestellung (State order)
+
+Übergänge mit Ereignissen, Bedingungen und Aktionen und ein Zustand mit Zuständen darin.
+
+[Zustände einer Bestellung](../../corpus/uml-04-state-order.draw)
+
+### Anwendungsfälle eines Shops (Use case shop)
+
+Akteure, ein `system` als Grenze um die Anwendungsfälle, «include» und «extend» und ein Akteur, der ein Sonderfall eines anderen ist.
+
+[Anwendungsfälle eines Shops](../../corpus/uml-05-use-case-shop.draw)
+
+### Komponenten eines Shops (Component shop)
+
+Komponenten mit Schnittstellen: Bereitgestellte sind als Kugeln, benötigte als Buchsen gezeichnet.
+
+[Komponenten eines Shops](../../corpus/uml-06-component-shop.draw)
+
+## Zeichne dein eigenes
+
+[C4](c4-diagrams.md), [Flussdiagramme](flowcharts.md), [Sequenzdiagramme](sequence-diagrams.md), [UML](uml.md), [ER](er-diagrams.md) und [BPMN](bpmn-diagrams.md) haben je eine Seite, die sagt, wie ein solches Diagramm gezeichnet wird. Die Beispiele sind `.draw`-Dateien im Ordner `corpus/` des Repositorys, außer **Shop checkout**, von dem die Apps eine eigene Fassung haben.

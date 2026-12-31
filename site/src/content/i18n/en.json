@@ -8,9 +8,12 @@
   "diadraw.viewAlt": "The {{view}} view of {{name}}.draw",
   "diadraw.openDiagram": "Open this diagram in DiaDraw",
   "diadraw.exampleAlt": "The diagram drawn from the text above",
+  "diadraw.exampleText": "Show the text",
   "diadraw.copyPage": "Copy page",
   "diadraw.copyPageTitle": "Copy this page as Markdown, to paste into an AI assistant",
   "diadraw.copied": "Copied",
   "diadraw.copyFailed": "Could not copy",
-  "diadraw.viewMarkdown": "View as Markdown"
+  "diadraw.viewMarkdown": "View as Markdown",
+  "diadraw.writtenWithAi": "The text of this site was written with AI.",
+  "diadraw.reportMistake": "Found a mistake? Tell us."
 }

@@ -214,6 +214,60 @@ describe('<dd-inspector>', () => {
     expect((updates[0] as { relationship: Relationship }).relationship.label).toBe('reads');
   });
 
+  it('keeps the lines of a label, and of an end’s role, when another field changes', async () => {
+    const { el, updates } = await inspector();
+    const line = { ...writes, label: 'reads\nand writes\n', sourceEnd: { role: 'the\n shop' } };
+    el.relationship = line;
+    await el.updateComplete;
+    expect(field(el, 'label', 'relationship').value).toBe('reads\nand writes\n');
+    expect(field(el, 'sourceRole', 'relationship').value).toBe('the shop'); // drawn on one line
+    const arrow = field(el, 'arrow', 'relationship');
+    arrow.value = '<->';
+    commit(arrow);
+    expect(updates).toEqual([{ relationship: { ...line, bidirectional: true }, name: undefined }]);
+    const box = { ...db, name: 'Orders\nand carts\n' };
+    el.element = box;
+    await el.updateComplete;
+    const kind = field(el, 'kind');
+    kind.value = 'component';
+    commit(kind);
+    expect((updates[1] as { element: Element }).element).toEqual({ ...box, kind: 'component' });
+  });
+
+  it('applies a label on Enter and starts a new line in it on Shift+Enter', async () => {
+    const { el, updates } = await inspector();
+    for (const [panel, key] of [
+      ['element', 'name'],
+      ['relationship', 'label'],
+    ] as const) {
+      if (panel === 'element') {
+        el.element = db;
+      } else {
+        el.relationship = writes;
+      }
+      await el.updateComplete;
+      updates.length = 0;
+      const label = field(el, key, panel);
+      expect(label.title).toBe('Enter applies it, Shift+Enter starts a new line');
+      const press = (init: KeyboardEventInit) =>
+        label.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }),
+        );
+      label.value = 'reads\nand writes';
+      expect(press({ shiftKey: true })).toBe(true); // the browser's own line break
+      expect(press({ isComposing: true })).toBe(true);
+      expect(updates).toEqual([]);
+      expect(press({})).toBe(false);
+      expect(updates).toHaveLength(1);
+    }
+    // In a longer text Enter is a line break.
+    const facts = field(el, 'facts', 'relationship');
+    updates.length = 0;
+    facts.value = 'condition "paid"';
+    facts.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(updates).toEqual([]);
+  });
+
   it("makes a line go both ways, and says when its style hides the source's arrowhead", async () => {
     const { el, updates } = await inspector();
     el.relationship = writes;

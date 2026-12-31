@@ -3,7 +3,7 @@
 // Typed operations, a port of packages/core/src/operations.ts.
 //
 // Every change to a model, from the text editor or the canvas, is one of these operations.
-// Applying one validates it and returns the inverse that undoes it.
+// Applying one validates it first. Undo keeps the model as it was (history.hpp).
 
 #include <map>
 #include <optional>
@@ -20,14 +20,19 @@ struct Operation;
 
 namespace op {
 
+    /// Adds an element at the end of the model.
     struct AddElement {
         Element element;
         bool operator==(const AddElement&) const = default;
     };
+    /// Removes an element, all that is in it or on it, the lines that touch any of these with the
+    /// lines that end on those, and what refers to them. A scenario declared in it and a view of it
+    /// go too. An element attached to a removed line stays, attached to nothing.
     struct RemoveElement {
         ElementId id;
         bool operator==(const RemoveElement&) const = default;
     };
+    /// Changes the name an element shows. Its id stays.
     struct RenameElement {
         ElementId id;
         std::string name;
@@ -39,7 +44,8 @@ namespace op {
     /// ends, view scopes, selectors, hints, sequence steps and decorations. `relationships` and
     /// `groups` change those ids at the same time, old id → new, as ids derived from element ids do
     /// (`a->b`, `shop/Edge`); `route`s and memberships follow them. `name`, when set, is the
-    /// element's name afterwards: one the text does not write shows its id, so it changes with it.
+    /// element's name afterwards: one the text does not write shows its id, so it changes with it,
+    /// and a rename back gives it back.
     struct ChangeElementId {
         ElementId id;
         ElementId to;
@@ -52,18 +58,17 @@ namespace op {
     /// the last part of its id: `shop.web` moved into `edge` becomes `edge.web`. Its descendants'
     /// ids and every reference follow, as for ChangeElementId, and so do `relationships` and
     /// `groups`, the ids derived from it (old id → new). In the model's order it goes in front of
-    /// `before` when set (an element that is not moved), else after the last of `group`'s elements
-    /// in the new body when there is one, else after the new parent's last descendant (with no
-    /// parent, last). It sits in group `group` afterwards (none: in no group); a group's elements
-    /// are declared in it. The lines declared inside it, `lines` (their ids before the move, in the
+    /// `before` when set (an element that is not moved), else after `after` and what is in it when
+    /// that is set (one that is not moved either), else after the last element that is in
+    /// `after_group` when set (a group it leaves, by its id before the move; alone there, it stays
+    /// where it is), else after the last one in `group` when there is one, else after the new
+    /// parent's last descendant (with no parent, last). What is in a group inside one of those
+    /// counts too. It sits in group `group` afterwards (none: in no group); a group's elements are
+    /// declared in it. The lines declared inside it, `lines` (their ids before the move, in the
     /// model's order), move with it in the relationships' order too: after `after_line` (an id
     /// before the move), or first. The parent must exist and be neither the element nor inside it,
-    /// and the element's id must be its parent's and its own name (`shop.web` in `shop`), so the
-    /// move has an inverse. The inverse puts it back in front of its next sibling in the same body
-    /// (parent and group), else last in that body; an element in front of a `group` block of its
-    /// parent goes back after it, as `before` names an element, not a block, and the only element
-    /// of a group goes back last in its parent, as the model does not say where the emptied block
-    /// is.
+    /// and the element's id must be its parent's and its own name (`shop.web` in `shop`), so
+    /// that a move can put it back.
     struct MoveElement {
         ElementId id;
         std::optional<ElementId> parent;
@@ -73,6 +78,8 @@ namespace op {
         std::map<GroupId, GroupId> groups;
         std::vector<RelationshipId> lines { };
         std::optional<RelationshipId> after_line { };
+        std::optional<GroupId> after_group { };
+        std::optional<ElementId> after { };
         bool operator==(const MoveElement&) const = default;
     };
     /// Sets what an element says about itself, as a canvas inspector edits it: kind, name,
@@ -83,10 +90,12 @@ namespace op {
         Element element;
         bool operator==(const UpdateElement&) const = default;
     };
+    /// Adds a line at the end of the model.
     struct AddRelationship {
         Relationship relationship;
         bool operator==(const AddRelationship&) const = default;
     };
+    /// Removes a line, and with it the lines that end on it.
     struct RemoveRelationship {
         RelationshipId id;
         bool operator==(const RemoveRelationship&) const = default;
@@ -102,6 +111,7 @@ namespace op {
         std::map<RelationshipId, RelationshipId> renames;
         bool operator==(const ReconnectRelationship&) const = default;
     };
+    /// Changes or clears the text on a line.
     struct SetRelationshipLabel {
         RelationshipId id;
         std::optional<std::string> label;
@@ -125,18 +135,68 @@ namespace op {
         std::vector<Rename> renames;
         bool operator==(const RenameRelationships&) const = default;
     };
+    /// Adds a group, empty at first.
     struct AddGroup {
         Group group;
         bool operator==(const AddGroup&) const = default;
     };
+    /// Removes a group that has nothing in it.
     struct RemoveGroup {
         GroupId id;
         bool operator==(const RemoveGroup&) const = default;
     };
+    /// The order of a model's items after an operation, by the ids they have then: each list names
+    /// every one of them once. An empty list leaves that order as it is.
+    struct ModelOrder {
+        std::vector<ElementId> elements;
+        std::vector<RelationshipId> lines;
+        std::vector<GroupId> groups;
+        bool operator==(const ModelOrder&) const = default;
+    };
+    /// Puts elements and groups in a new group, `group`, whose id, name and parent are those it has
+    /// afterwards. `elements` have `group` as their group from then on, and `nested`, groups by
+    /// their ids before it, as their parent. All of them must be in one element, or in none, and in
+    /// one group before, or in none: the new one's parent. `relationships` and `groups` change ids
+    /// at the same time, old id → new, as those the text derives from the declaration order do
+    /// (`Backend#2`, `a->b#2`). The new group goes last in the model's order unless `order` says
+    /// otherwise.
+    struct GroupElements {
+        Group group;
+        std::vector<ElementId> elements;
+        std::vector<GroupId> nested;
+        std::map<RelationshipId, RelationshipId> relationships;
+        std::map<GroupId, GroupId> groups;
+        ModelOrder order;
+        bool operator==(const GroupElements&) const = default;
+    };
+    /// Dissolves the groups `ids`: what is in one goes to the group round it that stays, or to
+    /// none. `relationships` and `groups`, those that stay, change ids at the same time, as in
+    /// GroupElements. The order stays as it is. A text is changed in place when none of `ids` is in
+    /// another: dissolve the outer ones first, and those in them in a step after it. `emptied` says
+    /// that they go because what they held has moved away: a comment that ends what they leave is
+    /// about none of what follows then, so the text keeps a blank line after it.
+    struct Ungroup {
+        std::vector<GroupId> ids;
+        std::map<RelationshipId, RelationshipId> relationships;
+        std::map<GroupId, GroupId> groups;
+        bool emptied = false;
+        bool operator==(const Ungroup&) const = default;
+    };
+    /// Changes a group's name. `groups` changes ids at the same time, old id → new, as those the
+    /// text derives from the names do: the group's own, those of the groups in it, and any other
+    /// that is numbered otherwise then.
+    struct RenameGroup {
+        GroupId id;
+        std::string name;
+        std::map<GroupId, GroupId> groups;
+        bool operator==(const RenameGroup&) const = default;
+    };
+    /// Adds a view after the others.
     struct AddView {
         View view;
         bool operator==(const AddView&) const = default;
     };
+    /// Removes a view.
     struct RemoveView {
         ViewId id;
         bool operator==(const RemoveView&) const = default;
@@ -147,11 +207,19 @@ namespace op {
         ViewId to;
         bool operator==(const RenameView&) const = default;
     };
-    /// Replaces a view wholesale; mostly the inverse of edits that touch several parts of it.
+    /// Moves view `id` past view `past`, another one, in the order of the views: right after it
+    /// when `id` comes first of the two, else right in front of it.
+    struct MoveView {
+        ViewId id;
+        ViewId past;
+        bool operator==(const MoveView&) const = default;
+    };
+    /// Replaces everything a view says.
     struct ReplaceView {
         View view;
         bool operator==(const ReplaceView&) const = default;
     };
+    /// Changes a view's `layout` statement.
     struct SetLayout {
         ViewId view;
         LayoutOptions layout;
@@ -186,6 +254,7 @@ namespace op {
         bool autonumber = false;
         bool operator==(const SetAutonumber&) const = default;
     };
+    /// Adds a layout hint to a view.
     struct AddHint {
         ViewId view;
         LayoutHint hint;
@@ -193,6 +262,7 @@ namespace op {
         std::optional<std::size_t> index;
         bool operator==(const AddHint&) const = default;
     };
+    /// Removes the layout hint at `index`.
     struct RemoveHint {
         ViewId view;
         std::size_t index = 0;
@@ -219,22 +289,55 @@ namespace op {
         std::size_t index = 0;
         bool operator==(const RemoveDecoration&) const = default;
     };
-    /// Rewrites one decoration where it stands (a note dragged to where it is pinned `at`).
+    /// Rewrites one decoration where it stands (a note dragged to where it is pinned `at`). The
+    /// arrows that end at it follow a new name; while there are any, it cannot lose its name.
     struct ReplaceDecoration {
         ViewId view;
         std::size_t index = 0;
         Decoration decoration;
         bool operator==(const ReplaceDecoration&) const = default;
     };
-    /// Adds an `import` of a library; the alias must be free.
+    /// Adds an `import` of a library. The alias must be a name that no library, kind, element, line
+    /// or scenario has, but for the same library's in an imported file.
     struct UseLibrary {
         LibraryUse use;
         std::optional<std::size_t> index;
         bool operator==(const UseLibrary&) const = default;
     };
+    /// Removes the `import` of the library known as `alias`. An edit of a text is refused while the
+    /// text names something of the library.
     struct UnuseLibrary {
         std::string alias;
         bool operator==(const UnuseLibrary&) const = default;
+    };
+    /// Gives the library known as `alias` the alias `to`, which must be free as for UseLibrary. The
+    /// library's names follow (`uml:class` becomes `u:class`).
+    struct RenameLibrary {
+        std::string alias;
+        std::string to;
+        bool operator==(const RenameLibrary&) const = default;
+    };
+    /// Sets the versions of the library known as `alias` that will do: a semver range, `*` for any.
+    /// A library that comes with the app takes one too, as the text does.
+    struct SetLibraryRange {
+        std::string alias;
+        std::string range;
+        bool operator==(const SetLibraryRange&) const = default;
+    };
+    /// Adds an `import` of a file, after the other files. `path` is as the text writes it
+    /// (`people.draw`). What the file declares is not in the model until the text is read again, so
+    /// an edit of a text gives the model that was read; it is refused when the file cannot be read
+    /// or has an error.
+    struct AddImport {
+        std::string path;
+        bool operator==(const AddImport&) const = default;
+    };
+    /// Removes the first `import` of the file written as `path`. What the file declares stays in
+    /// the model until the text is read again; an edit of a text is refused while the text needs
+    /// it.
+    struct RemoveImport {
+        std::string path;
+        bool operator==(const RemoveImport&) const = default;
     };
     /// Adds a `style` block at `index` in `model.styles`; appends when absent.
     struct AddStyleRule {
@@ -242,6 +345,7 @@ namespace op {
         std::optional<std::size_t> index;
         bool operator==(const AddStyleRule&) const = default;
     };
+    /// Removes the `style` block at `index` in `model.styles`.
     struct RemoveStyleRule {
         std::size_t index = 0;
         bool operator==(const RemoveStyleRule&) const = default;
@@ -279,14 +383,50 @@ namespace op {
         std::optional<std::size_t> index;
         bool operator==(const AddTheme&) const = default;
     };
+    /// Removes a declared theme. The document, the views and the document's other themes that name
+    /// it take the one it extends in its place, so they keep as much of their look as they can.
     struct RemoveTheme {
         std::string name;
         bool operator==(const RemoveTheme&) const = default;
+    };
+    /// Gives the declared theme `name` the name `to`, which no declared theme has. (A text
+    /// refuses a built-in theme's too, and one that it names already.) It keeps its place, and the
+    /// document, the views and the document's other themes that name it follow.
+    struct RenameTheme {
+        std::string name;
+        std::string to;
+        bool operator==(const RenameTheme&) const = default;
     };
     /// Replaces a declared theme's `extends`, keys and rules; its name stays.
     struct UpdateTheme {
         ThemeDef theme;
         bool operator==(const UpdateTheme&) const = default;
+    };
+    /// Declares a kind (`kind phase = process { … }`) at `index` in `model.kinds`; appends when
+    /// absent. The name must be free: no kind has it, and no element, line or scenario.
+    struct AddKind {
+        KindDef kind;
+        std::optional<std::size_t> index;
+        bool operator==(const AddKind&) const = default;
+    };
+    /// Removes a declared kind. Its elements, its lines and the kinds built on it take the kind it
+    /// is built on in its place, and its style blocks go with it. Refused while a view picks
+    /// elements by it, and for a kind built on none that an element has.
+    struct RemoveKind {
+        std::string name;
+        bool operator==(const RemoveKind&) const = default;
+    };
+    /// Gives the declared kind `name` the name `to`, which must be free as for AddKind. It keeps
+    /// its place, and what names it follows: elements, lines, kinds, style blocks and views.
+    struct RenameKind {
+        std::string name;
+        std::string to;
+        bool operator==(const RenameKind&) const = default;
+    };
+    /// Replaces a declared kind's base, shape, compartments and look; its name stays.
+    struct UpdateKind {
+        KindDef kind;
+        bool operator==(const UpdateKind&) const = default;
     };
     /// Adds a scenario. Its id is free among elements and scenarios, and its steps name elements.
     struct AddScenario {
@@ -315,26 +455,26 @@ struct Operation
     : std::variant<op::AddElement, op::RemoveElement, op::RenameElement, op::ChangeElementId,
           op::MoveElement, op::UpdateElement, op::AddRelationship, op::RemoveRelationship,
           op::ReconnectRelationship, op::SetRelationshipLabel, op::UpdateRelationship,
-          op::RenameRelationships, op::AddGroup, op::RemoveGroup, op::AddView, op::RemoveView,
-          op::RenameView, op::ReplaceView, op::SetLayout, op::SetSelectors, op::SetViewOf,
-          op::SetAutonumber, op::AddHint, op::RemoveHint, op::ReplaceHint, op::AddDecoration,
-          op::RemoveDecoration, op::ReplaceDecoration, op::UseLibrary, op::UnuseLibrary,
-          op::AddStyleRule, op::RemoveStyleRule, op::UpdateStyleRule, op::SetTheme,
-          op::DescribeModel, op::SetNotation, op::AddTheme, op::RemoveTheme, op::UpdateTheme,
-          op::AddScenario, op::RemoveScenario, op::ReplaceScenario, op::Batch> {
+          op::RenameRelationships, op::AddGroup, op::RemoveGroup, op::GroupElements, op::Ungroup,
+          op::RenameGroup, op::AddView, op::RemoveView, op::RenameView, op::MoveView,
+          op::ReplaceView, op::SetLayout, op::SetSelectors, op::SetViewOf, op::SetAutonumber,
+          op::AddHint, op::RemoveHint, op::ReplaceHint, op::AddDecoration, op::RemoveDecoration,
+          op::ReplaceDecoration, op::UseLibrary, op::UnuseLibrary, op::RenameLibrary,
+          op::SetLibraryRange, op::AddImport, op::RemoveImport, op::AddStyleRule,
+          op::RemoveStyleRule, op::UpdateStyleRule, op::SetTheme, op::DescribeModel,
+          op::SetNotation, op::AddTheme, op::RemoveTheme, op::RenameTheme, op::UpdateTheme,
+          op::AddKind, op::RemoveKind, op::RenameKind, op::UpdateKind, op::AddScenario,
+          op::RemoveScenario, op::ReplaceScenario, op::Batch> {
     using variant::variant;
+    /// Compares the operations the two hold.
     bool operator==(const Operation& o) const
     {
         return static_cast<const variant&>(*this) == static_cast<const variant&>(o);
     }
 };
 
+/// The same operations in the same order.
 inline bool op::Batch::operator==(const Batch& o) const { return operations == o.operations; }
-
-struct ApplyResult {
-    Model model;
-    Operation inverse;
-};
 
 /// `name` or `alias:name`, each `[A-Za-z_][A-Za-z0-9_]*`: how kinds, shapes and themes are written.
 bool is_qualified_name(std::string_view s);
@@ -354,6 +494,18 @@ std::optional<std::string> inline_style_problem(const Style& style);
 /// contains, an element that does not exist, or one attached to `element` already. Nothing when
 /// it can, or when it has no `on`. Adding and updating an element refuse with this message.
 std::optional<std::string> attachment_problem(const Model& model, const Element& element);
+
+/// Whether a library's kind is for lines (true) or for elements (false); nothing when that is not
+/// known, or it is both.
+using LibraryLineKinds = std::function<std::optional<bool>(const std::string&)>;
+
+/// Why the kinds of a document cannot change from `was` to `now`: an element of `model` would have
+/// a kind for lines, a line one for elements, or a kind for lines would say a shape or
+/// compartments, which a line has none of. What is so already is no reason. A library's kind counts
+/// only as far as `library` knows it.
+[[nodiscard]] std::optional<std::string> line_kind_problem(const Model& model,
+    const std::vector<KindDef>& was, const std::vector<KindDef>& now,
+    const LibraryLineKinds& library = { });
 
 /// That `owner` can't contain other elements (dd::can_contain), so the element `inside` can't be in
 /// it: what an operation, an edit and the language say of one that is.
@@ -381,16 +533,10 @@ enum class Member { Element, Line };
 [[nodiscard]] std::optional<std::string> membership_problem(const Model& model, std::string_view id,
     const std::vector<ElementId>& member_of, Member member);
 
-/// Applies an operation to a copy of the model. The input is never changed.
-Result<ApplyResult> apply_operation(const Model& model, const Operation& operation);
+/// Applies an operation to a copy of the model and returns the copy. The input is never changed.
+Result<Model> apply_operation(const Model& model, const Operation& operation);
 
-/// Whether the caller keeps the inverse. One that throws it away (the lowering, which applies an
-/// operation per declaration) gets one that is only good enough to remove what was added, which
-/// spares a scan of every style block per add.
-enum class Inverse { Exact, Discarded };
-
-/// Applies an operation in place and returns its inverse. On error the model is unchanged.
-Result<Operation> apply_in_place(
-    Model& model, const Operation& operation, Inverse inverse = Inverse::Exact);
+/// Applies an operation in place. On error the model is unchanged.
+Result<void> apply_in_place(Model& model, const Operation& operation);
 
 } // namespace dd

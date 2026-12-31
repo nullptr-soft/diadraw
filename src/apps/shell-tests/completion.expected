@@ -1,4 +1,10 @@
 ok   caret 7 1
+ok   text-key complete
+completions: user* shop shop.web shop.api group
+ok   completions
+ok   text-key escape
+completions: none
+ok   completions
 ok   keys \s\suser ->\s
 completions: user* shop shop.web shop.api
 ok   completions
@@ -23,10 +29,16 @@ ok   completions
 ok   text-key escape
 completions: none
 ok   completions
+ok   keys i
+completions: none
+ok   completions
 ok   text-key complete
 completions: container*
 ok   completions
 ok   text-key tab
+ok   keys \s"Bot"
+completions: none
+ok   completions
 ok   keys \n
 ok   caret 1 1
 ok   keys \n
@@ -44,7 +56,7 @@ model {
     api = container "API"
   }
   user -> shop.api
-  bot = container
+  bot = container "Bot"
 }
 --- status
 

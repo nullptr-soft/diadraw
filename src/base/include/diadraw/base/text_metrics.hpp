@@ -45,6 +45,7 @@ struct TextLines {
     double widest_ems = 0;
     std::size_t count = 0;
 };
+/// Measures each line of `text`.
 [[nodiscard]] TextLines text_lines(std::string_view text, Face face);
 
 /// Helvetica's advance width of a WinAnsi byte (0x20 to 0xFF), per 1000 em; 0 for one WinAnsi

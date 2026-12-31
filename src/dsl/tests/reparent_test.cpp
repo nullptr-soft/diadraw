@@ -1,8 +1,9 @@
 // Moving an element into another one (op::MoveElement, the canvas's reparent): the model
-// operation and its inverse, the ids that follow it, and the text it writes. The declaration is
+// operation and the move back, the ids that follow it, and the text it writes. The declaration is
 // cut where it stands and written again in its new parent's body; every reference is written as it
 // resolves from where it stands now, and comments and formatting elsewhere stay.
 
+#include <algorithm>
 #include <cstddef>
 #include <limits>
 #include <string>
@@ -22,6 +23,40 @@ using namespace dd;
 using namespace dd::dsl;
 
 namespace {
+
+    /// The move that takes `there`, a move of an element of `before`, back: in front of `next`, or
+    /// last in its body.
+    op::MoveElement move_back(
+        const Operation& there, const Model& before, std::optional<ElementId> next = std::nullopt)
+    {
+        const auto& move = std::get<op::MoveElement>(there);
+        const Element& element = *before.elements.find(move.id);
+        op::MoveElement back { (move.parent ? *move.parent + "." : "")
+                + move.id.substr(move.id.rfind('.') + 1),
+            element.parent, std::move(next), element.group, { }, { } };
+        for (const auto& [from, to] : move.relationships) {
+            back.relationships[to] = from;
+        }
+        for (const auto& [from, to] : move.groups) {
+            back.groups[to] = from;
+        }
+        auto renamed = [&](const RelationshipId& id) {
+            auto it = move.relationships.find(id);
+            return it == move.relationships.end() ? id : it->second;
+        };
+        for (const auto& line : move.lines) {
+            back.lines.push_back(renamed(line));
+        }
+        if (!move.lines.empty()) {
+            for (const auto& line : before.relationships) {
+                if (std::ranges::find(move.lines, line.id) != move.lines.end()) {
+                    break;
+                }
+                back.after_line = renamed(line.id);
+            }
+        }
+        return back;
+    }
 
     /// The move the canvas would send, applied to `source`; checks the text reads back as the model
     /// the operation produces, and that the patch was minimal.
@@ -77,8 +112,9 @@ view all {
 
     // A `;` at the end of its line is an error, and goes with the line; the comment moves with the
     // declaration.
-    TEST(Reparent, KeepsTheCommentAfterAStraySemicolon)
+    TEST(Reparent, KeepsWhatIsOnItsLineAfterIt)
     {
+        // The stray `;` too, an error of that line alone.
         const std::string source = "model {\n  a = system\n  b = system;  // note; on b\n"
                                    "  c = system {\n    d = container\n  }\n}\n";
         const auto parsed = parse(source);
@@ -88,7 +124,20 @@ view all {
         EXPECT_TRUE(r.minimal);
         EXPECT_EQ(r.source,
             "model {\n  a = system\n  c = system {\n    d = container\n"
-            "    b = system  // note; on b\n  }\n}\n");
+            "    b = system;  // note; on b\n  }\n}\n");
+    }
+
+    TEST(Reparent, KeepsAwayFromACommentThatEndsTheBody)
+    {
+        const std::string source = "model {\n  s = system {\n    c = process\n    // later\n  }\n"
+                                   "  a = process\n\n  /* the end */\n}\n";
+        const std::string in = moved_into(source, "a", "s").source;
+        EXPECT_EQ(in,
+            "model {\n  s = system {\n    c = process\n    // later\n\n    a = process\n  }\n\n"
+            "  /* the end */\n}\n");
+        EXPECT_EQ(moved_into(in, "s.a", std::nullopt).source,
+            "model {\n  s = system {\n    c = process\n    // later\n  }\n\n  /* the end */\n\n"
+            "  a = process\n}\n");
     }
 
     TEST(Reparent, MovesTheDeclarationIntoTheOtherBody)
@@ -228,6 +277,27 @@ view all {
 )");
     }
 
+    TEST(Reparent, TakesACommentBesideItAlongToItsEnd)
+    {
+        auto r = moved_into(R"(model {
+  a = process /* one
+                 two */
+  b = process {
+    c = process
+  }
+}
+)",
+            "a", "b");
+        EXPECT_EQ(r.source, R"(model {
+  b = process {
+    c = process
+    a = process /* one
+                   two */
+  }
+}
+)");
+    }
+
     TEST(Reparent, ItsLinesMoveInTheRelationshipsOrderToo)
     {
         // `y -> q` is declared inside `x`: once `x` is written in `b`, after `r -> s`, so is the
@@ -251,7 +321,7 @@ view all {
             r.model.relationships.keys(), (std::vector<std::string> { "r->s", "b.x.y->a.q" }));
     }
 
-    TEST(Reparent, TheInverseWritesItBackWhereItWas)
+    TEST(Reparent, TheMoveBackWritesItWhereItWas)
     {
         const std::string source = R"(model {
   shop = system "Shop" {
@@ -268,15 +338,15 @@ view all {
         auto op = test::ok(editor::IdRename(parsed).move_element("shop.web", "edge"));
         ASSERT_TRUE(op);
         auto there = test::ok(update_source(source, *op, &parsed));
-        auto inverse = test::ok(apply_operation(parsed.model, *op)).inverse;
-        auto back = test::ok(update_source(there.source, inverse, &there.result));
+        auto back = test::ok(
+            update_source(there.source, move_back(*op, parsed.model, "shop.db"), &there.result));
         EXPECT_TRUE(back.minimal);
         EXPECT_EQ(back.source, source);
     }
 
-    TEST(Reparent, TheInverseOfALastChildWritesItBackLast)
+    TEST(Reparent, TheMoveBackOfALastChildWritesItLast)
     {
-        // The element after the last child is in another body: the inverse puts it last again.
+        // The element after the last child is in another body: it goes back last.
         const std::string source = R"(// file header
 model {
   shop = system "Shop" {
@@ -305,18 +375,18 @@ model {
             // The block comment above it went with it.
             EXPECT_GT(there.source.find("/* the orders"), there.source.find("edge = system"))
                 << there.source;
-            auto applied = test::ok(apply_operation(parsed.model, *op));
-            auto back = test::ok(update_source(there.source, applied.inverse, &there.result));
+            const Operation again = move_back(*op, parsed.model);
+            auto back = test::ok(update_source(there.source, again, &there.result));
             EXPECT_TRUE(back.minimal) << back.source;
             EXPECT_EQ(back.source, source);
             // The model's order comes back too, lines included.
-            auto model = test::ok(apply_operation(applied.model, applied.inverse)).model;
+            const Model model = test::apply_ok(test::apply_ok(parsed.model, *op), again);
             EXPECT_EQ(model.elements.keys(), parsed.model.elements.keys());
             EXPECT_EQ(model.relationships.keys(), parsed.model.relationships.keys());
         }
     }
 
-    TEST(Reparent, TheInverseGoesBackInFrontOfItsSiblingPastAGroup)
+    TEST(Reparent, TheMoveBackGoesInFrontOfItsSiblingPastAGroup)
     {
         const std::string source = R"(model {
   shop = system "Shop" {
@@ -335,8 +405,8 @@ model {
         auto op = test::ok(editor::IdRename(parsed).move_element("shop.web", "edge"));
         ASSERT_TRUE(op);
         auto there = test::ok(update_source(source, *op, &parsed));
-        auto applied = test::ok(apply_operation(parsed.model, *op));
-        auto back = test::ok(update_source(there.source, applied.inverse, &there.result));
+        auto back = test::ok(
+            update_source(there.source, move_back(*op, parsed.model, "shop.api"), &there.result));
         EXPECT_TRUE(back.minimal) << back.source;
         // An element names the place, not a group block: it goes back in front of `api`, its next
         // sibling outside the group, rather than last.
@@ -379,8 +449,8 @@ model {
             auto op = test::ok(editor::IdRename(parsed).move_element(id, "edge"));
             ASSERT_TRUE(op);
             auto there = test::ok(update_source(source, *op, &parsed));
-            auto applied = test::ok(apply_operation(parsed.model, *op));
-            auto back = test::ok(update_source(there.source, applied.inverse, &there.result));
+            auto back = test::ok(
+                update_source(there.source, move_back(*op, parsed.model), &there.result));
             EXPECT_TRUE(back.minimal) << back.source;
             EXPECT_EQ(back.source, source);
             // The model the operation makes is the order the text reads back in.
@@ -462,18 +532,52 @@ model {
             model, op::MoveElement { "shop.web", "a", { }, { }, { }, { }, { "nope" } }));
         EXPECT_FALSE(apply_operation(
             model, op::MoveElement { "shop.web", "a", { }, { }, { }, { }, { "a->b" }, "a->b" }));
-        // Renames only apply when its id changes: with none, no line is renamed away or lost.
+        // Its lines can get other numbers while its id stays: no line is lost.
         auto stays = apply_operation(model,
             op::MoveElement {
                 "shop.web", "shop", { }, { }, { { "a->b", "zz" } }, { }, { "a->b" } });
         ASSERT_TRUE(stays);
-        EXPECT_EQ(stays->model.relationships.keys(), model.relationships.keys());
+        EXPECT_EQ(stays->relationships.keys(), (std::vector<std::string> { "zz", "b->a" }));
         auto kept = apply_operation(model,
             op::MoveElement {
                 "shop.web", "shop", { }, { }, { { "b->a", "q" } }, { }, { "a->b" }, "b->a" });
         ASSERT_TRUE(kept);
-        EXPECT_EQ(kept->model.relationships.keys(), (std::vector<std::string> { "b->a", "a->b" }));
-        // An id that is not its parent's and its own name cannot move: its inverse could not say
+        EXPECT_EQ(kept->relationships.keys(), (std::vector<std::string> { "q", "a->b" }));
+        // Out of its group it goes after what else is in that, by the group's id before the move;
+        // alone in it, it stays where it is.
+        const Model grouped = parse(R"(model {
+  group "G" {
+    a = system
+    b = system
+    group "H" {
+      c = system
+    }
+  }
+  d = system
+  group "I" {
+    e = system
+  }
+  f = system
+}
+)")
+                                  .model;
+        const auto out_of = [&](const ElementId& id, const GroupId& group) {
+            return op::MoveElement { id, std::nullopt, { }, { }, { }, { { "G", "K" } }, { }, { },
+                group };
+        };
+        auto out = apply_operation(grouped, out_of("a", "G"));
+        ASSERT_TRUE(out);
+        EXPECT_EQ(
+            out->elements.keys(), (std::vector<std::string> { "b", "c", "a", "d", "e", "f" }));
+        EXPECT_EQ(out->elements.find("a")->group, std::nullopt);
+        EXPECT_EQ(out->elements.find("b")->group, "K");
+        auto alone = apply_operation(grouped, out_of("e", "I"));
+        ASSERT_TRUE(alone);
+        EXPECT_EQ(alone->elements.keys(), grouped.elements.keys());
+        const auto unknown = apply_operation(grouped, out_of("a", "Z"));
+        ASSERT_FALSE(unknown);
+        EXPECT_EQ(unknown.error().message, "Group \"Z\" not found");
+        // An id that is not its parent's and its own name cannot move: no move back could say
         // where.
         Model odd = model;
         Element e = *odd.elements.find("a");
@@ -552,16 +656,16 @@ model {
             "its id (for example to \"x2\"), then move it");
     }
 
-    TEST(Reparent, TheInverseMovesItBackInPlace)
+    TEST(Reparent, TheMoveBackPutsItInPlace)
     {
         ParseResult parsed = parse(kShop);
         auto op = test::ok(editor::IdRename(parsed).move_element("shop.web", "edge"));
         ASSERT_TRUE(op);
-        auto applied = test::ok(apply_operation(parsed.model, *op));
-        auto back = test::ok(apply_operation(applied.model, applied.inverse));
-        EXPECT_EQ(back.model.elements.keys(), parsed.model.elements.keys());
-        EXPECT_EQ(back.model.relationships.keys(), parsed.model.relationships.keys());
-        EXPECT_EQ(print(back.model), print(parsed.model));
+        const Model back = test::apply_ok(
+            test::apply_ok(parsed.model, *op), move_back(*op, parsed.model, "shop.db"));
+        EXPECT_EQ(back.elements.keys(), parsed.model.elements.keys());
+        EXPECT_EQ(back.relationships.keys(), parsed.model.relationships.keys());
+        EXPECT_EQ(print(back), print(parsed.model));
     }
 
     TEST(Reparent, RoundTripsAsJson)
@@ -590,13 +694,13 @@ view v {
   pin a at 0, 0 size 200, 120
   pin a.x at 20, 40
   pin b at 300, 0 size 200, 120
-  pin b.y at 320, 40
+  pin b.y at 20, 40
 }
 )");
         auto r = test::ok(session.reparent("v", "a.x", ElementId("b"), Box { 340, 70, 120, 60 }));
         ASSERT_TRUE(r);
         EXPECT_EQ(r->id, "b.x");
-        EXPECT_NE(session.source().find("pin b.x at 340, 70"), std::string::npos)
+        EXPECT_NE(session.source().find("pin b.x at 40, 70"), std::string::npos)
             << session.source();
         EXPECT_EQ(session.source().find("a.x"), std::string::npos) << session.source();
         // In a view laid out automatically the layout places it: no pin is written, and every
@@ -733,7 +837,7 @@ view alone {
 view hand {
   include *
   layout fixed
-  pin a.x at 1, 2
+  pin a.x at 1, 2 size 90, 70
 }
 )";
         // Into another container, and out to the top level.
@@ -750,17 +854,18 @@ view hand {
             const std::string views = text.substr(text.find("view main"));
             EXPECT_EQ(views,
                 "view main {\n  include *\n  size " + id + " 200, 100  // wide\n  pin " + id
-                    + ".in2 below " + id + ".in\n  align a.y a.z horizontally\n"
+                    + ".in at 30, 40\n  pin " + id + ".in2 below " + id
+                    + ".in\n  align a.y a.z horizontally\n"
                     + "  pin a.y at 5, 6  // stays\n  align " + id + ".in " + id
                     + ".in2 vertically\n}\n\nview other {\n  include *\n}\n\n"
                     + "view inner of a {\n  include *\n}\n\nview alone {\n  include " + id
                     + "\n  pin " + id + " at 7, 8\n}\n\nview hand {\n  include *\n"
-                    + "  layout fixed\n  pin " + id + " at 1, 2\n}\n");
+                    + "  layout fixed\n  size " + id + " 90, 70\n}\n");
         }
     }
 
-    // A fixed view pins the box where it was let go. A point the text cannot say (one that is not
-    // finite) is left out, and the move is still written.
+    // A fixed view pins the box where it was let go. At a point the text cannot say (one that is
+    // not finite) it is not pinned, nor left where its old container had it.
     TEST(Reparent, MovesWithoutAPinTheTextCannotSay)
     {
         editor::Session session(R"(model {
@@ -785,7 +890,8 @@ view v {
         EXPECT_EQ(r->id, "b.x");
         EXPECT_TRUE(r->update.minimal);
         const std::string text = session.source();
-        EXPECT_NE(text.find("  pin b.x at 20, 40  // by hand\n"), std::string::npos) << text;
+        EXPECT_EQ(text.find("pin b.x"), std::string::npos) << text;
+        EXPECT_EQ(text.find("pin a.x"), std::string::npos) << text;
     }
 
     TEST(Reparent, ASequenceKeepsItsLifelinesInOrder)

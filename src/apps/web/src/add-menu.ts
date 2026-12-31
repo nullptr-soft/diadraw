@@ -26,6 +26,7 @@ export const BASIC_KINDS: readonly string[] = [
  */
 export const ANNOTATE_KINDS = ['note', 'text', 'box', 'legend'] as const;
 
+/** What Annotate can add to a view. */
 export type AnnotateKind = (typeof ANNOTATE_KINDS)[number];
 
 /** What each Annotate entry says, under its picture and as its tooltip. */
@@ -88,6 +89,7 @@ export function iconSvg(view: {
   return `<svg class="palette-icon" viewBox="${box.x - room} ${box.y - room} ${box.width + 2 * room} ${box.height + 2 * room}" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${content}</svg>`;
 }
 
+/** The last part of an element's full id. */
 const lastName = (id: string) => id.slice(id.lastIndexOf('.') + 1);
 
 /**

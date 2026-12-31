@@ -1,17 +1,8 @@
 # Diagramy w Confluence
 
-DiaDraw dla Confluence Cloud dodaje do stron Confluence makro **DiaDraw diagram**. Tekst diagramu piszesz w edytorze makra, a strona pokazuje diagram narysowany w przeglądarce czytelnika przez ten sam rdzeń co aplikacje. Tekst jest zapisywany razem z makrem, więc każdy, kto może edytować stronę, może ponownie otworzyć diagram i go zmienić.
+DiaDraw dla Confluence Cloud dodaje do stron Confluence makro **DiaDraw diagram**. Tekst diagramu piszesz w edytorze makra, a strona pokazuje diagram. Tekst jest zapisany w makrze, więc każdy, kto może edytować stronę, może otworzyć diagram i go zmienić.
 
-Aplikacja jest aplikacją Atlassian Forge. Nic nie jest rysowane na serwerze DiaDraw: tekst diagramu zostaje w Twojej witrynie Confluence.
-
-## Dodawanie diagramu
-
-1. Edytuj stronę, wpisz `/diadraw` i wybierz **DiaDraw diagram**.
-2. Edytor otwiera się z małym przykładem. Zastąp go swoim diagramem: tekst jest po lewej, a rysunek po prawej odświeża się podczas pisania. Błędy są wymienione pod tekstem z numerem wiersza i kolumny; kliknij błąd, aby do niego przejść.
-3. Wybierz w polu **View** widok do pokazania, gdy tekst ma ich kilka, a w polu **Theme** motyw.
-4. Kliknij **Save** (lub Ctrl+S, ⌘S na Macu). **Cancel** zostawia makro bez zmian.
-
-Aby później zmienić diagram, zaznacz makro w edytorze strony i kliknij jego przycisk **Edit**.
+Diagram rysuje się w przeglądarce czytelnika, tym samym silnikiem co w aplikacjach. Jest to aplikacja Atlassian Forge bez własnego serwera: tekst diagramu zostaje w Twojej witrynie Confluence.
 
 ```diadraw render
 model {
@@ -26,33 +17,77 @@ model {
 
 view page of confluence {
   include *
-  layout layered direction right
+  layout direction right
 }
 ```
 
+## Dodawanie diagramu
+
+1. Otwórz stronę do edycji, wpisz `/diadraw` i wybierz **DiaDraw diagram**. Edytor otwiera się z małym przykładem.
+2. Zastąp przykład swoim diagramem. Tekst jest po lewej, a rysunek po prawej zmienia się podczas pisania.
+3. Wybierz **View** do pokazania, gdy tekst ma więcej niż jeden widok, oraz **Theme**.
+4. Naciśnij **Save** albo Ctrl+S (⌘S na Macu). **Cancel** zostawia makro bez zmian.
+
+Aby później zmienić diagram, zaznacz makro w edytorze strony i naciśnij jego przycisk **Edit**.
+
+## Edytor
+
+Panel tekstu jest taki sam jak w aplikacji internetowej, z numerami wierszy i kolorami składni, więc pracuje się w nim tak samo:
+
+| Aby                       | Zrób to                                                                                                                |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Zobaczyć, co jest nie tak | Błędy są podkreślone w tekście i wymienione pod nim z wierszem i kolumną. Kliknij błąd na liście, aby do niego przejść |
+| Dokończyć słowo           | Pisz dalej: [uzupełnianie](completion.md) proponuje to, co pasuje                                                      |
+| Znaleźć tekst             | Ctrl+F albo ⌘F na Macu                                                                                                 |
+| Uporządkować tekst        | **Format source**, Shift+Alt+F. Jego [ustawienia](formatting.md) są w menu **⋯** obok **Source**                       |
+| Zwinąć blok               | Kliknij `⌄` na marginesie jego pierwszego wiersza (zobacz [Zwijanie bloków w tekście](folding.md))                     |
+
+Dopóki tekst ma błędy, rysunek pozostaje taki, jaki był ostatnio, tylko przygaszony. W ciemnym motywie strony ciemny jest też panel tekstu.
+
 ## Wybór motywu
 
-Lista motywów zawiera motywy wbudowane (`default`, `dark`, `mono`) i motywy zadeklarowane w Twoim tekście. Wybór motywu wpisuje do tekstu wiersz `theme`, ten sam, który wpisał(a)byś ręcznie, więc tekst nadal w pełni opisuje diagram. Wybór `default` usuwa ten wiersz. Jeśli widok ma własny wiersz `theme`, zmienia się właśnie on.
+Lista **Theme** zawiera [motywy wbudowane](themes.md#wbudowane-motywy) i motywy zadeklarowane w Twoim tekście. Nie ma własnego ustawienia: zmienia tekst, więc to tekst pozostaje pełnym opisem diagramu.
+
+| Co wybierasz                              | Co dzieje się w tekście                                         |
+| ----------------------------------------- | --------------------------------------------------------------- |
+| Motyw                                     | Pojawia się wiersz `theme`, taki sam, jaki można wpisać ręcznie |
+| `default`                                 | Wiersz `theme` znika                                            |
+| Motyw, gdy widok ma własny wiersz `theme` | Zmienia się ten wiersz                                          |
 
 ## Import diagramów Mermaid, PlantUML i innych
 
-**Import…** zamienia diagram z innego narzędzia na tekst DiaDraw: wklej go lub wybierz plik i wskaż format (Mermaid, PlantUML, Structurizr DSL, draw.io lub BPMN 2.0). Import zastępuje tekst w edytorze, a Ctrl+Z przywraca poprzedni. To, czego importer nie zdołał przenieść, jest wymienione pod edytorem, aby można było dodać to ręcznie. To szybki sposób na przeniesienie diagramów z makr Mermaid lub PlantUML do DiaDraw.
+**Import…** zamienia diagram z innego narzędzia na tekst DiaDraw. Odczytuje Mermaid, PlantUML, DSL Structurizr, draw.io, BPMN 2.0, DMN i CMMN 1.1.
+
+1. Naciśnij **Import…**.
+2. Wklej diagram albo wybierz plik. Ustaw **Format**; dla pliku edytor wybiera go na podstawie nazwy.
+3. Naciśnij **Import**.
+
+Import zastępuje tekst w edytorze, a Ctrl+Z przywraca poprzedni. To, czego nie udało się przenieść, jest wymienione pod edytorem, więc możesz dodać to ręcznie. To szybki sposób na przeniesienie diagramów z makr Mermaid lub PlantUML do DiaDraw.
 
 ## Zapisywanie diagramu jako obrazu
 
-Po najechaniu na diagram na stronie w jego rogu pojawiają się dwa przyciski: **SVG** i **PNG** zapisują diagram do pliku. PNG jest rysowany w podwójnym rozmiarze, wyraźny na slajdach.
+Najedź na diagram na stronie, a w jego rogu pojawią się dwa przyciski. **SVG** i **PNG** zapisują diagram jako plik o nazwie widoku. PNG jest dwa razy większy od diagramu, żeby był ostry na slajdach.
 
 ## Eksport strony
 
-Eksporty PDF i Word w Confluence nie mogą uruchomić aplikacji, dlatego w eksporcie makro pokazuje tekst diagramu jako blok kodu pod nazwą widoku. Zapisz diagram jako SVG lub PNG i dołącz go, gdy eksport musi pokazywać obraz.
+Eksport Confluence do PDF i Worda nie może uruchomić aplikacji. Makro pokazuje w nim tekst diagramu jako blok kodu, pod słowami **DiaDraw diagram**. Gdy eksport ma pokazywać rysunek, zapisz diagram jako SVG lub PNG i dołącz go do strony.
 
 ## Publikowanie diagramów z repozytorium
 
-Gdy diagramy są plikami `.draw` w repozytorium, publikuj je na stronie zamiast wklejać do makr. Publikator rysuje każdy widok każdego pliku jako SVG i dołącza go do strony: `checkout.draw` staje się `checkout.svg` albo `checkout-<widok>.svg`, gdy plik ma kilka widoków. Każda kolejna publikacja dodaje nową wersję tylko tym załącznikom, których rysunek się zmienił, więc obrazy na stronie nadążają za repozytorium.
+Gdy Twoje diagramy są plikami `.draw` w repozytorium, publikuj je na stronie zamiast wklejać do makr. Narzędzie rysuje każdy widok każdego pliku jako SVG i dołącza go do strony:
 
-Wstaw załącznik na stronę raz (wyborem obrazu w Confluence albo opcją `--insert`, która dodaje na końcu strony obraz każdego nowego załącznika), a kolejne publikacje zaktualizują go w miejscu. Identyfikator strony to liczba w jej adresie URL po `/pages/`.
+| Plik ma                  | Nazwa załącznika                                    |
+| ------------------------ | --------------------------------------------------- |
+| Jeden widok albo żadnego | `checkout.svg`                                      |
+| Kilka widoków            | `checkout-<view>.svg`, po jednym dla każdego widoku |
 
-W terminalu, po zbudowaniu repozytorium (zob. [README aplikacji](../../src/apps/confluence/README.md)):
+Ponowna publikacja dodaje nową wersję każdego załącznika, którego rysunek się zmienił, a pozostałe pomija, więc obrazy na stronie nadążają za repozytorium.
+
+Wstaw załącznik na stronę raz, a następne publikacje zaktualizują go w tym samym miejscu. Użyj wyboru obrazów w Confluence albo dodaj `--insert`, a obraz każdego nowego załącznika pojawi się na końcu strony.
+
+### Z terminala
+
+Gdy repozytorium jest zbudowane (zobacz [README aplikacji](../../src/apps/confluence/README.md)):
 
 ```bash
 export CONFLUENCE_BASE_URL=https://example.atlassian.net
@@ -61,9 +96,18 @@ export CONFLUENCE_API_TOKEN=…   # from id.atlassian.com, Security, API tokens
 node path/to/diadraw/src/apps/confluence/dist/cli.js publish docs/diagrams/*.draw --page 123456 --insert
 ```
 
-`--view` publikuje tylko wskazane widoki, `--dry-run` wypisuje załączniki bez łączenia się z Confluence, a plik z błędami przerywa publikację i wypisuje błędy, tak jak `diadraw check`.
+| Opcja           | Do czego służy                                                       |
+| --------------- | -------------------------------------------------------------------- |
+| `--page <id>`   | Strona, do której dołączyć pliki: liczba w jej adresie, po `/pages/` |
+| `--view <name>` | Publikuje tylko ten widok; powtórz opcję dla kilku                   |
+| `--insert`      | Dodaje obraz każdego nowego załącznika na końcu strony               |
+| `--dry-run`     | Rysuje pliki i wypisuje załączniki bez łączenia się z Confluence     |
 
-W GitHub Actions to samo przy każdym pushu robi akcja `DiaDraw to Confluence`. Konto i jego token API trzymaj w sekretach repozytorium:
+Plik z błędami zatrzymuje publikację i je wypisuje, tak jak `diadraw check`. Witrynę i konto można też podać jako `--base-url` i `--email`. Token jest czytany tylko z `CONFLUENCE_API_TOKEN`, więc nie trafia do historii powłoki.
+
+### W GitHub Actions
+
+Akcja `DiaDraw to Confluence` robi to samo przy każdym wypchnięciu zmian. Konto i jego token API trzymaj w sekretach repozytorium:
 
 ```yaml
 name: Diagrams to Confluence
@@ -85,7 +129,9 @@ jobs:
           api-token: ${{ secrets.CONFLUENCE_API_TOKEN }}
 ```
 
-Akcja przy każdym uruchomieniu buduje rdzeń DiaDraw, co trwa kilka minut, dopóki rdzeń nie zostanie opublikowany jako pakiet.
+Dwa kolejne wejścia odpowiadają opcjom z terminala: `views`, lista nazw widoków oddzielonych spacjami, oraz `insert: 'true'`.
+
+Akcja buduje silnik DiaDraw przy każdym uruchomieniu, co trwa kilka minut, dopóki silnik nie zostanie opublikowany jako pakiet.
 
 ## Instalacja aplikacji
 

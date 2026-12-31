@@ -1,0 +1,18 @@
+# A view goes past the one beside it, with its comments. The view shown stays the same one.
+view main
+move-view down
+views
+move-view down
+move-view down
+views
+move-view up
+views
+# The first one, the view of the scenario, is not written in the text.
+view login
+move-view up
+# One undo takes a move back.
+view people
+move-view down
+views
+undo
+views

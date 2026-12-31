@@ -38,6 +38,8 @@ namespace {
         "horizontally",
         "vertically",
         "order",
+        "first",
+        "last",
         "style",
         "prop",
         "size",
@@ -102,6 +104,7 @@ namespace {
         "legend",
     };
 
+    /// Whether `w` is a word of the language somewhere.
     bool keyword(std::string_view w)
     {
         for (auto k : kKeywords) {
@@ -112,8 +115,11 @@ namespace {
         return false;
     }
 
+    /// Whether `c` is an ASCII digit.
     bool digit(char c) { return c >= '0' && c <= '9'; }
+    /// Whether a word may start with `c`.
     bool word_start(char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'; }
+    /// Whether a word may go on with `c`.
     bool word_char(char c) { return word_start(c) || digit(c); }
 
     /// The length of a whitespace character at `i` (JS `\s` within a line), or 0.

@@ -9,19 +9,23 @@ namespace dd::io::drawio_bpmn {
 
 namespace {
 
+    /// Whether a style's key has this value.
     bool is(const Values& values, std::string_view key, std::string_view value)
     {
         const std::string* v = value_of(values, key);
         return v && *v == value;
     }
 
+    /// Whether a style's key is on (`1`).
     bool flag(const Values& values, std::string_view key) { return is(values, key, "1"); }
 
+    /// Whether the name is in the list.
     bool has_name(const std::vector<std::string>& names, std::string_view name)
     {
         return std::find(names.begin(), names.end(), name) != names.end();
     }
 
+    /// The `shape` of a style, or empty text.
     std::string_view shape_of(const Values& style)
     {
         const std::string* s = value_of(style, "shape");
@@ -74,6 +78,7 @@ namespace {
         }
     }
 
+    /// The kind of an event, by its outline and the symbol in it, or nothing when it is not one.
     std::optional<Kind> event_kind(const Values& style)
     {
         const std::string* outline = value_of(style, "outline");
@@ -112,6 +117,7 @@ namespace {
         return k;
     }
 
+    /// The kind of a gateway, by its type or, in the older shapes, by its symbol.
     std::optional<Kind> gateway_kind(const Values& style)
     {
         Kind k;
@@ -162,6 +168,8 @@ namespace {
         return k;
     }
 
+    /// The kind of an activity, by its type and markers and by whether something is drawn inside
+    /// it.
     std::optional<Kind> activity_kind(const Values& style, const Context& context)
     {
         Kind k;

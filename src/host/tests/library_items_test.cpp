@@ -116,6 +116,29 @@ std::string indented(const std::string& text)
     return out;
 }
 
+TEST(LibraryItems, ACategorySetIsOfferedToTurn)
+{
+    // It holds lines, not boxes, and is a shape of its own.
+    editor::Session session = session_for(R"(import "er"
+
+model {
+  p = er:entity "Person"
+  s = er:entity "Student"
+  kinds = er:category "kinds"
+  s -[er:subtype]-> p in kinds
+}
+
+view v {
+  include *
+  rotate kinds 90
+}
+)");
+    const auto r = dd::test::ok(session.render("v"));
+    EXPECT_TRUE(r.geometry.rotations.contains("kinds"));
+    EXPECT_TRUE(r.geometry.ignored_hints.empty());
+    EXPECT_TRUE(editor::unturnable(r).empty());
+}
+
 } // namespace
 
 class LibraryPalette : public testing::TestWithParam<std::string> { };

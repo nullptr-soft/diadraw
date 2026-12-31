@@ -1,0 +1,24 @@
+# A shape's lines go before those of the shape above it, with their comments.
+select db
+reorder up
+selection
+# It is the second one now: one more place, and there is nothing to pass.
+reorder up
+reorder up
+reorder down
+# A table's rows move the same way, and into the row above or out of it.
+select customer.id
+reorder up
+reorder up
+select customer.street
+reorder down
+reorder out
+reorder in
+selection
+reorder out
+selection
+undo
+# Only one element at a time.
+select api
+add-select db
+reorder up

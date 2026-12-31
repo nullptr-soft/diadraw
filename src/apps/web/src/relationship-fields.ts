@@ -14,6 +14,7 @@ import {
 /** Which way a relationship points; its kind (`async`, `uml:inherits`) is a field of its own. */
 export const ARROWS = ['->', '<->'] as const;
 
+/** The arrow of a relationship: one way or both ways. */
 export type Arrow = (typeof ARROWS)[number];
 
 /** What the Arrow pop-up offers. */
@@ -81,15 +82,18 @@ export const END_CHOICES = {
   ],
 } as const;
 
+/** What the Navigable field shows for an end; empty when the text does not say. */
 const navigableText = (end: RelationshipEnd | undefined): string =>
   end?.navigable === undefined ? '' : end.navigable ? 'navigable' : 'not navigable';
 
+/** The qualifiers of an end, one for each line. */
 const qualifiersText = (end: RelationshipEnd | undefined): string =>
   (end?.qualifiers ?? []).join('\n');
 
 /** `[A-Za-z_][A-Za-z0-9_]*`: an id that can be written as a name. Derived ids (`a->b`) are not. */
 export const isName = (id: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*$/.test(id);
 
+/** The arrow that a relationship is written with. */
 export const arrowOf = (relationship: Relationship): Arrow =>
   relationship.bidirectional ? '<->' : '->';
 
@@ -112,6 +116,7 @@ export function relationshipTitle(relationship: Relationship): string {
   return isName(relationship.id) ? `${relationship.id} = ${line}` : line;
 }
 
+/** What the inspector's fields show for a relationship. */
 export function relationshipFieldsOf(relationship: Relationship): RelationshipFields {
   const { sourceEnd: source, targetEnd: target } = relationship;
   return {
@@ -142,6 +147,10 @@ export function relationshipFieldsOf(relationship: Relationship): RelationshipFi
   };
 }
 
+/** What an `<input>` shows of a text: without its line breaks. */
+const inOneLine = (text: string): string => text.replace(/[\r\n]/g, '');
+
+/** The text without the spaces around it, or undefined when nothing is left. */
 const optional = (text: string): string | undefined => text.trim() || undefined;
 
 /**
@@ -174,11 +183,11 @@ export function applyRelationshipFields(
   for (const side of ['source', 'target'] as const) {
     const was = relationship[`${side}End`];
     const end: { -readonly [K in keyof RelationshipEnd]: RelationshipEnd[K] } = { ...was };
-    // A field left as it was keeps its end as written, blanks and all; a pop-up set to a value
-    // it does not offer leaves its fact as it was.
+    // A field left as it was keeps its end as written, blanks, line breaks and all; a pop-up set
+    // to a value it does not offer leaves its fact as it was.
     for (const fact of ['role', 'multiplicity'] as const) {
       const field = fields[`${side}${fact === 'role' ? 'Role' : 'Multiplicity'}`];
-      if (field === (end[fact] ?? '')) {
+      if (inOneLine(field) === inOneLine(end[fact] ?? '')) {
         continue;
       }
       const value = optional(field);
@@ -231,6 +240,9 @@ export function applyRelationshipFields(
     }
   }
   for (const key of ['label', 'kind'] as const) {
+    if (fields[key] === (relationship[key] ?? '')) {
+      continue; // as written, a blank line at its end and all
+    }
     const value = optional(fields[key]);
     if (value === undefined) {
       delete out[key];

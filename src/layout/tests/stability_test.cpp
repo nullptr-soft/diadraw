@@ -534,7 +534,6 @@ TEST(LayeredStability, KeepsTheLayerALabelNeedsWhenANodeIsDeleted)
 TEST(LayeredStability, AnUnchangedViewComesOutAsItWas)
 {
     const Measure measure = create_measure();
-    const std::string tail = "}\nview all {\n  include *\n  layout layered direction down\n}\n";
     for (const std::string& source : { std::string(kTie),
              chain("  a -> b\n  a -> c\n  b -> d\n  c -> d\n  d -> e \"done\"\n  a -> e\n"),
              grid("  a = process \"A\" in finance europe\n  b = process \"B\" in logistics "
@@ -552,6 +551,62 @@ TEST(LayeredStability, AnUnchangedViewComesOutAsItWas)
             EXPECT_EQ(a->y, b->y) << id;
         }
     }
+}
+
+// A node keeps its place in its layer across an edit, except that two which have changed places in
+// the text change places in the layer: the drawing follows an edit of the order at once.
+TEST(LayeredStability, NodesThatChangePlacesInTheTextDoSoInTheirLayer)
+{
+    const Measure measure = create_measure();
+    // The nodes under `top` in this order, laid out from `previous`, and theirs from the left.
+    auto laid_out = [&](const std::vector<std::string>& order, const Geometry* previous) {
+        std::string text = "model {\n  top = process\n";
+        for (const auto& id : order) {
+            text += "  " + id + " = process\n";
+        }
+        for (const char* id : { "a", "b", "c", "d", "e" }) {
+            text += "  top -> " + std::string(id) + "\n";
+        }
+        return layout_nodes(view_of(text + "}\nview all {\n  include *\n}\n"), measure, previous);
+    };
+    auto across = [](const Geometry& g) {
+        std::vector<std::string> ids { "a", "b", "c", "d", "e" };
+        std::ranges::sort(ids, { }, [&](const auto& id) { return g.nodes.find(id)->x; });
+        return ids;
+    };
+    const std::vector<std::string> start { "a", "b", "c", "d", "e" };
+    const Geometry first = laid_out(start, nullptr);
+    ASSERT_EQ(across(first), start);
+    std::vector<std::string> order = start;
+    do {
+        const Geometry again = laid_out(order, &first);
+        EXPECT_EQ(across(again), order);
+        // From there back to the first order, as an undo goes.
+        EXPECT_EQ(across(laid_out(start, &again)), start);
+    } while (std::ranges::next_permutation(order).found);
+}
+
+// Only what has moved in the text gives way: the others stay in the order the crossings gave them,
+// whatever theirs is in the text.
+TEST(LayeredStability, ANodeMovedInTheTextLeavesTheOthersInTheirOrder)
+{
+    const Measure measure = create_measure();
+    // The lines cross unless the lower layer reads c b a.
+    const std::string lines = "  x -> c\n  y -> b\n  z -> a\n";
+    const std::string uppers = "  x = process\n  y = process\n  z = process\n";
+    auto laid_out = [&](const std::string& lowers, const Geometry* previous) {
+        return layout_nodes(
+            view_of("model {\n" + uppers + lowers + lines + "}\nview all {\n  include *\n}\n"),
+            measure, previous);
+    };
+    const Geometry first
+        = laid_out("  a = process\n  b = process\n  c = process\n  d = process\n", nullptr);
+    ASSERT_LT(first.nodes.find("c")->x, first.nodes.find("b")->x);
+    ASSERT_LT(first.nodes.find("b")->x, first.nodes.find("a")->x);
+    const Geometry again
+        = laid_out("  d = process\n  a = process\n  b = process\n  c = process\n", &first);
+    EXPECT_LT(again.nodes.find("c")->x, again.nodes.find("b")->x);
+    EXPECT_LT(again.nodes.find("b")->x, again.nodes.find("a")->x);
 }
 
 // Positions from two frames are never sorted together: when the previous layout does not say

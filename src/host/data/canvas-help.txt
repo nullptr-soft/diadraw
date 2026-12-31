@@ -18,7 +18,9 @@ Clear the selection	Esc	=	=
 # Move and shape
 Move to the exact spot	Drag an element	=	=
 Place by the neighbours	⌥-drag	Alt-drag	=
-Move into a container, or out of one	Drag it onto the container, or off it	=	=
+Move into a container or a group, or out of one	Drag it onto the container or the group's frame, or off it	=	=
+Move a shape and keep it in its group	⌘-drag	Ctrl-drag	=
+Attach a note to an element, or free it	Drag it onto the element, or off it	=	=
 Resize	Drag a corner	=	=
 Size to fit the content	Double-click a corner, or ⌥⌘=	Double-click a corner, or Ctrl+Alt+=	Double-click a corner, or Edit › Size to Fit Content
 Turn	Drag the round handle	=	=
@@ -27,12 +29,19 @@ Show the grid: drags line up with it	⌘'	Ctrl+'	View › Show Grid
 # Connect
 Connect two elements	Drag the dot	=	=
 Reconnect a line	Drag an end of a selected line	=	=
+End a line on another line	Drop the dot, or the end, on that line	=	=
 Reroute a line in a fixed view	Drag a bend point	=	=
+Fix where a line meets its box in a fixed view	Drag its end along the border	=	=
 
 # Edit
-Rename an element or relabel a line	Double-click	=	=
-Rename the id everywhere	F2	=	=
-Edit properties	Select one element or line	=	=
+Rename an element or a group, or relabel a line	Double-click	=	=
+Start a new line in a name or a label	⇧↩	Shift+Enter	=
+Rename the id everywhere, or change a group's title	F2	=	=
+Edit properties	Select one element, line or group	=	=
+Group what is selected	⌘G	Ctrl+G	=
+Dissolve the selected groups	⇧⌘G	Ctrl+Shift+G	=
+Move an element up or down in the text	⌥↑ / ⌥↓	Alt+↑ / Alt+↓	=
+Put a table row in the one above it, or take it out	Edit › Order	=	=
 Remove what is selected	Delete	=	=
 Undo and redo, in both panes	⌘Z / ⇧⌘Z	Ctrl+Z / Ctrl+Shift+Z	-
 Undo and redo in the text pane	-	-	Ctrl+Z / Ctrl+Y

@@ -35,6 +35,7 @@ namespace {
     /// copied only when a style block sets a shape.
     class SetShapes {
     public:
+        /// The shapes of the elements of `model`. The model and the set must outlive this.
         SetShapes(const Model& model, const LibrarySet& set)
             : model_(model)
             , set_(set)
@@ -51,6 +52,8 @@ namespace {
             }
         }
 
+        /// Whether the element is drawn as a set shape, `category` or `arc`, by its own shape, the
+        /// style blocks and its kind. Empty text for any other shape, or when that is not known.
         std::string_view of(const Element& written)
         {
             // An own base shape is what it is drawn as: no style block or kind changes it.
@@ -75,7 +78,7 @@ namespace {
         }
 
     private:
-        // `e` after its style blocks: its declared kinds, then its library kind or shape.
+        /// `e` after its style blocks: its declared kinds, then its library kind or shape.
         std::string_view resolve(Element& e)
         {
             apply_declared_kind(model_.kinds, e);
@@ -98,7 +101,8 @@ namespace {
             return it->second;
         }
 
-        // A base shape as it is, a library shape by the base shape it is drawn on.
+        /// A base shape's set shape, or a library shape's by the base shape it is drawn on. Empty
+        /// for any other.
         std::string_view shape_base(const std::string& shape)
         {
             if (shape.find(':') == std::string::npos) {

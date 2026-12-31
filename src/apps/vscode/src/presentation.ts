@@ -1,6 +1,7 @@
 import type { Session } from '@diadraw/wasm';
 import { renderState } from './diagram';
 
+/** One view as the presentation shows it. `index` counts from 1; 0 means that there is no view. */
 export interface Slide {
   view: string | undefined;
   index: number;
@@ -18,6 +19,7 @@ export class Presentation {
     private view: string | undefined,
   ) {}
 
+  /** Draws the current view, or the first one when it is gone. */
   render(): Slide {
     const { view, views, svg, error } = renderState(this.session, this.view);
     this.views = views;
@@ -31,6 +33,10 @@ export class Presentation {
     };
   }
 
+  /**
+   * Moves to the next (1) or previous (-1) view, around the ends, and draws it. Undefined when the
+   * direction is something else or there is nowhere to go.
+   */
   step(direction: unknown): Slide | undefined {
     if ((direction !== 1 && direction !== -1) || this.views.length < 2 || !this.view) {
       return;
@@ -41,6 +47,7 @@ export class Presentation {
   }
 }
 
+/** The page of the presentation. The nonce and the content policy let only its own script run. */
 export function presentationHtml(nonce: string, cspSource: string, assets: string) {
   return `<!doctype html>
 <html lang="en">

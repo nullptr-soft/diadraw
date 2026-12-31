@@ -17,6 +17,7 @@ namespace {
         std::optional<std::string> label;
     };
 
+    /// Adds a line between two steps, with a label when there is one.
     void add_link(ModelBuilder& b, const std::string& from, const std::string& to,
         const std::optional<std::string>& label)
     {

@@ -1,0 +1,37 @@
+ok   select cache
+ok   layer last
+ok   layer last
+ok   select api
+ok   add-select mail
+ok   layer same
+ok   select orders
+ok   layer last store
+ok   layer release
+ok   undo
+ok   select mail
+ok   layer release
+FAIL layer release
+FAIL layer same
+ok   select api->cache
+FAIL layer first
+ok   undo
+--- text
+model {
+  user = person "User"
+  api = container "API"
+  mail = container "Mail"
+  orders = database "Orders" tag "store"
+  cache = database "Cache" tag "store"
+  user -> api
+  api -> orders "stores"
+  api -> cache
+  orders -> mail
+}
+
+view main {
+  include *
+  align api mail
+  pin tag "store" last
+}
+--- status
+

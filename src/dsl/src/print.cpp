@@ -19,6 +19,7 @@ namespace {
 
     constexpr std::string_view kIndent = "  ";
 
+    /// The indentation of a line `depth` blocks in.
     std::string indent(int depth)
     {
         std::string out;
@@ -28,6 +29,7 @@ namespace {
         return out;
     }
 
+    /// A number as the language writes it, never with an exponent.
     std::string num(double d) { return plain_number(d); }
 
     /// ` style "…"` and one ` prop "key" "value"` per property.
@@ -141,6 +143,7 @@ std::string Printer::element_head(const Element& element, std::string_view inden
 
 namespace {
 
+    /// The clauses of a fact, one for each value, each with a space before it.
     std::string fact_text(const Model* model, const Fact& fact, std::string_view scope)
     {
         std::string out;
@@ -165,6 +168,7 @@ namespace {
         return out;
     }
 
+    /// The `in` clause that lists `groups`, as short as `scope` allows, or nothing without any.
     std::optional<std::string> in_text(
         const Model* model, const std::vector<ElementId>& groups, std::string_view scope)
     {
@@ -409,7 +413,8 @@ std::string Printer::hint(const LayoutHint& hint, std::string_view scope) const
     auto names = [&](const std::vector<ElementId>& ids) {
         std::string out;
         for (const auto& id : ids) {
-            out += (out.empty() ? "" : " ") + name(id);
+            out += (out.empty() ? "" : " ")
+                + (parse_kind_selector(id) ? print_selector(id) : name(id));
         }
         return out;
     };
@@ -445,8 +450,14 @@ std::string Printer::hint(const LayoutHint& hint, std::string_view scope) const
         return line;
     }
     if (const auto* h = std::get_if<AlignHint>(&hint)) {
+        if (h->axis == Axis::Across) {
+            return "align " + names(h->elements);
+        }
         return "align " + names(h->elements) + " "
             + (h->axis == Axis::Vertical ? "vertically" : "horizontally");
+    }
+    if (const auto* h = std::get_if<PinEndHint>(&hint)) {
+        return "pin " + names(h->elements) + (h->end == FlowEnd::First ? " first" : " last");
     }
     if (const auto* h = std::get_if<SizeHint>(&hint)) {
         return "size " + name(h->element) + " " + num(h->width) + ", " + num(h->height);
@@ -464,30 +475,77 @@ std::string Printer::hint(const LayoutHint& hint, std::string_view scope) const
     return "order " + names(std::get<OrderHint>(hint).elements);
 }
 
-std::string print_decoration(const Decoration& d,
+std::string print_decoration_place(
+    const Decoration& d, const std::function<std::string(const std::string&)>& name_of)
+{
+    auto name = [&](const std::string& id) { return name_of ? name_of(id) : id; };
+    if (d.placement && d.reference) {
+        std::string_view placement = *d.placement == Placement::Below ? "below"
+            : *d.placement == Placement::Above                        ? "above"
+            : *d.placement == Placement::LeftOf                       ? "left of"
+                                                                      : "right of";
+        return std::string(placement) + " " + name(*d.reference);
+    }
+    if (!d.around.empty()) {
+        std::string out = "around";
+        for (const auto& id : d.around) {
+            out += " " + name(id);
+        }
+        return out;
+    }
+    if (d.at) {
+        return "at " + num(d.at->x) + ", " + num(d.at->y);
+    }
+    return { };
+}
+
+std::string print_decoration_size(const Decoration& d)
+{
+    return d.width && d.height ? "size " + num(*d.width) + ", " + num(*d.height) : std::string();
+}
+
+std::string print_decoration_end(const DecorationEnd& end,
     const std::function<std::string(const std::string&)>& name_of,
     const std::vector<Decoration>* decorations)
 {
-    auto name = [&](const std::string& id) { return name_of ? name_of(id) : id; };
+    if (end.decoration) {
+        return end.id;
+    }
+    // An element is written as the view names it (Printer::view_name), and from the top level when
+    // that name is a decoration's of the view, which a bare name reads as first.
+    std::string written = name_of ? name_of(end.id) : end.id;
+    if (decorations
+        && std::any_of(decorations->begin(), decorations->end(), [&](const Decoration& o) {
+               return o.kind != DecorationKind::Arrow && o.name == written;
+           })) {
+        return anchored_at_root(end.id);
+    }
+    return written;
+}
+
+std::string print_decoration_look(const Style& look, std::size_t column, std::string_view indent)
+{
+    std::string line = "{ " + print_style_entries(look) + " }";
+    if (column + line.size() <= kLookLineWidth) {
+        return line;
+    }
+    std::string out = "{";
+    for (const auto& [k, v] : look) {
+        out += "\n" + std::string(indent) + std::string(kIndent) + print_style_entry(k, v);
+    }
+    return out + "\n" + std::string(indent) + "}";
+}
+
+std::string print_decoration(const Decoration& d,
+    const std::function<std::string(const std::string&)>& name,
+    const std::vector<Decoration>* decorations)
+{
     std::string out;
     if (d.kind == DecorationKind::Arrow && d.from && d.to) {
         // Written as a relationship is in the model: `[name =] memo -> api`.
-        // An element end is written as the view names it (Printer::view_name), and from the top
-        // level when that name is a decoration's of the view, which a bare name reads as first.
-        auto end = [&](const DecorationEnd& e) {
-            if (e.decoration) {
-                return e.id;
-            }
-            std::string written = name(e.id);
-            if (decorations
-                && std::any_of(decorations->begin(), decorations->end(), [&](const Decoration& o) {
-                       return o.kind != DecorationKind::Arrow && o.name == written;
-                   })) {
-                return anchored_at_root(e.id);
-            }
-            return written;
-        };
-        out = (d.name ? *d.name + " = " : std::string()) + end(*d.from) + " -> " + end(*d.to);
+        out = (d.name ? *d.name + " = " : std::string())
+            + print_decoration_end(*d.from, name, decorations) + " -> "
+            + print_decoration_end(*d.to, name, decorations);
     } else {
         out = decoration_word(d.kind);
         if (d.name) {
@@ -497,38 +555,19 @@ std::string print_decoration(const Decoration& d,
     if (d.text && d.kind != DecorationKind::Legend) {
         out += " " + quote(*d.text); // a legend has none
     }
-    if (d.kind == DecorationKind::Arrow) {
-        // Its ends are written above.
-    } else if (d.placement && d.reference) {
-        std::string_view placement = *d.placement == Placement::Below ? "below"
-            : *d.placement == Placement::Above                        ? "above"
-            : *d.placement == Placement::LeftOf                       ? "left of"
-                                                                      : "right of";
-        out += " " + std::string(placement) + " " + name(*d.reference);
-    } else if (!d.around.empty()) {
-        out += " around";
-        for (const auto& id : d.around) {
-            out += " " + name(id);
-        }
-    } else if (d.at) {
-        out += " at " + num(d.at->x) + ", " + num(d.at->y);
-        if (d.width && d.height) {
-            out += " size " + num(*d.width) + ", " + num(*d.height);
+    if (d.kind != DecorationKind::Arrow) { // its ends are written above
+        for (const std::string& part :
+            { print_decoration_place(d, name), print_decoration_size(d) }) {
+            if (!part.empty()) {
+                out += ' ';
+                out += part;
+            }
         }
     }
     if (d.style && !d.style->empty()) {
-        // On the decoration's line while that stays short; otherwise one key to a line, as a style
-        // rule's block is written. A decoration is printed inside a view, one indent deep.
-        constexpr std::size_t kLineWidth = 100;
-        const std::string line = " { " + print_style_entries(*d.style) + " }";
-        if (kIndent.size() + out.size() + line.size() <= kLineWidth) {
-            return out + line;
-        }
-        out += " {";
-        for (const auto& [k, v] : *d.style) {
-            out += "\n" + indent(2) + print_style_entry(k, v);
-        }
-        out += "\n" + std::string(kIndent) + "}";
+        // A decoration is printed inside a view, one indent deep.
+        out += ' ';
+        out += print_decoration_look(*d.style, kIndent.size() + out.size(), kIndent);
     }
     return out;
 }
@@ -806,6 +845,22 @@ std::string print_theme_def(const ThemeDef& theme)
     return out + "\n}";
 }
 
+std::string print_compartment_def(const CompartmentDef& compartment)
+{
+    std::string out = "compartment " + compartment.name;
+    if (compartment.title) {
+        out += " " + quote(*compartment.title);
+    }
+    if (compartment.keep_empty || compartment.corner) {
+        out += " {";
+        if (compartment.keep_empty) {
+            out += *compartment.keep_empty ? " keepEmpty true" : " keepEmpty false";
+        }
+        out += compartment.corner ? " placement corner }" : " }";
+    }
+    return out;
+}
+
 std::string print_kind_def(const KindDef& kind)
 {
     std::string out = "kind " + kind.name + (kind.base ? " = " + *kind.base : "") + " {";
@@ -816,7 +871,7 @@ std::string print_kind_def(const KindDef& kind)
         out += "\n" + std::string(kIndent) + "shape " + *kind.shape;
     }
     for (const auto& c : kind.compartments) {
-        out += "\n" + std::string(kIndent) + "compartment " + c;
+        out += "\n" + std::string(kIndent) + print_compartment_def(c);
     }
     for (const auto& [k, v] : kind.style) {
         out += "\n" + std::string(kIndent) + print_style_entry(k, v);
@@ -829,7 +884,7 @@ std::string print(const Model& model, const PrintOptions& options)
     // A route or a connector names a line that shares its ends with another by the line's name.
     if (auto names = LineNamer(model).name_routed_lines(); !names.renames.empty()) {
         Model named = model;
-        if (apply_in_place(named, names, Inverse::Discarded)) {
+        if (apply_in_place(named, names)) {
             return print(named, options);
         }
         // Ids that cannot move (a line something names by an id no text derives) keep theirs; the
@@ -837,7 +892,7 @@ std::string print(const Model& model, const PrintOptions& options)
         std::erase_if(names.renames,
             [](const op::RenameRelationships::Rename& r) { return !is_identifier(r.to); });
         named = model;
-        if (apply_in_place(named, names, Inverse::Discarded)) {
+        if (apply_in_place(named, names)) {
             return print(named, options);
         }
     }

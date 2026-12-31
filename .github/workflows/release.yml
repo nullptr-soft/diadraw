@@ -36,7 +36,7 @@ name: Release
 #
 # The desktop app signs in to Google Drive and OneDrive with the IDs in the repository variables
 # DIADRAW_DESKTOP_GOOGLE_CLIENT_ID and DIADRAW_DESKTOP_ONEDRIVE_CLIENT_ID and the secret
-# DIADRAW_DESKTOP_GOOGLE_CLIENT_SECRET (docs/guide/cloud-storage.md); without them it has no
+# DIADRAW_DESKTOP_GOOGLE_CLIENT_SECRET (docs/cloud-storage-setup.md); without them it has no
 # cloud sign-in.
 
 on:

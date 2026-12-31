@@ -9,6 +9,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "diadraw/canvas/script.hpp"
@@ -35,6 +36,8 @@ view main {
     const std::map<std::string, Point> kCenters { { "user", { 100, 100 } },
         { "shop", { 300, 100 } } };
     constexpr Point kLabel { 200, 100 };
+    constexpr Point kNote { 100, 300 }; ///< its one note
+    constexpr Point kFrame { 200, 300 }; ///< the frame of its one group
 
     /// A shell that writes down every call the interpreter makes. A press on an element's middle
     /// selects it (with Command/Ctrl, adds it or takes it out); a press anywhere else selects
@@ -54,18 +57,37 @@ view main {
         {
             return relationship == "user->shop" ? std::optional<Point>(kLabel) : std::nullopt;
         }
-        std::optional<Point> decoration_point(std::size_t) override { return std::nullopt; }
+        std::optional<Point> decoration_point(std::size_t index) override
+        {
+            return index == 0 ? std::optional<Point>(kNote) : std::nullopt;
+        }
+        std::optional<Point> group_point(const std::string& group) override
+        {
+            return group == "Backend" ? std::optional<Point>(kFrame) : std::nullopt;
+        }
         std::optional<Point> handle_point() override { return std::nullopt; }
-        std::optional<Point> end_point(editor::End) override { return std::nullopt; }
+        std::optional<Point> end_point(editor::End end) override
+        {
+            return end == editor::End::Source ? std::optional<Point>({ kLabel.x - 50, kLabel.y })
+                                              : std::nullopt;
+        }
         std::vector<Point> resize_points() override
         {
-            if (selection_.elements.size() != 1) {
+            const bool note = !selection_.decorations.empty();
+            if (!note && selection_.elements.size() != 1) {
                 return { };
             }
-            const Point c = kCenters.at(selection_.elements.front());
+            const Point c = note ? kNote : kCenters.at(selection_.elements.front());
             return { { c.x - 40, c.y - 20 }, { c.x + 40, c.y - 20 }, { c.x + 40, c.y + 20 },
                 { c.x - 40, c.y + 20 } };
         }
+        std::optional<Point> rotate_point() override
+        {
+            const auto corners = resize_points();
+            return corners.empty() ? std::nullopt
+                                   : std::optional(Point { corners[1].x + 20, corners[1].y - 20 });
+        }
+        std::optional<Point> let_go; ///< where the last press ended
         Point to_view(double x, double y) override { return { x, y }; }
         double units_per_pixel() override { return 1; }
         editor::Selection selection() override { return selection_; }
@@ -95,6 +117,11 @@ view main {
             if (std::find(corners.begin(), corners.end(), at) != corners.end()) {
                 return;
             }
+            if (at == kNote) {
+                selection_ = { };
+                selection_.decorations = { 0 };
+                return;
+            }
             for (const auto& [id, center] : kCenters) {
                 if (center == at) {
                     auto& elements = selection_.elements;
@@ -115,8 +142,9 @@ view main {
         {
             calls.push_back(m.toggle ? "drag toggle" : "drag");
         }
-        void release(Point, Modifiers m) override
+        void release(Point at, Modifiers m) override
         {
+            let_go = at;
             calls.push_back(m.toggle ? "release toggle" : "release");
         }
         bool commit_editing(const std::string& text) override
@@ -147,6 +175,26 @@ view main {
             calls.push_back("leave out " + element);
             return element != "nowhere";
         }
+        bool group_selection() override
+        {
+            calls.push_back("group");
+            return true;
+        }
+        bool ungroup_selection() override
+        {
+            calls.push_back("ungroup");
+            return false;
+        }
+        bool layer(const std::string& command, const std::string& tag) override
+        {
+            calls.push_back("layer " + command + "/" + tag);
+            return command != "middle";
+        }
+        bool reorder_selection(const std::string& way) override
+        {
+            calls.push_back("reorder " + way);
+            return way != "sideways";
+        }
         bool add_interface(const std::string& element, bool provided) override
         {
             calls.push_back(std::string(provided ? "provided " : "required ") + element);
@@ -171,7 +219,48 @@ view main {
         void new_scenario(const std::string&) override { }
         void rename_view(const std::string&) override { }
         void remove_view() override { }
+        bool move_view(const std::string& way) override
+        {
+            calls.push_back("move-view " + way);
+            return way == "up";
+        }
+        bool set_scenario_title(const std::string& title) override
+        {
+            calls.push_back("scenario-title [" + title + "]");
+            return !title.empty();
+        }
+        bool remove_scenario() override
+        {
+            calls.push_back("remove-scenario");
+            return true;
+        }
+        bool remove_theme() override
+        {
+            calls.push_back("remove-theme");
+            return false;
+        }
+        bool add_kind(const std::string& name, const std::string& base) override
+        {
+            calls.push_back("add-kind " + name + " [" + base + "]");
+            return true;
+        }
+        bool remove_kind(const std::string& name) override
+        {
+            calls.push_back("remove-kind " + name);
+            return false;
+        }
+        bool add_import(const std::string& name) override
+        {
+            calls.push_back("add-import " + name);
+            return true;
+        }
+        bool remove_import(const std::string& name) override
+        {
+            calls.push_back("remove-import " + name);
+            return false;
+        }
         void clear_canvas() override { }
+        void remove_import_properties() override { }
         std::optional<std::string> element_at_caret() override { return std::nullopt; }
         std::optional<std::string> selected_element_to_rename() override { return "shop"; }
         void rename_element(const std::string& element, const std::string& name) override
@@ -314,6 +403,42 @@ TEST(Script, ClicksAndDragsAsTheToolkitsReportThem)
             "commit Store" }));
 }
 
+TEST(Script, DragsANoteOntoAnElementAndByItsCorners)
+{
+    RecordingShell shell;
+    const auto let_go = [&](std::string_view line) {
+        shell.let_go.reset();
+        const std::string log = run_script(shell, std::string(line) + "\n");
+        EXPECT_TRUE(log.starts_with("ok   ")) << log;
+        return shell.let_go;
+    };
+    EXPECT_EQ(let_go("attach-decoration 0 shop left"), (Point { 288, 100 }));
+    EXPECT_EQ(let_go("attach-decoration 0 shop below"), (Point { 300, 112 }));
+    EXPECT_EQ(let_go("resize-decoration 0 20 -5"), (Point { 160, 315 }));
+    EXPECT_EQ(let_go("fit-decoration 0"), (Point { 60, 280 }));
+    const std::string log = run_script(shell,
+        "attach-decoration 0 shop over\nattach-decoration 0 nowhere left\n"
+        "attach-decoration 1 shop left\nresize-decoration 1 20 20\n"
+        "resize-decoration 0 wide 20\nfit-decoration 1\n");
+    EXPECT_EQ(log.find("ok   "), std::string::npos) << log;
+}
+
+TEST(Script, DragsAnEndOfALineItSelectsFirst)
+{
+    RecordingShell shell;
+    const std::string log = run_script(shell,
+        "drag-end user->shop source 20 -10\ndrag-end user->shop target 20 -10\ndrag-end user->shop "
+        "middle 20 0\ndrag-end shop->user source 20 0\ndrag-end user->shop source 20\n");
+    EXPECT_EQ(log.substr(0, log.find("--- text")),
+        "ok   drag-end user->shop source 20 -10\nFAIL drag-end user->shop target 20 -10\nFAIL "
+        "drag-end user->shop middle 20 0\nFAIL drag-end shop->user source 20 0\nFAIL drag-end "
+        "user->shop source 20\n");
+    // The second only selects the line: that end has no handle here.
+    EXPECT_EQ(shell.calls,
+        (std::vector<std::string> { "press 1", "release", "press 1", "drag", "drag", "drag", "drag",
+            "drag", "release", "press 1", "release" }));
+}
+
 TEST(Script, WritesWhatObservingStepsSeeBeforeTheirLine)
 {
     RecordingShell shell;
@@ -433,6 +558,95 @@ TEST(Script, RemoveFromViewNamesTheElement)
     EXPECT_EQ(shell.calls, (std::vector<std::string> { "leave out shop", "leave out nowhere" }));
 }
 
+TEST(Script, GroupsAreMadeNamedAndDissolved)
+{
+    RecordingShell shell;
+    const std::string log = run_script(shell,
+        "select-group Backend\nselect-group nowhere\ngroup-selection\ntype-title Data stores\n"
+        "rename-group Backend Two words\nrename-group nowhere X\nungroup\n");
+    EXPECT_EQ(log.substr(0, log.find("--- text")),
+        "ok   select-group Backend\nFAIL select-group nowhere\nok   group-selection\n"
+        "ok   type-title Data stores\nok   rename-group Backend Two words\n"
+        "FAIL rename-group nowhere X\nFAIL ungroup\n");
+    EXPECT_EQ(shell.calls,
+        (std::vector<std::string> { "press 1", "release", "group", "commit Data stores", "press 2",
+            "commit Two words", "ungroup" }));
+}
+
+TEST(Script, PutsWhatIsSelectedInALayer)
+{
+    RecordingShell shell;
+    const std::string log
+        = run_script(shell, "layer first\nlayer last two words\nlayer middle\nlayer\n");
+    EXPECT_EQ(log.substr(0, log.find("--- text")),
+        "ok   layer first\nok   layer last two words\nFAIL layer middle\nFAIL layer\n");
+    EXPECT_EQ(shell.calls,
+        (std::vector<std::string> { "layer first/", "layer last/two words", "layer middle/" }));
+}
+
+TEST(Script, ReorderNamesTheWayTheSelectionMoves)
+{
+    RecordingShell shell;
+    const std::string log
+        = run_script(shell, "reorder up\nreorder out\nreorder sideways\nreorder\n");
+    EXPECT_EQ(log.substr(0, log.find("--- text")),
+        "ok   reorder up\nok   reorder out\nFAIL reorder sideways\nFAIL reorder\n");
+    EXPECT_EQ(shell.calls,
+        (std::vector<std::string> { "reorder up", "reorder out", "reorder sideways" }));
+}
+
+TEST(Script, MoveViewNamesTheWayTheViewMoves)
+{
+    RecordingShell shell;
+    const std::string log = run_script(shell, "move-view up\nmove-view down\nmove-view\n");
+    EXPECT_EQ(log.substr(0, log.find("--- text")),
+        "ok   move-view up\nFAIL move-view down\nFAIL move-view\n");
+    EXPECT_EQ(shell.calls, (std::vector<std::string> { "move-view up", "move-view down" }));
+}
+
+TEST(Script, AThemeGoesFromThePanelOfAnEmptySelection)
+{
+    RecordingShell shell;
+    const std::string log = run_script(shell, "remove-theme\n");
+    EXPECT_EQ(log.substr(0, log.find("--- text")), "FAIL remove-theme\n");
+    EXPECT_EQ(shell.calls, (std::vector<std::string> { "clear-selection", "remove-theme" }));
+}
+
+TEST(Script, KindsAreAddedAndRemovedInThePanelOfAnEmptySelection)
+{
+    RecordingShell shell;
+    const std::string log
+        = run_script(shell, "add-kind phase\nadd-kind step system\nremove-kind phase\n");
+    EXPECT_EQ(log.substr(0, log.find("--- text")),
+        "ok   add-kind phase\nok   add-kind step system\nFAIL remove-kind phase\n");
+    EXPECT_EQ(shell.calls,
+        (std::vector<std::string> { "clear-selection", "add-kind phase []", "clear-selection",
+            "add-kind step [system]", "clear-selection", "remove-kind phase" }));
+}
+
+TEST(Script, ImportsAreAddedAndRemovedInThePanelOfAnEmptySelection)
+{
+    RecordingShell shell;
+    const std::string log = run_script(shell, "add-import uml\nremove-import people.draw\n");
+    EXPECT_EQ(log.substr(0, log.find("--- text")),
+        "ok   add-import uml\nFAIL remove-import people.draw\n");
+    EXPECT_EQ(shell.calls,
+        (std::vector<std::string> {
+            "clear-selection", "add-import uml", "clear-selection", "remove-import people.draw" }));
+}
+
+TEST(Script, AScenarioTakesATitleOfSeveralWordsAndGoes)
+{
+    RecordingShell shell;
+    const std::string log
+        = run_script(shell, "scenario-title Log in\nscenario-title\nremove-scenario\n");
+    EXPECT_EQ(log.substr(0, log.find("--- text")),
+        "ok   scenario-title Log in\nFAIL scenario-title\nok   remove-scenario\n");
+    EXPECT_EQ(shell.calls,
+        (std::vector<std::string> {
+            "scenario-title [Log in]", "scenario-title []", "remove-scenario" }));
+}
+
 TEST(Script, LogsTheStepsWithTheSelectedRowAndTheError)
 {
     RecordingShell shell;
@@ -492,6 +706,23 @@ TEST(Script, PerformsEachStepBeforeTheNextAndLogsAtTheEnd)
     EXPECT_EQ(run.finish(),
         "ok   select shop\nok   drag shop 30 0\nFAIL nonsense\n--- text\n" + shell.text()
             + "--- status\n\n");
+}
+
+TEST(Script, RotateDragsTheRoundHandleRoundTheMiddle)
+{
+    RecordingShell shell;
+    ScriptRun run(shell);
+    run.step("rotate shop 90");
+    EXPECT_EQ(shell.calls.size(), 2U + 7U); // the click, then the drag
+    // From 60 right and 40 up of the middle at 300, 100.
+    ASSERT_TRUE(shell.let_go);
+    EXPECT_NEAR(shell.let_go->x, 340, 1e-9);
+    EXPECT_NEAR(shell.let_go->y, 160, 1e-9);
+    run.step("rotate shop far");
+    run.step("rotate nothing 90");
+    const std::string log = run.finish();
+    EXPECT_EQ(log.substr(0, log.find("--- text")),
+        "ok   rotate shop 90\nFAIL rotate shop far\nFAIL rotate nothing 90\n");
 }
 
 TEST(Script, StartsWithoutGuidesAndDragsWithCommandHeld)

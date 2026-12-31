@@ -6,6 +6,7 @@
 
 import type { ImportSource } from './imports';
 
+/** A file that can be saved back in place. */
 export interface FileHandle {
   readonly name: string;
   /** In the desktop app, the file's path on disk. */
@@ -18,6 +19,7 @@ export interface FileHandle {
   watch?(onChange: (text: string) => void): Promise<() => void>;
 }
 
+/** A file that the person opened. */
 export interface OpenedFile {
   readonly name: string;
   readonly text: string;
@@ -27,10 +29,11 @@ export interface OpenedFile {
   readonly handle?: FileHandle;
 }
 
+/** Whether the page runs in the desktop app. */
 export const isTauri = (): boolean =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
-// The File System Access API is not in TypeScript's DOM types yet.
+/** A file handle of the File System Access API, which is not in TypeScript's DOM types yet. */
 interface FsFileHandle {
   readonly name: string;
   getFile(): Promise<File>;
@@ -41,16 +44,20 @@ interface FsFileHandle {
     close(): Promise<void>;
   }>;
 }
+/** The pickers of the File System Access API, which not every browser has. */
 interface FsWindow {
   showOpenFilePicker?(options: unknown): Promise<FsFileHandle[]>;
 
   showSaveFilePicker?(options: unknown): Promise<FsFileHandle>;
 }
 
+/** The window, with those pickers. */
 const fsWindow = (): FsWindow => window as unknown as FsWindow;
 
-const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
+/** The last part of a path, on any platform. */
+export const baseName = (path: string): string => path.split(/[\\/]/).pop() ?? path;
 
+/** A handle for a file that the browser's picker gave. */
 function browserHandle(h: FsFileHandle): FileHandle {
   return {
     name: h.name,
@@ -62,6 +69,7 @@ function browserHandle(h: FsFileHandle): FileHandle {
   };
 }
 
+/** A handle for a file on disk in the desktop app. It can also be watched, and its imports read. */
 async function tauriHandle(path: string): Promise<FileHandle> {
   const fs = await import('@tauri-apps/plugin-fs');
   return {
@@ -79,7 +87,6 @@ async function tauriHandle(path: string): Promise<FileHandle> {
   };
 }
 
-/** Asks for a file; resolves to undefined when the user cancels. */
 /**
  * In the desktop app, lets the page read, write and watch the file at `path` again (a recent
  * file, or the one the working copy came from: the permission does not outlast the app).
@@ -187,6 +194,12 @@ export async function onFileOpened(onOpen: () => void): Promise<void> {
   await listen('open-file', () => onOpen());
 }
 
+/**
+ * Lets the person pick a file with one of these extensions, and reads it. Undefined when they
+ * cancel. In the desktop app, a file that can't be read rejects. A browser without the file picker
+ * API uses a file input instead: cancelling that never settles the promise, and the file has no
+ * handle to save it with.
+ */
 export async function openFile(extensions: readonly string[]): Promise<OpenedFile | undefined> {
   if (isTauri()) {
     const path = await pickPath(extensions);
@@ -230,6 +243,7 @@ export async function openFile(extensions: readonly string[]): Promise<OpenedFil
   });
 }
 
+/** Whether saving can ask where. If not, it downloads the file. */
 export const isPickerAvailable = () => isTauri() || !!fsWindow().showSaveFilePicker;
 
 /** Asks where to save; resolves to a handle for later saves, or undefined if cancelled. */
@@ -238,11 +252,7 @@ export async function saveFileAs(
   suggestedName: string,
 ): Promise<FileHandle | undefined> {
   if (isTauri()) {
-    const { save } = await import('@tauri-apps/plugin-dialog');
-    const path = await save({
-      defaultPath: suggestedName,
-      filters: [{ name: 'DiaDraw', extensions: ['draw'] }],
-    });
+    const path = await pickSavePath(suggestedName, 'DiaDraw', 'draw');
     if (!path) {
       return undefined;
     }
@@ -269,6 +279,44 @@ export async function saveFileAs(
   return undefined;
 }
 
+/** In the desktop app, asks where to save a file and returns its path, or undefined. */
+export async function pickSavePath(
+  suggestedName: string,
+  type: string,
+  extension: string,
+): Promise<string | undefined> {
+  const { save } = await import('@tauri-apps/plugin-dialog');
+  const path = await save({
+    defaultPath: suggestedName,
+    filters: [{ name: type, extensions: [extension] }],
+  });
+  return path ?? undefined;
+}
+
+/** In the desktop app, asks for a folder and returns its path, or undefined. */
+export async function pickFolder(title: string): Promise<string | undefined> {
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const path = await open({ directory: true, title });
+  return typeof path === 'string' ? path : undefined;
+}
+
+/** In the desktop app, the path of the file `name` in `folder`, and whether it is there. */
+export async function fileIn(
+  folder: string,
+  name: string,
+): Promise<{ path: string; exists: boolean }> {
+  const { join } = await import('@tauri-apps/api/path');
+  const { exists } = await import('@tauri-apps/plugin-fs');
+  const path = await join(folder, name);
+  return { path, exists: await exists(path) };
+}
+
+/** In the desktop app, writes a file at a path the user picked. */
+export async function writeBlob(path: string, blob: Blob): Promise<void> {
+  const { writeFile } = await import('@tauri-apps/plugin-fs');
+  await writeFile(path, new Uint8Array(await blob.arrayBuffer()));
+}
+
 /** Read a public, CORS-enabled diagram without sharing the editor's session. */
 export async function readDiagramUrl(url: URL): Promise<string> {
   const worker = new Worker(new URL('./open-url-worker.ts', import.meta.url), { type: 'module' });
@@ -289,6 +337,7 @@ export async function readDiagramUrl(url: URL): Promise<string> {
   }
 }
 
+/** Downloads a file through the browser. */
 export function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement('a'), { href: url, download: name });
@@ -296,26 +345,39 @@ export function download(blob: Blob, name: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Rasterises an SVG string in the browser. */
-export async function svgToPng(svg: string, scale = 2): Promise<Blob> {
-  const width = Number(/<svg[^>]*\swidth="([\d.]+)"/.exec(svg)?.[1] ?? 800);
-  const height = Number(/<svg[^>]*\sheight="([\d.]+)"/.exec(svg)?.[1] ?? 600);
+/** Draws an SVG document of `width` × `height` units, `scale` pixels to a unit. */
+export async function drawSvg(
+  svg: string,
+  width: number,
+  height: number,
+  scale: number,
+): Promise<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }> {
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
     const canvas = Object.assign(document.createElement('canvas'), {
-      width: width * scale,
-      height: height * scale,
+      width: Math.max(1, width * scale),
+      height: Math.max(1, height * scale),
     });
-    const ctx = canvas.getContext('2d')!;
-    ctx.scale(scale, scale);
-    ctx.drawImage(img, 0, 0, width, height);
-    return await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG export failed'))), 'image/png'),
-    );
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('the browser could not draw the picture');
+    }
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return { canvas, ctx };
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** Rasterises an SVG string in the browser. */
+export async function svgToPng(svg: string, scale = 2): Promise<Blob> {
+  const width = Number(/<svg[^>]*\swidth="([\d.]+)"/.exec(svg)?.[1] ?? 800);
+  const height = Number(/<svg[^>]*\sheight="([\d.]+)"/.exec(svg)?.[1] ?? 600);
+  const { canvas } = await drawSvg(svg, width, height, scale);
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('PNG export failed'))), 'image/png'),
+  );
 }

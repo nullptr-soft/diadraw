@@ -26,11 +26,14 @@ namespace {
     /// size they are drawn in; a continuation is drawn at the theme's size and passes it.
     constexpr double kLabelSize = 12;
     constexpr double kActivation = 10;
+    constexpr double kShortestBar = 20;
     /// The width of a frame's tag a canvas picks the frame by.
     constexpr double kFrameTag = 60;
     /// How far a lost message runs before its dot, and a found one from its dot.
     constexpr double kStray = 70;
 
+    /// The room a text takes: its longest line at `font_size` and 16 px of margin, but at least
+    /// `min_width`, by 16 px a line and 12 px of margin.
     Size text_size(const std::string& text, double min_width = 40, double font_size = kLabelSize)
     {
         auto lines = split_lines(text);
@@ -134,6 +137,7 @@ namespace {
     /// A JavaScript Set of ids: insertion order, no duplicates.
     struct OrderedIdSet {
         std::vector<ElementId> items;
+        /// Adds `id`, unless it is there already.
         void add(const ElementId& id)
         {
             if (std::find(items.begin(), items.end(), id) == items.end()) {
@@ -142,21 +146,21 @@ namespace {
         }
     };
 
-    // The depth of the steps a section or closing brace passes, moving down or up: those of its own
-    // frame's sections, or below a closing brace, those of the block around it.
+    /// The depth of the steps a section or closing brace passes, moving down or up: those of its
+    /// own frame's sections, or below a closing brace, those of the block around it.
     int content_depth(const StepLine& moved, bool down)
     {
         return moved.depth + (moved.kind == StepLine::Kind::Close && down ? 0 : 1);
     }
 
-    // Passes the lines a section or closing brace moves past, one at a time, away from it. Blocks
-    // nested in the steps it passes are passed whole: `nested` counts those entered and not left.
+    /// Passes the lines a section or closing brace moves past, one at a time, away from it. Blocks
+    /// nested in the steps it passes are passed whole: `nested` counts those entered and not left.
     struct Passing {
         int content;
         bool down;
         int nested = 0;
-        // Whether it can pass `l` (a line of its own frame, or the end of the block around it,
-        // stops it).
+        /// Whether it can pass `l` (a line of its own frame, or the end of the block around it,
+        /// stops it).
         bool pass(const StepLine& l)
         {
             if (l.depth < content) {
@@ -170,12 +174,12 @@ namespace {
             }
             return nested >= 0;
         }
-        // Whether the lines passed so far leave it outside any nested block.
+        /// Whether the lines passed so far leave it outside any nested block.
         [[nodiscard]] bool outside() const { return nested == 0; }
     };
 
-    // The last line of a step, or of a frame or coregion with all its lines; nullopt when `lines`
-    // does not close it.
+    /// The last line of a step, or of a frame or coregion with all its lines; nullopt when `lines`
+    /// does not close it.
     std::optional<std::size_t> block_end(const std::vector<StepLine>& lines, std::size_t line)
     {
         const StepLine& moved = lines[line];
@@ -186,6 +190,8 @@ namespace {
         return end;
     }
 
+    /// Whether moving the line moves a whole step, frame or coregion, rather than a section or a
+    /// closing brace.
     bool moves_whole(const StepLine& l)
     {
         return l.kind == StepLine::Kind::Step || l.kind == StepLine::Kind::Open;
@@ -362,6 +368,19 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure)
         return s ? static_cast<double>(s->size()) : 0.0;
     };
     auto x_of = [&](const std::string& id) { return xs[index.at(id)]; };
+    // Where a message meets a lifeline `bars` activations deep, coming from its left or right: the
+    // outer edge of the bars, each half a bar further right than the one it is in.
+    auto edge_of = [&](const std::string& id, double bars, bool on_left) {
+        return x_of(id) + (bars == 0 ? 0 : on_left ? -kActivation / 2 : bars * kActivation / 2);
+    };
+    // The message just placed, while only activations follow it: an `activate` of the participant
+    // it reaches starts that bar at its end, and a `deactivate` of the one it leaves ends that bar
+    // at its start. One bar each.
+    struct Latest {
+        std::size_t message;
+        bool starts, ends;
+    };
+    std::optional<Latest> latest;
     double left = 0;
     for (const auto& b : g.nodes) {
         left = std::min(left, b.x);
@@ -429,6 +448,13 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure)
     // itself once per nested frame, so it keeps only what it needs across that call.
     const std::function<void(const SequenceItem&, std::size_t, OrderedIdSet&)> step =
         [&](const SequenceItem& item, std::size_t line, OrderedIdSet& involved) {
+            // Constraints are drawn beside their messages, and take no room here.
+            if (!std::holds_alternative<SequenceActivation>(item)
+                && !std::holds_alternative<SequenceTime>(item)
+                && !std::holds_alternative<SequenceDuration>(item)
+                && !std::holds_alternative<SequenceOrder>(item)) {
+                latest.reset();
+            }
             if (const auto* m = std::get_if<SequenceMessage>(&item)) {
                 const bool from_line = m->from_end == MessageEnd::Lifeline;
                 const bool to_line = m->to_end == MessageEnd::Lifeline;
@@ -474,13 +500,13 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure)
                 }
                 std::vector<Point> points;
                 if (self) {
-                    double x = x1 + (depth(m->from) * kActivation) / 2;
+                    double x = edge_of(m->from, depth(m->from), false);
                     points = { { x, y }, { x + 40, y }, { x + 40, y + 18 }, { x, y + 18 } };
                 } else {
                     double dir = x2 > x1 ? 1 : x2 < x1 ? -1 : 0;
                     const double from_x
-                        = from_line ? x1 + (dir * depth(m->from) * kActivation) / 2 : x1;
-                    double to_x = to_line ? x2 - (dir * depth(m->to) * kActivation) / 2 : x2;
+                        = from_line ? edge_of(m->from, depth(m->from), dir < 0) : x1;
+                    double to_x = to_line ? edge_of(m->to, depth(m->to), dir > 0) : x2;
                     if (creates) {
                         to_x = x2 - dir * heads[index.at(m->to)].width / 2;
                     }
@@ -516,6 +542,7 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure)
                     }
                     hit(area, line, seq.messages.size());
                 }
+                latest = Latest { seq.messages.size(), to_line && !creates, from_line && !self };
                 seq.messages.push_back(std::move(mg));
                 y += self ? 30 : 14;
                 y += head / 2;
@@ -579,10 +606,20 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure)
                         return;
                     }
                     involved.add(a->element);
+                    double top = y - 6;
+                    if (latest && latest->starts
+                        && seq.messages[latest->message].to == a->element) {
+                        // The message ends on the bar it starts.
+                        std::vector<Point>& points = seq.messages[latest->message].points;
+                        const bool from_left = points.size() == 2 && points[0].x < points[1].x;
+                        top = points.back().y;
+                        points.back().x = edge_of(a->element, depth(a->element) + 1, from_left);
+                        latest->starts = false;
+                    }
                     if (auto* s = stack_of(a->element)) {
-                        s->push_back({ y - 6, line });
+                        s->push_back({ top, line });
                     } else {
-                        open.push_back({ a->element, { { y - 6, line } } });
+                        open.push_back({ a->element, { { top, line } } });
                     }
                 } else {
                     auto* stack = stack_of(a->element);
@@ -592,8 +629,17 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure)
                     const auto [start, opened] = stack->back();
                     stack->pop_back();
                     double d = static_cast<double>(stack->size());
+                    double bottom = y;
+                    if (latest && latest->ends
+                        && seq.messages[latest->message].from == a->element
+                        // Not a bar opened after the message left.
+                        && seq.messages[latest->message].points.front().y >= start) {
+                        bottom = seq.messages[latest->message].points.front().y;
+                        latest->ends = false;
+                    }
                     const Box bar { x_of(a->element) - kActivation / 2 + (d * kActivation) / 2,
-                        start, kActivation, std::max(10.0, y - start) };
+                        start, kActivation, std::max(kShortestBar, bottom - start) };
+                    y = std::max(y, bar.y + bar.height);
                     seq.activations.push_back({ a->element, bar });
                     // Its ends stand for the `activate` and `deactivate` that draw them.
                     hit({ bar.x - 2, bar.y - 4, bar.width + 4, 8 }, opened);
@@ -672,6 +718,10 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure)
         [&](const std::vector<SequenceItem>& items, int nesting) {
             OrderedIdSet involved;
             for (const auto& item : items) {
+                if (std::holds_alternative<SequenceCoregion>(item)
+                    || std::holds_alternative<SequenceFrame>(item)) {
+                    latest.reset();
+                }
                 if (const auto* co = std::get_if<SequenceCoregion>(&item)) {
                     if (!index.count(co->element)) {
                         skip({ &item, 1 });
@@ -757,6 +807,7 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure)
                     step(item, add_row(StepLine::Kind::Step), involved);
                 }
             }
+            latest.reset(); // what follows a frame or its section is below it
             return involved;
         };
     if (view.sequence) {
@@ -770,7 +821,7 @@ Geometry sequence_layout(const ResolvedView& view, const Measure& measure)
             const auto [start, opened] = stack[d];
             const Box bar { x_of(element) - kActivation / 2
                     + (static_cast<double>(d) * kActivation) / 2,
-                start, kActivation, std::max(10.0, y - start) };
+                start, kActivation, std::max(kShortestBar, y - start) };
             seq.activations.push_back({ element, bar });
             hit({ bar.x - 2, bar.y - 4, bar.width + 4, 8 }, opened);
         }

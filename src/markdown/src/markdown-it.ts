@@ -10,6 +10,7 @@ import type MarkdownIt from 'markdown-it';
 import { defaultLanguages, hashText, parseMeta, renderBlock, type DiaDraw } from './index.js';
 import { figure } from './remark.js';
 
+/** Options of the markdown-it plugin. */
 export interface MarkdownItDiadrawOptions {
   /** The loaded core (`await loadDiaDraw()` from `@diadraw/wasm`). */
   readonly diadraw: DiaDraw;
@@ -26,6 +27,10 @@ export interface MarkdownItDiadrawOptions {
   readonly className?: string;
 }
 
+/**
+ * The markdown-it plugin: draws DiaDraw's fenced code blocks, and leaves every other one, and those
+ * the options or `source` say not to draw, to the rule there was before.
+ */
 export default function markdownItDiadraw(md: MarkdownIt, options: MarkdownItDiadrawOptions): void {
   const languages = options.languages ?? defaultLanguages;
   const className = options.className ?? 'diadraw';

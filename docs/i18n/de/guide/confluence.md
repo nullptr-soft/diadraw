@@ -1,17 +1,8 @@
 # Diagramme in Confluence
 
-DiaDraw für Confluence Cloud fügt Confluence-Seiten das Makro **DiaDraw diagram** hinzu. Du schreibst den Text des Diagramms im Editor des Makros, und die Seite zeigt das Diagramm, gezeichnet im Browser der Leser vom selben Kern wie in den Apps. Der Text wird mit dem Makro gespeichert, sodass jeder, der die Seite bearbeiten darf, das Diagramm wieder öffnen und ändern kann.
+DiaDraw für Confluence Cloud ergänzt Confluence-Seiten um das Makro **DiaDraw diagram**. Du schreibst den Text des Diagramms im Editor des Makros, und die Seite zeigt das Diagramm. Der Text wird mit dem Makro gespeichert, wer die Seite bearbeiten darf, kann das Diagramm also wieder öffnen und ändern.
 
-Die App ist eine Atlassian-Forge-App. Nichts wird auf einem DiaDraw-Server gezeichnet: Der Text des Diagramms bleibt in deiner Confluence-Site.
-
-## Ein Diagramm einfügen
-
-1. Bearbeite eine Seite, tippe `/diadraw` und wähle **DiaDraw diagram**.
-2. Der Editor öffnet sich mit einem kleinen Beispiel. Ersetze es durch dein Diagramm: Links steht der Text, rechts die Zeichnung, die sich beim Tippen aktualisiert. Fehler stehen mit Zeile und Spalte unter dem Text; ein Klick springt zur Stelle.
-3. Wähle unter **View** die Ansicht, wenn der Text mehrere hat, und unter **Theme** ein Theme.
-4. Klicke auf **Save** (oder Strg+S, ⌘S auf dem Mac). **Cancel** lässt das Makro, wie es war.
-
-Um das Diagramm später zu ändern, wähle das Makro im Seiteneditor aus und klicke auf seine Schaltfläche **Edit**.
+Das Diagramm wird im Browser des Lesers gezeichnet, vom selben Kern wie in den Apps. Es ist eine Atlassian-Forge-App ohne eigenen Server: Der Text des Diagramms bleibt auf deiner Confluence-Site.
 
 ```diadraw render
 model {
@@ -26,33 +17,77 @@ model {
 
 view page of confluence {
   include *
-  layout layered direction right
+  layout direction right
 }
 ```
 
-## Ein Theme wählen
+## Ein Diagramm hinzufügen
 
-Die Theme-Auswahl listet die eingebauten Themes (`default`, `dark`, `mono`) und die Themes, die dein Text deklariert. Die Wahl schreibt eine `theme`-Zeile in den Text, dieselbe Zeile, die du tippen würdest, sodass der Text das Diagramm vollständig beschreibt. `default` nimmt die Zeile wieder heraus. Hat die Ansicht eine eigene `theme`-Zeile, ändert die Auswahl diese.
+1. Bearbeite eine Seite, tippe `/diadraw` und wähle **DiaDraw diagram**. Der Editor öffnet sich mit einem kleinen Beispiel.
+2. Ersetze das Beispiel durch dein Diagramm. Links steht der Text, und die Zeichnung rechts folgt beim Tippen.
+3. Wähle unter **View** die Ansicht, die gezeigt werden soll, wenn der Text mehrere hat, und unter **Theme** ein Design.
+4. Drücke **Save** oder Strg+S (⌘S auf dem Mac). **Cancel** lässt das Makro, wie es war.
 
-## Mermaid, PlantUML und andere Diagramme importieren
+Um das Diagramm später zu ändern, wähle das Makro im Seiteneditor aus und drücke seine Schaltfläche **Edit**.
 
-**Import…** wandelt ein Diagramm aus einem anderen Werkzeug in DiaDraw-Text um: Füge es ein oder wähle eine Datei und das Format (Mermaid, PlantUML, Structurizr DSL, draw.io oder BPMN 2.0). Der Import ersetzt den Text im Editor, Strg+Z holt den alten Text zurück. Was der Import nicht übernehmen konnte, steht unter dem Editor, damit du es von Hand ergänzen kannst. So ziehst du Diagramme schnell aus Mermaid- oder PlantUML-Makros zu DiaDraw um.
+## Der Editor
+
+Der Textbereich ist der aus der Web-App, mit Zeilennummern und Syntaxfarben, und wird genauso bedient:
+
+| Ziel                      | So geht es                                                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Sehen, was falsch ist     | Fehler sind im Text unterstrichen und stehen darunter mit Zeile und Spalte. Klicke auf einen in der Liste, um dorthin zu springen |
+| Ein Wort vervollständigen | Tippe weiter: [Die Vervollständigung](completion.md) bietet an, was passt                                                         |
+| Text finden               | Strg+F oder ⌘F auf dem Mac                                                                                                        |
+| Den Text aufräumen        | **Format source**, Umschalt+Alt+F. Die [Einstellungen](formatting.md) dafür sind im Menü **⋯** neben **Source**                   |
+| Einen Block einklappen    | Klicke auf das `⌄` am Rand seiner ersten Zeile (siehe [Blöcke im Text einklappen](folding.md))                                    |
+
+Solange der Text Fehler hat, bleibt die Zeichnung abgeblendet auf dem letzten Stand. Im dunklen Design der Seite wird auch der Textbereich dunkel.
+
+## Ein Design wählen
+
+Die Auswahl **Theme** nennt die [eingebauten Designs](themes.md#eingebaute-designs) und die Designs, die dein Text deklariert. Sie hat keine eigene Einstellung: Sie ändert den Text, und der bleibt so die ganze Beschreibung des Diagramms.
+
+| Du wählst                                                  | Was im Text geschieht                                                |
+| ---------------------------------------------------------- | -------------------------------------------------------------------- |
+| Ein Design                                                 | Eine Zeile `theme` wird geschrieben, dieselbe, die du tippen würdest |
+| `default`                                                  | Die Zeile `theme` wird wieder entfernt                               |
+| Ein Design, wenn die Ansicht eine eigene Zeile `theme` hat | Diese Zeile ändert sich                                              |
+
+## Mermaid-, PlantUML- und andere Diagramme importieren
+
+**Import…** wandelt ein Diagramm aus einem anderen Werkzeug in DiaDraw-Text um. Es liest Mermaid, PlantUML, Structurizr DSL, draw.io, BPMN 2.0, DMN und CMMN 1.1.
+
+1. Drücke **Import…**.
+2. Füge das Diagramm ein oder wähle eine Datei. Wähle unter **Format** das Format; bei einer Datei erkennt es der Editor am Dateinamen.
+3. Drücke **Import**.
+
+Der Import ersetzt den Text im Editor, und Strg+Z holt den alten zurück. Was sich nicht übernehmen ließ, steht unter dem Editor, du kannst es also von Hand ergänzen. So ziehst du Diagramme schnell aus Mermaid- oder PlantUML-Makros nach DiaDraw um.
 
 ## Ein Diagramm als Bild speichern
 
-Zeigst du auf ein Diagramm in der Seite, erscheinen in seiner Ecke zwei Schaltflächen: **SVG** und **PNG** speichern das Diagramm als Datei. Das PNG wird in doppelter Größe gezeichnet, scharf genug für Folien.
+Zeige auf ein Diagramm in der Seite, und in seiner Ecke erscheinen zwei Schaltflächen. **SVG** und **PNG** speichern das Diagramm als Datei, die nach der Ansicht benannt ist. Das PNG ist doppelt so groß wie das Diagramm, damit es auf Folien scharf ist.
 
 ## Die Seite exportieren
 
-Die PDF- und Word-Exporte von Confluence können die App nicht ausführen. Im Export zeigt das Makro daher den Text des Diagramms als Codeblock unter dem Namen seiner Ansicht. Speichere das Diagramm als SVG oder PNG und hänge es an, wenn ein Export das Bild zeigen muss.
+Der PDF- und Word-Export von Confluence kann die App nicht ausführen. Das Makro zeigt dort den Text des Diagramms als Codeblock unter den Worten **DiaDraw diagram**. Muss ein Export das Bild zeigen, speichere das Diagramm als SVG oder PNG und hänge es an.
 
 ## Diagramme aus einem Repository veröffentlichen
 
-Liegen deine Diagramme als `.draw`-Dateien in einem Repository, veröffentliche sie auf einer Seite, statt sie in Makros einzufügen. Der Publisher zeichnet jede Ansicht jeder Datei als SVG und hängt sie an die Seite an: Aus `checkout.draw` wird `checkout.svg`, oder `checkout-<view>.svg`, wenn die Datei mehrere Ansichten hat. Bei jeder weiteren Veröffentlichung bekommt jeder Anhang, dessen Zeichnung sich geändert hat, eine neue Version; der Rest wird übersprungen. So folgen die Bilder auf der Seite dem Repository.
+Liegen deine Diagramme als `.draw`-Dateien in einem Repository, veröffentliche sie auf einer Seite, statt sie in Makros einzufügen. Das Werkzeug zeichnet jede Ansicht jeder Datei als SVG und hängt sie an die Seite an:
 
-Füge einen Anhang einmal in die Seite ein (mit der Bildauswahl von Confluence oder mit `--insert`, das am Ende der Seite ein Bild jedes neuen Anhangs anfügt); spätere Veröffentlichungen aktualisieren ihn an Ort und Stelle. Die ID der Seite ist die Zahl in ihrer URL nach `/pages/`.
+| Die Datei hat           | Name des Anhangs                              |
+| ----------------------- | --------------------------------------------- |
+| Eine oder keine Ansicht | `checkout.svg`                                |
+| Mehrere Ansichten       | `checkout-<view>.svg`, einer für jede Ansicht |
 
-Im Terminal, mit gebautem Repository (siehe [README der App](../../src/apps/confluence/README.md)):
+Erneutes Veröffentlichen fügt jedem Anhang, dessen Zeichnung sich geändert hat, eine neue Version hinzu und überspringt den Rest. Die Bilder auf der Seite folgen also dem Repository.
+
+Füge einen Anhang einmal in die Seite ein, und spätere Veröffentlichungen aktualisieren ihn an Ort und Stelle. Nimm dafür die Bildauswahl von Confluence, oder lass `--insert` ein Bild jedes neuen Anhangs ans Ende der Seite setzen.
+
+### Aus einem Terminal
+
+Wenn das Repository gebaut ist (siehe die [README der App](../../src/apps/confluence/README.md)):
 
 ```bash
 export CONFLUENCE_BASE_URL=https://example.atlassian.net
@@ -61,9 +96,18 @@ export CONFLUENCE_API_TOKEN=…   # from id.atlassian.com, Security, API tokens
 node path/to/diadraw/src/apps/confluence/dist/cli.js publish docs/diagrams/*.draw --page 123456 --insert
 ```
 
-`--view` veröffentlicht nur die genannten Ansichten, `--dry-run` listet die Anhänge auf, ohne Confluence zu kontaktieren, und eine Datei mit Fehlern bricht die Veröffentlichung mit ihren Fehlern ab, wie `diadraw check`.
+| Option          | Wirkung                                                                     |
+| --------------- | --------------------------------------------------------------------------- |
+| `--page <id>`   | Die Seite, an die angehängt wird: die Zahl in ihrer Adresse, nach `/pages/` |
+| `--view <name>` | Veröffentlicht nur diese Ansicht; wiederhole die Option für mehrere         |
+| `--insert`      | Setzt ein Bild jedes neuen Anhangs ans Ende der Seite                       |
+| `--dry-run`     | Zeichnet die Dateien und nennt die Anhänge, ohne Confluence anzusprechen    |
 
-In GitHub Actions erledigt die Action `DiaDraw to Confluence` dasselbe bei jedem Push. Lege das Konto und sein API-Token in Repository-Secrets ab:
+Eine Datei mit Fehlern bricht die Veröffentlichung ab und zeigt sie, wie `diadraw check`. Site und Konto lassen sich auch als `--base-url` und `--email` angeben. Das Token wird nur aus `CONFLUENCE_API_TOKEN` gelesen und bleibt so aus dem Verlauf der Shell heraus.
+
+### In GitHub Actions
+
+Die Action `DiaDraw to Confluence` macht dasselbe bei jedem Push. Bewahre das Konto und sein API-Token in den Secrets des Repositorys auf:
 
 ```yaml
 name: Diagrams to Confluence
@@ -85,8 +129,10 @@ jobs:
           api-token: ${{ secrets.CONFLUENCE_API_TOKEN }}
 ```
 
-Die Action baut den DiaDraw-Kern bei jedem Lauf, was einige Minuten dauert, bis der Kern als Paket veröffentlicht ist.
+Zwei weitere Eingaben entsprechen den Optionen im Terminal: `views`, eine Liste von Ansichtsnamen mit Leerzeichen dazwischen, und `insert: 'true'`.
+
+Die Action baut bei jedem Lauf den Kern von DiaDraw, was ein paar Minuten dauert, bis der Kern als Paket veröffentlicht ist.
 
 ## Die App installieren
 
-Die App ist noch nicht im Atlassian Marketplace. Ein Site-Administrator installiert sie aus dem DiaDraw-Repository mit dem Forge-Kommandozeilenwerkzeug; die Schritte stehen in [src/apps/confluence/README.md](../../src/apps/confluence/README.md).
+Die App ist noch nicht im Atlassian Marketplace. Ein Site-Administrator installiert sie aus dem DiaDraw-Repository mit dem Befehlszeilenwerkzeug von Forge; die Schritte stehen in [src/apps/confluence/README.md](../../src/apps/confluence/README.md).

@@ -75,11 +75,13 @@ nb::str py_str(std::string_view s)
 /// increasing offsets cost O(distance); a smaller offset restarts from the beginning.
 class CodePoints {
 public:
+    /// `text` must outlive this.
     explicit CodePoints(std::string_view text)
         : text_(text)
     {
     }
 
+    /// The code points that start before byte `byte`. A byte past the end counts as the end.
     std::size_t at(std::size_t byte)
     {
         if (byte > text_.size()) {
@@ -138,6 +140,7 @@ struct Diagnostic {
     std::size_t start = 0;
     std::size_t end = 0;
 
+    /// The problem on one line, as the command line prints it.
     [[nodiscard]] std::string str() const
     {
         return std::to_string(line) + ":" + std::to_string(column) + ": " + severity + ": "
@@ -145,6 +148,7 @@ struct Diagnostic {
     }
 };
 
+/// The core's diagnostics as Python sees them.
 std::vector<Diagnostic> diagnostics_of(
     const std::vector<dd::dsl::Diagnostic>& found, std::string_view source)
 {
@@ -167,6 +171,7 @@ std::vector<Diagnostic> diagnostics_of(
     return out;
 }
 
+/// Whether one of them is an error.
 bool has_errors(const std::vector<dd::dsl::Diagnostic>& found)
 {
     for (const auto& d : found) {
@@ -191,6 +196,7 @@ struct Error : std::runtime_error {
 nb::handle error_type;
 nb::handle warning_type;
 
+/// Raises the document's diagnostics, with the first error in the message.
 [[noreturn]] void raise_document_errors(
     const std::vector<dd::dsl::Diagnostic>& found, std::string_view source)
 {
@@ -209,6 +215,7 @@ nb::handle warning_type;
     throw Error(message, std::move(diagnostics));
 }
 
+/// Warns through Python's `warnings`, which may be set to raise instead.
 void warn(const std::string& message)
 {
     // Stack level 1 is the Python line that called into the module (there is no Python wrapper).
@@ -223,6 +230,7 @@ void warn(const std::string& message)
 /// Deeper than any model; stops runaway recursion on self-referencing containers.
 constexpr int kMaxDepth = 256;
 
+/// JSON as Python values.
 nb::object to_python(const dd::Json& j, int depth = 0)
 {
     if (depth > kMaxDepth) {
@@ -260,6 +268,7 @@ nb::object to_python(const dd::Json& j, int depth = 0)
     return out;
 }
 
+/// Python values as JSON. Raises for what JSON cannot hold.
 dd::Json from_python(nb::handle h, int depth = 0)
 {
     if (depth > kMaxDepth) {
@@ -314,6 +323,7 @@ dd::Json from_python(nb::handle h, int depth = 0)
         ("cannot convert " + nb::cast<std::string>(nb::str(h.type())) + " to JSON").c_str());
 }
 
+/// A model from its dict. Raises when it is not valid.
 dd::Model model_from_python(nb::handle h)
 {
     auto model = dd::model_from_json(from_python(h));
@@ -323,6 +333,7 @@ dd::Model model_from_python(nb::handle h)
     return std::move(*model);
 }
 
+/// An operation from its dict. Raises when it is not valid.
 dd::Operation operation_from_python(nb::handle h)
 {
     auto op = dd::operation_from_json(from_python(h));
@@ -343,6 +354,7 @@ public:
     {
     }
 
+    /// Reads a document from its text. Raises when that has errors.
     static Document from_source(const std::string& source)
     {
         auto parsed = dd::dsl::parse(source);
@@ -351,8 +363,10 @@ public:
         }
         return Document(std::move(parsed.model));
     }
+    /// Reads a document from its model as a dict.
     static Document from_model(nb::handle model) { return Document(model_from_python(model)); }
 
+    /// Applies an operation. Raises when the model refuses it.
     void apply(nb::handle operation)
     {
         auto applied = history_.apply(operation_from_python(operation));
@@ -360,6 +374,7 @@ public:
             throw Error(applied.error().message);
         }
     }
+    /// Takes the last operation back. False when there is none.
     bool undo()
     {
         if (!history_.can_undo()) {
@@ -368,6 +383,7 @@ public:
         history_.undo();
         return true;
     }
+    /// Applies the operation last taken back. False when there is none.
     bool redo()
     {
         if (!history_.can_redo()) {
@@ -378,7 +394,9 @@ public:
     }
     [[nodiscard]] bool can_undo() const { return history_.can_undo(); }
     [[nodiscard]] bool can_redo() const { return history_.can_redo(); }
+    /// The model as a dict.
     [[nodiscard]] nb::object model() const { return to_python(dd::to_json(history_.model())); }
+    /// The ids of the views, in order.
     [[nodiscard]] nb::list views() const
     {
         nb::list out;
@@ -387,7 +405,9 @@ public:
         }
         return out;
     }
+    /// The model as canonical DiaDraw text.
     [[nodiscard]] nb::str source() const { return py_str(dd::dsl::print(history_.model())); }
+    /// What a view shows, as a dict. Raises when there is no such view.
     [[nodiscard]] nb::object resolve_view(const std::string& view_id) const
     {
         // A kind picks the kinds built on it; the document's built-in libraries say what theirs
@@ -413,6 +433,7 @@ struct Loaded {
     dd::library::Resolution libraries;
 };
 
+/// Loads a document given in any of those ways.
 Loaded load(nb::handle document, const std::string& file)
 {
     if (nb::isinstance<nb::str>(document)) {

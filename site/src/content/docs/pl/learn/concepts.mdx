@@ -1,0 +1,115 @@
+---
+title: DiaDraw w dziewięciu pojęciach
+description: Z czego składa się dokument DiaDraw, w dziewięciu pojęciach, z których każde narysowano z tekstu.
+---
+
+import TryIt from '../../../../components/TryIt.astro';
+import concepts from '../../../../tutorial/concepts.draw?raw';
+
+Plik `.draw` ma jeden **model**, który definiuje wszystko raz, oraz **widoki**, które wybierają z niego elementy, rozmieszczają je i rysują. Wszystkie obrazki na tej stronie powstały z jednego takiego pliku: otwórz go w DiaDraw, aby zobaczyć tekst każdej karty.
+
+<TryIt
+  code={concepts}
+  name="concepts"
+  views={['concepts']}
+  showCode={false}
+  label="diadraw.openDiagram"
+/>
+
+## 1. Element
+
+```diadraw
+web = container "Web app" classifier "React" description "the shop's storefront"
+```
+
+Coś w modelu, co płótno rysuje jako prostokąt. Ma nazwę `web`, etykietę „Web app” i rodzaj `container`, a jego klasyfikator mówi, z czego jest zbudowany.
+
+## 2. Rodzaj i biblioteka
+
+```diadraw
+import "bpmn"
+
+buyer = person "Buyer"
+approve = bpmn:usertask "Approve"
+```
+
+Rodzaj mówi, czym jest element, i to on go rysuje. Niektóre rodzaje są wbudowane (`person`, `database`, `queue`, …), a biblioteki dodają kolejne, na przykład `uml:class`, `bpmn:usertask`, `aws:lambda` i `er:entity`. Zobacz [rodzaje elementów z bibliotek](../../language/library-element-kinds/) i [biblioteki](../../libraries/).
+
+## 3. Zagnieżdżanie i identyfikatory
+
+```diadraw
+shop = system "Shop" {
+  api = container "API"
+  store = database "Store"
+}
+```
+
+Elementy można zagnieżdżać, a element nadrzędny rysuje się jako granica wokół podrzędnych. Wiele rodzajów może zawierać inne; niektóre, na przykład osoba lub decyzja, nie mogą. Zobacz [kontenery i zagnieżdżanie](../../language/containers/).
+
+Identyfikator to ścieżka nazw z kropkami, `shop.api`. Nazwa rodzaju nigdy nie jest identyfikatorem, więc słowo znaczy zawsze jedno. Zobacz [Odwołania](../../language/references-and-diagnostics/#wskazywanie-elementu).
+
+## 4. Relacja
+
+```diadraw
+places = client -> server "places order"
+server ->> bus "order placed"
+order -[uml:composes]-> item
+```
+
+Relacja łączy dwa elementy, a płótno rysuje ją jako linię. `->`, `<->` i `->>` to zwykła linia, linia z grotami na obu końcach i linia asynchroniczna; rodzaj relacji wnosi własny rysunek. Dzięki nazwie blok stylu może wskazać tę linię. Zobacz [relacje](../../guide/relationships/).
+
+## 5. Port
+
+```diadraw
+billing = component "Billing" {
+  http = port
+}
+caller -> billing.http "POST /pay"
+```
+
+Punkt na krawędzi elementu, w którym kończą się linie. Jest elementem podrzędnym wbudowanego rodzaju `port`, a jego położenie to styl: `style billing.http { side west }`. Zobacz [Porty](../../language/ports-and-groups/).
+
+## 6. Przegródki
+
+```diadraw
+order = uml:class "Order"
+  attribute "id: UUID"
+  method "submit()"
+```
+
+Rodzaj deklaruje przegródki, a słowo każdej z nich dodaje do niej wiersz tekstu: `uml:class` rysuje swoje atrybuty, a potem metody. Twoje rodzaje deklarują własne. Zobacz [przegródki](../../language/compartments-and-ends/).
+
+## 7. Widok
+
+```diadraw
+view checkout of shop {
+  include *
+  layout direction right
+}
+```
+
+Widok wybiera (`include`, `exclude`), rozmieszcza (`layout`, `pin`, `route`) i rysuje część modelu. Jeden model, wiele widoków: diagram kontekstu, diagram kontenerów, sekwencja. Zobacz [widoki i selektory](../../language/views-and-scenarios/#widoki-i-selektory) oraz [układy](../../guide/layouts/).
+
+## 8. Styl i motyw
+
+```diadraw
+style container { fill "#438dd5" }
+style tag "external" { dashed true }
+style highlighted { fill "#fde68a" }
+```
+
+Wygląd zapisuje się w blokach stylu, nigdy przy samym elemencie: według rodzaju, znacznika lub identyfikatora. Pod nimi wszystkimi leży motyw (`default`, `dark`, `mono`, …). Zobacz [style i motywy](../../language/styles-and-themes/).
+
+## 9. Notatki i dekoracje
+
+```diadraw
+note "Check the cache TTL" right of cache
+box "PCI scope" around api db
+legend below db
+```
+
+Notatki, dowolny tekst, ramki i legendy należą do jednego widoku, a nie do modelu, więc inne widoki pozostają czyste. Ponumerowane ramki na tej stronie to właśnie `box`. Zobacz [notatki i dekoracje](../../language/decorations-and-connectors/).
+
+## Co dalej
+
+Wypróbuj te pojęcia po kolei w [samouczku](../tutorial/), przeczytaj [dokumentację języka](../../language/) albo sprawdź słowo na [liście słów kluczowych](../../language/keywords/).

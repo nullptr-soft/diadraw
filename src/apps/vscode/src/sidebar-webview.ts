@@ -1,5 +1,6 @@
 import type { ShapePage } from './shapes';
 
+/** What the gallery is filtered by, kept while the sidebar is hidden. */
 interface Filter {
   query: string;
   library: string;
@@ -13,6 +14,7 @@ declare function acquireVsCodeApi(): {
 };
 
 const host = acquireVsCodeApi();
+/** The page's element with this id. */
 const get = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const query = get<HTMLInputElement>('query');
 const library = get<HTMLSelectElement>('library');
@@ -28,6 +30,11 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 
 let pendingKey: string | undefined;
 let focusNext = false;
+/**
+ * Asks the extension for matching shapes: the first ones, or with `append` those after the ones
+ * shown. `key` is the keyboard key, Enter or the down arrow, to apply to the first shape when they
+ * arrive.
+ */
 function search(append = false, key?: string) {
   pendingKey = key;
   clearTimeout(timer);
@@ -49,6 +56,7 @@ function search(append = false, key?: string) {
   host.postMessage({ type: 'search', request: ++request, offset: count, ...filter });
 }
 
+/** Adds the shapes that arrived to the gallery, under a heading for each group. */
 function show({ tiles, total }: ShapePage) {
   const previous = count;
   for (const tile of tiles) {
@@ -121,6 +129,7 @@ query.onkeydown = (e) => {
     }
   }
 };
+/** Acts on the first shape: Enter adds it, the down arrow gives it the focus. */
 function first(key: string) {
   const button = results.querySelector('button');
   if (key === 'Enter') {

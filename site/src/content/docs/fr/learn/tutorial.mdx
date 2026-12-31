@@ -1,0 +1,97 @@
+---
+title: Tutoriel
+description: Construisez étape par étape le diagramme d’une boutique en ligne, de deux blocs à plusieurs vues, des styles et un diagramme de séquence.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import TryIt from '../../../../components/TryIt.astro';
+import step1 from '../../../../tutorial/01-first-diagram.draw?raw';
+import step2 from '../../../../tutorial/02-relationships.draw?raw';
+import step3 from '../../../../tutorial/03-inside.draw?raw';
+import step4 from '../../../../tutorial/04-layout.draw?raw';
+import step5 from '../../../../tutorial/05-style.draw?raw';
+import step6 from '../../../../tutorial/06-sequence.draw?raw';
+
+Dans ce tutoriel, vous décrivez une petite boutique en ligne : qui l’utilise, de quoi elle est faite, et comment une commande la traverse. En chemin, vous rencontrez tout ce qui compose un document DiaDraw : le modèle, les vues, les indications de disposition, les styles et les diagrammes de séquence.
+
+Chaque étape montre le document entier. **Ouvrir cette étape dans DiaDraw** la charge dans l’application, pour que vous puissiez suivre, la modifier et voir ce qui se passe.
+
+Pour dessiner la même boutique à la souris, suivez le [tutoriel sur le canevas](../canvas-tutorial/).
+
+## 1. Deux blocs et une ligne
+
+Un document a un `model`, qui dit ce qui existe, et une ou plusieurs vues `view`, qui disent quoi dessiner.
+
+<TryIt code={step1} name="01-first-diagram" views={['context']} />
+
+- `customer = person "Customer"` déclare un élément : un identifiant (`customer`), un type (`person`) et un libellé. Le type décide de son dessin.
+- `customer -> shop "buys from"` est une relation avec un libellé.
+- `view context { include * }` dessine tous les éléments du modèle.
+
+## 2. Précisez les relations
+
+Les éléments et les relations acceptent d’autres détails : une `description`, un `classifier` (ce que c’est ou avec quoi c’est construit, dessiné `[React]`), et des étiquettes `tag` d’après lesquelles vous pourrez donner un style.
+
+<TryIt code={step2} name="02-relationships" views={['context']} />
+
+- `->` est une ligne pleine et `->>` une ligne asynchrone, en tirets ; `<->` pointe dans les deux sens.
+- `layout direction right` dispose le diagramme de gauche à droite. Sans cela, une vue se dispose de haut en bas.
+
+## 3. Regardez à l’intérieur
+
+La boutique est faite de parties. Donnez-lui un bloc avec les éléments qu’elle contient, et ajoutez une deuxième vue qui les montre.
+
+<TryIt code={step3} name="03-inside" views={['context', 'containers']} />
+
+- Les éléments s’imbriquent. Dans `shop { … }`, l’application web est simplement `web` ; en dehors, c’est `shop.web`.
+- `view containers of shop` porte sur la boutique.
+- `include **` prend les enfants de la boutique, dessine la boutique comme un contour autour d’eux, et ajoute les voisins dont les lignes y mènent : `customer` et `payments`.
+- `include *` prendrait seulement les enfants.
+- La vue `context` montre toujours la boutique comme un seul bloc. Dans cette vue, les lignes vers `shop.web` et `shop.api` sont remontées jusqu’à la boutique : l’image reste donc juste quand vous ajoutez des détails.
+
+Choisissez la vue à dessiner dans la liste des vues, à l’extrémité droite de la barre au-dessus du canevas.
+
+<Aside type="tip">
+  Les deux vues sont dessinées à partir du même modèle. Changez le libellé de **Web app** dans l’une
+  et il change dans l’autre.
+</Aside>
+
+## 4. Guidez la disposition
+
+DiaDraw place les blocs pour vous. Quand vous voulez quelque chose ailleurs, vous donnez une indication au lieu de coordonnées, et le diagramme reste ordonné en grandissant.
+
+<TryIt code={step4} name="04-layout" views={['containers']} />
+
+- `pin db below api` et `pin payments right of api` placent un élément à côté d’un autre.
+- `spacing 60` met plus d’espace entre les couches.
+- Déplacer un bloc sur le canevas écrit une ligne `pin … at` pour vous ; maintenez Option (Alt) pendant le geste pour écrire plutôt une indication comme celles-ci.
+
+D’autres dispositions conviennent à d’autres diagrammes : `tree`, `grid`, `radial`, `force`, et `fixed` pour ceux dessinés à la main. [Le chapitre sur les dispositions](../../guide/layouts/) explique quand utiliser chacune.
+
+## 5. Donnez-lui votre style
+
+Les thèmes et les blocs de style changent l’aspect de tout un document ; les notes, le texte et les cadres annotent une vue sans rien ajouter au modèle.
+
+<TryIt code={step5} name="05-style" views={['containers']} />
+
+- `theme dark` dessine toutes les vues sur un fond sombre. `default`, `mono`, `ocean`, `blueprint` et une douzaine d’autres sont aussi intégrés, et vous pouvez déclarer le vôtre.
+- `style container { … }` donne un style à tous les éléments d’un type, et `style tag "external" { … }` à tout ce qui porte cette étiquette.
+- `text`, `note` et `box … around` appartiennent à la vue, la vue `context` reste donc nette.
+
+## 6. Racontez une histoire avec un diagramme de séquence
+
+Un scénario du modèle contient les étapes d’une interaction, et une vue `of` ce scénario les dessine comme un diagramme de séquence : les participants en lignes de vie et les messages de haut en bas.
+
+<TryIt code={step6} name="06-sequence" views={['checkout']} />
+
+- `->` est un appel, `->>` un message asynchrone et `-->` une réponse.
+- `activate` et `deactivate` dessinent une barre d’activation ; `alt`, `opt`, `loop`, `par` et les autres cadres regroupent des messages.
+- Un scénario n’est pas une relation : les mêmes participants peuvent figurer dans plusieurs scénarios, et les relations restent un résumé de qui parle à qui.
+- La vue dessine tous les participants que nomment les étapes, dans l’ordre où elles les nomment d’abord, et numérote les messages (`autonumber`).
+- `include` ne dessinerait que les participants qu’il énumère, et `order` mettrait les lignes de vie dans un autre ordre.
+
+## Pour aller plus loin
+
+- Partagez le diagramme avec un lien, ou exportez-le en SVG, PNG, PDF, draw.io ou BPMN : **Share link** et **Export** sont dans la barre du haut.
+- Lisez le [guide de l’éditeur](../../guide/) pour savoir à quoi sert chaque fonction, et la [référence du DSL](../../language/) pour toutes les instructions.
+- Dites-nous ce que vous en pensez sur la page [des avis](../../about/feedback/).

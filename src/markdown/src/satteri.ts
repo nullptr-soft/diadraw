@@ -13,6 +13,7 @@ import { loadDiaDraw } from '@diadraw/wasm';
 import { defaultLanguages, hashText, parseMeta, renderBlock, type DiaDraw } from './index.js';
 import { figure, lineMessage, type RemarkDiadrawOptions } from './remark.js';
 
+/** Options of the Sätteri plugin: those of the remark plugin. */
 export type SatteriDiadrawOptions = RemarkDiadrawOptions;
 
 /** The part of Sätteri's mdast visitor context the plugin uses. */
@@ -30,6 +31,7 @@ export interface SatteriDiadrawPlugin {
   ): Promise<{ raw: string; mdxExpressions: false } | undefined>;
 }
 
+/** Makes the plugin, which returns the drawing of each DiaDraw code block as HTML. */
 export default function satteriDiadraw(options: SatteriDiadrawOptions = {}): SatteriDiadrawPlugin {
   const languages = options.languages ?? defaultLanguages;
   const marked = options.blocks === 'marked';

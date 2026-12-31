@@ -1,0 +1,21 @@
+import "er"
+
+model {
+  shop = system "Shop"
+  // Takes the orders.
+  api = container "API"     // beside it
+  db = database "Orders"
+  customer = er:entity "Customer" {
+    street = er:attribute "street"
+    // Where they live.
+    address = er:attribute "address"
+    id = er:attribute "id" key true
+  }
+  shop -> api
+  shop -> db
+}
+
+view main {
+  include **
+  layout grid
+}

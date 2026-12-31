@@ -118,13 +118,62 @@ TEST(Arrows, KeepTheDecorationsTheyEndAt)
     EXPECT_EQ(test::apply_error(m, op::RemoveDecoration { "checkout", 1 }),
         "An arrow ends at \"memo\": remove the arrow first");
     Decoration renamed = checkout(parse(kSource)).decorations[1];
-    renamed.name = "other";
+    renamed.name.reset();
     EXPECT_EQ(test::apply_error(m, op::ReplaceDecoration { "checkout", 1, renamed }),
-        "An arrow ends at \"memo\": remove the arrow first");
+        "An arrow ends at \"memo\", so it keeps a name");
     // Its text may change.
     Decoration retexted = checkout(parse(kSource)).decorations[1];
     retexted.text = "Eventually";
     test::apply_ok(m, op::ReplaceDecoration { "checkout", 1, retexted });
+}
+
+TEST(Arrows, FollowTheNameOfWhatTheyEndAt)
+{
+    const std::string source = R"(model {
+  memo = process
+  a = process
+}
+view v {
+  include *
+  // the first
+  note memo "Memo"  // stays
+  text t "T" { bold true }
+  first = memo -> a   // to a
+  memo -> .memo { dashed false }
+  t->memo
+}
+view w {
+  include *
+  note memo "Memo"
+  memo -> a
+}
+)";
+    const auto r = parse(source);
+    Decoration note = r.model.views.find("v")->decorations[0];
+    note.name = "other";
+    const op::ReplaceDecoration rename { "v", 0, note };
+    const auto update = test::ok(update_source(source, rename, &r));
+    EXPECT_TRUE(update.minimal);
+    std::string expected = source;
+    for (const auto& [from, to] : {
+             std::pair { "note memo", "note other" },
+             std::pair { "first = memo", "first = other" },
+             std::pair { "  memo -> .memo", "  other -> .memo" },
+             std::pair { "t->memo", "t->other" },
+         }) {
+        expected.replace(expected.find(from), std::string_view(from).size(), to);
+    }
+    EXPECT_EQ(update.source, expected);
+    // And back to the name that hides the element.
+    const auto now = parse(expected);
+    const auto back = test::ok(update_source(
+        expected, op::ReplaceDecoration { "v", 0, r.model.views.find("v")->decorations[0] }, &now));
+    EXPECT_TRUE(back.minimal);
+    EXPECT_EQ(back.source, source);
+    // Taken by another of the view's: refused, as for one no arrow ends at.
+    note.name = "t";
+    EXPECT_EQ(test::apply_error(r.model, op::ReplaceDecoration { "v", 0, note }),
+        "The view already has a decoration named \"t\"");
 }
 
 TEST(Arrows, SurviveJson)
@@ -293,7 +342,7 @@ TEST(Arrows, GoWithWhatTheyEndAt)
     auto w = test::ok(update_source(kSource, op::RemoveElement { "shop.web" }));
     EXPECT_FALSE(has(w.source, "plain = ")) << w.source;
     EXPECT_TRUE(has(w.source, "memo -> api")) << w.source;
-    auto model = test::apply_ok(parse(kSource).model, op::RemoveElement { "shop.db" }).model;
+    auto model = test::apply_ok(parse(kSource).model, op::RemoveElement { "shop.db" });
     EXPECT_EQ(model.views.find("checkout")->decorations.size(), 2u);
     EXPECT_EQ(checkout(parse(r.source)).decorations, model.views.find("checkout")->decorations);
 }
@@ -434,7 +483,7 @@ view v of shop {
     EXPECT_EQ(parse(renamed.source).model.views.find("v")->decorations[2].to,
         (DecorationEnd { "shop.memo", false }));
     // A decoration that takes a name an arrow's element end is written as writes that end from
-    // the top level, and removing it undoes.
+    // the top level.
     const std::string nested = R"(model {
   shop = system {
     api = container "API"
@@ -456,8 +505,7 @@ view v of shop {
     })) << ::testing::PrintToString(messages(unhid_parse));
     auto applied
         = test::apply_ok(parse(nested).model, op::AddDecoration { "v", api_note, std::nullopt });
-    EXPECT_EQ(
-        applied.model.views.find("v")->decorations, unhid_parse.model.views.find("v")->decorations);
+    EXPECT_EQ(applied.views.find("v")->decorations, unhid_parse.model.views.find("v")->decorations);
     // A note renamed to that name does the same.
     const std::string named = R"(model {
   shop = system {
@@ -482,9 +530,145 @@ view v of shop {
     auto beside = parse(with_view("  note memo \"M\"\n  text t \"T\"\n  t -> .shop.api\n"));
     ASSERT_TRUE(beside.diagnostics.empty()) << ::testing::PrintToString(messages(beside));
     auto removed = test::apply_ok(beside.model, op::RemoveDecoration { "checkout", 0 });
-    EXPECT_EQ(test::apply_ok(removed.model, removed.inverse).model, beside.model);
+    const Decoration& memo = beside.model.views.find("checkout")->decorations[0];
+    EXPECT_EQ(test::apply_ok(removed, op::AddDecoration { "checkout", memo, 0 }), beside.model);
     EXPECT_TRUE(mentions(messages(parse(with_view("  note memo \"M\"\n  .memo -> api\n"))),
         "write the decoration's name without the dot: `memo`"));
+}
+
+// A rename takes along the arrows with an error too, so that the text stays the person's and only
+// they mend it.
+TEST(Arrows, ARenameReachesArrowsWithAnError)
+{
+    const std::string head = "// Shop\nmodel {\n  a = process // one\n}\nview v {\n  include *\n"
+                             "  note memo \"Memo\" // why\n  ok = memo -> a\n";
+    for (const auto& [line, renamed] : {
+             std::pair { "  memo -> nosuch // typo\n", "  other -> nosuch // typo\n" },
+             std::pair { "  memo -> ok\n", "  other -> ok\n" },
+             std::pair { "  a <-> memo\n", "  a <-> other\n" },
+             std::pair { "  memo ->> a { dashed true }\n", "  other ->> a { dashed true }\n" },
+             std::pair { "  ok = memo -> a\n", "  ok = other -> a\n" },
+             std::pair { "  memo ->\n", "  other ->\n" },
+             // One that waited for this name, and a second note of the old one.
+             std::pair { "  other -> a { dashed false }\n", "  other -> a { dashed false }\n" },
+             std::pair { "  note memo \"Two\"\n", "  note memo \"Two\"\n" },
+         }) {
+        const std::string source = head + line + "}\n";
+        const auto r = parse(source);
+        Decoration note = r.model.views.find("v")->decorations[0];
+        note.name = "other";
+        const auto update
+            = test::ok(update_source(source, op::ReplaceDecoration { "v", 0, note }, &r));
+        EXPECT_TRUE(update.minimal) << line;
+        std::string expected = head + renamed + "}\n";
+        for (const auto& [from, to] : {
+                 std::pair { "note memo", "note other" },
+                 std::pair { "ok = memo", "ok = other" },
+             }) {
+            expected.replace(expected.find(from), std::string_view(from).size(), to);
+        }
+        EXPECT_EQ(update.source, expected);
+        EXPECT_EQ(print(parse(update.source).model), print(update.model)) << line;
+    }
+}
+
+TEST(Arrows, ANewDecorationTakesTheArrowThatWaitsForIt)
+{
+    const std::string source = "// Shop\nmodel {\n  a = process // one\n}\nview v {\n"
+                               "  memo -> a // waits\n}\n";
+    Decoration note { DecorationKind::Note, "memo", "N" };
+    const auto r = test::ok(update_source(source, op::AddDecoration { "v", note, std::nullopt }));
+    EXPECT_TRUE(r.minimal);
+    EXPECT_EQ(r.source,
+        "// Shop\nmodel {\n  a = process // one\n}\nview v {\n"
+        "  memo -> a // waits\n  note memo \"N\"\n}\n");
+    EXPECT_EQ(r.model.views.find("v")->decorations.size(), 2U);
+}
+
+TEST(Arrows, SeveralChangesThatTheTextCannotKeepBesideAnErrorAreRefused)
+{
+    // The arrow that waits for `n` would be read before the one that the second step changes.
+    const std::string source = "// Shop\nmodel {\n  a = process\n  b = process\n}\nview v {\n"
+                               "  note m \"M\"\n  note \"N\"\n  n -> a // waits\n  m -> b\n}\n";
+    const auto r = parse(source);
+    auto decorations = r.model.views.find("v")->decorations;
+    decorations[1].name = "n";
+    decorations[2].from->id = "n";
+    const auto update = update_source(source,
+        op::Batch { { op::ReplaceDecoration { "v", 1, decorations[1] },
+            op::ReplaceDecoration { "v", 2, decorations[2] } } },
+        &r);
+    ASSERT_FALSE(update.ok());
+    EXPECT_NE(
+        update.error().message.find("The text could not keep this edit while line 9 has an error: "
+                                    "\"n\" names no note, text, box or legend"),
+        std::string::npos)
+        << update.error().message;
+}
+
+TEST(Arrows, ARefusalNamesTheErrorThatIsInTheWay)
+{
+    // Not the first in the text, which has nothing to do with the edit.
+    const std::string source = "model {\n  a = process\n  b = process\n  frob nicate\n}\nview v {\n"
+                               "  note m \"M\"\n  note \"N\"\n  n -> a // waits\n  m -> b\n}\n";
+    const auto r = parse(source);
+    auto decorations = r.model.views.find("v")->decorations;
+    decorations[1].name = "n";
+    decorations[2].from->id = "n";
+    const auto update = update_source(source,
+        op::Batch { { op::ReplaceDecoration { "v", 1, decorations[1] },
+            op::ReplaceDecoration { "v", 2, decorations[2] } } },
+        &r);
+    ASSERT_FALSE(update.ok());
+    EXPECT_NE(update.error().message.find("while line 9 has an error: \"n\" names no note"),
+        std::string::npos)
+        << update.error().message;
+}
+
+// The arrow would have a second error, and the model written anew would not have it at all.
+TEST(Arrows, ADecorationThatAnArrowWithAnErrorEndsAtIsNotRemoved)
+{
+    const std::string source = "// Shop\nmodel { a = process }\nview v {\n  note m \"M\" // why\n"
+                               "  text t \"T\"\n  m -> cache // not written yet\n}\n";
+    const auto r = parse(source);
+    for (const Operation& op : { Operation { op::RemoveDecoration { "v", 0 } },
+             Operation { op::Batch { { op::RemoveDecoration { "v", 0 } } } } }) {
+        const auto update = update_source(source, op, &r);
+        ASSERT_FALSE(update.ok());
+        EXPECT_NE(update.error().message.find("while line 6 has an error: \"cache\" names no note"),
+            std::string::npos)
+            << update.error().message;
+    }
+    // One that no such arrow ends at is.
+    const auto update = test::ok(update_source(source, op::RemoveDecoration { "v", 1 }, &r));
+    EXPECT_TRUE(update.minimal);
+    EXPECT_EQ(update.source,
+        "// Shop\nmodel { a = process }\nview v {\n  note m \"M\" // why\n"
+        "  m -> cache // not written yet\n}\n");
+}
+
+TEST(Arrows, ANameTheTextHasInALineWithAnErrorIsRefused)
+{
+    // Writing the model anew would delete the line.
+    const std::string source = "// Shop\nmodel { a = process }\nview v {\n  x = memo -> memo\n"
+                               "  note memo \"N\"\n  memo -> a\n}\n";
+    const auto r = parse(source);
+    Decoration arrow = r.model.views.find("v")->decorations[1];
+    arrow.name = "x";
+    const auto update = update_source(source, op::ReplaceDecoration { "v", 1, arrow }, &r);
+    ASSERT_FALSE(update.ok());
+    EXPECT_EQ(update.error().message,
+        "The text could not keep this edit, which would add an error to it: "
+        "Duplicate decoration \"x\" in view \"v\"");
+}
+
+TEST(Arrows, JsonRefusesEndsOnWhatIsNoArrow)
+{
+    const auto j = test::ok(
+        dd::Json::parse(R"({"kind":"note","text":"N","from":{"id":"memo","decoration":true}})"));
+    const auto d = decoration_from_json(j);
+    ASSERT_FALSE(d.ok());
+    EXPECT_EQ(d.error().message, "Only an arrow decoration has ends, \"from\" and \"to\"");
 }
 
 // An arrow without both its ends cannot be written, so JSON that has one is refused.
@@ -529,6 +713,15 @@ TEST(Arrows, TheOperationRefusesWhatCannotBeWritten)
         "The view has no decoration named \"ghost\"");
     refused(arrow(DecorationEnd { "plain", true }, DecorationEnd { "shop.api", false }),
         "not at another arrow");
+    // Nor a name that is none, which its arrows would take.
+    Decoration memo = *std::ranges::find(model.views.find("checkout")->decorations,
+        std::optional<std::string>("memo"), &Decoration::name);
+    for (const char* name : { "", "two words", "x -> a" }) {
+        memo.name = name;
+        const auto r = apply_operation(model, op::ReplaceDecoration { "checkout", 1, memo });
+        ASSERT_FALSE(r.ok());
+        EXPECT_EQ(r.error().message, "\"" + std::string(name) + "\" is not a name for a note");
+    }
 }
 
 } // namespace arrows_test

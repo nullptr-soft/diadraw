@@ -43,7 +43,7 @@ private:
     std::unordered_map<std::string_view, std::string> roots_; // keys view the model's kinds
 };
 
-/// The elements a view's instances are of, by id, each as the view draws it.
+/// The elements a view's instances are of, by id, each as the view draws it, worked out once.
 using InstanceTargets
     = std::unordered_map<std::string, std::shared_ptr<const Element>, StringHash, std::equal_to<>>;
 
@@ -53,10 +53,10 @@ using InstanceTargets
 /// its own. Its shape is its own (written, a style block's but a `*` block's, a declared kind's),
 /// else that element's; its style is that element's with its own blocks over it (`instance`).
 /// `element` is the view's copy, which the view's selectors picked as written; `rules`, when
-/// given, holds the blocks that give a shape. Returns whether it is drawn as another: an
-/// instance whose `of` names no element, or another instance, is left as it is.
-/// `targets` keeps the elements instances are of, as drawn, for the view's other instances.
-[[nodiscard]] bool draw_as_its_instance(
-    const Model& model, const RuleIndex* rules, InstanceTargets& targets, Element& element);
+/// given, holds the blocks that give a shape, and `kinds` are the model's. `target` is what `of`
+/// names, as `Model::c4_instance_target` gives it: an instance without one is drawn as it is
+/// written. `targets` keeps what it works out for the view's other instances.
+void draw_as_its_instance(const Model& model, const KindTable& kinds, const RuleIndex* rules,
+    InstanceTargets& targets, const Element& target, Element& element);
 
 } // namespace dd

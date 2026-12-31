@@ -59,7 +59,7 @@ namespace {
             }
             v = v.substr(open, v.size() - 2 * open);
         }
-        const std::string word = trim(v); // `<< include >>`
+        std::string word = trim(v); // `<< include >>`
         if (word.empty()) {
             return std::nullopt;
         }
@@ -72,7 +72,7 @@ namespace {
     }
 
     /// The uml relationship kind a line keyword names, also in the plural PlantUML diagrams often
-    /// write (<<includes>>, <<EXTENDS>>).
+    /// write (`<<includes>>`, `<<EXTENDS>>`).
     std::optional<std::string_view> line_keyword_kind(std::string_view word)
     {
         if (auto own = library::uml_keyword_kind(word, true)) {
@@ -159,7 +159,8 @@ namespace {
     }
 
     /// The uml library's element kind a kind and outline the importer reads stand for: a class, an
-    /// actor's stick figure, a use case's ellipse, a state's rounded box. Nullopt for the others.
+    /// actor's stick figure, a use case's ellipse, a state's rounded box, a choice's diamond.
+    /// Nullopt for the others.
     std::optional<std::string_view> uml_element(
         std::string_view kind, const std::optional<std::string>& shape)
     {
@@ -176,6 +177,9 @@ namespace {
         }
         if (kind == "process" && s == "rounded") {
             return "state";
+        }
+        if (kind == "decision" && s == "rhombus") {
+            return "decision";
         }
         if (kind == "component" && s == "interface") {
             return "interface";
@@ -194,6 +198,7 @@ namespace {
         const char* kind;
         const char* stereotype; // nullptr: none
     };
+    /// The words that declare a class or something like it, with what each becomes.
     const std::vector<ClassKeyword>& class_keywords()
     {
         static const std::vector<ClassKeyword> kKeywords { { "class", "class", nullptr },
@@ -207,6 +212,7 @@ namespace {
             { "map", "object", "map" }, { "json", "object", "json" } };
         return kKeywords;
     }
+    /// The entry of such a word, or nullptr.
     const ClassKeyword* class_keyword(std::string_view k)
     {
         for (const auto& c : class_keywords()) {
@@ -221,6 +227,7 @@ namespace {
         const char* shape;
         const char* kind;
     };
+    /// The shape and kind of a state with this stereotype, or nullptr.
     const StateShape* state_shape(std::string_view s)
     {
         static const std::map<std::string, StateShape, std::less<>> kShapes {
@@ -241,6 +248,7 @@ namespace {
     const std::string kEndpoint
         = R"re(\[\*\]|\[H\*?\]|"[^"]*"|\[[^\]]+\]|\(\)\s*"[^"]*"|\(\)\s*[\w.]+|\([^)*]+\)|:[^:]+:|[\p{L}\p{N}_.$@-]+(?:::[\p{L}\p{N}_.-]+)?(?:<[^>]*>)?)re";
 
+    /// A declaration of an element: a keyword, a name and what may follow.
     const Regex& decl_regex()
     {
         static const Regex kDecl = [] {
@@ -280,6 +288,8 @@ namespace {
         return kLollipop;
     }
 
+    /// A line between two elements. Groups: 1 and 5 the ends, 2 and 4 the texts at them, 3 the
+    /// arrow, 6 the label.
     const Regex& relation_regex()
     {
         static const Regex kRelation("^(" + kEndpoint
@@ -341,6 +351,8 @@ namespace {
         std::optional<std::string> shape;
         std::optional<std::string> description;
         std::vector<std::string> stereotypes = { }; // one classifier each, in the order written
+        bool state = false; // a state or a pseudostate
+        bool pseudostate = false; // its stereotype gives it its kind and shape
     };
 
 } // namespace
@@ -350,6 +362,10 @@ void Parser::parse_structural()
     std::map<std::string, std::string, std::less<>> names; // PlantUML name or alias → builder key
     // Interfaces drawn as balls: named `() x`, or a class's lollipop.
     std::set<std::string, std::less<>> balls;
+    // The states and pseudostates: an arrow between two of them is a transition.
+    std::set<std::string, std::less<>> states;
+    // The elements that hold others, which a pseudostate cannot.
+    std::set<std::string, std::less<>> holders;
     // Makes the element `key` an interface drawn as a ball when it is a class declared
     // `interface` (`interface Pay`), as PlantUML's lollipop and component diagram draw it.
     auto as_ball = [&](const std::string& key) {
@@ -418,7 +434,10 @@ void Parser::parse_structural()
     auto description_of = [&](const std::string& key) -> std::optional<std::string> {
         auto id = b.id(key);
         const Element* el = id ? b.model().elements.find(*id) : nullptr;
-        return el ? el->description : std::nullopt;
+        if (!el) {
+            return std::nullopt;
+        }
+        return el->description;
     };
     auto append_description = [&](const std::string& key, const std::string& more) {
         std::vector<std::string> parts;
@@ -444,6 +463,20 @@ void Parser::parse_structural()
                         e.kind = uml_kind;
                         e.shape.reset();
                     });
+                    states.erase(k);
+                } else if (init.pseudostate) {
+                    // `state c <<choice>>` after `Idle --> c`.
+                    ElementInit as;
+                    as.kind = init.kind;
+                    as.shape = init.shape;
+                    if (auto uml = uml_element(as.kind, as.shape)) {
+                        make_uml_element(b, as, *uml);
+                    }
+                    b.patch(k, [&](Element& e) {
+                        e.kind = as.kind;
+                        e.shape = as.shape;
+                    });
+                    states.insert(k);
                 }
             }
             if (!init.stereotypes.empty()) {
@@ -499,6 +532,12 @@ void Parser::parse_structural()
         b.add_element(key, std::move(e));
         names[name] = key;
         include.push_back(key);
+        if (init.state) {
+            states.insert(key);
+        }
+        if (parent) {
+            holders.insert(*parent);
+        }
         if (init.kind == "component" && init.shape == "interface") {
             balls.insert(key);
         }
@@ -508,9 +547,11 @@ void Parser::parse_structural()
         }
         return key;
     };
-    auto declare_as = [&](const std::string& id, const std::string& kind, const std::string& label,
-                          const std::string& shape) {
-        return declare(id, { kind, label, shape, std::nullopt });
+    auto declare_state = [&](const std::string& id, const std::string& kind,
+                             const std::string& label, const std::string& shape) {
+        Declaration d { kind, label, shape, std::nullopt };
+        d.state = true;
+        return declare(id, d);
     };
 
     /// The element an endpoint names, declaring it with a sensible kind when it is new.
@@ -521,7 +562,7 @@ void Parser::parse_structural()
             if (const std::string* k = name_of(id)) {
                 return *k;
             }
-            return declare_as(id, source ? "start" : "end", "", "circle");
+            return declare_state(id, source ? "start" : "end", "", "circle");
         }
         static const Regex kHistory("^\\[H\\*?\\]$");
         if (kHistory.test(t)) {
@@ -529,7 +570,7 @@ void Parser::parse_structural()
             if (const std::string* k = name_of(id)) {
                 return *k;
             }
-            return declare_as(id, "process", t.substr(1, t.size() - 2), "circle");
+            return declare_state(id, "process", t.substr(1, t.size() - 2), "circle");
         }
         static const Regex kPort("^([\\w.]+)::([\\w.-]+)$");
         auto port = kPort.exec(t);
@@ -551,6 +592,7 @@ void Parser::parse_structural()
         Declaration d { kind, std::nullopt, r.shape, std::nullopt };
         if (type == "state" && !r.kind) {
             d.shape = "rounded";
+            d.state = true;
         }
         if (type == "usecase" && !r.kind) {
             d.shape = "ellipse";
@@ -700,6 +742,7 @@ void Parser::parse_structural()
             auto owner = scope_key();
             if (owner) {
                 names[m->str(2)] = b.add_port(*owner, m->str(2));
+                holders.insert(*owner);
             } else {
                 drop(line, "port outside a component");
             }
@@ -746,15 +789,26 @@ void Parser::parse_structural()
             }
             std::string kind;
             std::optional<std::string> shape;
+            const StateShape* special = nullptr; // a pseudostate's, by its stereotype
             if (keyword == "state") {
-                const StateShape* special = nullptr;
-                for (const auto& s : stereotypes) {
-                    if ((special = state_shape(js::to_lower(s)))) {
-                        break;
+                // A state that holds others already stays one, with the stereotype as its
+                // classifier.
+                const std::string* known = name_of(alias);
+                if (!known || !holders.contains(*known)) {
+                    for (const auto& s : stereotypes) {
+                        if ((special = state_shape(js::to_lower(s)))) {
+                            break;
+                        }
                     }
                 }
                 kind = special ? special->kind : "process";
                 shape = special ? special->shape : "rounded";
+                // A choice, fork, join or end is a uml kind, which says its stereotype.
+                if (special && uml_element(kind, shape)) {
+                    std::erase_if(stereotypes, [&](const std::string& st) {
+                        return state_shape(js::to_lower(st)) == special;
+                    });
+                }
             } else if (const ClassKeyword* ck = class_keyword(keyword)) {
                 kind = ck->kind;
                 if (ck->stereotype) {
@@ -791,6 +845,8 @@ void Parser::parse_structural()
                 }
             }
             Declaration d { kind, label, shape, description, std::move(stereotypes) };
+            d.state = keyword == "state";
+            d.pseudostate = special != nullptr;
             std::string key = declare(alias, d);
             // `class A extends B implements C, D`: generalisation and realisation.
             for (const auto& g : kInherit.match_all(inherits)) {
@@ -939,7 +995,16 @@ void Parser::parse_structural()
                 }
                 const bool cue
                     = source_mult || target_mult || (class_like(b, from) && class_like(b, to));
-                if (auto ends = association(arrow, cue)) {
+                // An open arrow from a state to a state is a transition; a dashed one only looks
+                // so.
+                const bool is_transition = !source_mult && !target_mult && arrow.left.empty()
+                    && arrow.right == ">" && states.contains(from) && states.contains(to);
+                if (is_transition) {
+                    init.kind = b.use_library("uml", "*", "uml") + ":transition";
+                    if (arrow.dashed) {
+                        init.style = Style { { "dashed", "1" } };
+                    }
+                } else if (auto ends = association(arrow, cue)) {
                     init.kind = b.use_library("uml", "*", "uml") + ":associates";
                     std::tie(init.source_end, init.target_end) = std::move(*ends);
                 } else {

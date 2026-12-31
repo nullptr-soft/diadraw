@@ -1,10 +1,8 @@
 # Język DSL DiaDraw
 
-Jedna gramatyka dla wszystkich typów diagramów: w bloku `model`, wzorowanym na Structurizr, definiujesz elementy i relacje tylko raz, a w blokach `view` wybierasz je, rozmieszczasz i określasz ograniczenia. Pliki z rozszerzeniem `.draw` są źródłem prawdy, dzięki czemu w Git łatwo porównywać wersje diagramów i przeglądać zmiany.
+Jedna gramatyka dla każdego rodzaju diagramu: blok `model` w stylu Structurizr, który definiuje wszystko raz, oraz bloki `view`, które wybierają z niego elementy, układają je i ograniczają. Pliki mają rozszerzenie `.draw` i są źródłem prawdy, więc różnice w diagramach dobrze widać i przegląda się w gicie.
 
-Gramatykę opisuje plik [`diadraw.grammar`](../diadraw.grammar). Zapis w notacji Lezer służy jako specyfikacja; żaden program go nie kompiluje. Parser rdzenia (`src/dsl/src/syntax.cpp`) to napisany ręcznie, odporny na błędy parser z rekurencyjnym zstępowaniem. Buduje drzewo opisane przez gramatykę, z takimi samymi nazwami węzłów. Funkcja `parse(source)` (`src/dsl/src/lower.cpp`) przekształca drzewo składniowe w operacje na modelu i zwraca model, komunikaty diagnostyczne z numerami wierszy i kolumn oraz mapę źródła. Funkcja `print(model)` zapisuje tekst w postaci kanonicznej; dla każdego pliku z korpusu zapis i ponowne parsowanie dają niezmieniony model.
-
-Ten dokument opisuje język. Do czego służą poszczególne funkcje i kiedy ich używać, wyjaśnia [podręcznik użytkownika](../guide/README.md). Zasady, według których projektowany jest język, opisuje [dsl-principles.md](../dsl-principles.md) (po angielsku).
+To jest opis języka. Do czego służą poszczególne funkcje i kiedy z nich korzystać, mówi [przewodnik po edytorze](../guide/README.md). Zasady, według których język jest projektowany, są w pliku [dsl-principles.md](../dsl-principles.md).
 
 ## Przykład
 
@@ -21,34 +19,192 @@ model {
 
 view checkout of shop {
   include *
-  layout layered direction right
+  layout direction right
   pin shop.db below shop.web    // written by a canvas drag
 }
 ```
 
-`->` rysuje zwykłą linię, a `<->` linię z grotami na obu końcach. Relacja może też mówić, jakiego jest rodzaju, a rodzaj wnosi swój rysunek: `->>` to przepływ **asynchroniczny** (skrót od `-[async]->`, rysowany kreskami), a `book -[uml:inherits]-> item` to dziedziczenie, rysowane pustym trójkątem z biblioteki uml (zob. [Rodzaje relacji](styles-and-themes.md#rodzaje-relacji)). W modelu `-->` jest błędem, który wskazuje `->>` i `->`; w scenariuszu `-->` oznacza odpowiedź (zob. [Scenariusze](views-and-scenarios.md#scenariusze)).
+### Strzałki
 
-Słowa używane w tej dokumentacji:
+| Strzałka            | Czym jest                                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `->`                | Zwykła linia z grotem przy celu                                                                               |
+| `<->`               | Linia z grotami na obu końcach                                                                                |
+| `->>`               | Przepływ **asynchroniczny**, rysowany kreskami. To skrót od `-[async]->`                                      |
+| `-[uml:inherits]->` | Dziedziczenie, rysowane pustym trójkątem z biblioteki uml                                                     |
+| `-->`               | W modelu błąd, który wskazuje `->>` i `->`. W scenariuszu odpowiedź: zobacz [Scenariusze](scenarios.md#kroki) |
 
-- **Element** to coś w modelu (`web = container …`); płótno rysuje go jako **prostokąt**.
-- **Relacja** łączy dwa elementy (`web -> db`); płótno rysuje ją jako **linię**.
-- **Nazwa** elementu to identyfikator przed `=` (`web`), a jego **etykieta** to tekst w cudzysłowie po rodzaju (`"Web app"`), który pokazuje płótno. Bez etykiety pokazywana jest nazwa, a w przypadku rodzaju z biblioteki, który rysuje własną etykietę ([`kindLabel`](../libraries.md#rodzaje-elementów)), etykieta rodzaju. Jego **identyfikator** to ścieżka nazw z kropkami (`shop.web`), w inspektorze jako Id. Model i JSON przechowują etykietę w polu `name`.
-- **Etykieta** relacji to jej tekst w cudzysłowie (`"writes"`), a jej **nazwa** to opcjonalny identyfikator przed `=` (`writes = web -> db`), który staje się jej identyfikatorem.
-- **Klasyfikator** (`classifier "…"`, dowolnie wiele razy) to krótki wiersz obok etykiety elementu: czym element jest (`entity`) albo z czego jest zbudowany (`Postgres`). To nie klasyfikator z UML, który oznacza sam typ elementu (klasę, interfejs); tutaj to wiersz, który UML nazywa stereotypem, a C4 technologią. Pokazuje go rysunek rodzaju: klasa lub obiekt umieszcza `«entity, Java»` nad nazwą, każdy inny rodzaj `[React, TypeScript]` pod nią, ramka `Shop [Kubernetes]` obok, a relacja `[HTTPS]` pod etykietą albo zamiast niej, gdy jej nie ma. Rodzaje C4 (`person`, `system`, `container`, `component`, `database`, `queue` i rodzaje [biblioteki c4](../libraries.md#biblioteki-wbudowane)) piszą najpierw swój typ, tak jak C4: `[Container: React, TypeScript]`, `Shop [Software System: Kubernetes]`, a bez klasyfikatora `[Software System]`. Rodzaj z biblioteki może tak samo pisać najpierw swoją etykietę (`kindLabel`): `gcp:cloudsql "Orders" classifier "PostgreSQL 15"` pokazuje `[Cloud SQL: PostgreSQL 15]`. Każdy rodzaj z UML ujmuje go w cudzysłów ostrokątny, po własnym słowie kluczowym rodzaju, jeśli je ma: `uml:device "Phone" classifier "iOS"` pokazuje `«device, iOS»` nad nazwą, a `a -[uml:merges]-> b classifier "deep"` to przerywana strzałka z napisem `«merge, deep»`. Słowo kluczowe, któremu UML daje własny rodzaj, zapisuje się jako ten rodzaj, nie jako klasyfikator: `uml:enumeration`, nie `uml:class … classifier "enumeration"`, oraz `-[uml:includes]->`, nie `-[uml:depends]-> … classifier "include"`. Klasyfikator, który jest słowem kluczowym dowolnego rodzaju z UML, bez względu na wielkość liter, daje ostrzeżenie podające rodzaj do zapisania (`uml:node … classifier "device"` to `uml:device`), a taki, który powtarza słowo kluczowe własnego rodzaju (`uml:device … classifier "device"`), ostrzeżenie, że rodzaj już je rysuje. Rodzaj zadeklarowany na rodzaju z UML jest sprawdzany jak on.
+Relacja może mówić, jakiego jest rodzaju, tak jak `->>` i `book -[uml:inherits]-> item`, a rodzaj wnosi swój rysunek. Zobacz [Rodzaje relacji](relationship-kinds.md#zapisywanie-rodzaju).
+
+## Słowa używane w tym opisie
+
+| Słowo                      | Znaczenie                                                                                                                               | Przykład             |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| **Element**                | Rzecz w modelu. Płótno rysuje ją jako **prostokąt**                                                                                     | `web = container …`  |
+| **Kontener**               | Każdy element, wewnątrz którego zadeklarowano elementy, jego **dzieci**. To nie rodzaj `container` z C4                                 | `shop`               |
+| **Relacja**                | Łączy dwa elementy. Płótno rysuje ją jako **linię**                                                                                     | `web -> db`          |
+| **Nazwa** elementu         | Identyfikator przed `=`                                                                                                                 | `web`                |
+| **Etykieta** elementu      | Tekst w cudzysłowie po rodzaju, który pokazuje płótno                                                                                   | `"Web app"`          |
+| **Identyfikator** elementu | Ścieżka nazw z kropkami, którą panel Properties pokazuje jako **Id**                                                                    | `shop.web`           |
+| **Etykieta** relacji       | Jej tekst w cudzysłowie                                                                                                                 | `"writes"`           |
+| **Nazwa** relacji          | Opcjonalny identyfikator przed `=`, który staje się identyfikatorem relacji                                                             | `writes = web -> db` |
+| **Klasyfikator**           | Krótki wiersz obok etykiety elementu, który mówi, czym element jest albo z czego jest zbudowany. Zobacz [Klasyfikatory](#klasyfikatory) | `classifier "React"` |
+
+Gdy widok rysuje dzieci kontenera, kontener rysuje się jako granica wokół nich. Zobacz [Kontenery i zagnieżdżanie](containers.md#jak-rysowany-jest-kontener).
+
+### Element bez etykiety
+
+| Element                                  | Płótno pokazuje         |
+| ---------------------------------------- | ----------------------- |
+| Ma etykietę: `web = container "Web app"` | Etykietę                |
+| Nie ma etykiety: `web = container`       | Nazwę, `web`            |
+| Ma pustą etykietę: `web = container ""`  | Ani etykiety, ani nazwy |
+
+Trzy przypadki są inne, bez względu na to, czy etykiety brak, czy jest pusta:
+
+| Element                                                                                                                        | Pokazuje                                              |
+| ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------- |
+| Jest rodzaju z biblioteki, który rysuje etykietę rodzaju ([`kindLabel`](../libraries/kind-text.md#etykieta-rodzaju-pod-nazwą)) | Etykietę rodzaju: `gcp:cloudsql` pokazuje `Cloud SQL` |
+| Jest `c4:instance`                                                                                                             | Etykietę tego, na co wskazuje jego `of`               |
+| Jest rodzaju, który ukrywa swoją nazwę ([`hideName`](../libraries/kind-text.md#bez-nazwy)), na przykład `uml:initial`          | Żadnego tekstu                                        |
+
+## Klasyfikatory
+
+Klasyfikator to krótki wiersz obok etykiety elementu, który mówi, czym element jest (`entity`) albo z czego jest zbudowany (`Postgres`). Pisz `classifier "…"` tyle razy, ile trzeba.
+
+To nie klasyfikator z UML, który oznacza sam typ elementu (klasę, interfejs). Tutaj to wiersz, który UML nazywa stereotypem, a C4 technologią.
+
+Pokazuje go rysunek rodzaju:
+
+| Co                                         | Klasyfikator jest rysowany                                                      | Wygląda tak           |
+| ------------------------------------------ | ------------------------------------------------------------------------------- | --------------------- |
+| Rodzaj z UML, na przykład klasa lub obiekt | Nad etykietą, w cudzysłowie ostrokątnym. Zobacz [Rodzaje z UML](#rodzaje-z-uml) | `«entity, Java»`      |
+| Każdy inny rodzaj                          | Pod etykietą                                                                    | `[React, TypeScript]` |
+| Granica każdego innego rodzaju             | Obok etykiety                                                                   | `Shop [Kubernetes]`   |
+| Relacja                                    | Pod etykietą albo zamiast niej, gdy jej nie ma                                  | `[HTTPS]`             |
+
+Niektóre rodzaje nie rysują klasyfikatora. Należą do nich zadanie i podproces BPMN, zadanie CMMN, decyzja DMN, `uml:actor` oraz `uml:interface` bez atrybutów i metod.
+
+### Rodzaje, które piszą najpierw swój typ
+
+Rodzaje C4 piszą najpierw swój typ, tak jak C4. Są to `person`, `system`, `container`, `component`, `database`, `queue` i rodzaje z [biblioteki c4](../libraries/c4.md).
+
+| Zapis                                                                  | Rysunek                              |
+| ---------------------------------------------------------------------- | ------------------------------------ |
+| `web = container "Web app" classifier "React" classifier "TypeScript"` | `[Container: React, TypeScript]`     |
+| `shop = system "Shop" classifier "Kubernetes" { … }`                   | `Shop [Software System: Kubernetes]` |
+| `billing = system "Billing"`, bez klasyfikatora                        | `[Software System]`                  |
+| `orders = gcp:cloudsql "Orders" classifier "PostgreSQL 15"`            | `[Cloud SQL: PostgreSQL 15]`         |
+
+Ostatni wiersz tabeli to rodzaj z biblioteki, który tak samo pisze najpierw swoją etykietę (`kindLabel`). `kindText false` w bloku stylu pomija tekst rodzaju ([Tekst rodzaju](element-style-keys.md#tekst-rodzaju)).
+
+### Rodzaje z UML
+
+Rodzaj z UML rysuje swoje klasyfikatory w cudzysłowie ostrokątnym, po własnym słowie kluczowym rodzaju, jeśli je ma:
+
+| Zapis                                         | Rysunek                                       |
+| --------------------------------------------- | --------------------------------------------- |
+| `phone = uml:device "Phone" classifier "iOS"` | `«device, iOS»` nad etykietą                  |
+| `a -[uml:merges]-> b classifier "deep"`       | Kreskowana strzałka z napisem `«merge, deep»` |
+
+Słowo kluczowe, któremu UML daje własny rodzaj, zapisuje się jako ten rodzaj, a nie jako klasyfikator:
+
+| Napisz              | Nie                                       |
+| ------------------- | ----------------------------------------- |
+| `uml:enumeration`   | `uml:class … classifier "enumeration"`    |
+| `-[uml:includes]->` | `-[uml:depends]-> … classifier "include"` |
+
+Taki klasyfikator wychwytują dwa ostrzeżenia. Rodzaj zadeklarowany na rodzaju z UML jest sprawdzany tak jak on.
+
+| Klasyfikator                                                                                                   | Ostrzeżenie                                               |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| Jest słowem kluczowym dowolnego rodzaju z UML, bez względu na wielkość liter: `uml:node … classifier "device"` | Pokazuje rodzaj, który trzeba napisać, tutaj `uml:device` |
+| Powtarza słowo kluczowe własnego rodzaju: `uml:device … classifier "device"`                                   | Mówi, że rodzaj już je rysuje                             |
 
 ## Rozdziały
 
-- [Diagramy swobodne](freeform.md): diagramy rysowane ręcznie lub zaimportowane z draw.io, które trzymają w tekście swoją geometrię i wygląd.
-- [Style i motywy](styles-and-themes.md): bloki stylów, style predefiniowane, własne motywy i rodzaje oraz rodzaje relacji.
-- [Widoki i scenariusze](views-and-scenarios.md): widoki modelu i to, co obejmują, oraz scenariusze rysowane jako diagramy sekwencji.
-- [Notatki, dekoracje i łączniki](decorations-and-connectors.md): notatki, legendy i inne dekoracje oraz rysowanie długiej linii jako pary łączników.
-- [Reguły leksykalne i gramatyka](syntax.md): odstępy, komentarze, identyfikatory, napisy, liczby i słowa kluczowe oraz nieformalna gramatyka.
-- [Semantyka](semantics.md): co oznacza każda instrukcja i co się dzieje, gdy klauzula jest zapisana dwa razy.
-- [Przegródki, końce i `on`](compartments-and-ends.md): przegródki, `on`, linie na liniach i końce linii.
-- [Porty i grupy](ports-and-groups.md): porty, interfejsy dostarczane i wymagane oraz grupy, zbiory kategorii i łuki wykluczające.
-- [Właściwości, rodzaje z bibliotek i fakty rodzajów](libraries-and-facts.md): właściwości odczytywane przez DiaDraw, rodzaje z bibliotek, notacje i fakty rodzajów.
-- [Odwołania, diagnostyka i ponowny zapis](references-and-diagnostics.md): jak odwołuje się do linii, diagnostyka, zasady ponownego zapisu i pułapki dla użytkowników Structurizr.
+### Składnia i znaczenie
 
-## Otwarte kwestie
+- [Reguły leksykalne i gramatyka](syntax.md): wiersze i instrukcje, odstępy, komentarze, identyfikatory, ciągi, liczby i słowa kluczowe oraz nieformalna gramatyka.
+- [Wiersze i instrukcje](lines.md): gdzie kończy się instrukcja, jak ciągnąć ją przez kilka wierszy, bloki oraz błędy, gdy wiersz stoi w złym miejscu, z przykładami.
+- [Co kończy się ze swoim wierszem](line-ends.md): listy nazw, fakty końca linii i kroki zakończone nazwą, z przykładami i ich błędami.
+- [Słowa kluczowe](keywords.md): wszystkie słowa kluczowe, gdzie są tak czytane, co robią i który rozdział je objaśnia.
+- [Odwołania](references-and-diagnostics.md): czym jest identyfikator relacji, jak trasa podaje swoją linię i jak nazwa odnajduje swój element.
+- [Semantyka](semantics.md): co oznacza każda instrukcja, układ i co się dzieje, gdy klauzula jest zapisana dwa razy.
 
-Otwarte zadania dotyczące języka DSL i jego edycji z płótna są śledzone na [liście zadań](../backlog.md#dsl).
+### Elementy
+
+- [Rodzaje elementów](element-kinds.md): rodzaje wbudowane, jaka może być nazwa rodzaju oraz ostrzeżenia o rodzaju lub kształcie, który nie pasuje.
+- [Własne rodzaje](your-own-kinds.md): rodzaj elementu deklarowany w dokumencie, z podstawą, kształtem, wyglądem i przegródkami.
+- [Kontenery i zagnieżdżanie](containers.md): które elementy mogą zawierać inne, jak widok rysuje i układa kontener, co nim nie jest (porty i grupy) oraz zagnieżdżanie na płótnie.
+- [Co może zawierać inne elementy](what-can-contain-other-elements.md): rodzaje, których elementy nie zawierają innych.
+- [Granice](boundaries.md): jak rysuje się element z dziećmi, jego rozmiar i to, co ma w rogu.
+- [Przegródki](compartments-and-ends.md): wiersze tekstu, które element wymienia w swoim prostokącie, na przykład atrybuty klasy, i jak rodzaj deklaruje swoje przegródki.
+
+### Porty, przyłączone elementy i grupy
+
+- [Porty](ports-and-groups.md): punkty na krawędzi elementu, w których kończą się linie, z ich stroną, kolejnością i rodzajami.
+- [Przyłączone elementy i linie na liniach](attached-elements.md): `on`, które przyłącza element do innego elementu lub do linii, oraz linie, które kończą się na linii.
+- [Należenie do grup](belonging-to-groups.md): `in` dla torów, regionów i innych grup, które biegną w poprzek drzewa elementów.
+- [Zbiory kategorii i łuki wykluczające](category-sets-and-exclusive-arcs.md): dwa kształty rysowane z linii, które do nich należą.
+
+### Relacje
+
+- [Rodzaje relacji](relationship-kinds.md): co oznacza linia, rodzaje z bibliotek i Twoje własne.
+- [Końce relacji](relationship-ends.md): co `source` i `target` mówią o każdym końcu: rola, liczność, nawigowalność, agregacja i kwalifikatory.
+- [Interfejsy udostępniane i wymagane](provided-and-required-interfaces.md): kule i gniazda z UML, rysowane z linii do interfejsu, albo listy nazw w prostokącie komponentu.
+
+### Widoki i scenariusze
+
+- [Widoki](views-and-scenarios.md): widoki modelu i to, co obejmują.
+- [Scenariusze](scenarios.md): scenariusze i ich kroki, rysowane jako diagramy sekwencji albo na prostokątach.
+- [Notacje](notations.md): `notation er:chen`, co notacja zmienia w widoku i co rysują notacje bibliotek ER i UML.
+- [Notatki i dekoracje](decorations-and-connectors.md): notatki, wolny tekst, ramki i legendy, które należą do jednego widoku i go objaśniają.
+- [Strzałki do dekoracji i od nich](decoration-arrows.md): linia od notatki, tekstu, ramki lub legendy do elementu albo do innej dekoracji.
+
+### Przypięcia, obrócone elementy, trasy i łączniki
+
+- [Diagramy swobodne](freeform.md): diagramy rysowane ręcznie, które trzymają w tekście swoją geometrię i wygląd.
+- [Przypięcia wewnątrz kontenera](pins-inside-a-container.md): skąd liczy się punkt w `pin … at`.
+- [Obrócone elementy](turned-elements.md): co obraca `rotate` i których wskazówek wtedy nie stosuje.
+- [Trasy](routes.md): zgięcia i końce linii w widoku stałym oraz linie na jednym torze.
+- [Łączniki](connectors.md): rysowanie długiej linii jako pary podpisanych łączników albo jako łącznika do innej strony.
+
+### Style, motywy i kształty
+
+- [Style i motywy](styles-and-themes.md): motywy, bloki stylu, ich selektory i wartości oraz kolory.
+- [Który styl wygrywa](which-style-wins.md): w jakiej kolejności działają motywy, rodzaje i bloki stylu.
+- [Gotowe style](predefined-styles.md): znaczniki kolorów, które ma każdy motyw, i ich próbki.
+- [Własne motywy](your-own-themes.md): motyw deklarowany w dokumencie, z kluczami i regułami.
+- [Klucze stylu elementów](element-style-keys.md): klucze wyglądu elementu.
+- [Klucze stylu linii](line-style-keys.md): klucze linii, jej zakończenia i miejsce etykiety.
+- [Kształty podstawowe](base-shapes.md): co przyjmuje `shape`.
+
+### Biblioteki i modele w kilku plikach
+
+- [Rodzaje elementów z bibliotek](library-element-kinds.md): rodzaje, które dodaje biblioteka, na przykład `acme:topic`, jak rysowane są ich elementy i co jest zgłaszane.
+- [Rodzaje z wbudowanych bibliotek](built-in-library-kinds.md): rodzaje C4, UML, BPMN, CMMN, DMN, ER, schematów blokowych, AWS i Google Cloud oraz jak pisze się nazwę biblioteki.
+- [Co rysują wbudowane biblioteki](library-drawings.md): rysunek każdego rodzaju z biblioteki i rozmiary, które niektóre mają własne.
+- [Fakty rodzajów](kind-facts.md): klauzule deklarowane przez rodzaj z biblioteki, na przykład `trigger timer`: ich typy, gdzie się je pisze i co jest zgłaszane.
+- [Modele w kilku plikach](models-in-several-files.md): `import "people.draw"`, co wnosi import, nazwy wspólne dla plików i skąd aplikacje czytają importowane pliki.
+
+### Właściwości i inne narzędzia
+
+- [Właściwości, które czyta DiaDraw](libraries-and-facts.md): klucze `drawio.` i `bpmn.` w `prop`, które czyta DiaDraw, i co każdy z nich przechowuje.
+- [Usunięte klucze właściwości](removed-property-keys.md): klucze właściwości `uml.` i `bpmn.`, które są teraz klauzulami, rodzajami i faktami, oraz jak zapisuje się atrybut BPMN.
+- [Diagramy zaimportowane z draw.io](drawio-diagrams.md): motyw `drawio` i co zapisuje import.
+- [Pułapki dla użytkowników Structurizr](gotchas-for-structurizr-users.md): co wygląda tak samo, a znaczy coś innego.
+
+### Komunikaty i ponowny zapis
+
+- [Komunikaty](diagnostics.md): jak zgłaszany jest błąd i jakie są błędy.
+- [Ostrzeżenia](warnings.md): wiersze, które nie zrobiłyby nic albo zrobiłyby coś innego, niż mówią, oraz sprawdzanie notacji.
+- [Zasady ponownego zapisu](round-trip-rules.md): jak zmiana na płótnie zmienia tekst.
+
+[Gramatyka](../diadraw.grammar) jest zapisana jako materiał do wglądu. Jak czytany jest tekst, mówi [Kod DiaDraw](../guide/code.md#jak-czytany-jest-tekst), dla osób, które nad nim pracują.
+
+<!-- repository-only -->
+
+_Ten opis powstał z pomocą AI. Widzisz błąd? [Daj nam znać](https://github.com/nullptr-soft/diadraw/issues/new?template=feedback.yml)._
+
+<!-- /repository-only -->

@@ -240,6 +240,7 @@ namespace {
         return deepest;
     }
 
+    /// Reads the file with the importer of its format.
     Result<ImportResult> import_as(
         std::string_view data, Format format, const ImportOptions& options)
     {

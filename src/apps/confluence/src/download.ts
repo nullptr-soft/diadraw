@@ -27,6 +27,7 @@ export function standaloneSvg(svg: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n${out}`;
 }
 
+/** Saves the drawing as an SVG file that works on its own. */
 export function downloadSvg(svg: string, fileName: string): void {
   save(new Blob([standaloneSvg(svg)], { type: 'image/svg+xml' }), fileName);
 }

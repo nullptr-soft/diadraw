@@ -1,5 +1,6 @@
-// DiaDraw in nine ideas: the Concepts page of the website (site/src/content/docs/concepts.mdx),
-// which the apps' Help opens. Each card is a live example of the idea it explains.
+// DiaDraw in nine ideas: the Concepts page of the website
+// (site/src/content/docs/learn/concepts.mdx), which the apps' Help opens. Each card is a
+// live example of the idea it explains.
 import "uml"
 import "aws"
 import "bpmn"
@@ -89,8 +90,9 @@ view concepts {
   text "A kind says what an element is, and the kind draws it.\n13 kinds are built in (person, database, queue, …); libraries\nadd more: uml:class, bpmn:usertask, aws:lambda, er:entity." at 580, 373 size 460, 80 { fontSize 14 align left fontColor "#374151" }
 
   box "3  Nesting and ids" at 1080, 110 size 500, 360 { fontSize 18 bold true }
-  pin shop.api at 1150, 190 size 130, 60
-  pin shop.store at 1370, 185 size 110, 70
+  pin shop at 1130, 153
+  pin shop.api at 20, 37 size 130, 60
+  pin shop.store at 240, 32 size 110, 70
   note "shop = system \"Shop\" {\n  api = container \"API\"\n  store = database \"Store\"\n}" at 1100, 295 size 460, 82 { fill "#1f2937" stroke "#1f2937" fontColor "#e5e7eb" fontSize 13 align left }
   text "Elements nest, and a parent draws as a boundary.\nAn id is the dotted path of names: shop.api.\nA kind's name is never an id, so a word means one thing." at 1100, 389 size 460, 80 { fontSize 14 align left fontColor "#374151" }
 

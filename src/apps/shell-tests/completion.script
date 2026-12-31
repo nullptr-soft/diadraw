@@ -1,7 +1,12 @@
 # Completion in the text pane: the list opens as the person types (after a space, `=`, `.`, `"`, or
 # a word's first letter), filters as they go on, takes Up, Down, Enter, Tab and Esc, and opens on
-# Ctrl+Space (⌥Esc on macOS). Every app shows the core's items in the core's order.
+# Ctrl+Space (⌥Esc on macOS), also where nothing was typed. After Esc it stays closed while the
+# word is typed on. Every app shows the core's items in the core's order.
 caret 7 1
+text-key complete
+completions
+text-key escape
+completions
 keys \s\suser ->\s
 completions
 keys s
@@ -18,9 +23,14 @@ keys conta
 completions
 text-key escape
 completions
+keys i
+completions
 text-key complete
 completions
 text-key tab
+# At a string's closing quote the list stays closed: a line often ends there.
+keys \s"Bot"
+completions
 keys \n
 caret 1 1
 keys \n

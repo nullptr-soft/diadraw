@@ -5,6 +5,10 @@ import { importFormats, importIssues, convertDiagram, isImportFormat } from './i
 
 const preference = 'diadraw.import.keepDrawio';
 
+/**
+ * Imports diagrams from other tools, and lists what could not be carried over in the Problems
+ * panel.
+ */
 export class DiagramImports {
   private readonly diagnostics = vscode.languages.createDiagnosticCollection('diadraw-import');
 
@@ -28,6 +32,7 @@ export class DiagramImports {
     );
   }
 
+  /** Whether an import keeps draw.io's styles and layers as properties, as last chosen. */
   get keep() {
     return this.context.globalState.get<boolean>(preference, true);
   }
@@ -61,6 +66,10 @@ export class DiagramImports {
     await this.chooseFile(choice.label, keep);
   }
 
+  /**
+   * Asks for a file of this format, converts it, and opens the result as a new document in `column`
+   * with its preview. Remembers `keep` for the next draw.io import.
+   */
   async chooseFile(format: unknown, keep: unknown, column?: vscode.ViewColumn) {
     if (!isImportFormat(format) || typeof keep !== 'boolean') {
       return;
@@ -105,6 +114,7 @@ export class DiagramImports {
     }
   }
 
+  /** Tells VS Code whether there are import notes, which its menus use to offer Dismiss. */
   private updateContext() {
     void vscode.commands.executeCommand(
       'setContext',
@@ -113,6 +123,7 @@ export class DiagramImports {
     );
   }
 
+  /** Lists the notes of an import on the imported file, and offers to show them. */
   private publish(uri: vscode.Uri, name: string, report: ImportReport) {
     const diagnostics = importIssues(report).map(({ row, message, warning }) => {
       const issue = new vscode.Diagnostic(

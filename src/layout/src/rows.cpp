@@ -124,10 +124,11 @@ void LayoutFinish::place_rows()
                 // of it).
                 const double y_end = far_row_box ? y2 : y1;
                 const double lo = std::min(from, to), hi = std::max(from, to);
-                const double mid = std::clamp(
-                    (from + to) / 2 + ((lane + 1) / 2) * kLaneGap * (lane % 2 ? 1 : -1),
-                    std::min(lo + kRowStub / 2, (lo + hi) / 2),
-                    std::max(hi - kRowStub / 2, (lo + hi) / 2));
+                const int lanes_out = (lane + 1) / 2; // lanes go 0, 1, 1, 2, 2, … either side
+                const double mid
+                    = std::clamp((from + to) / 2 + lanes_out * kLaneGap * (lane % 2 ? 1 : -1),
+                        std::min(lo + kRowStub / 2, (lo + hi) / 2),
+                        std::max(hi - kRowStub / 2, (lo + hi) / 2));
                 pts = { { from, y1 } };
                 if (std::abs(y_end - y1) >= kLayoutTolerance) {
                     pts.push_back({ mid, y1 });

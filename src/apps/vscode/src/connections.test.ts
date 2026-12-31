@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { loadDiaDraw, type Session } from '@diadraw/wasm';
-import { editConnection } from './connections';
+import { connectionTargets, editConnection } from './connections';
+import { renderState } from './diagram';
+import { shownOf } from './navigation';
+import { visibleSubject } from './properties';
 
 const source = `// keep the diagram title
 model {
@@ -43,6 +46,38 @@ it('shows a new port and interface in a view that lists its elements', () => {
   expect(session.render('main').elements).toEqual(expect.arrayContaining(['api.port1', target]));
 });
 
+it('keeps an interface selected that a component lists as a row', () => {
+  session.setSource(`import "uml"
+model {
+  shop = uml:component "Shop"
+}
+view main {
+  include *
+  notation uml:interfacelists
+}
+`);
+  const shop = { kind: 'element', id: 'shop' } as const;
+  const { selection } = editConnection(session, 'main', shop, 'addProvidedInterface');
+  const drawing = session.render('main');
+  expect(drawing.listed).toEqual(selection!.elements);
+  expect(shownOf(drawing, selection!)).toEqual(selection);
+  expect(visibleSubject(drawing, 'element', selection!.elements[0])).toBeDefined();
+  expect(shownOf(drawing, { elements: ['gone'], relationships: ['gone'] })).toEqual({
+    elements: [],
+    relationships: [],
+  });
+});
+
+it('keeps of a selection what the drawing shows, groups included', () => {
+  session.setSource(
+    'model {\n  group "G" { a = process }\n  group "Empty" { }\n}\nview main {\n  include *\n}\n',
+  );
+  const drawing = session.render('main');
+  const all = { elements: ['a', 'gone'], relationships: [], groups: ['G', 'Empty', 'gone'] };
+  expect(shownOf(drawing, all)).toEqual({ elements: ['a'], relationships: [], groups: ['G'] });
+  expect(shownOf(undefined, all)).toEqual({ elements: [], relationships: [], groups: [] });
+});
+
 it('switches an interface line both ways but refuses ordinary relationships', () => {
   const added = editConnection(session, 'main', api, 'addRequiredInterface');
   const target = added.selection!.elements[0]!;
@@ -71,6 +106,57 @@ it.each(['drawAsLine', 'drawAsConnectors'])(
     expect(session.source).toContain('api -> cart "read"');
   },
 );
+
+it('offers the other shapes and the lines of the view to connect to', () => {
+  session.setSource(source.replace('  api ->', '  known = cart -> api\n  api ->'));
+  expect(connectionTargets(renderState(session, 'main', true), 'api')).toEqual([
+    { label: 'Cart', description: 'cart', target: 'cart' },
+    { label: 'known', description: 'line known', target: { relationship: 'known' } },
+    { label: 'read', description: 'line api->cart', target: { relationship: 'api->cart' } },
+  ]);
+  expect(connectionTargets({ views: [], view: undefined }, 'api')).toEqual([]);
+});
+
+it('offers a line that a notation draws as a box once, by the line’s name', () => {
+  session.setSource(`import "er"
+model {
+  a = er:entity "A"
+  b = er:entity "B"
+  owns = a -[er:relates]-> b
+}
+view main {
+  include *
+  notation er:chen
+}
+`);
+  expect(connectionTargets(renderState(session, 'main', true), 'a')).toEqual([
+    { label: 'B', description: 'b', target: 'b' },
+    { label: 'owns', description: 'line owns', target: '~owns' },
+  ]);
+});
+
+it('keeps a line selected that takes a name to be drawn as connectors', () => {
+  // In a view of `a` the name `enrol` is the element's, so the line can't go by its ends.
+  session.setSource(`model {
+  a = container {
+    enrol = process
+    x = process
+  }
+  b = container
+  enrol = a -> b
+  a.x -> enrol "says"
+}
+view main of a {
+  include *
+  include b
+}
+`);
+  session.render('main');
+  const says = { kind: 'relationship', id: 'a.x->enrol' } as const;
+  const edited = editConnection(session, 'main', says, 'drawAsConnectors', 'K');
+  expect(edited.selection).toEqual({ elements: [], relationships: ['says'] });
+  expect(session.source).toContain('  connector "K" says\n');
+});
 
 it('rejects commands for the wrong selection without changing the source', () => {
   expect(() => editConnection(session, 'main', line, 'addPort')).toThrow();

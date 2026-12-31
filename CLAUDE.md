@@ -26,6 +26,16 @@ A feature is done when it works in the web app and in the desktop app, the web a
 feature. The native macOS, GTK and WinUI apps are gone
 ([the decision](docs/decisions/the-desktop-app-is-the-web-app-in-tauri.md)).
 
+## Gestures and layout hints
+
+A GUI operation must never leave a layout hint that can't be honoured
+([the decision](docs/decisions/a-gesture-leaves-no-hint-unmet.md)):
+
+- If the hints can all hold together, the layout must honour them all.
+- If the edit contradicts an older hint, the same edit updates or removes that hint, and one undo
+  restores both.
+- Changing a view's layout is exempt: hints the new layout doesn't use stay in the text.
+
 ## Translations and the plugin's cheat sheet
 
 A pull request that changes the docs changes only the English pages (`docs/`). It does not
@@ -35,6 +45,15 @@ turned one conflict into five. A separate translation pull request brings them u
 `node tools/i18n-status.mjs` lists the English commits each one is behind, and after
 translating, `node tools/i18n-status.mjs --write` records the commit they now follow in
 `docs/i18n/synced.json`. Until then the website shows the previous translation.
+
+## Syncing with the public repository
+
+`/sync-with-public` ([the command](.claude/commands/sync-with-public.md)) bumps the patch version,
+opens the sync pull request on `nullptr-soft/diadraw`, waits for its CI and fixes what fails, in as
+many rounds as it takes, until every check is green. Each round of fixes bumps the version again.
+`/sync-with-public <N>` continues an open one. Run it only when the owner asks. Every fix goes into
+this repository first, and only `tools/sync-public.mjs` moves it to the public one. It needs `gh`
+signed in to an account that can push there.
 
 ## Reviewing C++ changes
 

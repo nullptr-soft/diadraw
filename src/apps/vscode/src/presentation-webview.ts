@@ -7,6 +7,7 @@ const image = document.querySelector('img')!;
 const back = document.querySelector<HTMLButtonElement>('#back')!;
 const forward = document.querySelector<HTMLButtonElement>('#forward')!;
 const exit = document.querySelector<HTMLButtonElement>('#exit')!;
+/** Asks the extension for the next or previous view, unless there is only one. */
 function step(direction: 1 | -1) {
   if (!forward.disabled) {
     host.postMessage({ type: 'step', direction });

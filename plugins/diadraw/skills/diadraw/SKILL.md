@@ -17,7 +17,7 @@ the user asks for a hand-placed (`layout fixed`) diagram.
 
 DiaDraw is driven in one of two ways; pick the first that works and keep using it.
 
-**MCP tools.** If tools named `check`, `render`, `format`, `import`, `reference` and `examples`
+**MCP tools.** If tools named `check`, `render`, `format`, `strip`, `import`, `reference` and `examples`
 from a server called `diadraw` are available (your agent may show them with a prefix, such as
 `diadraw/render` or `mcp__diadraw__render`), use them for steps 3 and 4. Each takes the document
 as `path` (a file) or `source` (its text); prefer `path`. `render` returns the picture as an
@@ -170,6 +170,9 @@ a line that a `route` names by its ends, update the `route` too, or name the lin
 
 `import` reports anything it could not carry over. Check and render the result as above.
 
+If the diagram will not go back to draw.io or Structurizr, `"$DIADRAW" strip diagram.draw --write`
+takes out the properties the import kept for them (`drawio.*`, `structurizr.style`).
+
 ## Things that trip agents up
 
 - The language is line-oriented: one statement to a line. A clause may go on the next line when
@@ -199,7 +202,7 @@ a line that a `route` names by its ends, update the `route` too, or name the lin
 
 ## More
 
-The full reference is on DiaDraw's website, <https://nullptr-soft.github.io/diadraw/reference/dsl/>,
+The full reference is on DiaDraw's website, <https://nullptr-soft.github.io/diadraw/language/>,
 and in the DiaDraw repository (`github.com/nullptr-soft/diadraw`): `docs/dsl/` (DSL),
 `docs/diadraw.grammar` (grammar), `docs/guide/` (user guide: layouts, relationships, line
 styles, styles and themes, fixed views), `docs/libraries.md` (shape libraries) and

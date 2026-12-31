@@ -22,8 +22,8 @@ function plugin({ diagnostics = [], drawn = {} } = {}) {
     hashText: () => 'hash',
     base: '/diadraw',
     labels: {
-      en: { open: 'Open this diagram', alt: 'The diagram' },
-      pl: { open: 'Otwórz ten diagram', alt: 'Diagram' },
+      en: { open: 'Open this diagram', alt: 'The diagram', text: 'Show the text' },
+      pl: { open: 'Otwórz ten diagram', alt: 'Diagram', text: 'Pokaż tekst' },
     },
     root: '/repo',
   });
@@ -111,14 +111,43 @@ test("the line of an error is the file's, frontmatter counted", async () => {
   }
 });
 
+test('a picture comes before its text, which is folded', async () => {
+  const { instance, calls } = plugin();
+  const html = await render(
+    'Before.\n\n```diadraw example picture title="Order & pay"\nmodel {\n\n}\n```\n\nAfter.\n',
+    instance,
+  );
+  assert.equal(calls.length, 1);
+  assert.match(
+    html,
+    /<\/figure>\s*<details class="dd-example-text">\s*<summary class="dd-example-summary">Show the text<span class="sr-only">: Order &amp; pay<\/span><\/summary>\s*<pre[^>]*><code[^>]*>model \{\n\n\}\n<\/code><\/pre>\s*<\/details>\s*<p>After\.<\/p>/,
+  );
+  assert.ok(html.includes('role="img" aria-label="Order &amp; pay"'), html);
+  assert.ok(html.includes('>Open this diagram<span class="sr-only">: Order &amp; pay</span></a>'));
+  await assert.rejects(
+    render('```diadraw example picture\nmodel {}\n```\n', plugin().instance),
+    /page\.md:1: DiaDraw example: a picture needs a title/,
+  );
+  assert.deepEqual(examplesIn(html), { count: 1, problems: [] });
+});
+
 test('the words of an info string', () => {
-  assert.deepEqual(exampleMeta('example'), { example: true, view: undefined });
+  const none = { example: false, picture: false, view: undefined, title: undefined };
+  assert.deepEqual(exampleMeta('example'), { ...none, example: true });
   assert.deepEqual(exampleMeta('  example   view="team" '), {
+    ...none,
     example: true,
     view: 'team',
   });
-  assert.deepEqual(exampleMeta('render'), { example: false, view: undefined });
-  assert.deepEqual(exampleMeta(null), { example: false, view: undefined });
+  // The words of a title are not words of the block.
+  assert.deepEqual(exampleMeta('example title="A picture view=x" picture'), {
+    ...none,
+    example: true,
+    picture: true,
+    title: 'A picture view=x',
+  });
+  assert.deepEqual(exampleMeta('render'), none);
+  assert.deepEqual(exampleMeta(null), none);
 });
 
 test('a share token is the text deflated, as the web app reads it', async () => {

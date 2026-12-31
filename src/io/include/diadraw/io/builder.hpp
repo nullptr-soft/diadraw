@@ -69,7 +69,9 @@ struct ImportStats {
     double& operator[](std::string_view key);
 };
 
+/// The report as JSON, as the apps and the command line show it.
 Json to_json(const ImportReport& report);
+/// The model and the report as JSON.
 Json to_json(const ImportResult& result);
 
 /// A DSL identifier from arbitrary text: letters, digits and `_`, not a keyword, not starting with
@@ -143,10 +145,15 @@ struct ViewInit {
 
 class ModelBuilder {
 public:
+    /// The model as built so far. What result() gives differs from it, such as in looks that became
+    /// style rules.
     [[nodiscard]] const Model& model() const { return model_; }
 
+    /// Reports something that was not imported: what, where in the source, and which construct it
+    /// is.
     void drop(std::string message, std::optional<int> line = { },
         std::optional<std::string> construct = { });
+    /// Adds a note to the report, once.
     void note(const std::string& message);
 
     /// Adds `import "name@range" as alias` once; returns the alias, numbered (`fc2`) when an
@@ -158,6 +165,7 @@ public:
 
     /// The DiaDraw id for a source id, if that element was added.
     [[nodiscard]] std::optional<ElementId> id(std::string_view source_id) const;
+    /// Whether an element was added under this source id.
     [[nodiscard]] bool has(std::string_view source_id) const;
     /// The source id an element was added under.
     [[nodiscard]] std::optional<std::string> key_of(std::string_view id) const;
@@ -197,36 +205,46 @@ public:
         model_.relationships.set(id, std::move(copy));
     }
 
+    /// Sets a property of an element added earlier.
     void set_property(std::string_view source_id, const std::string& key, const std::string& value);
     /// Adds a port named `port` to the element added as `source_id`, once: a child of kind `port`.
     /// Returns the port's source id, by which lines attach to it.
     std::string add_port(std::string_view source_id, const std::string& port);
+    /// Sets the space between the elements of a view.
     void set_view_spacing(std::string_view view_id, double spacing);
 
     /// Adds a group named `name` (unique by name within its parent group) and returns its id.
     GroupId add_group(const std::string& name, const std::optional<GroupId>& parent = { });
 
+    /// Adds a line between two elements, by their source ids. When one was never added, the line is
+    /// left out and reported.
     std::optional<RelationshipId> add_relationship(const std::string& from, const std::string& to,
         RelationshipInit init = { }, std::optional<int> line = { });
     /// The same between ends resolved already: an element (by its DiaDraw id) or a line added
     /// with `RelationshipInit::named` (a dependency on an association).
-    std::optional<RelationshipId> add_relationship(Endpoint source, Endpoint target,
+    std::optional<RelationshipId> add_relationship(const Endpoint& source, const Endpoint& target,
         RelationshipInit init = { }, std::optional<int> line = { });
     /// Attaches the element added under `source_id` to the line `line`, added with
     /// `RelationshipInit::named` (a UML association class on its association, a note on a line).
     void attach_to_line(std::string_view source_id, const RelationshipId& line);
 
+    /// Adds a view, with an id made from its name.
     ViewId add_view(const std::string& name, ViewInit init = { });
 
     /// The model and the report. A look an importer gave an element or a line (`shape`, `style`)
     /// becomes a style rule that names it, as a hand-written file writes it. A document drawn with
     /// the drawio theme (set_theme, is_drawio_theme) keeps them on the items here: its importer
-    /// writes one rule for the items that look alike.
+    /// writes one rule for the items that look alike. The pins of a fixed view, which importers
+    /// give from the view's corner as their files do, are written from their containers'.
     [[nodiscard]] ImportResult result() const;
+    /// What was reported as not imported so far.
     [[nodiscard]] const std::vector<ImportIssue>& dropped() const { return dropped_; }
+    /// The notes so far.
     [[nodiscard]] const std::vector<std::string>& notes() const { return notes_; }
 
 private:
+    /// Applies an operation to the model. The importer checks first, so one that is refused is a
+    /// mistake of the importer, and is reported as such.
     void apply(const Operation& op);
     /// What the libraries used so far say of their kinds.
     const KindBaseResolver& kind_bases();

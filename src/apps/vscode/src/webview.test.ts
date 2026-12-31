@@ -25,7 +25,9 @@ const state = {
     edges: {},
     holders: [],
     closedToDrops: [],
+    unturnable: [],
     containers: [],
+    listed: [],
     rotations: {},
     ports: {},
     attached: [],
@@ -33,6 +35,8 @@ const state = {
     ends: {},
     elements: ['a'],
     relationships: [],
+    outlines: {},
+    placedEnds: {},
     rowTables: {},
     lanes: {},
     groups: [],
@@ -269,6 +273,12 @@ it('targets a secondary click without starting a drag or narrowing the selection
   const run = (action: string, revision = 6) => show({ type: 'shapeCommand', revision, action });
   expect(click('.dd-node')).toBe('elements');
   expect(canvas.selection).toEqual(multiple);
+  run('layer');
+  expect(postMessage).toHaveBeenLastCalledWith({
+    type: 'layer',
+    revision: 6,
+    ids: canvas.selection.elements,
+  });
   run('sizeToFit');
   expect(postMessage).toHaveBeenLastCalledWith({
     type: 'edit',
@@ -299,6 +309,158 @@ it('targets a secondary click without starting a drag or narrowing the selection
   expect(click('svg')).toBe('blank');
   run('selectAll');
   expect(canvas.selection.elements).toEqual(['a', 'b']);
+  show(state);
+});
+
+it('groups shapes from the menu, and names and dissolves the group', () => {
+  const frame = { x: 0, y: 0, width: 200, height: 100 };
+  const drawing = {
+    ...state.drawing,
+    nodes: { ...state.drawing.nodes, 'group:G': frame },
+    groups: [
+      {
+        id: 'G',
+        name: 'Backend',
+        node: 'group:G',
+        parent: null,
+        elements: ['a'],
+        members: ['a'],
+      },
+    ],
+    content: '<g class="dd-group" data-id="G"></g>' + state.drawing.content,
+  };
+  const canvas = get('canvas') as DiagramCanvas;
+  const root = canvas.shadowRoot!;
+  Object.defineProperty(root.querySelector('svg')!, 'getScreenCTM', {
+    value: () => new DOMMatrix(),
+    configurable: true,
+  });
+  const context = () => JSON.parse(canvas.dataset.vscodeContext!);
+  const run = (action: string) => show({ type: 'shapeCommand', revision: 6, action });
+  const only = { elements: [], relationships: [], groups: ['G'] };
+
+  show({ ...state, revision: 6, selection: { elements: ['a'], relationships: [] } });
+  expect(context()).toMatchObject({ diadrawShapes: true, diadrawGroups: false });
+  run('groupSelection');
+  expect(postMessage).toHaveBeenLastCalledWith({
+    type: 'edit',
+    revision: 6,
+    action: 'group',
+    detail: { selection: canvas.selection },
+  });
+
+  // The answer opens the title of the new group.
+  show({ ...state, revision: 6, drawing, selection: only, editLabel: true });
+  const title = root.querySelector<HTMLTextAreaElement>('.inline-edit')!;
+  expect(title.value).toBe('Backend');
+  title.value = 'Stores';
+  title.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  expect(postMessage).toHaveBeenLastCalledWith({
+    type: 'edit',
+    revision: 6,
+    action: 'rename-group',
+    detail: { id: 'G', name: 'Stores' },
+  });
+
+  // A secondary click on the frame selects the group; F2 edits its title too.
+  canvas.selection = { elements: [], relationships: [] };
+  root.querySelector('svg')!.dispatchEvent(
+    new PointerEvent('pointerdown', {
+      button: 2,
+      clientX: 150,
+      clientY: 80,
+      bubbles: true,
+      composed: true,
+    }),
+  );
+  expect(canvas.selection).toEqual(only);
+  expect(context()).toMatchObject({ diadrawSelection: 'group', diadrawGroups: true });
+  canvas.dispatchEvent(new CustomEvent('dd-rename-element'));
+  expect(root.querySelector<HTMLTextAreaElement>('.inline-edit')?.value).toBe('Backend');
+  root
+    .querySelector('.inline-edit')!
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  run('ungroup');
+  expect(postMessage).toHaveBeenLastCalledWith({
+    type: 'edit',
+    revision: 6,
+    action: 'ungroup',
+    detail: { selection: only },
+  });
+  show(state);
+});
+
+it('moves the selected element in the text from the menu, with a table row’s own commands', () => {
+  const one = { elements: ['a'], relationships: [] };
+  const canvas = get('canvas') as DiagramCanvas;
+  const context = () => JSON.parse(canvas.dataset.vscodeContext!);
+  const run = (action: string) => show({ type: 'shapeCommand', revision: 6, action });
+  show({ ...state, revision: 6, selection: one });
+  expect(context()).toMatchObject({ diadrawRow: false, diadrawInnerRow: false });
+  run('moveUp');
+  expect(postMessage).toHaveBeenLastCalledWith({
+    type: 'edit',
+    revision: 6,
+    action: 'reorder',
+    detail: { id: 'a', way: 'up' },
+  });
+  const drawing = { ...state.drawing, rowTables: { a: 't' }, parents: { a: 't' } };
+  show({ ...state, revision: 6, drawing, selection: one });
+  expect(context()).toMatchObject({ diadrawRow: true, diadrawInnerRow: false });
+  const inner = { ...drawing, rowTables: { a: 't', r: 't' }, parents: { a: 'r', r: 't' } };
+  show({ ...state, revision: 6, drawing: inner, selection: one });
+  expect(context()).toMatchObject({ diadrawRow: true, diadrawInnerRow: true });
+  const count = postMessage.mock.calls.length;
+  show({ ...state, revision: 6, selection: { elements: [], relationships: [] } });
+  run('moveOut');
+  expect(postMessage).toHaveBeenCalledTimes(count); // nothing is selected
+  show(state);
+});
+
+it('starts no drag at a secondary click on the room around the drawing', () => {
+  const one = { elements: ['a'], relationships: [] };
+  show({ ...state, revision: 6, selection: one });
+  const canvas = get('canvas') as DiagramCanvas;
+  const svg = canvas.shadowRoot!.querySelector('svg')!;
+  // The headless DOM lays nothing out, and has no pointer capture.
+  const capture = vi.fn();
+  Object.defineProperty(svg, 'setPointerCapture', { value: capture, configurable: true });
+  Object.defineProperty(svg, 'getScreenCTM', { value: () => new DOMMatrix(), configurable: true });
+  // The room is the canvas element itself: the press's target, with nothing of the drawing in it.
+  const press = (init: PointerEventInit) =>
+    canvas.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerType: 'mouse',
+        clientX: -200,
+        clientY: -100,
+        bubbles: true,
+        composed: true,
+        ...init,
+      }),
+    );
+  const context = () => JSON.parse(canvas.dataset.vscodeContext!).diadrawSelection;
+  const platform = vi.spyOn(navigator, 'platform', 'get');
+  for (const [name, init] of [
+    ['Win32', { button: 2 }],
+    ['MacIntel', { button: 2 }],
+    // On a Mac, Ctrl and the primary button open the menu as well.
+    ['MacIntel', { button: 0, ctrlKey: true }],
+  ] as const) {
+    platform.mockReturnValue(name);
+    canvas.selection = one;
+    press(init);
+    expect(context()).toBe('blank');
+    expect(canvas.selection.elements).toEqual([]);
+    expect(capture).not.toHaveBeenCalled();
+  }
+  // A plain press there is the canvas's own, and may become a band.
+  platform.mockReturnValue('MacIntel');
+  canvas.selection = one;
+  press({ button: 0 });
+  expect(canvas.selection.elements).toEqual([]);
+  expect(capture).toHaveBeenCalledTimes(1);
+  svg.dispatchEvent(new PointerEvent('pointerup', { clientX: -200, clientY: -100, bubbles: true }));
+  platform.mockRestore();
   show(state);
 });
 
@@ -482,6 +644,8 @@ it('opens diagram settings for the current view and ignores replies for other vi
       viewNotation: '',
       styles: '',
       declared: '',
+      themeName: '',
+      declaredIn: '',
       extends: '',
       themeKeys: '',
       themeRules: '',
@@ -560,6 +724,40 @@ it('opens diagram settings for the current view and ignores replies for other vi
     action: 'contents',
     value: { field: 'of', value: 'shop' },
   });
+  show({
+    ...reply,
+    diagram: { ...diagram, fields: { ...diagram.fields, declared: 'house', themeName: 'house' } },
+  });
+  await styles.updateComplete;
+  styles.querySelector<HTMLButtonElement>('[data-action=remove-theme]')!.click();
+  expect(postMessage).toHaveBeenLastCalledWith({
+    type: 'property',
+    kind: 'document',
+    id: 'Two',
+    revision: 11,
+    action: 'removeTheme',
+    value: 'house',
+  });
+  const edit = { name: 'phase', fields: undefined };
+  styles.dispatchEvent(new CustomEvent('dd-kind-update', { detail: edit }));
+  expect(postMessage).toHaveBeenLastCalledWith({
+    type: 'property',
+    kind: 'document',
+    id: 'Two',
+    revision: 11,
+    action: 'kind',
+    value: edit,
+  });
+  const added = { type: 'add', name: 'uml' };
+  styles.dispatchEvent(new CustomEvent('dd-import-update', { detail: added }));
+  expect(postMessage).toHaveBeenLastCalledWith({
+    type: 'property',
+    kind: 'document',
+    id: 'Two',
+    revision: 11,
+    action: 'import',
+    value: added,
+  });
   show({ ...state, revision: 12, view: 'One', drawing: { ...state.drawing, view: 'One' } });
   expect(styles.fields).toBeUndefined();
   expect(postMessage).toHaveBeenLastCalledWith({
@@ -594,6 +792,8 @@ it('keeps canvas appearance local to the preview and reuses the export dialog', 
         viewNotation: '',
         styles: '',
         declared: '',
+        themeName: '',
+        declaredIn: '',
         extends: '',
         themeKeys: '',
         themeRules: '',
@@ -795,7 +995,7 @@ it('synchronizes the steps sidebar and canvas, retaining rejected input until Es
   const rows = outline.rows.map((row, i) => (i === 2 ? { ...row, text: message.value } : row));
   show({
     ...scene,
-    steps: { id: 'login', rows },
+    steps: { id: 'login', name: 'Log in', rows },
     revision: 23,
     row: 2,
     stepResult: { replaceRow: 2 },
@@ -804,6 +1004,16 @@ it('synchronizes the steps sidebar and canvas, retaining rejected input until Es
   expect(outline.selected).toBe(3);
   expect(canvas.selectedStep).toBe(3);
   expect(inputs[3]!.value).toBe('else "still typing"');
+  const title = outline.querySelector<HTMLTextAreaElement>('#scenario-title')!;
+  expect(title.value).toBe('Log in');
+  title.value = 'Sign in';
+  title.dispatchEvent(new Event('change', { bubbles: true }));
+  expect(postMessage).toHaveBeenCalledWith({
+    type: 'scenarioTitle',
+    id: 'login',
+    title: 'Sign in',
+    revision: 23,
+  });
   show({ ...state, revision: 24 });
   expect(get('steps-panel').hidden).toBe(true);
   expect(get('steps').hidden).toBe(true);

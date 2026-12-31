@@ -7,8 +7,10 @@
 /** The project's new-issue page. */
 export const FEEDBACK_URL = 'https://github.com/nullptr-soft/diadraw/issues/new';
 
+/** Which issue form to open. */
 export type FeedbackKind = 'bug' | 'feedback';
 
+/** What the form is filled in with. */
 export interface FeedbackSource {
   /** The issue form's app choice: `Web` or `Desktop (Tauri)`. */
   app: string;
@@ -18,6 +20,7 @@ export interface FeedbackSource {
   os: string;
 }
 
+/** The address of a new GitHub issue, with the form filled in. */
 export function feedbackUrl(kind: FeedbackKind, source: FeedbackSource): string {
   const params = new URLSearchParams({
     template: kind === 'bug' ? 'bug_report.yml' : 'feedback.yml',

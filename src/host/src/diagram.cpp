@@ -157,6 +157,9 @@ Result<io::ImportResult> import_text(std::string_view data, io::Format format,
 }
 
 namespace {
+    /// What to warn of in the libraries of a document: those not found, and the kinds, shapes,
+    /// themes and notations they do not have. `with_errors` adds what is an error in a document's
+    /// text, for a model that has none.
     std::vector<std::string> library_warnings(const Model& model,
         const library::Resolution& libraries, const std::vector<library::UnknownReference>& unknown,
         bool with_errors)
@@ -258,6 +261,8 @@ namespace {
         return parsed;
     }
 
+    /// Reads a document and checks it against the libraries that `resolve` finds. `file` is where
+    /// it is, for its imports.
     Analysis analyze_with(
         std::string_view source, const Resolve& resolve, const std::string& file = { })
     {
@@ -340,15 +345,6 @@ Analysis analyze(std::string_view source)
 
 namespace {
 
-    /// Why a view's page is written in its library's own drawing (Exported::notes).
-    std::string own_drawing_note(const View& view)
-    {
-        return "view \"" + view.id + "\" is exported as its library draws it without `notation "
-            + *view.notation
-            + "`: draw.io's cells are the model's elements, lines and facts, which that notation "
-              "draws otherwise";
-    }
-
     /// `no view "id" (views: a, b)`.
     std::string no_view_message(const Model& model, std::string_view id)
     {
@@ -381,12 +377,15 @@ Result<PreparedView> prepare_view(
     return PreparedView { std::move(*view), std::move(theme), std::move(measure) };
 }
 
-Result<LaidOut> layout_view(
-    const Model& model, std::string_view view_id, const LibraryArt& library_art, bool in_notation)
+Result<LaidOut> layout_view(const Model& model, std::string_view view_id,
+    const LibraryArt& library_art, bool in_notation, bool turned)
 {
     auto prepared = prepare_view(model, view_id, library_art, in_notation);
     if (!prepared) {
         return prepared.error();
+    }
+    if (!turned) {
+        drop_turns(prepared->view.view);
     }
     auto geometry = layout(prepared->view, prepared->measure);
     if (!geometry) {
@@ -437,10 +436,10 @@ std::variant<Exported, ExportError> export_diagram(
             // (Chen's diamonds) is written in the library's own drawing, and the export says so.
             const View* view = model.views.find(id);
             const bool own_drawing = view && notation_redraws(art, view->notation);
-            if (own_drawing) {
-                notes.push_back(own_drawing_note(*view));
+            if (own_drawing && format == ExportFormat::Bpmn) { // export_drawio notes its own
+                notes.push_back(io::own_drawing_note(*view));
             }
-            auto laid = layout_view(model, id, art, !own_drawing);
+            auto laid = layout_view(model, id, art, !own_drawing, false); // written upright
             if (!laid) {
                 return ExportError { Kind::Failed, laid.error().message };
             }
@@ -448,9 +447,10 @@ std::variant<Exported, ExportError> export_diagram(
                 std::move(laid->geometry.lanes), own_drawing, std::move(laid->geometry.sequence),
                 std::move(laid->geometry.decorations) });
         }
-        return Exported { format == ExportFormat::Bpmn ? io::export_bpmn(model, pages)
-                                                       : io::export_drawio(model, pages, art),
-            { }, std::move(notes) };
+        std::string text = format == ExportFormat::Bpmn
+            ? io::export_bpmn(model, pages)
+            : io::export_drawio(model, pages, art, &notes);
+        return Exported { std::move(text), { }, std::move(notes) };
     }
 
     std::unique_ptr<exporting::Rasterizer> rasterizer;
@@ -533,6 +533,13 @@ std::optional<ExportFormat> export_format_named(std::string_view name)
 library::Resolution resolve_for_model(const Model& model, const std::string& file)
 {
     return resolve_for_file(model.libraries.value_or(std::vector<LibraryUse> { }), file);
+}
+
+std::string removed_properties_text(std::size_t removed)
+{
+    return removed == 0 ? "no import properties to remove"
+                        : "removed " + std::to_string(removed)
+            + (removed == 1 ? " import property" : " import properties");
 }
 
 } // namespace dd::host

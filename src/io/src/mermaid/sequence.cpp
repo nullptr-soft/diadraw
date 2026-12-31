@@ -101,6 +101,8 @@ namespace {
         return true;
     }
 
+    /// Splits a message at the first arrow in it, taking the longest that fits there. Nothing for a
+    /// line that is not a message.
     std::optional<MessageParts> message_parts(std::string_view t)
     {
         for (std::size_t at = 1; at < t.size(); ++at) {
@@ -149,6 +151,7 @@ namespace {
         std::optional<std::string_view> label;
     };
 
+    /// Splits a declaration into those parts, from what is after `participant` or `actor`.
     ParticipantParts participant_parts(std::string_view t)
     {
         ParticipantParts parts;

@@ -1,28 +1,60 @@
 # Drawing UML diagrams on the canvas
 
-The uml library (`import "uml"`) has UML's element kinds, from classes and components to states,
-activities and deployment nodes (see [libraries](../libraries.md) for the full list), and its
-line kinds. Every app lets you add them without typing.
+The uml library has UML's element kinds, from classes and components to states, activities and
+deployment nodes, 55 in all, and UML's line kinds. In the web app and in the desktop app you add
+them, fill their compartments and choose what each line means, in Add shape and Properties.
+
+```diadraw example
+import "uml"
+
+model {
+  order = uml:class "Order"
+    attribute "id: UUID"
+    attribute "total: Money"
+    method "place()"
+  line = uml:class "OrderLine"
+  payable = uml:interface "Payable"
+  remark = uml:comment "Totals are in euro"
+  order -[uml:composes]-> line
+  order -[uml:provides]-> payable
+  remark -[uml:annotates]-> order
+}
+
+view main {
+  include *
+}
+```
+
+| To                               | Do this                                                         |
+| -------------------------------- | --------------------------------------------------------------- |
+| Add an element                   | Choose it in **Add shape**, under **UML**                       |
+| Put a pin or a point on an edge  | Select the element, then choose the pin or the point            |
+| Put an element inside another    | Open the owner with **Diagram ▸ Open inside**, and add it there |
+| Fill a class's compartments      | Write them in **Compartments**, in Properties                   |
+| Choose what a line means         | Pick its **Kind** in Properties                                 |
+| Attach a comment or a constraint | Draw a line from it, and make its kind `uml:annotates`          |
+
+[Kinds of the built-in libraries](../dsl/built-in-library-kinds.md#uml) lists the kinds, and
+[What the built-in libraries draw](../dsl/library-drawings.md#uml) says what each one draws.
 
 ## Adding a UML element
 
-**Add** in the toolbar opens a panel beside the canvas with a picture of each kind: the built-in
-kinds under **Basic**, then **Flowchart** and **UML**. UML groups the library's kinds as the
-library does:
+**Add shape** lists the library under **UML**, in eight groups.
+[Adding a symbol](flowcharts.md#adding-a-symbol) describes the list itself.
 
-| Section       | Kinds                                                                                                          |
-| ------------- | -------------------------------------------------------------------------------------------------------------- |
-| Classifiers   | class, object, interface, data type, enumeration, signal, component, part, n-ary association, collaboration, … |
-| Use cases     | use case, actor                                                                                                |
-| States        | state, region, history states, entry and exit points, junction, terminate                                      |
-| Control nodes | initial and final nodes, fork, join, decision, merge, flow final                                               |
-| Packages      | package, model, profile, stereotype                                                                            |
-| Annotation    | comment, constraint, generalization set                                                                        |
-| Deployment    | node, device, execution environment, artifact, deployment specification                                        |
-| Activities    | activity, action, call behavior, send signal, accept event and time event, object and parameter nodes, pins, … |
+| Group         | Kinds                                                                                                                                                                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Classifiers   | Class, object, interface, data type, enumeration, signal, component, part, n-ary association, collaboration and its use                                                                                                                             |
+| Use cases     | Use case, actor                                                                                                                                                                                                                                     |
+| States        | State, region, shallow and deep history, entry and exit points, junction, terminate                                                                                                                                                                 |
+| Control nodes | Initial and final nodes, fork, join, decision, merge, flow final                                                                                                                                                                                    |
+| Packages      | Package, model, profile, stereotype                                                                                                                                                                                                                 |
+| Annotation    | Comment, constraint, generalization set                                                                                                                                                                                                             |
+| Deployment    | Node, device, execution environment, artifact, deployment specification                                                                                                                                                                             |
+| Activities    | Activity, action, call behavior, send signal, accept event and accept time event actions, object and activity parameter nodes, input and output pins, activity partition, interruptible region, structured activity node, expansion region and node |
 
-Clicking one adds an element of that kind to the view on the canvas. If the document does not
-use the uml library yet, its `import` is written at the same time:
+Click one to add it. The first one brings `import "uml"` with it, and Undo takes the two away in two
+steps:
 
 ```
 import "uml"
@@ -32,22 +64,87 @@ model {
 }
 ```
 
-A new element is named after its kind ("New accept event action"). A kind whose elements draw no
-name, such as an initial or final node, a fork or a join, gets none: `initial1 = uml:initial`
-draws only its dot.
+| The kind                                                           | What the new element is called                       |
+| ------------------------------------------------------------------ | ---------------------------------------------------- |
+| Most kinds                                                         | After its kind: "New accept event action"            |
+| One that draws no name: an initial or final node, a fork or a join | Nothing: `initial1 = uml:initial` draws only its dot |
 
-A pin and an entry or exit point go on the edge of an element, so select the action or the state
-first: Add puts them on it. Inside a state opened with **Open Inside**, its own entry and exit points
-are on the edge you are inside of, so that view does not draw them.
+A document that imports the library under a name of its own keeps it: with `import "uml" as u`, a
+new class is `u:class`.
 
-Undo takes the two lines away in two steps. A document that already uses the library keeps its own alias, so with `import "uml" as u` a new
-class is `u:class`. To put an element inside another (a state in a region, an action in an
-activity), select the owner and choose **Open Inside**, then **Add** there, as for a
-[flowchart's loop](flowcharts.md#steps-inside-a-loop-or-a-predefined-process).
+## Pins, entry points and exit points
 
-To change an element's kind afterwards, pick another one in the inspector's **Kind** field; a
-line's kind (`uml:inherits`, `uml:includes`, `uml:transition`, …) is the **Kind** field of the
-line's inspector. A class's compartments are its **Attributes** and **Methods** fields.
+A pin and an entry or exit point sit on the edge of an element. So select the action or the state
+first, and then choose the pin or the point. It goes on the selected element:
 
-To attach a comment or a constraint to what it is about, draw a line from it and set the line's
-**Kind** to `uml:annotates`, which draws it dashed without an arrowhead.
+```
+pay = uml:action "Pay" {
+  inputpin1 = uml:inputpin "New input pin"
+}
+```
+
+With nothing selected, nothing is added, and the app asks you to select the element.
+
+## Elements inside another
+
+To put an element inside another, such as a state in a region or an action in an activity:
+
+1. Select the owner.
+2. Choose **Diagram ▸ Open inside**. The canvas shows the view of the owner.
+3. Add the element there with **Add shape**.
+
+[Steps inside a loop](flowcharts.md#steps-inside-a-loop-or-a-predefined-process) says more about
+that view. A state's own entry and exit points are on the edge you are inside of, so the view of
+the state does not draw them.
+
+## Kinds and compartments
+
+All three are fields of [Properties](panels.md#the-properties-panel):
+
+| To change                        | Select      | The field                            |
+| -------------------------------- | ----------- | ------------------------------------ |
+| An element's kind                | The element | **Kind**, under **General**          |
+| A class's attributes and methods | The class   | **Compartments**, under **Advanced** |
+| A line's kind                    | The line    | **Kind**, under **Advanced**         |
+
+**Compartments** takes one line for each line of a compartment, with the compartment's word first:
+
+| In Compartments      | What is written        |
+| -------------------- | ---------------------- |
+| `attribute id: UUID` | `attribute "id: UUID"` |
+| `method place()`     | `method "place()"`     |
+| `provided IOrders`   | `provided "IOrders"`   |
+
+A component takes `provided` and `required`, the names of the interfaces it provides and requires.
+[Compartments](../dsl/compartments-and-ends.md#the-compartments-a-kind-has) lists the words each
+kind has. A name that a line to an interface says too is drawn once, as the ball or the socket, and
+follows the interface when you give it another name.
+
+A line's **Kind** offers the library's 25 line kinds, `uml:inherits`, `uml:includes` and
+`uml:transition` among them.
+
+## Lines to an interface
+
+A line you draw between an interface and a class, a component or another element that can provide
+it is written as that element providing it:
+
+```
+order -[uml:provides]-> payable
+```
+
+**Diagram ▸ Add provided interface** and **Add required interface** add the interface and its line
+in one step. [Endpoints and ports](relationships.md#endpoints-and-ports) has the rest.
+
+To show a component's interfaces as lists in its box instead of balls and sockets, set
+[**This view's notation**](themes.md#this-views-notation) to `uml:interfacelists`. An interface that says
+more than its name, such as one with operations or one that a port provides,
+[stays drawn](../dsl/provided-and-required-interfaces.md#an-interface-that-stays-drawn).
+
+## Attaching a comment or a constraint
+
+Draw a line from the comment or the constraint to what it is about. Then set the line's **Kind** to
+`uml:annotates`, which draws it dashed and without an arrowhead:
+
+```
+remark -[uml:annotates]-> order
+```

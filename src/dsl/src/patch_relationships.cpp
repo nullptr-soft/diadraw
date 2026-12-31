@@ -22,6 +22,7 @@
 #include "diadraw/base/text.hpp"
 #include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/print.hpp"
+#include "diadraw/model/views.hpp"
 
 namespace dd::dsl::patching {
 
@@ -53,9 +54,10 @@ std::string replacement_hint(std::string_view src, Span span, const LayoutHint& 
     }
     std::string text = Printer(model).hint(after, scope);
     std::string_view written = src.substr(span.from, span.to - span.from);
-    // An `order` or an `align` rewritten (a drag reordered or took out one of its elements) keeps
-    // each name it already had as written (`web` in a scoped view, not `shop.web`), and an `align`
-    // its axis word; a name it did not have is printed.
+    // An `order`, an `align` or a `pin … first` rewritten (a drag reordered or took out one of its
+    // elements) keeps each name it already had as written (`web` in a scoped view, not `shop.web`),
+    // and an `align` its axis word, a `pin` its `first` or `last`; a name it did not have is
+    // printed.
     auto names_of = [](const LayoutHint& h) -> const std::vector<ElementId>* {
         if (const auto* o = std::get_if<OrderHint>(&h)) {
             return &o->elements;
@@ -63,13 +65,20 @@ std::string replacement_hint(std::string_view src, Span span, const LayoutHint& 
         if (const auto* a = std::get_if<AlignHint>(&h)) {
             return &a->elements;
         }
+        if (const auto* p = std::get_if<PinEndHint>(&h)) {
+            return &p->elements;
+        }
         return nullptr;
     };
     const auto* names_before = names_of(before);
     const auto* names_after = names_of(after);
+    // A selector (`tag "db"`) is more than one word: such a line is printed afresh.
     const bool same_list = names_before && names_after && before.index() == after.index()
+        && !has_selectors(before) && !has_selectors(after)
         && (!std::holds_alternative<AlignHint>(before)
-            || std::get<AlignHint>(before).axis == std::get<AlignHint>(after).axis);
+            || std::get<AlignHint>(before).axis == std::get<AlignHint>(after).axis)
+        && (!std::holds_alternative<PinEndHint>(before)
+            || std::get<PinEndHint>(before).end == std::get<PinEndHint>(after).end);
     if (same_list) {
         const std::size_t keyword = written.find_first_of(" \t");
         if (keyword == std::string_view::npos) {
@@ -88,6 +97,10 @@ std::string replacement_hint(std::string_view src, Span span, const LayoutHint& 
         }
         if (std::holds_alternative<AlignHint>(before) && !words.empty()
             && (words.back().first == "horizontally" || words.back().first == "vertically")) {
+            words.pop_back();
+        }
+        if (std::holds_alternative<PinEndHint>(before) && !words.empty()
+            && (words.back().first == "first" || words.back().first == "last")) {
             words.pop_back();
         }
         // A name written with blanks round its dot or colon is not one word: printed afresh.
@@ -397,6 +410,13 @@ std::optional<Endpoint> resolve_reference(
 std::optional<std::string> reference_to(
     const Model& model, const std::vector<std::string>& scope, const Endpoint& end)
 {
+    if (end.relationship) {
+        // By its name alone, unless an element takes that name in the scope.
+        const bool written = is_identifier(*end.relationship)
+            && model.relationships.contains(*end.relationship)
+            && !resolve_reference(model, { *end.relationship }, scope);
+        return written ? std::optional(*end.relationship) : std::nullopt;
+    }
     std::vector<std::string> parts = split_dots(end.element);
     for (std::size_t k = 1; k <= parts.size(); ++k) {
         std::vector<std::string> path(parts.end() - static_cast<std::ptrdiff_t>(k), parts.end());

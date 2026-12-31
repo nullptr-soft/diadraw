@@ -90,6 +90,7 @@ export interface ViewLayout {
   readonly scenario: boolean;
 }
 
+/** The layout of a view, as the panel shows it. Undefined when there is no such view. */
 export function viewLayout(model: Model, id: string | undefined): ViewLayout | undefined {
   const view = viewOf(model, id);
   return view && { view: view.id, options: view.layout, scenario: view.scenario !== undefined };
@@ -123,6 +124,7 @@ export function layoutOperation(
   return same ? undefined : { type: 'setLayout', view: view.id, layout };
 }
 
+/** The layout with one field set to what was typed. Throws when the field can't have that value. */
 function changedLayout(now: LayoutOptions, field: LayoutField, text: string): LayoutOptions {
   if (field === 'algorithm') {
     if (text !== now.algorithm && !LAYOUTS.some((l) => l.algorithm === text)) {
@@ -228,9 +230,11 @@ export function flowOperation(
     : { type: 'replaceHint', view: view.id, index: last, hint };
 }
 
+/** The view with this id, if the model has it. */
 const viewOf = (model: Model, id: string | undefined): View | undefined =>
   id !== undefined && Object.hasOwn(model.views, id) ? model.views[id] : undefined;
 
+/** Whether a hint gives the direction inside this element. */
 const flows = (
   hint: LayoutHint,
   element: string,
@@ -241,6 +245,7 @@ const flows = (
 const ownDirection = (view: View, element: string): Direction | undefined =>
   view.hints.filter((hint) => flows(hint, element)).at(-1)?.direction;
 
+/** The direction by this name. Throws when there is none. */
 function directionNamed(text: string): Direction {
   const found = DIRECTIONS.find((d) => d.value === text);
   if (!found) {

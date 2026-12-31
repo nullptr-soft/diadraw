@@ -1,6 +1,10 @@
 import { posix } from 'node:path';
 import * as vscode from 'vscode';
 
+/**
+ * Lets the person pick one of the workspace's `.draw` files. Undefined when there is none, or none
+ * is picked.
+ */
 async function workspaceDiagram() {
   const files = await vscode.window.withProgress(
     {
@@ -40,6 +44,11 @@ async function workspaceDiagram() {
   return result?.uri;
 }
 
+/**
+ * Opens a `.draw` file and passes it to `show`: the `resource` the command was run on, or else one
+ * the person picks from the workspace or the disk. Picking a URL hands over to the Open from URL
+ * command.
+ */
 export async function openDiagram(
   resource: unknown,
   show: (doc: vscode.TextDocument) => Promise<void>,

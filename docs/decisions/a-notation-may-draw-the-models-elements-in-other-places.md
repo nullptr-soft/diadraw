@@ -47,5 +47,4 @@ one line, as crow's foot notation draws them, and a notation never changes the m
 - **Not done**: IDEF1X's entity name above its box, Barker's half-dashed optional lines and the
   `n-m` cardinality text, Chen's associative entity as a diamond in a box, and selecting the
   model line from a Chen diamond on the canvas; Barker's nesting of subtypes into a supertype
-  with attributes (the table layout holds rows alone); and the export's note in the editors,
-  which only `diadraw render` and the Python and Node bindings give so far.
+  with attributes (the table layout holds rows alone).

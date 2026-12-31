@@ -575,7 +575,7 @@ TEST(Facts, RenamingAnElementRewritesTheFactsThatNameIt)
     ParseResult parsed = parse_flowy(kSource);
     auto op = test::ok(editor::IdRename(parsed).change_element_id("shop.buyer", "customer"));
     ASSERT_TRUE(op);
-    Model after = test::apply_ok(parsed.model, *op).model;
+    Model after = test::apply_ok(parsed.model, *op);
     EXPECT_EQ(after.elements.find("shop.deal")->facts,
         (Facts { { "party", { "shop.customer", "shop.seller" }, FactValueKind::Element },
             { "initiator", { "shop.customer" }, FactValueKind::Element } }));
@@ -591,15 +591,11 @@ TEST(Facts, RemovingAnElementDropsTheFactValuesThatNameIt)
 {
     Model model = parse_flowy(kSource).model;
     auto removed = test::apply_ok(model, op::RemoveElement { "shop.buyer" });
-    EXPECT_EQ(removed.model.elements.find("shop.deal")->facts,
+    EXPECT_EQ(removed.elements.find("shop.deal")->facts,
         (Facts { { "party", { "shop.seller" }, FactValueKind::Element } }));
-    // Undo puts them back.
-    Model undone = test::apply_ok(removed.model, removed.inverse).model;
-    EXPECT_EQ(undone.elements.find("shop.deal")->facts, model.elements.find("shop.deal")->facts);
     // A line's fact that names a removed element goes too.
     auto gone = test::apply_ok(model, op::RemoveElement { "shop.deal" });
-    EXPECT_TRUE(line_from(gone.model, "shop.seller").facts.empty());
-    EXPECT_EQ(test::apply_ok(gone.model, gone.inverse).model, model);
+    EXPECT_TRUE(line_from(gone, "shop.seller").facts.empty());
 }
 
 namespace {
@@ -667,14 +663,13 @@ TEST(Facts, RemovingAGroupTakesItFromInAndFromTheFacts)
     ParseResult parsed = parse_flowy(kGrouped);
     const op::RemoveElement remove { "g" };
     auto removed = test::apply_ok(parsed.model, remove);
-    const Element& deal = *removed.model.elements.find("deal");
+    const Element& deal = *removed.elements.find("deal");
     EXPECT_TRUE(deal.member_of.empty());
     EXPECT_EQ(deal.facts, (Facts { { "initiator", { "buyer" }, FactValueKind::Element } }));
-    const Relationship& line = line_from(removed.model, "seller");
+    const Relationship& line = line_from(removed, "seller");
     EXPECT_TRUE(line.member_of.empty());
     EXPECT_TRUE(line.facts.empty());
-    EXPECT_TRUE(line_from(removed.model, "buyer").member_of.empty());
-    EXPECT_EQ(test::apply_ok(removed.model, removed.inverse).model, parsed.model);
+    EXPECT_TRUE(line_from(removed, "buyer").member_of.empty());
     auto r = test::ok(update_source(kGrouped, remove, &parsed, flowy_options()));
     EXPECT_TRUE(errors(r.result).empty()) << r.source;
     EXPECT_NE(r.source.find("  deal = flowy:choreo \"Deal\" initiator buyer\n"), std::string::npos)
@@ -864,6 +859,29 @@ TEST(Facts, AnUpdateIsParsedWithTheOptionsItsTextWas)
         (Facts { { "initiator", { "buyer" }, FactValueKind::Element } }));
 }
 
+// The text reads it as a part of the look. Written anew it would too, and lose its comments.
+TEST(Facts, OneThatReadsAsAnErrorIsRefused)
+{
+    const std::string source = "import \"flowy@^1\"\n// Deals\nmodel {\n  buyer = person // who\n"
+                               "  deal = flowy:choreo \"D\" initiator buyer // one\n"
+                               "  l = deal -[flowy:msg]-> buyer // sent\n}\n";
+    const ParseResult parsed = parse_flowy(source);
+    ASSERT_TRUE(errors(parsed).empty());
+    const Fact abstract { "abstract", { "true" }, FactValueKind::Word };
+    Element deal = *parsed.model.elements.find("deal");
+    deal.facts.push_back(abstract);
+    Relationship line = *parsed.model.relationships.find("l");
+    line.facts.push_back(abstract);
+    for (const Operation& op : { Operation { op::UpdateElement { deal } },
+             Operation { op::UpdateRelationship { line } } }) {
+        const auto update = update_source(source, op, &parsed);
+        ASSERT_FALSE(update.ok()) << update->source;
+        EXPECT_TRUE(test::contains(update.error().message, "which would add an error to it: "))
+            << update.error().message;
+        EXPECT_TRUE(test::contains(update.error().message, "abstract")) << update.error().message;
+    }
+}
+
 TEST(Facts, ManifestsAreChecked)
 {
     auto m = Json::parse(R"({"name":"k","version":"1.0.0","license":"MIT",
@@ -912,6 +930,173 @@ TEST(Facts, ManifestsAreChecked)
             "style rule, "
             "and cannot be a fact",
         }));
+}
+
+// A shape that draws a kind declares facts as a kind does (element_fact_specs reads them), so the
+// same faults are reported for it.
+TEST(Facts, AShapesFactsAreCheckedAsAKindsAre)
+{
+    auto m = Json::parse(R"({"name":"k","version":"1.0.0","license":"MIT",
+    "shapes":{
+      "clock":{"base":"ellipse","kind":"event","facts":{
+        "zone":{"values":["utc","local"],"default":"utc"},
+        "fill":{"type":"text"},
+        "odd":{"type":"number"},
+        "notes":{"type":"text"},
+        "steps":{"type":"text"}}},
+      "plain":{"base":"rect","facts":{"flag":{"type":"bool"}}},
+      "listed":{"base":"rect","kind":"event","facts":"none"},
+      "bare":{"base":"rect","kind":"event"},
+      "builtin":{"base":"rect","kind":"component","facts":{"notes":{"type":"text"}}},
+      "node":{"base":"rect","kind":"event","facts":{"steps":{"type":"text"}}},
+      "empty":{"base":"rect","facts":{}},
+      "array":[{"facts":{"fill":{"type":"text"}}}]},
+    "kinds":{
+      "node":{"base":"rect","compartments":["steps"]},
+      "event":{"base":"ellipse","kind":"node","compartments":["notes"]}}})");
+    std::vector<std::string> got;
+    for (const auto& i : library::validate_manifest(*m)) {
+        got.push_back((i.error ? "E " : "W ") + i.path.value_or("") + ": " + i.message);
+    }
+    EXPECT_EQ(got,
+        (std::vector<std::string> {
+            "E shapes.clock.facts.fill: \"fill\" is a style key, a look written in a style "
+            "rule, and cannot be a fact",
+            "E shapes.clock.facts.odd.type: A fact's type is bool, text, element or elements",
+            "E shapes.clock.facts.notes: \"notes\" is a compartment of the kind it draws, so it "
+            "cannot name a fact too",
+            "E shapes.clock.facts.steps: \"steps\" is a compartment of the kind it draws, so it "
+            "cannot name a fact too",
+            "W shapes.plain.facts: A shape with facts needs a kind: without one no element is "
+            "declared with the shape",
+            "E shapes.listed.facts: facts is an object of fact names",
+            // `k:node` is the kind, so nothing reads this shape's facts, nor sets its `steps`
+            // against the kind's compartment.
+            "W shapes.node.facts: A kind has this shape's name, and the name means the kind, "
+            "so the shape's facts are not read: declare them on the kind",
+            "W shapes.array: Shape has neither svg nor base; it draws as a box",
+        }));
+}
+
+// A reference names a kind before a shape, and a shape is a kind only when it says which kind it
+// draws. So the facts of a shape that is no kind reach no element, as `lib build` warns.
+TEST(Facts, OnlyAShapeThatIsAKindGivesItsFacts)
+{
+    auto bundle = library::parse_bundle(
+        R"({"format":"diadraw-library","formatVersion":1,"name":"team","version":"1.0.0",
+  "license":"MIT",
+  "shapes":{
+    "gateway":{"base":"ellipse","facts":{"mode":{"values":["and","or"]}}},
+    "door":{"base":"rect","kind":"gateway","facts":{"locked":{"type":"bool"}}},
+    "task":{"base":"rect","kind":"gateway","facts":{"loop":{"type":"bool"}}},
+    "loose":{"base":"rect","facts":{"flag":{"type":"bool"}}}},
+  "kinds":{
+    "gateway":{"base":"ellipse","shape":"gateway","facts":{"way":{"values":["in","out"]}}},
+    "task":{"base":"rounded"}}})");
+    ASSERT_TRUE(bundle);
+    const library::LibrarySet set(
+        { { { "team", "^1", "team" }, std::make_shared<const Json>(std::move(*bundle)) } });
+    auto names = [&](std::string_view kind) {
+        std::vector<std::string> out;
+        for (const auto& f : set.kind_facts(kind)) {
+            out.push_back(f.name);
+        }
+        return out;
+    };
+    // The kind's own, without those of the shape of its name.
+    EXPECT_EQ(names("team:gateway"), (std::vector<std::string> { "way" }));
+    // A shape that is a kind: its own, then those of the kind it draws.
+    EXPECT_EQ(names("team:door"), (std::vector<std::string> { "locked", "way" }));
+    // `team:task` is the kind, whatever the shape of that name says it draws.
+    EXPECT_TRUE(names("team:task").empty());
+    EXPECT_TRUE(names("team:loose").empty());
+
+    const ParseOptions options { set.lookup(), set.kind_bases(), { }, { }, { }, { } };
+    const ParseResult r = parse("import \"team@^1\"\nmodel {\n  g = team:gateway \"G\" way in\n"
+                                "  d = team:door \"D\" locked true way out\n}\n",
+        options);
+    EXPECT_TRUE(r.diagnostics.empty());
+    const ParseResult shapes
+        = parse("import \"team@^1\"\nmodel {\n  g = team:gateway \"G\" mode and\n}\n", options);
+    ASSERT_EQ(shapes.diagnostics.size(), 1u);
+    EXPECT_EQ(
+        shapes.diagnostics[0].message, "Kind team:gateway has no fact \"mode\"; its facts are way");
+}
+
+// A built library whose shape has a faulty fact is refused, as one whose kind has, and
+// bundle_fault names the fault for `lib add` to print.
+TEST(Facts, ABundleWithAFaultyShapeFactIsRefusedAndSaysWhy)
+{
+    const std::string head
+        = R"({"format":"diadraw-library","formatVersion":1,"name":"team","version":"1.0.0",)"
+          R"("license":"MIT",)";
+    const std::string faulty = head
+        + R"("shapes":{"store":{"base":"rect","kind":"database","facts":{)"
+          R"("engine":{"values":["pg","my"],"default":"never"}}}}})";
+    EXPECT_FALSE(library::parse_bundle(faulty));
+    EXPECT_EQ(library::bundle_fault(faulty),
+        std::optional<std::string>("shapes.store.facts.engine.default: Default \"never\" is not "
+                                   "one of the fact's values"));
+    // A warning refuses nothing: facts on a shape that is no kind.
+    const std::string warned
+        = head + R"("shapes":{"store":{"base":"rect","facts":{"engine":{"type":"text"}}}}})";
+    EXPECT_TRUE(library::parse_bundle(warned));
+    EXPECT_EQ(library::bundle_fault(warned), std::nullopt);
+    // Text that is no bundle has no fault to name.
+    EXPECT_EQ(library::bundle_fault(R"({"name":"team"})"), std::nullopt);
+    EXPECT_EQ(library::bundle_fault("not json"), std::nullopt);
+}
+
+// The kinds a shape draws may go round: the walk up them ends, and the shape's fact is checked
+// against the compartments on the way.
+TEST(Facts, AShapesFactsAreCheckedWhenItsKindsGoRound)
+{
+    auto m = Json::parse(R"({"name":"k","version":"1.0.0","license":"MIT",
+    "shapes":{"s":{"base":"rect","kind":"a","facts":{"far":{"type":"text"},"own":{"type":"text"}}}},
+    "kinds":{"a":{"base":"rect","kind":"b","compartments":["near"]},
+             "b":{"base":"rect","kind":"a","compartments":["far"]}}})");
+    std::vector<std::string> got;
+    for (const auto& i : library::validate_manifest(*m)) {
+        if (i.path.value_or("").starts_with("shapes.")) {
+            got.push_back((i.error ? "E " : "W ") + *i.path + ": " + i.message);
+        }
+    }
+    EXPECT_EQ(got,
+        (std::vector<std::string> { "E shapes.s.facts.far: \"far\" is a compartment of the kind "
+                                    "it draws, so it cannot name a fact too" }));
+}
+
+// A set of icons has many shapes that draw one kind. The compartments above that kind are worked
+// out once for it, so the facts of its shapes cost the same at the bottom of a long line of kinds
+// as at the top. Each kind has eight compartments, so that gathering them for every shape (1.3
+// million names for the 2,000 shapes) would outweigh the rest of the check and fail the test, as
+// it does with the cache taken out.
+TEST(Cost, AShapesFactsCostTheSameUnderALongLineOfKinds)
+{
+    auto manifest = [](const std::string& drawn) {
+        std::string s = R"({"name":"k","version":"1.0.0","license":"MIT","shapes":{)";
+        for (int i = 0; i < 2000; ++i) {
+            s += "\"s" + std::to_string(i) + R"(":{"base":"rect","kind":")" + drawn
+                + R"(","facts":{"mode":{"type":"bool"}}},)";
+        }
+        s.back() = '}';
+        s += R"(,"kinds":{)";
+        for (int i = 0; i < 80; ++i) {
+            s += "\"k" + std::to_string(i) + R"(":{"base":"rect","compartments":[)";
+            for (int c = 0; c < 8; ++c) {
+                s += (c ? ",\"c" : "\"c") + std::to_string(i) + "_" + std::to_string(c) + "\"";
+            }
+            s += "]";
+            s += i + 1 < 80 ? ",\"kind\":\"k" + std::to_string(i + 1) + "\"}," : "}";
+        }
+        return *Json::parse(s + "}}");
+    };
+    const Json top = manifest("k79"), bottom = manifest("k0");
+    EXPECT_TRUE(library::validate_manifest(bottom).empty());
+    const double above = test::fastest_seconds([&] { (void)library::validate_manifest(top); });
+    const double below = test::fastest_seconds([&] { (void)library::validate_manifest(bottom); });
+    EXPECT_LT(below, 2 * above + 0.01)
+        << above << " s with no kind above the shapes' kind, " << below << " s with 79";
 }
 
 TEST(Facts, AKindHasItsFactsAndThoseItIsBuiltOn)

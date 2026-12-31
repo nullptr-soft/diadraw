@@ -6,6 +6,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { HostFileSystem } from './index.js';
 
+/**
+ * The file system of the computer, for `DiaDraw.setFileSystem`: how the core reads the libraries
+ * and files that a document imports. What can't be read is undefined.
+ */
 export function nodeFileSystem(env: NodeJS.ProcessEnv = process.env): HostFileSystem {
   return {
     read: (path) => {

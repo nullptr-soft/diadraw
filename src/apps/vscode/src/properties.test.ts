@@ -4,6 +4,9 @@ import {
   diagramOptions,
   describeDiagram,
   editDiagram,
+  removeTheme,
+  editImport,
+  editKind,
   editContents,
   editLayout,
   editProperties,
@@ -61,6 +64,9 @@ it('reads the selected shape and its own style and rejects absent items', () => 
   expect(visibleSubject(drawing, 'element', 'api')).toEqual(element);
   expect(visibleSubject(drawing, 'relationship', 'shop->api')).toEqual(line);
   expect(visibleSubject(drawing, 'element', 'toString')).toBeUndefined();
+  // One its notation draws as a row in another (an interface a component lists) is shown too.
+  const listing = { ...drawing, listed: ['orders'] };
+  expect(visibleSubject(listing, 'element', 'orders')).toEqual({ kind: 'element', id: 'orders' });
   const data = describe(element)!;
   expect(data.element?.style?.fill).toBe('#112233');
   // It holds nothing, so it has no direction of its own to set.
@@ -300,6 +306,87 @@ it('creates and edits a theme and its rules while keeping independent style bloc
     styles: 'api: fill=#aabbcc',
   });
   expect(session.render('main').nodes.api).toBeDefined();
+});
+
+it('renames and removes the theme that the view is drawn with', () => {
+  editDiagram(session, 'main', { theme: 'ocean' });
+  editDiagram(session, 'main', { theme: 'market' });
+  editDiagram(session, 'main', { themeName: 'house' });
+  expect(session.state().model).toMatchObject({
+    theme: 'house',
+    themes: [{ name: 'house', extends: 'ocean' }],
+  });
+  expect(() => editDiagram(session, 'main', { themeName: 'dark' })).toThrow(/already/);
+  expect(() => removeTheme(session, 'main', 1)).toThrow();
+  expect(() => removeTheme(session, 'main', 'market')).toThrow();
+  removeTheme(session, 'main', 'house');
+  expect(session.state().model.theme).toBe('ocean');
+  expect(session.state().model.themes ?? []).toEqual([]);
+});
+
+it('adds, changes, renames and removes the kinds of the document', () => {
+  const none = { shape: '', style: '', compartments: [] };
+  editKind(session, 'main', { fields: { ...none, name: 'phase', base: 'process' } });
+  const { kinds, kindChoices } = describeDiagram(dd, session, 'main');
+  expect(kinds).toEqual([
+    { ...none, name: 'phase', base: 'process', lines: false, declaredIn: '' },
+  ]);
+  expect(kindChoices.bases).toContain('phase');
+  const compartments = [{ name: 'risk', title: 'Risks', keepEmpty: true, placement: 'corner' }];
+  editKind(session, 'main', { name: 'phase', fields: { ...kinds[0], compartments } });
+  editKind(session, 'main', { name: 'phase', fields: { ...kinds[0], compartments, name: 'step' } });
+  expect(session.state().model.kinds).toEqual([{ name: 'step', base: 'process', compartments }]);
+
+  const { source } = session;
+  const step = { ...kinds[0], name: 'step' };
+  for (const value of [
+    undefined,
+    { name: 1 },
+    { name: 'phase' },
+    { name: 'step', fields: null },
+    { name: 'step', fields: { ...step, shape: 1 } },
+    { name: 'step', fields: { ...step, compartments: 'risk' } },
+    { name: 'step', fields: { ...step, compartments: ['risk'] } },
+    { name: 'step', fields: { ...step, compartments: [{ name: 'risk', keepEmpty: 'yes' }] } },
+    { name: 'step', fields: { ...step, compartments: [{ name: 'risk', other: 1 }] } },
+    { name: 'step', fields: { ...step, base: 'nothing' } },
+  ]) {
+    expect(() => editKind(session, 'main', value)).toThrow();
+  }
+  expect(() => editKind(session, 'gone', { name: 'step' })).toThrow(/no longer/);
+  expect(session.source).toBe(source);
+  editKind(session, 'main', { name: 'step' });
+  expect(session.state().model.kinds ?? []).toEqual([]);
+});
+
+it('adds, changes and removes the imports of the document', () => {
+  const { source } = session;
+  const edit = (value: unknown) => editImport(dd, session, 'main', value);
+  edit({ type: 'add', name: 'flowchart' });
+  const { imports, importChoices } = describeDiagram(dd, session, 'main');
+  expect(imports).toMatchObject([{ id: 'fc', name: 'flowchart', builtin: true }]);
+  expect(importChoices).toContain('uml');
+  expect(importChoices).not.toContain('flowchart');
+  edit({ type: 'alias', id: 'fc', value: 'flow' });
+  edit({ type: 'version', id: 'flow', value: '^1' });
+  expect(session.source).toContain('import "flowchart@^1" as flow');
+  const imported = session.source;
+  for (const value of [
+    undefined,
+    { type: 'add' },
+    { type: 'add', name: 'none.draw' },
+    { type: 'remove', id: 'flow' },
+    { type: 'remove', id: 'gone', file: false },
+    { type: 'alias', id: 'flow', value: 1 },
+    { type: 'alias', id: 'flow', value: 'tag' },
+    { type: 'other', id: 'flow', value: 'x' },
+  ]) {
+    expect(() => edit(value)).toThrow();
+  }
+  expect(() => editImport(dd, session, 'gone', { type: 'add', name: 'uml' })).toThrow(/no longer/);
+  expect(session.source).toBe(imported);
+  edit({ type: 'remove', id: 'flow', file: false });
+  expect(session.source).toBe(source);
 });
 
 it('rejects malformed, stale and redirected diagram changes without touching the source', () => {

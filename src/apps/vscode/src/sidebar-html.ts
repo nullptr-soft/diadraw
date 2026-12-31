@@ -1,3 +1,4 @@
+/** The page of the sidebar. The nonce and the content policy let only its own script run. */
 export function sidebarHtml(nonce: string, cspSource: string, assets: string) {
   return `<!doctype html>
 <html lang="en">

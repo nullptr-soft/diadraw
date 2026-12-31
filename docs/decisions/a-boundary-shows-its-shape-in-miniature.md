@@ -15,7 +15,7 @@ something: its shape, which says what it is, was lost.
 - **A plain box shows none.** A `system` or `container` is a box, as its boundary is: a miniature
   would repeat the frame. A UML class does show its box, with the line under its name
   compartment, which a boundary does not have. Shapes that frame, annotate or stand in for others
-  (text, an image, a person, a table that holds more than rows) show none.
+  (text, an image, a person, a push pin, a table that holds more than rows) show none.
 - **A kind's own drawing wins.** A library kind with a drawing draws it in the boundary's top left
   corner (an AWS region's flag), unless a style block gives the element a shape (which then shows
   in miniature) or its label goes inside the drawing (a BPMN subprocess, a plain boundary); it

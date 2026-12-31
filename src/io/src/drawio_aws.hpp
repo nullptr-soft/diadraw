@@ -92,6 +92,7 @@ struct Cell {
     /// An icon: it keeps its aspect.
     bool icon = false;
 };
+/// That cell for an element. `container` says that it holds others.
 [[nodiscard]] std::optional<Cell> vertex_cell(std::string_view kind, std::string_view shape,
     const std::string& name, std::span<const std::string> classifiers,
     const std::optional<std::string>& description, const Facts& facts, bool container);

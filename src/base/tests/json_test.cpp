@@ -245,11 +245,18 @@ TEST(ModelJSON, EveryOperationSurvivesARoundTrip)
             Decoration { DecorationKind::Text, { }, "T", { }, { }, { }, Point { 10, -20 } } },
         op::UseLibrary { { "bpmn", "*", "bpmn" }, { } },
         op::UnuseLibrary { "bpmn" },
+        op::RenameLibrary { "bpmn", "b" },
+        op::SetLibraryRange { "bpmn", "^1.2" },
+        op::AddImport { "people.draw" },
+        op::RemoveImport { "people.draw" },
         op::ChangeElementId {
             "a.b", "a.c", { { "a.b->d", "a.c->d" } }, { { "a.b.g", "a.c.g" } }, "C" },
         op::MoveElement { "a.b", "e", "e.f", "g", { { "a.b->d", "e.b->d" } },
-            { { "a.b.g", "e.b.g" } }, { "a.b->d" }, "x->y" },
+            { { "a.b.g", "e.b.g" } }, { "a.b->d" }, "x->y", "h" },
         op::MoveElement { "a.b", std::nullopt, std::nullopt, std::nullopt, { }, { } },
+        op::MoveElement { "a.b", "e", std::nullopt, std::nullopt, { }, { }, { }, std::nullopt,
+            std::nullopt, "e.f" },
+        op::MoveView { "v", "w" },
         op::Batch { { op::RemoveView { "v" }, op::Batch { { op::RemoveElement { "a" } } } } },
     };
     for (const auto& o : ops) {

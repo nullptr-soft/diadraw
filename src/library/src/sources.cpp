@@ -147,6 +147,16 @@ Resolution resolve_uses(const std::vector<LibraryUse>& uses,
             unresolved.push_back({ use, std::move(*retired) });
             continue;
         }
+        // A version that fits is installed, and no source could read it: an older DiaDraw built
+        // it with a fault that this one refuses, or its file is damaged. `lib add` of the
+        // library's folder or file says which fault.
+        if (const auto fits = max_satisfying(known, use.range)) {
+            unresolved.push_back({ use,
+                "Version " + *fits + " of " + use.name
+                    + " is installed, but DiaDraw cannot read its file; add the library again "
+                      "from its folder or file with `diadraw lib add`" });
+            continue;
+        }
         std::string list;
         for (std::size_t i = 0; i < known.size(); ++i) {
             list += (i ? ", " : "") + known[i];

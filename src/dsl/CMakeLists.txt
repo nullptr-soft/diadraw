@@ -13,10 +13,16 @@ target_sources(diadraw PRIVATE
   src/lower_imports.cpp
   src/print.cpp
   src/format.cpp
+  src/import_properties.cpp
   src/names.cpp
+  src/error_lines.cpp
   src/patch.cpp
   src/patch_clauses.cpp
+  src/patch_decorations.cpp
   src/patch_elements.cpp
+  src/patch_groups.cpp
+  src/patch_imports.cpp
+  src/patch_lines.cpp
   src/patch_styles.cpp
   src/patch_relationships.cpp
   src/patch_views.cpp

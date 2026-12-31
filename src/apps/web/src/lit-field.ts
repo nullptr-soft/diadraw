@@ -33,6 +33,7 @@ export const typingIn = (element: Element): boolean =>
 
 /** A Lit element that renders into itself instead of a shadow root. */
 export abstract class LightElement extends LitElement {
+  /** Draws into the element itself, without a shadow root, so the page's styles apply. */
   protected override createRenderRoot(): HTMLElement {
     return this;
   }
@@ -57,6 +58,7 @@ export abstract class LitFieldControl extends LightElement {
     this.text = '';
   }
 
+  /** The field's text. */
   get value(): string {
     return this.text;
   }

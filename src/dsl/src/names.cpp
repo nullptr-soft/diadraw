@@ -6,10 +6,13 @@
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "diadraw/base/text.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
+
+#include "error_lines.hpp"
 
 namespace dd::dsl {
 
@@ -34,6 +37,7 @@ namespace {
 #include "nfkd_table.inc"
     };
 
+    /// What Unicode's compatibility decomposition makes of `cp`, or nullptr when it stays as it is.
     const char* decompose(std::uint32_t cp)
     {
         static const std::unordered_map<std::uint32_t, const char*> table = [] {
@@ -57,6 +61,7 @@ namespace {
             || std::find(std::begin(kWords), std::end(kWords), name) != std::end(kWords);
     }
 
+    /// What an end adds to a derived id: the line's name, or the last part of the element's.
     std::string_view end_name(const Endpoint& e)
     {
         return e.relationship ? std::string_view(*e.relationship) : last_name(e.element);
@@ -112,6 +117,46 @@ std::string to_identifier(std::string_view text, std::string_view fallback)
     return id;
 }
 
+// The words the parser reads before a name (syntax.cpp, `decoration`).
+bool names_decoration(DecorationKind kind, std::string_view name)
+{
+    static constexpr std::string_view kBox[] = { "around", "at" };
+    static constexpr std::string_view kLegend[]
+        = { "below", "above", "left", "right", "at", "size" };
+    const auto among = [&](const auto& words) {
+        return std::find(std::begin(words), std::end(words), name) != std::end(words);
+    };
+    return kind == DecorationKind::Box   ? !among(kBox)
+        : kind == DecorationKind::Legend ? !among(kLegend)
+                                         : true;
+}
+
+NameSet names_on_error_lines(std::string_view text, const ParseResult& parsed)
+{
+    NameSet out;
+    std::size_t read = 0; // up to here, so that a line with many errors is read once
+    for (const patching::ErrorAt& e : patching::errors_of(text, parsed)) {
+        const std::size_t error = *e.at;
+        if (error < read || error >= text.size()) {
+            continue;
+        }
+        const std::size_t before = text.substr(read, error - read).rfind('\n');
+        const std::size_t from = before == std::string_view::npos ? read : read + before + 1;
+        const std::size_t end = std::min(text.find('\n', error), text.size());
+        for (std::size_t at = from; at < end; ++at) {
+            const std::size_t start = at;
+            while (at < end && is_ascii_word(text[at])) {
+                ++at;
+            }
+            if (at > start) {
+                out.emplace(text.substr(start, at - start));
+            }
+        }
+        read = end;
+    }
+    return out;
+}
+
 std::string ends_name(const Endpoint& source, const Endpoint& target)
 {
     std::string out(end_name(source));
@@ -130,7 +175,7 @@ std::string LineNamer::unique(std::string_view text, const NameSet* kinds_in_use
         return kinds_in_use ? model_.is_kind_name(n, *kinds_in_use) : model_.is_kind_name(n);
     };
     for (int n = 2; model_.relationships.contains(name) || model_.elements.contains(name)
-        || taken.contains(name) || kind(name);
+        || taken.contains(name) || others_.contains(name) || kind(name);
         ++n) {
         name = base + std::to_string(n);
     }
@@ -248,7 +293,7 @@ op::RenameRelationships LineNamer::name_routed_lines() const
         return { };
     }
 
-    LineNamer fresh(model_); // the names print gives, whatever this namer gave before
+    LineNamer fresh(model_, others_); // the names print gives, whatever this namer gave before
     std::map<std::string, std::string, std::less<>> names;
     for (const auto& r : model_.relationships) {
         if (!need_names.contains(r.id)) {

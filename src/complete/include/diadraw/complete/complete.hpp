@@ -75,6 +75,7 @@ struct Libraries {
         std::string version;
         std::optional<std::string> description;
     };
+    /// Takes from the libraries what completion lists, once, since it is asked at every key.
     explicit Libraries(library::LibrarySet libraries, std::vector<Available> installable = { });
 
     /// The set the palette below is read from, once: make a new Libraries for another set rather
@@ -96,6 +97,8 @@ struct Expanded {
     std::string text;
     dsl::Span first;
 };
+
+/// Turns snippet text into plain text, with the range of its first field.
 [[nodiscard]] Expanded expand_snippet(std::string_view snippet);
 
 /// The items that fit at `offset` (a byte offset) in `text`. `parsed` is `dsl::parse(text)`, which

@@ -30,6 +30,7 @@ namespace {
 
 } // namespace
 
+/// Turns by the rotation matrix. With y down, a positive angle goes clockwise on screen.
 Point Point::turned(Point about, double degrees) const
 {
     const double r = degrees * std::numbers::pi / 180;
@@ -46,6 +47,7 @@ double Point::distance_to_segment(Point a, Point b) const
     return std::hypot(x - (a.x + t * dx), y - (a.y + t * dy));
 }
 
+/// A turned rectangle reaches as far out on each axis as its sides' projections on it add up to.
 Box Box::turned_bounds(double degrees) const
 {
     const double r = degrees * std::numbers::pi / 180;

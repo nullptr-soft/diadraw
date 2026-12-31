@@ -32,7 +32,11 @@ struct XmlNode {
     std::vector<std::pair<std::string, std::string>> attrs;
     std::vector<std::unique_ptr<XmlNode>> children;
     std::string text;
+    /// Where the element's content is in the text it was read from, tags excluded. `text` and
+    /// `children` do not say in which order they came; that text does.
+    std::size_t content_begin = 0, content_end = 0;
 
+    /// The value of an attribute, or nullptr when the node has none of that name.
     [[nodiscard]] const std::string* attr(std::string_view key) const
     {
         for (const auto& [k, v] : attrs) {

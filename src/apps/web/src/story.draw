@@ -1,0 +1,28 @@
+model {
+  customer = person "Customer"
+  web = container "Web app"
+  api = container "API"
+  payments = system "Payments"
+  mail = system "Mail"
+
+  customer -> web "orders"
+  web -> api "calls"
+  api -> payments "charges"
+  api -> mail "sends"
+
+  checkout = scenario "Check out" {
+    customer -> web "place order"
+    web -> api "send order"
+    api -> mail "confirm order"
+    api -> payments "charge card"
+  }
+}
+
+view overview {
+  include *
+  layout direction right
+}
+
+view checkout of checkout {
+  autonumber
+}

@@ -61,6 +61,7 @@ export const IMPORT_FORMATS = [
   { id: 'cmmn', label: 'CMMN 1.1', fileName: 'diagram.cmmn' },
 ] as const;
 
+/** A format that the editor can import. */
 export type ImportFormat = (typeof IMPORT_FORMATS)[number]['id'];
 
 /** The diagram a new macro starts with. */
@@ -123,6 +124,7 @@ export function withTheme(
   }).source;
 }
 
+/** The text of an imported diagram, with notes on what was left out, or why it failed. */
 export type ImportOutcome =
   | { readonly ok: true; readonly source: string; readonly notes: readonly string[] }
   | { readonly ok: false; readonly message: string };
@@ -149,6 +151,10 @@ export function importFileName(format: ImportFormat): string {
   return IMPORT_FORMATS.find((f) => f.id === format)!.fileName;
 }
 
+/**
+ * What the macro and its editor show for a text: the drawing or its errors, and what the pickers
+ * offer.
+ */
 export interface Drawing {
   readonly result: BlockResult;
   /** Every view the text has, for the view picker; empty when the text does not parse. */

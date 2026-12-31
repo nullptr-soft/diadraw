@@ -7,6 +7,11 @@
 //   }
 //   ```
 //
+// With `picture` after `example` the diagram comes first and the text is folded away under it: for
+// a page where the diagrams are the point, such as the examples. It needs `title="…"`, the
+// diagram's name: it says what the picture is to a reader who cannot see it, tells the links and the
+// folded texts of a page apart, and stands over the text, where the site's code frames show it.
+//
 // `view=name` picks the view to draw, as in a ```diadraw render block (which shows only the
 // diagram, drawn by the plugin in src/markdown). The text must be a whole document that the core
 // reads with no diagnostic, error or warning: a reader copies it and opens it in the app, so one
@@ -18,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { select, selectAll } from 'hast-util-select';
 import rehypeParse from 'rehype-parse';
 import { unified } from 'unified';
+import { escaped } from './escaped.mjs';
 
 const LANGUAGES = ['diadraw', 'draw'];
 
@@ -33,14 +39,24 @@ export async function shareToken(source) {
   return `v1:${Buffer.from(bytes).toString('base64url')}`;
 }
 
-const attr = (value) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-/** The words after the language in a block's info string: `example`, and `view=name`. */
+/**
+ * The words after the language in a block's info string: `example`, `picture`, `view=name` and
+ * `title="A name"`.
+ */
 export function exampleMeta(meta) {
-  const words = (meta ?? '').trim().split(/\s+/);
+  let title;
+  const rest = (meta ?? '').replace(/(?<=^|\s)title="([^"]*)"/, (_whole, name) => {
+    title = name;
+    return '';
+  });
+  const words = rest.trim().split(/\s+/);
   const view = words.find((word) => word.startsWith('view='))?.slice('view='.length);
-  return { example: words.includes('example'), view: view?.replace(/^(["'])(.*)\1$/, '$2') };
+  return {
+    example: words.includes('example'),
+    picture: words.includes('picture'),
+    view: view?.replace(/^(["'])(.*)\1$/, '$2'),
+    title,
+  };
 }
 
 /**
@@ -63,7 +79,8 @@ function frontmatterLines(path, source) {
  * - `load` gives the DiaDraw core (`loadDiaDraw` of @diadraw/wasm); it is called at the first example.
  * - `renderBlock` and `hashText` are @diadraw/markdown's, so an example is drawn as a rendered block is.
  * - `base` is the site's base path, which the app is served under (`<base>app/`).
- * - `labels` maps a locale (`en`, `pl`, …) to its `diadraw.openDiagram` and `diadraw.exampleAlt`.
+ * - `labels` maps a locale (`en`, `pl`, …) to its `diadraw.openDiagram`, `diadraw.exampleAlt` and
+ *   `diadraw.exampleText` (see `exampleLabels`).
  * - `root` is the folder whose files' paths errors are given from.
  */
 export default function exampleBlocks({ load, renderBlock, hashText, base, labels, root }) {
@@ -90,6 +107,9 @@ export default function exampleBlocks({ load, renderBlock, hashText, base, label
           `${file}:${frontmatterLines(path, context.source) + fence + line}: DiaDraw example: ${message}`,
         );
       };
+      if (meta.picture && !meta.title) {
+        fail(0, 'a picture needs a title="…"');
+      }
       core ??= load();
       const dd = await core;
       const { diagnostics } = dd.parse(node.value);
@@ -110,17 +130,24 @@ export default function exampleBlocks({ load, renderBlock, hashText, base, label
       // An HTML block ends at the first blank line, so the SVG goes in without any. Each part
       // stands on a line of its own: in an MDX page, closing tags that share a line nest wrongly.
       const svg = drawn.svg.replace(/\n\s*\n/g, '\n').trim();
-      context.insertAfter(node, {
-        raw: [
-          `<figure class="dd-diagram dd-example" data-view="${attr(drawn.view)}" data-pagefind-ignore>`,
-          `<div class="dd-example-picture" role="img" aria-label="${attr(label.alt)}">`,
-          svg,
-          '</div>',
-          `<figcaption><a href="${attr(href)}">${attr(label.open)}</a></figcaption>`,
-          '</figure>',
-        ].join('\n'),
-        mdxExpressions: false,
-      });
+      // For a screen reader: a page of pictures has the same link and the same summary under each.
+      const of = meta.picture ? `<span class="sr-only">: ${escaped(meta.title)}</span>` : '';
+      const figure = [
+        `<figure class="dd-diagram dd-example" data-view="${escaped(drawn.view)}" data-pagefind-ignore>`,
+        `<div class="dd-example-picture" role="img" aria-label="${escaped(meta.picture ? meta.title : label.alt)}">`,
+        svg,
+        '</div>',
+        `<figcaption><a href="${escaped(href)}">${escaped(label.open)}${of}</a></figcaption>`,
+        '</figure>',
+      ].join('\n');
+      const insert = (where, raw) => context[where](node, { raw, mdxExpressions: false });
+      if (meta.picture) {
+        const open = `<details class="dd-example-text">\n<summary class="dd-example-summary">${escaped(label.text)}${of}</summary>`;
+        insert('insertBefore', `${figure}\n${open}`);
+        insert('insertAfter', '</details>');
+      } else {
+        insert('insertAfter', figure);
+      }
       return undefined;
     },
   };
@@ -134,6 +161,7 @@ export function exampleLabels(folder) {
     labels[locale] = {
       open: strings['diadraw.openDiagram'],
       alt: strings['diadraw.exampleAlt'],
+      text: strings['diadraw.exampleText'],
     };
   }
   return labels;

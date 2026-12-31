@@ -19,6 +19,7 @@ export function recentFiles(): string[] {
   }
 }
 
+/** Remembers the list, up to its limit. */
 function write(paths: readonly string[]): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(paths.slice(0, MAX_RECENT)));

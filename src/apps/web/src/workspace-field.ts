@@ -2,6 +2,7 @@ import { html } from 'lit';
 import { live } from 'lit/directives/live.js';
 
 export const backgrounds = ['Follow editor', 'Light', 'Dark'];
+/** The choice of the canvas background. */
 export const workspaceField = (value: string) =>
   html`<label
     ><span>Canvas workspace</span

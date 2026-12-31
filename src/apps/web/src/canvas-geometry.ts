@@ -1,4 +1,14 @@
-import type { Box, EdgeRoute, Point, SequenceSteps, StepLine } from '@diadraw/wasm';
+import type {
+  Box,
+  DrawnGroup,
+  EdgeRoute,
+  LineEnds,
+  NodeOutline,
+  Placement,
+  Point,
+  SequenceSteps,
+  StepLine,
+} from '@diadraw/wasm';
 
 /**
  * The geometry behind the canvas's handles, without the DOM, so it can be tested.
@@ -16,6 +26,7 @@ export function writtenPoints(route: EdgeRoute): readonly Point[] {
   return route.routed?.length ? route.routed : route.points;
 }
 
+/** The middle of a box. */
 export function center(b: Box): Point {
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
@@ -47,8 +58,16 @@ export function rotatedBounds(b: Box, degrees: number): Box {
   return { x: m.x - w / 2, y: m.y - h / 2, width: w, height: h };
 }
 
+/** Whether a point is in a box or on its edge. */
 export function inside(b: Box, p: Point): boolean {
   return p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
+}
+
+/** Whether `inner` lies in `outer`, their edges included. */
+export function encloses(outer: Box, inner: Box): boolean {
+  return (
+    inside(outer, inner) && inside(outer, { x: inner.x + inner.width, y: inner.y + inner.height })
+  );
 }
 
 /** Whether `p` is in `b` turned `degrees` about its centre. */
@@ -106,7 +125,135 @@ export function reconnects(
   return to !== moved && to !== owner(moved) && owner(to) !== owner(other);
 }
 
-/** A box's corners, clockwise from the top left. */
+/**
+ * Whether an end of line `moved` may be dropped on line `to`, by the ends of the view's lines:
+ * not on itself, nor on a line that ends on it, directly or through others (the text could not say
+ * a ring of lines), nor on the line either end is on already, nor on one that is not in the text.
+ */
+export function lineTakes(
+  to: string,
+  moved: string,
+  ends: Readonly<Record<string, LineEnds>>,
+): boolean {
+  const of = (id: string) => (Object.hasOwn(ends, id) ? ends[id] : undefined);
+  const own = of(moved);
+  const line = of(to)?.partOf ?? to;
+  if (line === '' || line === own?.sourceLine || line === own?.targetLine) {
+    return false;
+  }
+  const seen = new Set<string>();
+  const waiting = [line];
+  for (let id = waiting.pop(); id !== undefined; id = waiting.pop()) {
+    if (id === moved) {
+      return false;
+    }
+    if (seen.has(id)) {
+      continue;
+    }
+    seen.add(id);
+    const at = of(id);
+    for (const next of [at?.sourceLine, at?.targetLine]) {
+      if (next !== undefined) {
+        waiting.push(next);
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Whether a new line from the element or box `from` may go to line `to`, by the ends of the view's
+ * lines: not to one that is not in the text, nor to a part of the line that `from` is the box of,
+ * where a notation draws a line as a box (`~owns`, with `~owns:source` and `~owns:target`). An id
+ * that `ends` lacks is not refused here: the caller asks only about the view's lines.
+ */
+export function lineTakesNew(
+  to: string,
+  from: string,
+  ends: Readonly<Record<string, LineEnds>>,
+): boolean {
+  const line = Object.hasOwn(ends, to) ? ends[to]!.partOf : undefined;
+  return line === undefined || (line !== '' && from !== `~${line}`);
+}
+
+/**
+ * Which of the lines near a point is meant, by how far each is: the nearest. A line's end is drawn
+ * at the middle of the line it is on, so there the nearest can be one that ends on another near by:
+ * the other is meant, whose middle it is, unless a line that has no part in this is nearer.
+ */
+export function nearestLine(
+  near: ReadonlyMap<string, number>,
+  ends: Readonly<Record<string, LineEnds>>,
+): string | undefined {
+  let best: string | undefined;
+  for (const [id, away] of near) {
+    if (best === undefined || away < near.get(best)!) {
+      best = id;
+    }
+  }
+  const on = (id: string): readonly (string | undefined)[] => {
+    const at = Object.hasOwn(ends, id) ? ends[id] : undefined;
+    return [at?.sourceLine, at?.targetLine];
+  };
+  const passed = new Set<string>();
+  while (best !== undefined && !passed.has(best)) {
+    passed.add(best);
+    const under: string | undefined = on(best).find((id) => id !== undefined && near.has(id));
+    if (under === undefined) {
+      break;
+    }
+    const between = [...near].some(
+      ([id, away]) => away < near.get(under)! && !passed.has(id) && !on(id).includes(under),
+    );
+    if (between) {
+      break;
+    }
+    best = under;
+  }
+  return best;
+}
+
+const CURVE_STEPS = 16; // a curve is taken for this many straight pieces
+
+/**
+ * The points along the path a line is drawn with, its curves in short straight pieces, so that how
+ * far a point is from the line is told from what is seen: a curved line runs far from the corners
+ * it is routed by. Nothing for a path with other commands than a line's (M, L and Q, absolute).
+ */
+export function pathPoints(d: string): Point[] | undefined {
+  const points: Point[] = [];
+  for (const [, command, rest] of d.matchAll(/([A-Za-z])([^A-Za-z]*)/g)) {
+    const n = (rest!.match(/-?\d*\.?\d+/g) ?? []).map(Number);
+    const from = points.at(-1);
+    if (command === 'M' ? from !== undefined : from === undefined) {
+      return undefined;
+    }
+    if (command === 'Q' && n.length === 4) {
+      const [cx, cy, x, y] = n as [number, number, number, number];
+      for (let i = 1; i <= CURVE_STEPS; i++) {
+        const t = i / CURVE_STEPS;
+        const at = (a: number, c: number, b: number) =>
+          (1 - t) * (1 - t) * a + 2 * t * (1 - t) * c + t * t * b;
+        points.push({ x: at(from!.x, cx, x), y: at(from!.y, cy, y) });
+      }
+    } else if ((command === 'M' || command === 'L') && n.length === 2) {
+      points.push({ x: n[0]!, y: n[1]! });
+    } else {
+      return undefined;
+    }
+  }
+  return points.length > 1 ? points : undefined;
+}
+
+/** How far `p` is from the nearest of a line's segments; Infinity for fewer than two points. */
+export function distanceToLine(p: Point, points: readonly Point[]): number {
+  let nearest = Number.POSITIVE_INFINITY;
+  for (let i = 1; i < points.length; i++) {
+    nearest = Math.min(nearest, distanceToSegment(p, points[i - 1]!, points[i]!));
+  }
+  return nearest;
+}
+
 /** What `reparentTarget` reads of a rendered view (RenderedView has it all). */
 export interface ContainerView {
   readonly algorithm: string;
@@ -121,7 +268,18 @@ export interface ContainerView {
   readonly rowTables: Readonly<Record<string, string>>;
   /** The elements that can't contain others, ports among them. */
   readonly closedToDrops: readonly string[];
+  /** The groups drawn as frames. */
+  readonly groups: readonly FramedGroup[];
 }
+
+/** What `reparentTarget` reads of a group's frame (DrawnGroup has it all). */
+export type FramedGroup = Pick<DrawnGroup, 'id' | 'node' | 'parent' | 'elements' | 'members'>;
+
+/**
+ * What a dropped node goes into: an element, or with '' none, to the top level; or a group's
+ * frame, or with '' no group, in the container it is in.
+ */
+export type DropPlace = { readonly parent: string } | { readonly group: string };
 
 /**
  * Whether element `id` can take a dropped node as its child: a container (one of the view's
@@ -148,21 +306,64 @@ function takesChildren(
   );
 }
 
+/** The outermost of the drawn `groups` that node `id` is in, inside its container. */
+export function outermostGroup<G extends Pick<DrawnGroup, 'id' | 'parent' | 'elements'>>(
+  groups: readonly G[],
+  id: string,
+): G | undefined {
+  let at = groups.find((g) => g.elements.includes(id));
+  // No more steps than groups: they are inside one another, never round in a ring.
+  for (let steps = 0; at?.parent && steps < groups.length; steps++) {
+    const { parent } = at;
+    const round = groups.find((g) => g.id === parent);
+    if (!round) {
+      break; // not drawn
+    }
+    at = round;
+  }
+  return at;
+}
+
 /**
- * Where node `id` dragged with the pointer at `p` would go: the smallest element under the pointer
- * that can take a child (takesChildren), whether it holds any yet or not, other than the node or
- * one inside it. A group's frame and a connector's circle are no elements, so a drop on one goes to
- * what is around it. With none there, it goes out of the container it is drawn in, to the view's
- * scope ('' for the top level). Undefined when it stays where it is: in its own parent, a parent
- * the view does not draw, a sequence view, or a port, a table's row, an adornment, a box a notation
- * draws for a line (`~…`) or an element drawn on another's edge, which never move.
+ * Whether node `id` stays in its groups when it is let go in group `target` of its container, or on
+ * none ('') there: it is directly in that one, or alone in a frame inside it. A frame round one
+ * shape is drawn wherever that shape goes, so nothing is outside it.
+ */
+function staysGrouped(
+  view: ContainerView,
+  target: string,
+  id: string,
+  insideIt: (id: string) => boolean,
+): boolean {
+  let at = view.groups.find((g) => g.elements.includes(id));
+  // No more steps than groups: they are inside one another, never round in a ring.
+  for (let steps = 0; at && at.id !== target && steps < view.groups.length; steps++) {
+    if (!at.members.every(insideIt)) {
+      return false;
+    }
+    const { parent } = at;
+    at = view.groups.find((g) => g.id === parent);
+  }
+  return (at?.id ?? '') === target;
+}
+
+/**
+ * Where node `id` dragged with the pointer at `p` would go: into the smallest thing under the
+ * pointer that takes it, other than the node or one inside it. That is an element that can take a
+ * child (takesChildren), whether it holds any yet or not, or the frame of a group. A connector's
+ * circle is neither, so a drop on one goes to what is around it. Off every frame of the container
+ * it is in, it goes out of its group. With nothing there, it goes out of the container it is drawn
+ * in, to the view's scope ('' for the top level). Undefined when it stays where it is: in its own
+ * parent and group, alone in its group (staysGrouped), a parent the view does not draw, a sequence
+ * view, or a port, a table's row, an adornment, a box a notation draws for a line (`~…`) or an
+ * element drawn on another's edge, which never move.
  */
 export function reparentTarget(
   view: ContainerView,
   id: string,
   p: Point,
   rotation: (id: string) => number,
-): string | undefined {
+): DropPlace | undefined {
   if (
     view.algorithm === 'sequence' ||
     id.startsWith('~') ||
@@ -178,31 +379,226 @@ export function reparentTarget(
   const insideIt = (c: string) => c === id || c.startsWith(prefix);
   const tables = new Set(Object.values(view.rowTables));
   const closed = new Set(view.closedToDrops);
-  let best: { id: string; area: number } | undefined;
+  /** How large the box of `node` is when the pointer is on it, else Infinity. */
+  const areaUnder = (node: string) => {
+    const b = view.nodes[node];
+    return b && insideTurned(b, rotation(node), p) ? b.width * b.height : Number.POSITIVE_INFINITY;
+  };
+  let place: DropPlace | undefined;
+  let smallest = Number.POSITIVE_INFINITY;
   for (const c of view.elements) {
     if (insideIt(c) || !takesChildren(view, c, tables, closed)) {
       continue;
     }
-    const b = view.nodes[c];
-    if (!b || !insideTurned(b, rotation(c), p)) {
-      continue;
-    }
-    const area = b.width * b.height;
-    if (!best || area < best.area) {
-      best = { id: c, area };
+    const area = areaUnder(c);
+    if (area < smallest) {
+      place = { parent: c };
+      smallest = area;
     }
   }
-  if (best) {
-    return best.id === now ? undefined : best.id;
+  for (const g of view.groups) {
+    if (!g.members.includes(id) && g.members.every(insideIt)) {
+      continue; // a group inside it
+    }
+    const area = areaUnder(g.node);
+    if (area < smallest) {
+      place = { group: g.id };
+      smallest = area;
+    }
   }
-  if (now === undefined || !view.nodes[now]) {
-    return undefined;
+  /** The place `group` in the container it is in, unless it stays there. */
+  const regrouped = (group: string) =>
+    staysGrouped(view, group, id, insideIt) ? undefined : { group };
+  if (place && 'group' in place) {
+    return regrouped(place.group);
+  }
+  if (place && place.parent !== now) {
+    return place;
   }
   const out = view.scope ?? '';
-  return out === now ? undefined : out;
+  if (place || now === undefined || !view.nodes[now] || out === now) {
+    return regrouped('');
+  }
+  return { parent: out };
 }
 
-export function corners(b: Box): Point[] {
+/** Where a dragged end of a line meets the border of its box. */
+export interface BorderPoint {
+  /** What a route's `from` or `to` says: fractions (0 to 1) of the box as it is unturned. */
+  readonly at: Point;
+  /** The same point, where it is drawn. */
+  readonly point: Point;
+}
+
+/** How an end dragged along a border lines up: with a grid and with the middles of the sides. */
+export interface BorderSnap {
+  /** The grid's step; 0, without one, for whole units. */
+  readonly step: number;
+  /** How near the middle of a side the end goes onto it. */
+  readonly middle: number;
+}
+
+/** A fraction of a box as it is written: enough digits for a hundredth of a pixel or so. */
+function written(fraction: number): number {
+  return Math.min(1, Math.max(0, Math.round(fraction * 1e4) / 1e4));
+}
+
+/**
+ * The point of the border of box `b`, turned `degrees`, that an end dragged to `p` goes to: the
+ * nearest one, lined up as `snapTo` says. `outline` is the shape's when it is smaller than its
+ * box: the end then goes onto the shape, towards which `p` lies from its middle, or onto the
+ * nearest of its four outermost points. Undefined for a box without a size.
+ */
+export function borderPoint(
+  b: Box,
+  degrees: number,
+  outline: NodeOutline | undefined,
+  p: Point,
+  snapTo: BorderSnap,
+): BorderPoint | undefined {
+  if (!(b.width > 0 && b.height > 0)) {
+    return undefined;
+  }
+  const c = center(b);
+  const q = rotatePoint(p, c, -degrees);
+  // The grid is upright: along the outline of a turned shape there is none.
+  const on = outline
+    ? onOutline(b, outline, q, degrees === 0 ? snapTo : { ...snapTo, step: 0 })
+    : onSides(b, degrees, q, snapTo);
+  const at = { x: written((on.x - b.x) / b.width), y: written((on.y - b.y) / b.height) };
+  const drawn = { x: b.x + at.x * b.width, y: b.y + at.y * b.height };
+  return { at, point: rotatePoint(drawn, c, degrees) };
+}
+
+/** borderPoint for a shape as large as its box, in the box's own frame. */
+function onSides(b: Box, degrees: number, q: Point, snapTo: BorderSnap): Point {
+  const right = b.x + b.width;
+  const bottom = b.y + b.height;
+  const x = Math.min(right, Math.max(b.x, q.x));
+  const y = Math.min(bottom, Math.max(b.y, q.y));
+  const toSide = Math.min(x - b.x, right - x);
+  const toEnd = Math.min(y - b.y, bottom - y);
+  // Along the side: the middle, else the grid. A turned box has no side along the grid's lines, so
+  // its steps are counted from its corner, as a resize counts them.
+  const along = (v: number, start: number, length: number) => {
+    const middle = start + length / 2;
+    if (Math.abs(v - middle) <= Math.min(snapTo.middle, length / 4)) {
+      return middle;
+    }
+    const step = snapTo.step || 1;
+    const from = degrees === 0 ? 0 : start;
+    return Math.min(start + length, Math.max(start, from + snap(v - from, step)));
+  };
+  // The nearer pair of sides; `p` beside a corner is off both, and goes to the corner's side it
+  // is further along.
+  const vertical = toSide === toEnd ? Math.abs(q.x - x) >= Math.abs(q.y - y) : toSide < toEnd;
+  return vertical
+    ? { x: x - b.x <= right - x ? b.x : right, y: along(y, b.y, b.height) }
+    : { x: along(x, b.x, b.width), y: y - b.y <= bottom - y ? b.y : bottom };
+}
+
+/** borderPoint for a shape drawn inside its box, in the box's own frame. */
+function onOutline(b: Box, outline: NodeOutline, q: Point, snapTo: BorderSnap): Point {
+  const c = center(b);
+  const round = outline === 'circle';
+  const rx = (round ? Math.min(b.width, b.height) : b.width) / 2;
+  const ry = (round ? Math.min(b.width, b.height) : b.height) / 2;
+  // In units of the shape's half sides, where an ellipse is a circle and a rhombus a square.
+  const dx = (q.x - c.x) / rx;
+  const dy = (q.y - c.y) / ry;
+  const length = outline === 'rhombus' ? Math.abs(dx) + Math.abs(dy) : Math.hypot(dx, dy);
+  // From the very middle every way out is as near: upwards.
+  const on =
+    length === 0
+      ? { x: c.x, y: c.y - ry }
+      : { x: c.x + (dx / length) * rx, y: c.y + (dy / length) * ry };
+  const tips = [
+    { x: c.x, y: c.y - ry },
+    { x: c.x + rx, y: c.y },
+    { x: c.x, y: c.y + ry },
+    { x: c.x - rx, y: c.y },
+  ];
+  const reach = Math.min(snapTo.middle, rx / 4, ry / 4);
+  const tip = tips.find((t) => Math.hypot(t.x - on.x, t.y - on.y) <= reach);
+  if (tip) {
+    return tip;
+  }
+  // The coordinate the outline runs along more lines up with the grid; the shape gives the other.
+  const along = (v: number, middle: number, r: number) =>
+    Math.min(1, Math.abs(snap(v, snapTo.step || 1) - middle) / r);
+  const other = (d: number) => (outline === 'rhombus' ? 1 - d : Math.sqrt(1 - d * d));
+  const across = Math.abs(on.y - c.y) / ry >= Math.abs(on.x - c.x) / rx;
+  const x = across ? along(on.x, c.x, rx) : other(along(on.y, c.y, ry));
+  const y = across ? other(x) : along(on.y, c.y, ry);
+  return { x: c.x + Math.sign(on.x - c.x) * x * rx, y: c.y + Math.sign(on.y - c.y) * y * ry };
+}
+
+/** What letting go of a line's end at a point of its own box does. */
+export type EndDrop =
+  /** Fixes the end at a point of the border. */
+  | ({ readonly kind: 'fix' } & BorderPoint)
+  /** Lets the end go, so that the line finds its place again. */
+  | { readonly kind: 'release' };
+
+/**
+ * What dropping an end at `p` does to it on its own box `b`: near the border (within `reach` of
+ * it, less inside a small box, so that its middle stays free; and anywhere on the box outside a
+ * smaller shape) it is fixed there, further inside it is let go, and further outside nothing
+ * happens (undefined).
+ */
+export function endDrop(
+  b: Box,
+  degrees: number,
+  outline: NodeOutline | undefined,
+  p: Point,
+  reach: number,
+  snapTo: BorderSnap,
+): EndDrop | undefined {
+  const on = borderPoint(b, degrees, outline, p, { step: 0, middle: 0 });
+  if (!on) {
+    return undefined;
+  }
+  const c = center(b);
+  const away = Math.hypot(p.x - on.point.x, p.y - on.point.y);
+  const onBox = insideTurned(b, degrees, p);
+  // In a shape smaller than its box: nearer the middle than its outline is, that way.
+  const within =
+    onBox &&
+    (outline === undefined ||
+      Math.hypot(p.x - c.x, p.y - c.y) < Math.hypot(on.point.x - c.x, on.point.y - c.y));
+  if (within && away > Math.min(reach, Math.min(b.width, b.height) / 4)) {
+    return { kind: 'release' };
+  }
+  if (!onBox && away > reach) {
+    return undefined;
+  }
+  const fixed = borderPoint(b, degrees, outline, p, snapTo);
+  return fixed && { kind: 'fix', ...fixed };
+}
+
+/**
+ * What a line's end let go over `under` does, when `drop` is what its own box would make of it
+ * (endDrop): goes to that element, or stays on its own and is fixed or let go there. `under` is
+ * the element or port under the pointer: whether the end may go to it (`free`, see reconnects) and
+ * an element's bounds; `own` is the end's own box, when its end can be fixed.
+ */
+export function endGoes(
+  under:
+    | { readonly id: string; readonly free: boolean; readonly bounds?: Box | undefined }
+    | undefined,
+  own: { readonly id: string; readonly bounds: Box } | undefined,
+  drop: EndDrop | undefined,
+): { target?: string; drop?: EndDrop } {
+  if (!under?.free) {
+    return drop && (drop.kind === 'fix' || under?.id === own?.id) ? { drop } : {};
+  }
+  // Beside its box, the element around that (its container, a backdrop) is under the pointer too.
+  const around = under.bounds && own && encloses(under.bounds, own.bounds);
+  return drop?.kind === 'fix' && around ? { drop } : { target: under.id };
+}
+
+/** A box's corners, clockwise from the top left. */
+export function corners(b: Box): [Point, Point, Point, Point] {
   return [
     { x: b.x, y: b.y },
     { x: b.x + b.width, y: b.y },
@@ -294,6 +690,100 @@ export function resizedBox(
   return out;
 }
 
+/** The side of `b` that `p` is on, of the four triangles its diagonals make. */
+function sideToward(b: Box, p: Point): Placement {
+  const across = (p.x - b.x) / b.width - 0.5;
+  const down = (p.y - b.y) / b.height - 0.5;
+  if (Math.abs(across) > Math.abs(down)) {
+    return across > 0 ? 'right-of' : 'left-of';
+  }
+  return down < 0 ? 'above' : 'below';
+}
+
+/** The side of `b` whose border `p` in it is nearest to, and how far that is. */
+function nearestSide(b: Box, p: Point): [Placement, number] {
+  const sides: [Placement, number][] = [
+    ['above', p.y - b.y],
+    ['below', b.y + b.height - p.y],
+    ['left-of', p.x - b.x],
+    ['right-of', b.x + b.width - p.x],
+  ];
+  return sides.reduce((least, next) => (next[1] < least[1] ? next : least));
+}
+
+/**
+ * The element, and its side, that a note let go at `p` is attached to: the smallest under the
+ * pointer, on the side toward it. An element that holds others takes one only within `reach` of its
+ * border, so that a note can be put down among them. A table's row has a table above and below it,
+ * so it takes one on its left or right, and a port, too small to point at a side of, on the edge of
+ * its owner that it is drawn on. A group's frame, a connector's circle and a box a notation draws
+ * for a line (`~…`) are no elements.
+ */
+export function attachTarget(
+  view: Pick<ContainerView, 'elements' | 'nodes' | 'holders' | 'rowTables' | 'ports'>,
+  p: Point,
+  rotation: (id: string) => number,
+  reach: number,
+): { element: string; side: Placement } | undefined {
+  const holders = new Set(view.holders);
+  let best: { element: string; side: Placement } | undefined;
+  let least = Infinity;
+  for (const element of view.elements) {
+    const b = view.nodes[element];
+    if (
+      !b ||
+      element.startsWith('~') ||
+      b.width * b.height >= least ||
+      !insideTurned(b, rotation(element), p)
+    ) {
+      continue;
+    }
+    const bounds = rotatedBounds(b, rotation(element));
+    const owner = view.nodes[view.ports[element] ?? ''];
+    let side: Placement;
+    if (holders.has(element)) {
+      const [, away] = nearestSide(b, rotatePoint(p, center(b), -rotation(element)));
+      if (away > reach) {
+        continue;
+      }
+      side = nearestSide(bounds, p)[0];
+    } else if (Object.hasOwn(view.rowTables, element)) {
+      side = p.x < center(bounds).x ? 'left-of' : 'right-of';
+    } else if (owner) {
+      side = nearestSide(rotatedBounds(owner, rotation(view.ports[element]!)), center(b))[0];
+    } else {
+      side = sideToward(bounds, p);
+    }
+    best = { element, side };
+    least = b.width * b.height;
+  }
+  return best;
+}
+
+/** The two ends of side `side` of `b`. */
+export function sideOf(b: Box, side: Placement): [Point, Point] {
+  const [topLeft, topRight, bottomRight, bottomLeft] = corners(b);
+  switch (side) {
+    case 'above':
+      return [topLeft, topRight];
+    case 'below':
+      return [bottomLeft, bottomRight];
+    case 'left-of':
+      return [topLeft, bottomLeft];
+    default:
+      return [topRight, bottomRight];
+  }
+}
+
+/** `degrees` in (-180, 180], and never -0. */
+function withinHalfTurn(degrees: number): number {
+  const d = degrees % 360;
+  if (d > 180) {
+    return d - 360;
+  }
+  return d <= -180 ? d + 360 : d || 0;
+}
+
 /**
  * The turn a rotate drag gives a node now turned `degrees`: as far as the pointer turned about the
  * node's centre from `start` to `at`, in (-180, 180], snapped to 15° steps within 5°, otherwise
@@ -305,19 +795,17 @@ export function turned(b: Box, degrees: number, start: Point, at: Point): number
     return undefined;
   }
   const angle = (p: Point) => (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI;
-  let d = (degrees + angle(at) - angle(start)) % 360;
-  if (d > 180) {
-    d -= 360;
-  }
-  if (d <= -180) {
-    d += 360;
-  }
+  const d = withinHalfTurn(degrees + angle(at) - angle(start));
   const snapped = Math.round(d / SNAP_STEP) * SNAP_STEP;
-  d = Math.abs(d - snapped) <= SNAP_WITHIN ? snapped : Math.round(d);
-  if (d <= -180) {
-    d += 360;
-  }
-  return d === 0 ? 0 : d; // no -0
+  return withinHalfTurn(Math.abs(d - snapped) <= SNAP_WITHIN ? snapped : Math.round(d));
+}
+
+/**
+ * The `rotate` that draws a node turned `degrees`, in (-180, 180]: a node in a turned container
+ * turns with it, so its own is what is left after `around`, the container's turn as drawn.
+ */
+export function ownTurn(degrees: number, around: number): number {
+  return withinHalfTurn(degrees - around);
 }
 
 /**
@@ -329,6 +817,7 @@ export function rotateHandle(b: Box, degrees: number, reach: number): Point {
   return rotatePoint({ x: b.x + b.width + d, y: b.y - d }, center(b), degrees);
 }
 
+/** The distance from `p` to the nearest point of the segment from `a` to `b`. */
 export function distanceToSegment(p: Point, a: Point, b: Point): number {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -357,13 +846,15 @@ export function gridDots(step: number, unitsPerPixel: number): { minor: number; 
 
 // ── Sequence views (Canvas's step_at, lifeline_at, move_gap and dd::can_move_step_line) ──
 
-// The depth of the steps a section or closing brace passes, moving down or up.
+/** The depth of the steps a section or closing brace passes, moving down or up. */
 function contentDepth(moved: StepLine, down: boolean): number {
   return moved.depth + (moved.kind === 'close' && down ? 0 : 1);
 }
 
-// Passes the lines a section or closing brace moves past, one at a time, away from it; blocks
-// nested in the steps it passes are passed whole (`nested` counts those entered and not left).
+/**
+ * Passes the lines a section or closing brace moves past, one at a time, away from it; blocks
+ * nested in the steps it passes are passed whole (`nested` counts those entered and not left).
+ */
 function passing(content: number, down: boolean) {
   let nested = 0;
   return {
@@ -383,7 +874,7 @@ function passing(content: number, down: boolean) {
   };
 }
 
-// The last line of a step, or of a frame or coregion with all its lines.
+/** The last line of a step, or of a frame or coregion with all its lines. */
 function blockEnd(lines: readonly StepLine[], line: number): number | undefined {
   const moved = lines[line]!;
   const end = moved.kind === 'open' ? moved.end : line;

@@ -30,6 +30,7 @@ library::LibrarySource cache_source(const std::string& dir);
 /// The built-in libraries, and draw.io's stencil sets when a copy is pointed at (read from disk
 /// when a document needs them).
 library::LibrarySource builtin_source();
+/// The hash of a built library that a lockfile keeps, as `sha256-` and base64.
 std::string integrity_of(const Json& bundle);
 /// Where draw.io's converted stencil sets are read from (`index.json.gz`, `sets/`), for a host that
 /// embeds DiaDraw and has its own copy; none by default (`$DIADRAW_DRAWIO` also sets it). Call
@@ -38,6 +39,7 @@ void set_drawio_dir(const std::string& dir);
 /// The index of draw.io's stencil sets (style names → library shapes), when the sets are found.
 const Json* drawio_index();
 
+/// The path of the nearest lockfile in the folder `from` or above it.
 std::optional<std::string> find_lockfile(const std::string& from);
 
 /// Every library in the cache, newest version first per name.
@@ -54,6 +56,7 @@ inline constexpr std::size_t kMaxAssetBytes = std::size_t { 16 } * 1024 * 1024;
 struct LibOptions {
     std::optional<std::string> output, name, range, drawio, set;
 };
+/// Runs `diadraw lib`: its subcommand and target in `args`. Gives the exit code.
 int run_lib(const std::vector<std::string>& args, const LibOptions& options);
 
 extern const char* const kLibHelp;

@@ -100,61 +100,10 @@ namespace {
         return true;
     }
 
-    /// What a state diagram's pseudostates and arrows are in the uml library, where the PlantUML
-    /// reading leaves a plain kind or a look: a transition is `uml:transition` (an open arrow), a
-    /// choice `uml:decision`, and a fork's or join's stereotype, which its kind says, goes.
-    void uml_state_kinds(ModelBuilder& b)
-    {
-        std::vector<std::string> pseudostates;
-        for (const Element& e : b.model().elements) {
-            if (std::ranges::any_of(e.classifiers, [](const std::string& c) {
-                    const std::string lower = js::to_lower(c);
-                    return lower == "choice" || lower == "fork" || lower == "join";
-                })) {
-                pseudostates.push_back(e.id);
-            }
-        }
-        std::vector<RelationshipId> transitions;
-        for (const Relationship& r : b.model().relationships) {
-            if (!r.kind && r.style && r.style->size() == 1 && r.style->find("endArrow")
-                && *r.style->find("endArrow") == "open") {
-                transitions.push_back(r.id);
-            }
-        }
-        if (pseudostates.empty() && transitions.empty()) {
-            return;
-        }
-        const std::string uml = b.use_library("uml", "*", "uml");
-        for (const auto& id : pseudostates) {
-            auto key = b.key_of(id);
-            if (!key) {
-                continue;
-            }
-            b.patch(*key, [&](Element& e) {
-                std::erase_if(e.classifiers, [&](const std::string& c) {
-                    const std::string lower = js::to_lower(c);
-                    if (lower == "choice" && e.kind == "decision") {
-                        e.kind = uml + ":decision";
-                        e.shape.reset();
-                        return true;
-                    }
-                    return (lower == "fork" && e.kind == uml + ":fork")
-                        || (lower == "join" && e.kind == uml + ":join");
-                });
-            });
-        }
-        for (const auto& id : transitions) {
-            b.patch_relationship(id, [&](Relationship& r) {
-                r.kind = uml + ":transition";
-                r.style.reset();
-            });
-        }
-    }
-
 } // namespace
 
-void Reader::run_plantuml(std::vector<SourceLine> lines, const std::string& type,
-    std::vector<std::string> libraries, Direction direction, bool c4_dynamic,
+void Reader::run_plantuml(const std::vector<SourceLine>& lines, const std::string& type,
+    const std::vector<std::string>& libraries, Direction direction, bool c4_dynamic,
     void (*parse)(plantuml::Parser&))
 {
     plantuml::Counts stats, unknown_styles;
@@ -261,7 +210,7 @@ void Reader::read_class()
         }
         lines.push_back({ std::move(t), line.line });
     }
-    run_plantuml(std::move(lines), "class", { }, direction, false,
+    run_plantuml(lines, "class", { }, direction, false,
         [](plantuml::Parser& parser) { parser.parse_structural(); });
 }
 
@@ -290,10 +239,8 @@ void Reader::read_state()
         }
         lines.push_back({ std::move(t), line.line });
     }
-    run_plantuml(std::move(lines), "state", { }, direction, false, [](plantuml::Parser& parser) {
-        parser.parse_structural();
-        uml_state_kinds(parser.b);
-    });
+    run_plantuml(lines, "state", { }, direction, false,
+        [](plantuml::Parser& parser) { parser.parse_structural(); });
 }
 
 void Reader::read_c4()
@@ -304,7 +251,7 @@ void Reader::read_c4()
     for (const auto& line : doc.lines) {
         lines.push_back({ kRelIndex.replace(line.text, "Rel(", false), line.line });
     }
-    run_plantuml(std::move(lines), "c4", { "C4" }, Direction::Down, doc.type == "C4Dynamic",
+    run_plantuml(lines, "c4", { "C4" }, Direction::Down, doc.type == "C4Dynamic",
         [](plantuml::Parser& parser) { parser.parse_c4(); });
 }
 

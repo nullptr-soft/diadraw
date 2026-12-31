@@ -16,6 +16,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import type { Adapter, Session, StepResult } from '../adapter.ts';
 import { shareHash } from '../web/adapter.ts';
 
+/** Where the desktop app and the drivers are. */
 export interface TauriOptions {
   /** The desktop app built on the web app's test build. */
   readonly app: string;
@@ -39,6 +40,10 @@ class WebDriver {
     this.#base = base;
   }
 
+  /**
+   * Sends one WebDriver command and returns its value. Throws when the driver answers with an
+   * error.
+   */
   async #call(method: string, path: string, body?: unknown): Promise<unknown> {
     const response = await fetch(`${this.#base}${path}`, {
       method,
@@ -53,6 +58,10 @@ class WebDriver {
     return value;
   }
 
+  /**
+   * Starts a session, which opens the app. A script may run for ten minutes, since each scenario
+   * runs as one script.
+   */
   async start(capabilities: Record<string, unknown>): Promise<void> {
     const value = (await this.#call('POST', '/session', {
       capabilities: { alwaysMatch: capabilities },
@@ -64,14 +73,17 @@ class WebDriver {
     });
   }
 
+  /** Goes to a URL. */
   navigate(url: string): Promise<unknown> {
     return this.#call('POST', `/session/${this.#session}/url`, { url });
   }
 
+  /** Sets the size of the window. */
   windowRect(width: number, height: number): Promise<unknown> {
     return this.#call('POST', `/session/${this.#session}/window/rect`, { width, height });
   }
 
+  /** Makes the window as large as the screen allows. */
   maximize(): Promise<unknown> {
     return this.#call('POST', `/session/${this.#session}/window/maximize`, {});
   }
@@ -92,6 +104,7 @@ class WebDriver {
     }) as Promise<T>;
   }
 
+  /** Ends the session, which closes the app. */
   async stop(): Promise<void> {
     if (this.#session) {
       await this.#call('DELETE', `/session/${this.#session}`).catch(() => undefined);
@@ -100,6 +113,7 @@ class WebDriver {
   }
 }
 
+/** Waits this many milliseconds. */
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Asks `check` every 100 ms until it is true, for at most `ms`. */
@@ -123,6 +137,9 @@ async function until(what: string, ms: number, check: () => Promise<boolean>): P
   }
 }
 
+/**
+ * Runs scenarios in the desktop app, through tauri-driver, with the interpreter in its test build.
+ */
 export class TauriAdapter implements Adapter {
   readonly platform = 'tauri-in-process';
   /** Every command goes to the interpreter, which fails a step it does not know. */
@@ -137,6 +154,7 @@ export class TauriAdapter implements Adapter {
     this.#options = options;
   }
 
+  /** Starts tauri-driver and the app, once for all scenarios. */
   async #start(): Promise<WebDriver> {
     if (this.#webdriver) {
       return this.#webdriver;
@@ -180,6 +198,7 @@ export class TauriAdapter implements Adapter {
     return webdriver;
   }
 
+  /** Opens the document in the app's window through a share link, with the settings cleared. */
   async open(document: string): Promise<Session> {
     const webdriver = await this.#start();
     // A fresh user: nothing from the last scenario, and the shared scripts' grid settings.
@@ -202,6 +221,7 @@ export class TauriAdapter implements Adapter {
     return new TauriSession(webdriver);
   }
 
+  /** Closes the app and stops tauri-driver. */
   async close(): Promise<void> {
     await this.#webdriver?.stop();
     this.#driver?.kill();
@@ -218,6 +238,7 @@ class TauriSession implements Session {
     this.#webdriver = webdriver;
   }
 
+  /** Runs the whole script in the page and returns its log. */
   async runScript(script: string): Promise<string> {
     const result = await this.#webdriver.executeAsync<{ log?: string; error?: string }>(
       `const done = arguments[arguments.length - 1];
@@ -233,18 +254,22 @@ class TauriSession implements Session {
     return result.log ?? '';
   }
 
+  /** Refuses: a script runs as a whole here. */
   run(): Promise<StepResult> {
     return Promise.reject(new Error('an in-process session runs whole scripts (runScript)'));
   }
 
+  /** The text in the editor. */
   text(): Promise<string> {
     return this.#webdriver.execute<string>("return document.querySelector('dd-text').text");
   }
 
+  /** Nothing: the log of `runScript` ends with the status already. */
   async status(): Promise<string> {
     return '';
   }
 
+  /** Does nothing. */
   async close(): Promise<void> {
     // The next scenario reuses the app's window.
   }

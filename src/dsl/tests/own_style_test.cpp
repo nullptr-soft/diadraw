@@ -12,6 +12,7 @@
 #include "diadraw/dsl/patch.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/editor/editor.hpp"
+#include "diadraw/model/history.hpp"
 #include "diadraw/model/operations.hpp"
 #include "helpers.hpp"
 
@@ -139,7 +140,7 @@ TEST(OwnLooks, ABlockFollowsARenamedElement)
         "model {\n  store = container \"DB\" {\n    log = component \"Log\"\n  }\n}\n");
 }
 
-TEST(OwnLooks, ABlockLeavesWithItsElementAndComesBackOnUndo)
+TEST(OwnLooks, ABlockLeavesWithItsElement)
 {
     const std::string source = "style web { fill \"#fff\" }\nstyle db { shape cylinder }\nmodel "
                                "{\n  web = container\n  db = container\n}\n";
@@ -147,12 +148,7 @@ TEST(OwnLooks, ABlockLeavesWithItsElementAndComesBackOnUndo)
     EXPECT_EQ(u.source, "style web { fill \"#fff\" }\nmodel {\n  web = container\n}\n");
     ASSERT_EQ(u.model.styles.size(), 1u);
 
-    Model model = parse(source).model;
-    auto inverse = apply_in_place(model, op::RemoveElement { "db" });
-    ASSERT_TRUE(inverse.ok());
-    EXPECT_EQ(model.styles.size(), 1u);
-    ASSERT_TRUE(apply_in_place(model, *inverse).ok());
-    EXPECT_EQ(print(model), print(parse(source).model));
+    EXPECT_EQ(test::apply_ok(parse(source).model, op::RemoveElement { "db" }).styles.size(), 1u);
 }
 
 TEST(OwnLooks, ABlockOfAKindStaysWhenAnElementOfThatKindGoes)
@@ -194,7 +190,7 @@ TEST(OwnLooks, ALineWithABlockKeepsItsName)
     ASSERT_FALSE(unnamed.ok());
     EXPECT_EQ(unnamed.error().message,
         "A style block names \"ab\": the line keeps a name while it has a style");
-    // Nor does it move onto a kind in use, where undo would leave it.
+    // Nor does it move onto a kind in use, where a rename back would leave it.
     auto onto_kind = apply_operation(model, op::RenameRelationships { { { "ab", "process" } } });
     ASSERT_FALSE(onto_kind.ok());
     EXPECT_EQ(
@@ -206,16 +202,12 @@ TEST(OwnLooks, UndoingAnAddLeavesTheBlocksThatWereThere)
     Model model = parse("style foo { fill \"#f00\" }\nstyle ab { dashed true }\nmodel {\n  a = "
                         "process\n  b = process\n}\n")
                       .model;
-    const std::string before = print(model);
-    auto inverse = apply_in_place(model, op::AddElement { make_element("foo", "process") });
-    ASSERT_TRUE(inverse.ok());
-    ASSERT_TRUE(apply_in_place(model, *inverse).ok());
-    EXPECT_EQ(print(model), before);
-    Relationship ab = make_relationship("ab", { "a" }, { "b" });
-    inverse = apply_in_place(model, op::AddRelationship { ab });
-    ASSERT_TRUE(inverse.ok());
-    ASSERT_TRUE(apply_in_place(model, *inverse).ok());
-    EXPECT_EQ(print(model), before);
+    for (const Operation& op : { Operation { op::AddElement { make_element("foo", "process") } },
+             Operation { op::AddRelationship { make_relationship("ab", { "a" }, { "b" }) } } }) {
+        History log(model);
+        ASSERT_TRUE(log.apply(op).ok());
+        EXPECT_EQ(print(log.undo()), print(model));
+    }
 }
 
 TEST(OwnLooks, ALineNamedLikeAnElementIsAnError)
@@ -272,11 +264,9 @@ TEST(OwnLooks, ALinesBlockDoesNotMoveOntoAnElement)
 TEST(OwnLooks, UndoingAnAddOfAnItemNamedAfterItsKindKeepsOneBlock)
 {
     Model model = parse("style person { fill \"#f00\" }\nmodel {\n  x = process\n}\n").model;
-    const std::string before = print(model);
-    auto inverse = apply_in_place(model, op::AddElement { make_element("person", "person") });
-    ASSERT_TRUE(inverse.ok());
-    ASSERT_TRUE(apply_in_place(model, *inverse).ok());
-    EXPECT_EQ(print(model), before);
+    History log(model);
+    ASSERT_TRUE(log.apply(op::AddElement { make_element("person", "person") }).ok());
+    EXPECT_EQ(print(log.undo()), print(model));
 }
 
 TEST(OwnStyle, TheSuggestedRuleReadsCssAndDrawIoSpellings)

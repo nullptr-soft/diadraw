@@ -19,6 +19,8 @@
 #include "diadraw/model/json.hpp"
 #include "diadraw/model/views.hpp"
 
+#include "page_pins.hpp"
+
 namespace dd::io {
 
 namespace {
@@ -168,6 +170,7 @@ namespace {
         return l >= 'a' && l <= 'z' ? static_cast<std::uint32_t>(l - 'a') + 10 : 36;
     }
 
+    /// Whether the character is an ASCII letter or digit.
     constexpr bool is_letter_or_digit(char c) { return digit_value(c) < 36; }
 
     /// The code point `digits` write in base 10 or 16, or nullopt when they are not a number. What
@@ -345,7 +348,7 @@ Json to_json(const ImportResult& result)
 void ModelBuilder::apply(const Operation& op)
 {
     // Importers only issue operations they have checked; a refusal is a bug in the importer.
-    auto r = apply_in_place(model_, op, Inverse::Discarded);
+    auto r = apply_in_place(model_, op);
     if (!r) {
         drop("Internal: " + r.error().message);
     }
@@ -375,21 +378,10 @@ std::string ModelBuilder::use_library(
     if (auto used = library_alias(model_, name)) {
         return *used; // `alias` is the parameter
     }
-    // An alias names the library where an element or scenario name could stand (`fc:data`), so it
-    // takes none of theirs, nor another library's: `fc` taken, the library is `fc2`.
-    // The last name of an element at any depth counts, as lowering reads it (`pool.fc`).
-    auto taken = [&](const std::string& a) {
-        auto named = [&](const auto& item) { return last_name(item.id) == a; };
-        if (std::any_of(model_.elements.begin(), model_.elements.end(), named)
-            || std::any_of(model_.scenarios.begin(), model_.scenarios.end(), named)) {
-            return true;
-        }
-        return model_.libraries
-            && std::any_of(model_.libraries->begin(), model_.libraries->end(),
-                [&](const auto& u) { return u.alias == a; });
-    };
+    // An alias names the library where another name could stand (`fc:data`), so it takes none: `fc`
+    // taken, the library is `fc2`.
     std::string candidate = alias;
-    for (int n = 2; taken(candidate); ++n) {
+    for (int n = 2; library_alias_taken(model_, candidate, name); ++n) {
         candidate = alias + std::to_string(n);
     }
     apply(op::UseLibrary { { name, range, candidate }, std::nullopt });
@@ -572,7 +564,7 @@ bool ModelBuilder::needs_naming_block(const Style& style) const
         style, [](const auto& entry) { return is_item_style_key(entry.first); });
 }
 
-std::optional<RelationshipId> ModelBuilder::add_relationship(Endpoint s, Endpoint t,
+std::optional<RelationshipId> ModelBuilder::add_relationship(const Endpoint& s, const Endpoint& t,
     RelationshipInit init,
     std::optional<int> /*line: its ends are resolved, so nothing is dropped*/)
 {
@@ -722,6 +714,15 @@ ImportResult ModelBuilder::result() const
         }
         strip(name);
         model.styles.push_back(StyleRule { StyleTarget::Elements, name, std::nullopt, *r.style });
+    }
+    PagePins pins(model);
+    const std::vector<ViewId> views = model.views.keys();
+    for (const ViewId& id : views) {
+        if (auto hints = pins.from_page(*model.views.find(id))) {
+            View view = *model.views.find(id);
+            view.hints = std::move(*hints);
+            model.views.set(id, std::move(view));
+        }
     }
     return { std::move(model), { dropped_, std::move(notes), { }, { }, { } } };
 }

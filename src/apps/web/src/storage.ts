@@ -7,6 +7,7 @@ import type { CloudDrive, CloudId } from './cloud';
 import { cloudLabel } from './cloud';
 import type { DiagramLibrary } from './library';
 
+/** The name of a place that diagrams are kept in. */
 export type LocationId = 'browser' | CloudId;
 
 /** A diagram in a location, without its text. */
@@ -19,6 +20,7 @@ export interface StoredFile {
   readonly size?: number;
 }
 
+/** A place that diagrams are kept in: this browser or a cloud. */
 export interface StorageLocation {
   readonly id: LocationId;
   readonly label: string;

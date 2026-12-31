@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -228,46 +229,99 @@ namespace {
                       : std::vector<TextEdit> { };
     }
 
-    /// Whether `less` is `more` with some left out.
-    template <class T> bool in_order(const std::vector<T>& less, const std::vector<T>& more)
+    /// What `more` has besides all of `less`, in order; nothing when it does not have all of it.
+    template <class T>
+    std::optional<std::vector<const T*>> besides(
+        const std::vector<T>& less, const std::vector<T>& more)
     {
-        auto at = more.begin();
-        for (const T& value : less) {
-            at = std::find(at, more.end(), value);
-            if (at == more.end()) {
-                return false;
+        std::vector<const T*> out;
+        auto next = less.begin();
+        for (const T& value : more) {
+            if (next != less.end() && value == *next) {
+                ++next;
+            } else {
+                out.push_back(&value);
             }
-            ++at;
         }
-        return true;
+        return next == less.end() ? std::optional(std::move(out)) : std::nullopt;
+    }
+
+    /// Whether `now` is `then` with nothing but more. What the edit took out of `before` to make
+    /// `then` is not more when it is still there: the text says it twice. `same` tells it.
+    template <class T, class Same = std::equal_to<>>
+    bool only_more(const std::vector<T>& now, const std::vector<T>& then,
+        const std::vector<T>& before, const Same& same = { })
+    {
+        if (now == then) {
+            return true;
+        }
+        const auto more = besides(then, now);
+        auto in = [&](const std::vector<T>& items, const T& item) {
+            return std::ranges::any_of(items, [&](const T& i) { return same(i, item); });
+        };
+        return more && std::ranges::none_of(*more, [&](const T* item) {
+            return in(before, *item) && !in(then, *item);
+        });
+    }
+
+    /// Whether `now` is `then`, which an edit made of `before`, with nothing but more selectors,
+    /// hints, decorations or numbers. `included`: whether an `include` of the view found something
+    /// before. One whose `include` found nothing showed everything, and shows what it finds now.
+    bool view_only_adds(const View& now, const View& then, const View& before, bool included)
+    {
+        // A note that gets another name leaves its own to one that is named the same.
+        const bool some_go = then.decorations.size() < before.decorations.size();
+        auto same_name = [some_go](const Decoration& a, const Decoration& b) {
+            return some_go && (a.name ? a.name == b.name : a == b);
+        };
+        if ((included && !only_more(now.include, then.include, before.include))
+            || !only_more(now.exclude, then.exclude, before.exclude)
+            || !only_more(now.hints, then.hints, before.hints)
+            || !only_more(now.decorations, then.decorations, before.decorations, same_name)) {
+            return false;
+        }
+        View rest = now;
+        rest.include = then.include;
+        rest.exclude = then.exclude;
+        rest.hints = then.hints;
+        rest.decorations = then.decorations;
+        if (!then.autonumber) {
+            rest.autonumber.reset();
+        }
+        return rest == then;
+    }
+
+    /// Whether the view's text has an `include`.
+    bool includes(const ViewSource& source)
+    {
+        return std::ranges::any_of(source.selectors, &SelectorSource::include);
     }
 
 } // namespace
 
+const ViewId* view_that_can_grow(const Operation& op)
+{
+    if (const auto* of = std::get_if<op::SetViewOf>(&op)) {
+        return &of->view;
+    }
+    if (const auto* added = std::get_if<op::AddDecoration>(&op)) {
+        return &added->view;
+    }
+    if (const auto* replaced = std::get_if<op::ReplaceDecoration>(&op)) {
+        return &replaced->view;
+    }
+    return nullptr;
+}
+
 bool only_adds_to_view(const Model& read, const Model& expected, std::string_view expected_text,
-    const ViewId& id, const ViewSource& before)
+    const ViewId& id, const ParseResult& before)
 {
     const View* now = read.views.find(id);
     const View* then = expected.views.find(id);
-    if (!now || !then) {
-        return false;
-    }
-    // A view whose `include` found nothing showed everything, and shows what it finds now.
-    const bool included = std::ranges::any_of(before.selectors, &SelectorSource::include);
-    if ((included && !in_order(then->include, now->include))
-        || !in_order(then->exclude, now->exclude) || !in_order(then->hints, now->hints)
-        || !in_order(then->decorations, now->decorations)) {
-        return false;
-    }
-    View rest = *now;
-    rest.include = then->include;
-    rest.exclude = then->exclude;
-    rest.hints = then->hints;
-    rest.decorations = then->decorations;
-    if (!then->autonumber) {
-        rest.autonumber.reset();
-    }
-    if (rest != *then) {
+    const View* was = before.model.views.find(id);
+    const auto source = before.source_map.views.find(id);
+    if (!now || !then || !was || source == before.source_map.views.end()
+        || !view_only_adds(*now, *then, *was, includes(source->second))) {
         return false;
     }
     Model without = read;
@@ -276,6 +330,88 @@ bool only_adds_to_view(const Model& read, const Model& expected, std::string_vie
         && !other_memberships(read, expected);
 }
 
+bool only_adds(const Model& read, const Model& expected, std::string_view expected_text,
+    const ParseResult& before)
+{
+    // `read` without what it has more, which then says what `expected` does.
+    Model without = read;
+    const Model& was = before.model;
+    // A line that could not have the name of an element or a scenario has it once that goes.
+    auto named = [&](const std::string& id) {
+        return was.elements.contains(id) || was.relationships.contains(id)
+            || was.groups.contains(id) || was.scenarios.contains(id);
+    };
+    bool new_ones = true;
+    auto keep = [&](auto& items, const auto& wanted, const auto& had) {
+        items.erase_if([&](const auto& id, const auto&) {
+            if (wanted.contains(id)) {
+                return false;
+            }
+            new_ones = new_ones && !had(id);
+            return true;
+        });
+    };
+    keep(without.elements, expected.elements, named);
+    keep(without.relationships, expected.relationships, named);
+    keep(without.groups, expected.groups, named);
+    keep(without.scenarios, expected.scenarios, named);
+    keep(without.views, expected.views, [&](const auto& id) { return was.views.contains(id); });
+    if (!new_ones) {
+        return false;
+    }
+    // An `on`, an `in` or a step can name what was not there.
+    for (const auto& then : expected.elements) {
+        const Element* now = without.elements.find(then.id);
+        if (now && !then.on && !then.on_relationship && (now->on || now->on_relationship)) {
+            Element rest = *now;
+            rest.on.reset();
+            rest.on_relationship.reset();
+            without.elements.set(then.id, std::move(rest));
+        }
+    }
+    auto fewer_groups = [&](auto& items, const auto& wanted) {
+        for (const auto& then : wanted) {
+            const auto* now = items.find(then.id);
+            if (now && now->member_of != then.member_of
+                && besides(then.member_of, now->member_of)) {
+                auto rest = *now;
+                rest.member_of = then.member_of;
+                items.set(then.id, std::move(rest));
+            }
+        }
+    };
+    fewer_groups(without.elements, expected.elements);
+    fewer_groups(without.relationships, expected.relationships);
+    for (const auto& then : expected.scenarios) {
+        const Scenario* now = without.scenarios.find(then.id);
+        if (now && now->steps != then.steps && besides(then.steps, now->steps)) {
+            Scenario rest = *now;
+            rest.steps = then.steps;
+            without.scenarios.set(then.id, std::move(rest));
+        }
+    }
+    for (const auto& then : expected.views) {
+        const View* now = without.views.find(then.id);
+        // A view the edit makes had nothing before.
+        const View* had = was.views.find(then.id);
+        const auto source = before.source_map.views.find(then.id);
+        if (now && *now != then
+            && view_only_adds(*now, then, had ? *had : View { },
+                source == before.source_map.views.end() || includes(source->second))) {
+            without.views.set(then.id, then);
+        }
+    }
+    auto same_look = [](const StyleRule& a, const StyleRule& b) {
+        return a.target == b.target && a.kind == b.kind && a.tag == b.tag;
+    };
+    if (only_more(without.styles.get(), expected.styles.get(), was.styles.get(), same_look)) {
+        without.styles = expected.styles;
+    }
+    return print(without) == expected_text && same_attachments(without, expected)
+        && !other_memberships(without, expected);
+}
+
+/// Rewrites only what of the `layout` statements reads differently.
 Plan plan_set_layout(std::string_view src, const ParseResult& parsed, const op::SetLayout& o)
 {
     auto v = parsed.source_map.views.find(o.view);
@@ -293,7 +429,7 @@ Plan plan_set_view_of(std::string_view src, const ParseResult& parsed, const op:
     auto v = parsed.source_map.views.find(o.view);
     const View* before = parsed.model.views.find(o.view);
     const auto applied = apply_operation(parsed.model, o);
-    const View* after = applied ? applied->model.views.find(o.view) : nullptr;
+    const View* after = applied ? applied->views.find(o.view) : nullptr;
     if (v == parsed.source_map.views.end() || !before || !after) {
         return std::nullopt;
     }
@@ -327,6 +463,7 @@ Plan plan_set_view_of(std::string_view src, const ParseResult& parsed, const op:
     return merge_edits(std::move(edits));
 }
 
+/// Adds `autonumber`, or removes each one there is.
 Plan plan_set_autonumber(
     std::string_view src, const ParseResult& parsed, const op::SetAutonumber& o)
 {

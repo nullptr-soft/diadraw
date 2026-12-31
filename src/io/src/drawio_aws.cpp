@@ -77,6 +77,7 @@ namespace {
         { "customer_engagement", "customerexperience" },
     } };
 
+    /// The category that an icon of draw.io's stands for, or nullptr.
     const Category* category_icon(std::string_view icon)
     {
         for (const Category& c : kCategories) {
@@ -108,6 +109,7 @@ namespace {
         const auto it = std::ranges::lower_bound(table, name, { }, &AwsName::name);
         return it == std::end(table) || it->name != name ? nullptr : &*it;
     }
+    /// The entry for an id in a table sorted by id, or nullptr.
     template <std::size_t N>
     const AwsWrite* write_of(const AwsWrite (&table)[N], std::string_view id)
     {
@@ -159,12 +161,15 @@ namespace {
         Map<std::string> by_name; // squeezed name → kind
     };
 
+    /// The category with this label, or nullptr.
     const Category* category_labelled(std::string_view label)
     {
         const auto it = std::ranges::find(kCategories, label, &Category::label);
         return it == kCategories.end() ? nullptr : &*it;
     }
 
+    /// The aws library's kinds and shapes, read once from its manifest, and by the names people
+    /// write.
     const Kinds& kinds()
     {
         static const Kinds all = [] {
@@ -251,6 +256,8 @@ namespace {
         const std::string* kind = nullptr;
         std::optional<std::string> classifier;
     };
+    /// Reads a line of a label that says what the item is, such as `Amazon RDS: MySQL 8`: the kind
+    /// it names and the classifier after it.
     KindLine kind_line_of(std::string_view line)
     {
         if (const std::size_t colon = line.find(": "); colon != std::string_view::npos) {
@@ -319,6 +326,7 @@ namespace {
     /// look.
     bool draws_label(const Meaning& m) { return labelled_kind(m) != nullptr; }
 
+    /// Whether the text is the label that the kind draws itself, so that it need not be kept.
     bool names_own(std::string_view text, const Meaning& m)
     {
         const Kinds::Kind* k = labelled_kind(m);
@@ -444,7 +452,7 @@ namespace {
     }
 
     /// What the export writes for a group kind: draw.io's AWS group palette entry's style, after
-    /// `shape=mxgraph.aws4.`.
+    /// kGroupCommon.
     struct GroupStyle {
         std::string_view kind, style;
     };
@@ -583,6 +591,7 @@ namespace {
         return std::nullopt;
     }
 
+    /// Whether the vertex has a dashed outline.
     bool dashed(const Vertex& v)
     {
         const std::string* d = value_of(*v.style, "dashed");

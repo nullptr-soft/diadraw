@@ -79,7 +79,7 @@ TEST(ContainerLines, PinnedPackageGrowsRightRoundALineDownItsSide)
 view default {
   include *
   pin package1 at 67, 2
-  pin package1.container1 at 93, 117
+  pin package1.container1 at 26, 115
 }
 )");
     const Box& package = *g.nodes.find("package1");
@@ -125,7 +125,7 @@ model {
 view default {
   include *
   pin package1 at 67, 2
-  pin package1.container1 at 93, 117
+  pin package1.container1 at 26, 115
 }
 )");
     const Box& package = *g.nodes.find("package1");
@@ -164,7 +164,7 @@ model {
 view default {
   include *
   pin package1 at 67, 2
-  pin package1.container1 at 93, 117
+  pin package1.container1 at 26, 115
   pin other at 248, 100
 }
 )");
@@ -198,8 +198,8 @@ model {
 view default {
   include *
   pin outer at 47, -42
-  pin outer.package1.container1 at 60, 117
-  pin outer.package1.process1 at 40, 200
+  pin outer.package1.container1 at 40, 60
+  pin outer.package1.process1 at 20, 143
 }
 )");
     const Box& outer = *g.nodes.find("outer");
@@ -229,7 +229,7 @@ model {
 view default {
   include *
   pin package1 at 67, 2
-  pin package1.container1 at 93, 117
+  pin package1.container1 at 26, 115
 }
 )");
     const Box& package = *g.nodes.find("package1");
@@ -272,8 +272,8 @@ model {
 
 view default {
   include *
-  pin p2.d at 171, 228
-  pin outer.p1 at 11.0, 56.25
+  pin p2.d at 40, 100
+  pin outer.p1 at 20, 44.25
   pin outer at -9.0, 12.0
 }
 )");
@@ -311,8 +311,9 @@ model {
 
 view default {
   include *
-  pin outer.package1 at 67, 60
-  pin outer.package1.container1 at 93, 175
+  pin outer at 47, 18
+  pin outer.package1 at 20, 42
+  pin outer.package1.container1 at 26, 115
   pin y at 270, 150
 }
 )");
@@ -357,8 +358,8 @@ model {
 
 view default {
   include *
-  pin outer.p1.c at 206, 294
-  pin p2.d at 41, 88
+  pin outer.p1.c at 60, 200
+  pin p2.d at 20, 42
   align p2 outer vertically
 }
 )");
@@ -404,8 +405,9 @@ model {
 
 view default {
   include *
-  pin outer.p1 at 104, 308
-  pin outer.x at 162, 81
+  pin outer at 84, 39
+  pin outer.p1 at 20, 269
+  pin outer.x at 78, 42
   pin z at 400, 82
   pin p2 at 169, 394
   pin y at 41, 106

@@ -57,23 +57,23 @@ view collaboration {
   include *
   layout fixed
   pin customer at 40, 40 size 1100, 200
-  pin customer.damage at 100, 122 size 36, 36
-  pin customer.file at 180, 110 size 110, 60
-  pin customer.wait at 340, 115 size 50, 50
-  pin customer.timeout at 800, 72 size 36, 36
-  pin customer.complain at 880, 60 size 110, 60
-  pin customer.escalated at 1050, 72 size 36, 36
-  pin customer.verdict at 800, 172 size 36, 36
-  pin customer.closed at 900, 172 size 36, 36
+  pin customer.damage at 60, 82 size 36, 36
+  pin customer.file at 140, 70 size 110, 60
+  pin customer.wait at 300, 75 size 50, 50
+  pin customer.timeout at 760, 32 size 36, 36
+  pin customer.complain at 840, 20 size 110, 60
+  pin customer.escalated at 1010, 32 size 36, 36
+  pin customer.verdict at 760, 132 size 36, 36
+  pin customer.closed at 860, 132 size 36, 36
   pin insurer at 40, 320 size 1100, 240
-  pin insurer.claim at 217, 412 size 36, 36
-  pin insurer.assess at 300, 400 size 110, 60
-  pin insurer.rules at 460, 400 size 110, 60
-  pin insurer.covered at 620, 405 size 50, 50
-  pin insurer.payout at 720, 350 size 110, 60
-  pin insurer.decline at 720, 450 size 110, 60
-  pin insurer.notify at 880, 400 size 110, 60
-  pin insurer.done at 1060, 412 size 36, 36
+  pin insurer.claim at 177, 92 size 36, 36
+  pin insurer.assess at 260, 80 size 110, 60
+  pin insurer.rules at 420, 80 size 110, 60
+  pin insurer.covered at 580, 85 size 50, 50
+  pin insurer.payout at 680, 30 size 110, 60
+  pin insurer.decline at 680, 130 size 110, 60
+  pin insurer.notify at 840, 80 size 110, 60
+  pin insurer.done at 1020, 92 size 36, 36
   pin policies at 495, 478 size 40, 40
   pin remark at 870, 480 size 200, 40
   route answered via 365, 190 from 0.5, 1 to 0, 0.5

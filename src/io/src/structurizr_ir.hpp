@@ -19,6 +19,7 @@ inline bool truthy(const std::optional<std::string>& s) { return s && !s->empty(
 struct Record {
     std::vector<std::pair<std::string, std::string>> items;
 
+    /// Sets the value of a key. A key that is already there keeps its place.
     void set(const std::string& key, std::string value)
     {
         for (auto& [k, v] : items) {
@@ -29,6 +30,7 @@ struct Record {
         }
         items.emplace_back(key, std::move(value));
     }
+    /// The value of a key, or nullptr.
     [[nodiscard]] const std::string* get(std::string_view key) const
     {
         for (const auto& [k, v] : items) {
@@ -38,6 +40,7 @@ struct Record {
         }
         return nullptr;
     }
+    /// Whether nothing is set.
     [[nodiscard]] bool empty() const { return items.empty(); }
 };
 
@@ -155,8 +158,11 @@ struct Workspace {
     std::map<std::string, std::string, std::less<>> environment_identifiers;
 };
 
+/// Reads a workspace from Structurizr's JSON. What it cannot read is reported to `b`.
 Workspace parse_json(std::string_view text, ModelBuilder& b);
+/// Reads a workspace from the Structurizr DSL. What it cannot read is reported to `b`.
 Workspace parse_dsl(std::string_view source, ModelBuilder& b, const StructurizrOptions& options);
+/// Writes a workspace into the builder's model, whichever format it came from.
 ImportResult build_model(const Workspace& ws, ModelBuilder& b, const StructurizrOptions& options);
 
 /// `s.split(sep).map(trim).filter(Boolean)`.

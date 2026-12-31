@@ -109,6 +109,7 @@ struct BuiltinKindName {
     bool hide_name = false;
     bool kind_label = false; // its label is drawn under the name (kindLabel)
 };
+/// That name of the kind `id` in the library `name`.
 [[nodiscard]] std::optional<BuiltinKindName> builtin_kind_name(
     std::string_view name, std::string_view id);
 
@@ -126,8 +127,9 @@ const std::set<std::string, std::less<>>& builtin_relationship_kind_ids(std::str
     std::string_view library, std::string_view kind);
 
 /// Where an importer puts a classifier's members for an element of a built-in library's kind: its
-/// attributes (or values, or slots) in the first compartment the kind declares that is not drawn
-/// at its corner, and its operations in `method` when the kind declares one, else with the
+/// attributes (or values, or slots) in the first compartment the kind declares that is neither
+/// drawn at its corner nor titled (a title says its lines are something else: a component's
+/// provided interfaces), and its operations in `method` when the kind declares one, else with the
 /// attributes. Read from the manifest, so `uml`'s class gives `attribute` and `method`, an object
 /// `slot`, an enumeration `literal` and `method`. Nothing when the kind has no such compartment.
 struct MemberCompartments {
@@ -137,6 +139,7 @@ struct MemberCompartments {
     /// a classifier: draw.io's class box.
     bool box = false;
 };
+/// Those compartments of a library's kind.
 [[nodiscard]] std::optional<MemberCompartments> builtin_member_compartments(
     std::string_view library, std::string_view kind);
 
@@ -191,6 +194,7 @@ KindBaseResolver builtin_kind_bases(const std::optional<std::vector<LibraryUse>>
 /// Shared by the BPMN importer and exporter and the error for the retired
 /// `prop "bpmn.eventDefinitions"`.
 std::optional<std::string_view> bpmn_trigger(std::string_view definition_element);
+/// The other way round, from the trigger.
 std::optional<std::string_view> bpmn_definition_element(std::string_view trigger);
 
 /// The built-in bpmn library's kind for a BPMN element type (`userTask` → `usertask`, both
@@ -198,6 +202,7 @@ std::optional<std::string_view> bpmn_definition_element(std::string_view trigger
 /// sub-process triggered by an event is a `subProcess` and a bpmn:eventsubprocess, which the
 /// type alone does not say.
 std::optional<std::string_view> bpmn_kind_for_type(std::string_view type);
+/// The other way round, from the kind.
 std::optional<std::string_view> bpmn_type_for_kind(std::string_view kind);
 /// Those types and kinds, as `{type, kind}` rows.
 std::span<const std::pair<std::string_view, std::string_view>> bpmn_kind_types();
@@ -205,11 +210,13 @@ std::span<const std::pair<std::string_view, std::string_view>> bpmn_kind_types()
 /// The `calls` fact for the global task a call activity calls (`globalUserTask` → `usertask`), and
 /// back.
 std::optional<std::string_view> bpmn_calls_for_global(std::string_view global_element);
+/// The other way round, from the fact.
 std::optional<std::string_view> bpmn_global_for_calls(std::string_view calls);
 
 /// A choreography activity's `loopType` as the bpmn library's `loop` fact (`Standard` →
 /// `standard`), and back.
 std::optional<std::string_view> bpmn_loop_for_loop_type(std::string_view loop_type);
+/// The other way round, from the fact.
 std::optional<std::string_view> bpmn_loop_type_for_loop(std::string_view loop);
 
 /// Whether an attribute of a BPMN element or line of `type` is said by the bpmn library's kind or
@@ -269,6 +276,7 @@ bool bpmn_written_back(std::optional<std::string_view> type, bool line, std::str
 /// shows the clause to write (`bpmn.condition` only on a line), so the BPMN importer never writes
 /// them.
 std::span<const std::string_view> bpmn_retired_properties();
+/// Whether the name is one of them.
 bool is_bpmn_retired_property(std::string_view name);
 
 } // namespace dd::library

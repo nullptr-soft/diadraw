@@ -172,7 +172,31 @@ view containers of app {
         }
         EXPECT_EQ(names,
             (std::vector<std::string> {
-                "check", "render", "format", "import", "reference", "examples" }));
+                "check", "render", "format", "strip", "import", "reference", "examples" }));
+    }
+
+    TEST_F(Mcp, StripsImportProperties)
+    {
+        const std::string doc = "model {\n  // kept\n  a = person \"A\" prop \"drawio.id\" \"2\" "
+                                "prop \"owner\" \"ops\"\n}\n";
+        const std::string stripped
+            = "model {\n  // kept\n  a = person \"A\" prop \"owner\" \"ops\"\n}\n";
+        Json result = call("strip", args({ { "source", doc } }));
+        EXPECT_FALSE(is_error(result));
+        EXPECT_EQ(text(result), stripped + "removed 1 import property\n");
+
+        EXPECT_TRUE(is_error(call("strip", args({ { "source", doc }, { "write", true } }))));
+
+        const std::string file = path_utf8(dir_ / "strip.draw");
+        // Not a text stream: on Windows it would write CRLF line endings, which strip keeps.
+        ASSERT_TRUE(write_file(file, doc));
+        EXPECT_FALSE(is_error(call("strip", args({ { "path", file } }))));
+        EXPECT_EQ(read_file(file), doc); // only asked for the text
+        result = call("strip", args({ { "path", "strip.draw" }, { "write", true } }));
+        EXPECT_FALSE(is_error(result));
+        EXPECT_EQ(read_file(file), stripped);
+        result = call("strip", args({ { "path", "strip.draw" }, { "write", true } }));
+        EXPECT_EQ(text(result), stripped + "no import properties to remove\n");
     }
 
     TEST_F(Mcp, ChecksADocument)

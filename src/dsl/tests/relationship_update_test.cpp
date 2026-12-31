@@ -160,7 +160,7 @@ TEST(UpdateRelationship, RemovesClausesAndRewritesProps)
         R"(    web -> db "writes" classifier "JDBC" prop "pool" "16"  // hot path)");
 }
 
-TEST(UpdateRelationship, UndoesWithItsInverseAndRefusesToReconnect)
+TEST(UpdateRelationship, ReplacesWhatALineSaysAndRefusesToReconnect)
 {
     Model model = parse(kSource).model;
     Relationship r = *model.relationships.find("calls");
@@ -168,9 +168,7 @@ TEST(UpdateRelationship, UndoesWithItsInverseAndRefusesToReconnect)
     r.label.reset();
     auto applied = apply_operation(model, op::UpdateRelationship { r });
     ASSERT_TRUE(applied.ok());
-    auto undone = apply_operation(applied->model, applied->inverse);
-    ASSERT_TRUE(undone.ok());
-    EXPECT_EQ(undone->model, model);
+    EXPECT_EQ(*applied->relationships.find("calls"), r);
 
     Relationship moved = *model.relationships.find("calls");
     moved.target = { "shop.db" };
@@ -190,15 +188,15 @@ TEST(RenameRelationships, RenamesAndMovesRoutesKeepingTheOrder)
     Model model = parse(kSource).model;
     auto applied = apply_operation(model, op::RenameRelationships { { { "calls", "browse" } } });
     ASSERT_TRUE(applied.ok());
-    auto keys = applied->model.relationships.keys();
+    auto keys = applied->relationships.keys();
     EXPECT_EQ(keys,
         (std::vector<std::string> { "shop.web->shop.db", "customer->shop.web", "browse", "pays" }));
-    const auto& hints = applied->model.views.find("main")->hints;
+    const auto& hints = applied->views.find("main")->hints;
     EXPECT_EQ(std::get<RouteHint>(hints[1]).relationship, "browse");
-    auto undone = apply_operation(applied->model, applied->inverse);
-    ASSERT_TRUE(undone.ok());
-    EXPECT_EQ(undone->model, model);
-    EXPECT_EQ(undone->model.relationships.keys(), model.relationships.keys());
+    const Model back
+        = test::apply_ok(*applied, op::RenameRelationships { { { "browse", "calls" } } });
+    EXPECT_EQ(back, model);
+    EXPECT_EQ(back.relationships.keys(), model.relationships.keys());
 
     // Swaps go together; collisions and unknown ids are refused.
     EXPECT_TRUE(apply_operation(model,
@@ -214,7 +212,7 @@ TEST(RenameRelationships, RenamesAndMovesRoutesKeepingTheOrder)
 
 TEST(RenameRelationships, RoundTripsThroughJson)
 {
-    for (Operation op :
+    for (const Operation& op :
         { Operation { op::RenameRelationships { { { "a", "b" }, { "c->d", "e" } } } },
             Operation { op::UpdateRelationship { relationship(kSource, "calls") } } }) {
         auto back = operation_from_json(to_json(op));

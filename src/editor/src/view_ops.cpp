@@ -9,6 +9,7 @@
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -141,46 +142,46 @@ namespace {
         return ViewResolver(model, view, library).members().shown;
     }
 
-    /// Hint `hint` of a view that stops drawing the elements `gone`: as it is, without them (an
-    /// `align` or an `order` with others left to line up), or nothing when it says something about
-    /// them alone.
-    std::optional<LayoutHint> hint_without(
-        const Model& model, const LayoutHint& hint, const NameSet& gone)
-    {
-        auto keep_unless = [&](bool goes) -> std::optional<LayoutHint> {
-            return goes ? std::nullopt : std::optional<LayoutHint>(hint);
-        };
-        auto others = [&](const auto& listed) -> std::optional<LayoutHint> {
-            auto left = listed;
-            if (std::erase_if(left.elements, [&](const ElementId& id) { return gone.contains(id); })
-                == 0) {
-                return hint;
-            }
-            return left.elements.size() < 2 ? std::nullopt
-                                            : std::optional<LayoutHint>(std::move(left));
-        };
-        // How many ends of a line are at an element that goes.
-        auto ends_gone = [&](const RelationshipId& id) {
-            const Relationship* line = model.relationships.find(id);
-            return line ? int { gone.contains(line->source.element) }
-                    + int { gone.contains(line->target.element) }
-                        : 0;
-        };
-        return std::visit(
-            overloaded {
-                [&](const RouteHint& h) { return keep_unless(ends_gone(h.relationship) > 0); },
-                [&](const ConnectorHint& h) { return keep_unless(ends_gone(h.relationship) == 2); },
-                [&](const PinHint& h) {
-                    return keep_unless(gone.contains(h.element) || gone.contains(h.reference));
-                },
-                [&](const AlignHint& h) { return others(h); },
-                [&](const OrderHint& h) { return others(h); },
-                [&](const auto& h) { return keep_unless(gone.contains(h.element)); },
-            },
-            hint);
-    }
-
 } // namespace
+
+std::optional<LayoutHint> detail::hint_without(
+    const Model& model, const LayoutHint& hint, const NameSet& gone)
+{
+    auto keep_unless = [&](bool goes) -> std::optional<LayoutHint> {
+        return goes ? std::nullopt : std::optional<LayoutHint>(hint);
+    };
+    // A list loses what goes, and goes itself with fewer than `least` names left.
+    auto others = [&](const auto& listed, std::size_t least) -> std::optional<LayoutHint> {
+        auto left = listed;
+        if (std::erase_if(left.elements, [&](const ElementId& id) { return gone.contains(id); })
+            == 0) {
+            return hint;
+        }
+        const bool enough = least > 1 ? can_line_up(left.elements) : !left.elements.empty();
+        return !enough ? std::nullopt : std::optional<LayoutHint>(std::move(left));
+    };
+    // How many ends of a line are at an element that goes.
+    auto ends_gone = [&](const RelationshipId& id) {
+        const Relationship* line = model.relationships.find(id);
+        return line ? int { gone.contains(line->source.element) }
+                + int { gone.contains(line->target.element) }
+                    : 0;
+    };
+    return std::visit(
+        overloaded {
+            [&](const RouteHint& h) { return keep_unless(ends_gone(h.relationship) > 0); },
+            [&](const ConnectorHint& h) { return keep_unless(ends_gone(h.relationship) == 2); },
+            [&](const PinHint& h) {
+                return keep_unless(gone.contains(h.element) || gone.contains(h.reference));
+            },
+            [&](const AlignHint& h) { return others(h, 2); },
+            [&](const OrderHint& h) { return others(h, 2); },
+            // One element is enough to pin at an end: the line goes with the last of them.
+            [&](const PinEndHint& h) { return others(h, 1); },
+            [&](const auto& h) { return keep_unless(gone.contains(h.element)); },
+        },
+        hint);
+}
 
 std::optional<Operation> show_in_view_operation(const Model& model, std::string_view view_id,
     const std::vector<ElementId>& elements, const KindBaseResolver& library)
@@ -260,7 +261,7 @@ Result<std::optional<Operation>> remove_from_view_operation(const Model& model,
             [&](std::string_view id) { return going.contains(id); }));
     std::vector<Operation> removed_hints; // the last one first, so that each index still names it
     for (std::size_t i = view->hints.size(); i-- > 0;) {
-        auto rest = hint_without(model, view->hints[i], within);
+        auto rest = detail::hint_without(model, view->hints[i], within);
         if (!rest) {
             removed_hints.emplace_back(op::RemoveHint { view->id, i });
         } else if (*rest != view->hints[i]) {
@@ -389,12 +390,12 @@ namespace {
 
 } // namespace
 
-ElementId fresh_scenario_id(const Model& declared)
+ElementId fresh_scenario_id(const Model& declared, const NameSet& others)
 {
     const Model drawn = with_default_view(declared);
     for (int n = 1;; ++n) {
         std::string id = "scenario" + std::to_string(n);
-        if (!bad_scenario_id(declared, drawn, id)) {
+        if (!others.contains(id) && !bad_scenario_id(declared, drawn, id)) {
             return id;
         }
     }
@@ -477,6 +478,77 @@ ReparentRoles reparent_roles(const ViewRender& render)
     return roles;
 }
 
+std::vector<ElementId> unturnable(const ViewRender& render)
+{
+    const ResolvedView& view = render.view;
+    const Geometry& g = render.geometry;
+    if (view.view.layout.algorithm == "sequence") {
+        std::vector<ElementId> all;
+        all.reserve(view.elements.size());
+        std::ranges::transform(view.elements, std::back_inserter(all), &Element::id);
+        return all;
+    }
+    std::unordered_map<std::string_view, const Element*> by_id;
+    by_id.reserve(view.elements.size());
+    for (const auto& e : view.elements) {
+        by_id.emplace(e.id, &e);
+    }
+    std::unordered_set<std::string_view> holders, joined;
+    for (const auto& e : view.elements) {
+        if (e.parent) {
+            holders.insert(*e.parent);
+        }
+        joined.insert(e.member_of.begin(), e.member_of.end());
+    }
+    auto drawn_parent = [&](const Element& e) -> const Element* {
+        const auto up = e.parent ? by_id.find(*e.parent) : by_id.end();
+        return up == by_id.end() ? nullptr : up->second;
+    };
+    // How many turned containers each element is in, itself included.
+    std::unordered_map<std::string_view, std::size_t> turned;
+    if (!g.rotations.empty()) {
+        // A turn adds to the one round it: a container that is turned otherwise has its own.
+        auto turns = [&](const Element& e) {
+            auto degrees = [&](const Element* of) {
+                const double* d = of ? g.rotations.find(of->id) : nullptr;
+                return d ? *d : 0;
+            };
+            return holders.contains(e.id)
+                && std::fabs(degrees(&e) - degrees(drawn_parent(e))) > 1e-6;
+        };
+        std::vector<const Element*> chain;
+        for (const auto& e : view.elements) {
+            chain.clear();
+            // Up to a known one. The bound guards a cycle of parents, which JSON may have.
+            const Element* at = &e;
+            while (at && !turned.contains(at->id) && chain.size() <= by_id.size()) {
+                chain.push_back(at);
+                at = drawn_parent(*at);
+            }
+            std::size_t around = at ? turned[at->id] : 0;
+            for (const Element* in : chain | std::views::reverse) {
+                around += turns(*in) ? 1 : 0;
+                turned.insert_or_assign(in->id, around);
+            }
+        }
+    }
+    auto too_deep = [&](const Element& e) {
+        const Element* up = drawn_parent(e);
+        const auto in = up ? turned.find(up->id) : turned.end();
+        return in != turned.end() && in->second >= kMaxTurnedDepth;
+    };
+    std::vector<ElementId> out;
+    for (const auto& e : view.elements) {
+        const bool holds = holders.contains(e.id);
+        if (drawn_only(e.id) || view.is_port(e.id) || g.row_tables.contains(e.id)
+            || g.arcs.contains(e.id) || (!holds && joined.contains(e.id) && !g.stems.contains(e.id))
+            || (holds && too_deep(e))) {
+            out.push_back(e.id);
+        }
+    }
+    return out;
+}
+
 std::vector<DrawnDecoration> drawn_decorations(const ViewRender& render)
 {
     std::vector<DrawnDecoration> out;
@@ -504,6 +576,7 @@ std::vector<DrawnDecoration> drawn_decorations(const ViewRender& render)
         drawn.front = d.kind != DecorationKind::Box;
         // An arrow goes where its ends are: it is not dragged.
         drawn.movable = d.around.empty() && d.kind != DecorationKind::Arrow;
+        drawn.pinned = d.at.has_value();
         drawn.follows = d.around;
         if (d.placement && d.reference && !d.at) {
             drawn.follows.push_back(*d.reference);
@@ -570,6 +643,7 @@ std::vector<DrawnGroup> drawn_groups(const ViewRender& render)
         drawn.id = groups[i].id;
         drawn.name = groups[i].name;
         drawn.node = std::move(node);
+        drawn.parent = groups[i].parent;
     }
     const auto& elements = render.view.elements;
     std::unordered_map<std::string_view, std::size_t> element_index;
@@ -586,6 +660,9 @@ std::vector<DrawnGroup> drawn_groups(const ViewRender& render)
             const Element& el = elements[at];
             if (el.group) {
                 if (auto it = group_index.find(*el.group); it != group_index.end()) {
+                    if (at == e && slot[it->second] != kNone) {
+                        out[slot[it->second]].elements.push_back(el.id);
+                    }
                     for (std::size_t g = it->second, steps = 0;
                         g != kNone && stamp[g] != e && steps <= groups.size();
                         g = parent[g], ++steps) {

@@ -12,6 +12,7 @@
 #include "diadraw/layout/layout.hpp"
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/model/model.hpp"
+#include "page_pins.hpp"
 
 namespace dd::io {
 
@@ -19,6 +20,7 @@ using namespace bpmn;
 
 namespace {
 
+    /// Whether the character is an ASCII letter, a digit or an underscore.
     bool is_word(char c)
     {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
@@ -42,6 +44,7 @@ namespace {
         }
         return f->values.back();
     }
+    /// Whether a fact has this value.
     bool fact_is(const Facts& facts, std::string_view name, std::string_view value)
     {
         return fact(facts, name) == value;
@@ -78,6 +81,7 @@ namespace {
         return kSpecial.count(k) > 0;
     }
 
+    /// Whether the BPMN type is a step that sequence flows can join.
     bool is_flow_node(std::string_view t)
     {
         return t.ends_with("Event") || t.ends_with("Task") || t == "task" || t == "callActivity"
@@ -85,6 +89,7 @@ namespace {
             || t.ends_with("Gateway") || t == "choreographyTask" || t == "subChoreography"
             || t == "callChoreography";
     }
+    /// Whether the BPMN type is an activity of a choreography.
     bool is_choreography_type(std::string_view t)
     {
         return t == "choreographyTask" || t == "subChoreography" || t == "callChoreography";
@@ -96,13 +101,14 @@ namespace {
     {
         return is_flow_node(t) || t == "dataObjectReference" || t == "dataStoreReference";
     }
+    /// Whether elements of the BPMN type hold others.
     bool is_container_type(std::string_view t)
     {
         return t == "subProcess" || t == "transaction" || t == "adHocSubProcess"
             || t == "subChoreography";
     }
 
-    /// `id.replace(/[^\w.-]/g, '_').replace(/^(?=[\d.-])/, '_')`, per UTF-16 code unit.
+    /// ``id.replace(/[^\w.-]/g, '_').replace(/^(?=[\d.-])/, '_')``, per UTF-16 code unit.
     std::string sanitize(std::string_view id)
     {
         std::string out;
@@ -1157,10 +1163,12 @@ std::string export_bpmn(const Model& written, const std::vector<BpmnPage>& pages
 std::vector<BpmnPage> fixed_pages(const Model& model)
 {
     std::vector<BpmnPage> pages;
+    PagePins pins(model);
     for (const View& view : model.views) {
         BpmnPage page;
         page.view = view.id;
-        for (const auto& h : view.hints) {
+        const std::vector<LayoutHint> placed = pins.to_page(view);
+        for (const auto& h : placed) {
             if (const auto* pin = std::get_if<PinAtHint>(&h)) {
                 page.nodes.set(pin->element,
                     Box { pin->x, pin->y, pin->width.value_or(0), pin->height.value_or(0) });

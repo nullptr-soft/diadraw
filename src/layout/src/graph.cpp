@@ -332,7 +332,7 @@ namespace {
 
 } // namespace
 
-std::map<std::string, TableRow, std::less<>> table_rows(const std::vector<Element>& elements,
+std::map<std::string, TableRow, std::less<>> table_rows(const SharedItems<Element>& elements,
     const std::vector<KindDef>& kinds, const Measure& measure, const NameSet& ports)
 {
     std::map<std::string, TableRow, std::less<>> out;
@@ -454,6 +454,16 @@ namespace {
     }
 } // namespace
 
+PinFrames pin_frames_of(const ResolvedView& view)
+{
+    Measure unmeasured = default_measure();
+    unmeasured.edge_label = [](const Relationship&, const std::optional<std::string>&) {
+        return std::optional<Size> { };
+    };
+    LayoutGraph graph = to_layout_graph(view, unmeasured);
+    return std::move(graph.pin_frames);
+}
+
 LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
 {
     std::set<std::string, std::less<>> visible;
@@ -541,7 +551,7 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
             // The name's line in the tab, in the font size its kind or style blocks give it.
             double size = drawn.tab_name_size;
             const Style look = resolved();
-            if (const std::string* fs = look.find("fontSize")) {
+            if (const std::string* fs = size > 0 ? look.find("fontSize") : nullptr) {
                 if (const double n = js_to_number(*fs); std::isfinite(n) && n > 0) {
                     size = n;
                 }
@@ -551,7 +561,8 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
             const double tab
                 = kind_text && *kind_text == "0" ? drawn.tab - drawn.tab_kind_text : drawn.tab;
             Header out { ContainerHeader::Top,
-                std::max(drawn.tab_least, tab + kLineHeight * (size - drawn.tab_name_size)) };
+                std::max(drawn.tab_least, tab + kLineHeight * (size - drawn.tab_name_size))
+                    + drawn.sections_height };
             if (drawn.shape == "cube") {
                 out.depth = cube_face_inset(look);
             }
@@ -563,7 +574,8 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
             const double keyword
                 = kind_text && *kind_text == "0" ? drawn.head_keyword_plain : drawn.head_keyword;
             out.least_width = std::ceil(
-                std::max(name, keyword) + drawn.head_room + out.depth.left + out.depth.right);
+                std::max(std::max(name, keyword) + drawn.head_room, drawn.sections_width)
+                + out.depth.left + out.depth.right);
             return out;
         }
         if (drawn.head_room > 0) {
@@ -750,8 +762,19 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
         return { table->second.table, id };
     };
 
+    graph.pin_frames.reserve(view.elements.size());
+    auto no_node = [&](const std::string& id) {
+        return table_of.count(id) || port_owner.count(id) || arcs.count(id);
+    };
     for (const auto& element : view.elements) {
-        if (table_of.count(element.id) || port_owner.count(element.id) || arcs.count(element.id)) {
+        std::optional<std::string> element_parent;
+        if (element.parent && visible.count(*element.parent)) {
+            element_parent = element.parent;
+            if (!no_node(*element.parent)) {
+                graph.pin_frames.emplace(element.id, *element.parent); // a port too
+            }
+        }
+        if (no_node(element.id)) {
             continue;
         }
         auto given = sized.find(element.id);
@@ -762,10 +785,6 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
             const double height = kTableHeader + rows->second.height + kTableFooter;
             size = { std::max(size.width, std::ceil(rows->second.width)),
                 given != sized.end() ? std::max(size.height, height) : height };
-        }
-        std::optional<std::string> element_parent;
-        if (element.parent && visible.count(*element.parent)) {
-            element_parent = element.parent;
         }
         std::optional<std::string> parent = element_parent;
         if (element.group && group_ids.count(*element.group)) {
@@ -808,7 +827,7 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
         } else if (auto it = group_parent.find(group.id); it != group_parent.end()) {
             parent = it->second;
         }
-        groups.push_back({ .id = group_node_id(group.id), .parent = parent });
+        groups.push_back({ .id = group_node_id(group.id), .parent = parent, .block = true });
     }
     std::reverse(groups.begin(), groups.end());
     graph.nodes.insert(graph.nodes.begin(), groups.begin(), groups.end());
@@ -816,7 +835,6 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
     // whichever side the flow reaches it from: its box is not painted, only its limits are. They
     // are ports, so every engine routes the lines to them round the other shapes.
     std::unordered_set<std::string_view> loops;
-    std::unordered_map<std::string_view, const LayoutNode*> by_id;
     for (auto& n : graph.nodes) {
         if (n.header == ContainerHeader::Limits) {
             n.ports.push_back({ std::string(kLoopBeginPort), loop_port_side(kLoopBeginPort) });
@@ -828,44 +846,34 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
             loops.insert(n.id);
         }
     }
-    if (!loops.empty()) {
-        by_id.reserve(graph.nodes.size());
-        for (const auto& n : graph.nodes) {
-            by_id.emplace(n.id, &n);
-        }
+    // Of the nodes so far; those of the connectors are added at the end, as it holds on to these.
+    std::optional<NodeIndex> index;
+    if (!loops.empty() || !view.connectors.empty()) {
+        index.emplace(graph.nodes);
     }
-    std::unordered_set<std::string_view> routed;
+    std::unordered_map<std::string_view, const RouteHint*> routes;
     if (!loops.empty()) {
         for (const auto& h : view.view.hints) {
             if (const auto* r = std::get_if<RouteHint>(&h)) {
-                routed.insert(r->relationship);
+                routes.insert_or_assign(r->relationship, r); // the last one, as drawn
             }
         }
     }
-    // Whether `inner` is inside `outer`, as a child or a member `in` it; bounded, as parents read
-    // from JSON may form a cycle.
+    // Whether `inner` is inside `outer`, as a child or a member `in` it.
     auto inside = [&](std::string_view inner, std::string_view outer) {
-        auto it = by_id.find(inner);
-        for (std::size_t step = 0; it != by_id.end() && step <= by_id.size(); ++step) {
-            const LayoutNode& n = *it->second;
-            if (std::find(n.in.begin(), n.in.end(), outer) != n.in.end()) {
+        for (int v = index->find(inner); v >= 0; v = index->parent(v)) {
+            const LayoutNode& n = graph.nodes[v];
+            if ((n.parent && *n.parent == outer) || std::ranges::find(n.in, outer) != n.in.end()) {
                 return true;
             }
-            if (!n.parent) {
-                break;
-            }
-            if (*n.parent == outer) {
-                return true;
-            }
-            it = by_id.find(*n.parent);
         }
         return false;
     };
-    // A line between a loop and a step inside it, or with a route of its own, keeps its ends. Its
-    // ends are the nodes it is drawn between: a port's owner, not the port, which is no node.
+    // A line between a loop and a step inside it, or with bend points of its own, keeps its ends.
+    // Its ends are the nodes it is drawn between: a port's owner, not the port, which is no node.
     auto keeps_loop_ends
-        = [&](std::string_view id, const std::string& source, const std::string& target) {
-              return routed.contains(id) || source == target || inside(source, target)
+        = [&](const RouteHint* route, const std::string& source, const std::string& target) {
+              return (route && !route->points.empty()) || source == target || inside(source, target)
                   || inside(target, source);
           };
     // How a line's end at the element `id` is laid out, the same for a line, a connector's short
@@ -891,9 +899,15 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
     // Both ends of a line from `source` to `target`, `id` naming it for its route.
     auto ends_of = [&](std::string_view id, const std::string& source, const std::string& target) {
         std::pair<LaidEnd, LaidEnd> out { end_of(source, true, true), end_of(target, false, true) };
-        if (!loops.empty() && (loops.contains(out.first.node) || loops.contains(out.second.node))
-            && !keeps_loop_ends(id, out.first.node, out.second.node)) {
-            out = { end_of(source, true, false), end_of(target, false, false) };
+        if (loops.empty() || !(loops.contains(out.first.node) || loops.contains(out.second.node))) {
+            return out;
+        }
+        const auto found = routes.find(id);
+        const RouteHint* route = found == routes.end() ? nullptr : found->second;
+        if (!keeps_loop_ends(route, out.first.node, out.second.node)) {
+            // An end the route fixes on the loop's box is there, not on a limit.
+            out = { end_of(source, true, route && route->exit),
+                end_of(target, false, route && route->entry) };
         }
         return out;
     };
@@ -1031,14 +1045,8 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
     }
     // A line drawn as connectors: a node for each, in its end's container, and a short line between
     // the end and its connector, which carries the line's label at the source.
+    std::vector<LayoutNode> added;
     if (!view.connectors.empty()) {
-        // Read from the nodes so far, which the connectors' are added after.
-        // A connector is in its end's container, and in the groups (lanes) its end is in.
-        std::unordered_map<std::string_view, const LayoutNode*> node_of;
-        for (const auto& n : graph.nodes) {
-            node_of.emplace(n.id, &n);
-        }
-        std::vector<LayoutNode> added;
         for (const auto& c : view.connectors) {
             const Relationship& r = c.relationship;
             const Size size = connector_size(c.label, c.off_page(), measure);
@@ -1065,8 +1073,8 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
                     row.reset();
                     port.reset();
                 }
-                auto owner = node_of.find(element);
-                if (owner == node_of.end()) {
+                const int owner = index->find(element);
+                if (owner < 0) {
                     continue;
                 }
                 std::string id = connector_id(r.id, end);
@@ -1074,8 +1082,9 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
                 node.id = id;
                 node.width = size.width;
                 node.height = size.height;
-                node.parent = owner->second->parent;
-                node.in = owner->second->in;
+                // In its end's container, and in the groups (lanes) its end is in.
+                node.parent = graph.nodes[owner].parent;
+                node.in = graph.nodes[owner].in;
                 LayoutEdge e;
                 e.id = id;
                 e.source = source ? element : id;
@@ -1089,8 +1098,6 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
                 graph.edges.push_back(std::move(e));
             }
         }
-        graph.nodes.insert(graph.nodes.end(), std::make_move_iterator(added.begin()),
-            std::make_move_iterator(added.end()));
     }
     for (const auto& [category, end] : shared) {
         LayoutEdge stem;
@@ -1113,6 +1120,11 @@ LayoutGraph to_layout_graph(const ResolvedView& view, const Measure& measure)
         stem.reversed = !fixed;
         graph.edges.push_back(std::move(stem));
     }
+    // Only now: `loops` and `index` hold on to the nodes until every line has its ends.
+    index.reset();
+    loops.clear();
+    graph.nodes.insert(graph.nodes.end(), std::make_move_iterator(added.begin()),
+        std::make_move_iterator(added.end()));
     // The engines see a reversed line the other way round.
     for (auto& e : graph.edges) {
         if (e.reversed) {
@@ -1166,7 +1178,7 @@ Box around_members(const std::vector<Box>& members, const LayoutNode& node)
 
 void place_groups(Geometry& geometry, const LayoutGraph& graph,
     const std::vector<bool>* boxed_lanes, const std::unordered_set<std::string_view>* keep,
-    const std::unordered_set<std::string_view>* only)
+    const std::unordered_set<std::string_view>* only, bool corners)
 {
     // Most views have no `in`.
     if (std::none_of(graph.nodes.begin(), graph.nodes.end(),
@@ -1174,11 +1186,7 @@ void place_groups(Geometry& geometry, const LayoutGraph& graph,
         return;
     }
     const std::size_t n = graph.nodes.size();
-    std::unordered_map<std::string_view, std::size_t> index;
-    index.reserve(n);
-    for (std::size_t i = 0; i < n; ++i) {
-        index.emplace(graph.nodes[i].id, i);
-    }
+    const NodeIndex index(graph.nodes);
     auto boxed = [&](std::size_t i) {
         if (only && !only->contains(graph.nodes[i].id)) {
             return false;
@@ -1190,8 +1198,8 @@ void place_groups(Geometry& geometry, const LayoutGraph& graph,
     std::vector<std::vector<std::size_t>> members(n); // group → its members, in one pass
     for (std::size_t m = 0; m < n; ++m) {
         for (const auto& group : graph.nodes[m].in) {
-            if (auto it = index.find(group); it != index.end() && boxed(it->second)) {
-                members[it->second].push_back(m);
+            if (const int g = index.find(group); g >= 0 && boxed(g)) {
+                members[g].push_back(m);
             }
         }
     }
@@ -1220,7 +1228,8 @@ void place_groups(Geometry& geometry, const LayoutGraph& graph,
         }
     }
     // A group declared in a container stays inside it: the container grows round it, with its own
-    // padding (room for its name), and so does each container round that one.
+    // padding (room for its name), and so does each container round that one. One with `corners`
+    // grows to the right and down, since what is in it is placed from its corner.
     for (std::size_t g = 0; g < n; ++g) {
         if (members[g].empty()) {
             continue;
@@ -1230,27 +1239,82 @@ void place_groups(Geometry& geometry, const LayoutGraph& graph,
             continue;
         }
         Box inner = *placed;
-        for (std::optional<std::string> up = graph.nodes[g].parent; up;) {
-            auto it = index.find(*up);
-            if (it == index.end() || (keep && keep->contains(*up))) {
+        for (int up = index.parent(static_cast<int>(g)); up >= 0; up = index.parent(up)) {
+            const LayoutNode& container = graph.nodes[up];
+            if (keep && keep->contains(container.id)) {
                 break;
             }
-            const Box* outer = geometry.nodes.find(*up);
+            const Box* outer = geometry.nodes.find(container.id);
             if (!outer) {
                 break;
             }
-            const ContainerPadding pad = container_padding(graph.nodes[it->second]);
-            const double x0 = std::min(outer->x, inner.x - pad.left),
-                         y0 = std::min(outer->y, inner.y - pad.top);
+            const ContainerPadding pad = container_padding(container);
+            const double x0 = corners ? outer->x : std::min(outer->x, inner.x - pad.left),
+                         y0 = corners ? outer->y : std::min(outer->y, inner.y - pad.top);
             const double x1 = std::max(outer->x + outer->width, inner.x + inner.width + pad.right);
             const double y1
                 = std::max(outer->y + outer->height, inner.y + inner.height + pad.bottom);
             inner = Box { x0, y0, x1 - x0, y1 - y0 };
-            geometry.nodes.set(*up, inner);
-            up = graph.nodes[it->second].parent;
+            geometry.nodes.set(container.id, inner);
         }
     }
 }
+
+namespace {
+
+    /// Sets the `room` of the nodes of `rest` for those of `groups`, nodes of `graph`, they are in.
+    void make_room_for_groups(LayoutGraph& rest, const LayoutGraph& graph,
+        const std::unordered_set<std::string_view>& groups)
+    {
+        std::unordered_map<std::string_view, const LayoutNode*> by_id;
+        for (const auto& v : graph.nodes) {
+            if (groups.contains(v.id)) {
+                by_id.emplace(v.id, &v);
+            }
+        }
+        std::unordered_map<std::string_view, Point> rooms;
+        auto around = [&](const LayoutNode& node) {
+            Point out;
+            for (const auto& id : node.in) {
+                if (const auto room = rooms.find(id); room != rooms.end()) {
+                    out = { std::max(out.x, room->second.x), std::max(out.y, room->second.y) };
+                }
+            }
+            return out;
+        };
+        // Each group once, after those it is in, which are round it. A loop of groups in each other
+        // stops where it closes. On a stack of its own: a chain is as long as the text makes it.
+        struct Step {
+            const LayoutNode* group;
+            std::size_t next; ///< the entry of its `in` to look at
+        };
+        std::vector<Step> path;
+        for (const auto& v : graph.nodes) {
+            if (!by_id.contains(v.id) || !rooms.try_emplace(v.id).second) {
+                continue;
+            }
+            path.push_back({ &v, 0 });
+            while (!path.empty()) {
+                const LayoutNode& group = *path.back().group;
+                if (path.back().next < group.in.size()) {
+                    const auto outer = by_id.find(group.in[path.back().next++]);
+                    if (outer != by_id.end() && rooms.try_emplace(outer->first).second) {
+                        path.push_back({ outer->second, 0 });
+                    }
+                    continue;
+                }
+                const Box round = around_members({ Box { } }, group);
+                const Point outer = around(group);
+                rooms[group.id] = { outer.x - round.x, outer.y - round.y };
+                path.pop_back();
+            }
+        }
+        for (auto& v : rest.nodes) {
+            v.room = around(v);
+        }
+    }
+
+} // namespace
 
 Geometry layout_around_groups(const LayoutGraph& graph,
     const std::function<Geometry(const LayoutGraph&)>& engine, const GroupOptions& options)
@@ -1276,11 +1340,15 @@ Geometry layout_around_groups(const LayoutGraph& graph,
     }
     LayoutGraph rest;
     rest.options = graph.options;
+    rest.pin_frames = graph.pin_frames;
     rest.nodes.reserve(graph.nodes.size() - groups.size());
     for (const auto& v : graph.nodes) {
         if (!groups.contains(v.id)) {
             rest.nodes.push_back(v);
         }
+    }
+    if (options.corners) {
+        make_room_for_groups(rest, graph, groups);
     }
     std::vector<const LayoutEdge*> to_groups;
     for (const auto& e : graph.edges) {
@@ -1292,7 +1360,7 @@ Geometry layout_around_groups(const LayoutGraph& graph,
     }
     Geometry g = engine(rest);
     // Only the groups left out are placed: a group the engine placed (`keep`) stays where it is.
-    place_groups(g, graph, nullptr, keep, &groups);
+    place_groups(g, graph, nullptr, keep, &groups, options.corners);
     if (to_groups.empty()) {
         return g;
     }
@@ -1315,42 +1383,20 @@ Geometry layout_around_groups(const LayoutGraph& graph,
             }
         }
     } else {
-        std::unordered_set<std::string_view> parents;
-        for (const auto& v : graph.nodes) {
-            if (v.parent) {
-                parents.insert(*v.parent);
-            }
-        }
-        std::vector<std::pair<std::string_view, const Box*>> leaves;
-        for (const auto& v : graph.nodes) {
-            if (!parents.contains(v.id) && !groups.contains(v.id)) {
-                if (const Box* b = g.nodes.find(v.id)) {
-                    leaves.emplace_back(v.id, b);
+        const NodeIndex index(graph.nodes);
+        std::vector<std::pair<int, const Box*>> leaves;
+        for (int v = 0; v < index.size(); ++v) {
+            if (index.is_leaf(v) && !groups.contains(graph.nodes[v].id)) {
+                if (const Box* b = g.nodes.find(graph.nodes[v].id)) {
+                    leaves.emplace_back(v, b);
                 }
             }
         }
-        std::unordered_map<std::string_view, const LayoutNode*> by_id;
-        for (const auto& v : graph.nodes) {
-            by_id.emplace(v.id, &v);
-        }
-        auto side = [&](std::string_view node,
-                        const std::optional<std::string>& port) -> std::optional<PortSide> {
-            if (!port) {
-                return std::nullopt;
-            }
-            if (auto it = by_id.find(node); it != by_id.end()) {
-                for (const auto& p : it->second->ports) {
-                    if (p.id == *port) {
-                        return p.side;
-                    }
-                }
-            }
-            return std::nullopt;
-        };
         for (const LayoutEdge* e : to_groups) {
+            const auto [source, target] = index.ends(*e);
             const Box* s = g.nodes.find(e->source);
             const Box* t = g.nodes.find(e->target);
-            if (!s || !t) {
+            if (source < 0 || target < 0 || !s || !t) {
                 continue;
             }
             EdgeRoute r;
@@ -1363,13 +1409,14 @@ Geometry layout_around_groups(const LayoutGraph& graph,
                 r.points = { { round2(from.x), round2(from.y) }, { round2(to.x), round2(to.y) } };
             } else {
                 // As tree and grid route every other line, round the leaves.
-                for (const auto& [id, b] : leaves) {
-                    if (id != e->source && id != e->target && !b->within(*s) && !b->within(*t)) {
+                for (const auto& [v, b] : leaves) {
+                    if (v != source && v != target && !b->within(*s) && !b->within(*t)) {
                         obstacles.push_back(*b);
                     }
                 }
-                r.points = route_edge(*s, *t, obstacles, side(e->source, e->source_port),
-                    side(e->target, e->target_port));
+                r.points = route_edge(*s, *t, obstacles,
+                    side_of_port(graph.nodes[source], e->source_port),
+                    side_of_port(graph.nodes[target], e->target_port));
             }
             if (e->label) {
                 r.label = label_on_route(r.points, *e->label, obstacles);

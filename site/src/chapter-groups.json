@@ -1,0 +1,146 @@
+{
+  "Getting around": {
+    "pl": "Orientacja w aplikacji",
+    "uk": "Орієнтація в застосунку",
+    "fr": "Se repérer",
+    "de": "Zurechtfinden"
+  },
+  "Placing and arranging shapes": {
+    "pl": "Rozmieszczanie kształtów",
+    "uk": "Розміщення фігур",
+    "fr": "Placer et organiser les formes",
+    "de": "Formen platzieren und anordnen"
+  },
+  "Lines": {
+    "pl": "Linie",
+    "uk": "Лінії",
+    "fr": "Lignes",
+    "de": "Linien"
+  },
+  "Views": {
+    "pl": "Widoki",
+    "uk": "Подання",
+    "fr": "Vues",
+    "de": "Ansichten"
+  },
+  "Properties and looks": {
+    "pl": "Właściwości i wygląd",
+    "uk": "Властивості та вигляд",
+    "fr": "Propriétés et apparence",
+    "de": "Eigenschaften und Aussehen"
+  },
+  "Working in the text": {
+    "pl": "Praca w tekście",
+    "uk": "Робота з текстом",
+    "fr": "Travailler dans le texte",
+    "de": "Arbeiten im Text"
+  },
+  "Files and sharing": {
+    "pl": "Pliki i udostępnianie",
+    "uk": "Файли та спільний доступ",
+    "fr": "Fichiers et partage",
+    "de": "Dateien und Teilen"
+  },
+  "Syntax and meaning": {
+    "pl": "Składnia i znaczenie",
+    "uk": "Синтаксис і значення",
+    "fr": "Syntaxe et sens",
+    "de": "Syntax und Bedeutung"
+  },
+  "Elements": {
+    "pl": "Elementy",
+    "uk": "Елементи",
+    "fr": "Éléments",
+    "de": "Elemente"
+  },
+  "Ports, attached elements and groups": {
+    "pl": "Porty, elementy przyłączone i grupy",
+    "uk": "Порти, прикріплені елементи та групи",
+    "fr": "Ports, éléments attachés et groupes",
+    "de": "Ports, angeheftete Elemente und Gruppen"
+  },
+  "Relationships": {
+    "pl": "Relacje",
+    "uk": "Зв’язки",
+    "fr": "Relations",
+    "de": "Beziehungen"
+  },
+  "Views and scenarios": {
+    "pl": "Widoki i scenariusze",
+    "uk": "Подання та сценарії",
+    "fr": "Vues et scénarios",
+    "de": "Ansichten und Szenarien"
+  },
+  "Pins, turned elements, routes and connectors": {
+    "pl": "Piny, obrót, trasy i łączniki",
+    "uk": "Закріплення, поворот, маршрути та з’єднувачі",
+    "fr": "Épingles, rotation, tracés et connecteurs",
+    "de": "Pins, Drehung, Routen und Konnektoren"
+  },
+  "Styles, themes and shapes": {
+    "pl": "Style, motywy i kształty",
+    "uk": "Стилі, теми та фігури",
+    "fr": "Styles, thèmes et formes",
+    "de": "Stile, Designs und Formen"
+  },
+  "Libraries and models in several files": {
+    "pl": "Biblioteki i modele w wielu plikach",
+    "uk": "Бібліотеки та моделі в кількох файлах",
+    "fr": "Bibliothèques et modèles en plusieurs fichiers",
+    "de": "Bibliotheken und Modelle in mehreren Dateien"
+  },
+  "Properties and other tools": {
+    "pl": "Właściwości i inne narzędzia",
+    "uk": "Властивості та інші інструменти",
+    "fr": "Propriétés et autres outils",
+    "de": "Eigenschaften und andere Werkzeuge"
+  },
+  "Diagnostics and round trip": {
+    "pl": "Diagnostyka i ponowny zapis",
+    "uk": "Діагностика та повторний запис",
+    "fr": "Diagnostics et aller-retour",
+    "de": "Diagnosen, Hin- und Rückweg"
+  },
+  "Using libraries": {
+    "pl": "Korzystanie z bibliotek",
+    "uk": "Використання бібліотек",
+    "fr": "Utiliser des bibliothèques",
+    "de": "Bibliotheken verwenden"
+  },
+  "Built-in libraries": {
+    "pl": "Biblioteki wbudowane",
+    "uk": "Вбудовані бібліотеки",
+    "fr": "Bibliothèques intégrées",
+    "de": "Eingebaute Bibliotheken"
+  },
+  "Processes, decisions and cases": {
+    "pl": "Procesy, decyzje i sprawy",
+    "uk": "Процеси, рішення та справи",
+    "fr": "Processus, décisions et cas",
+    "de": "Prozesse, Entscheidungen und Fälle"
+  },
+  "Cloud icons and draw.io's stencils": {
+    "pl": "Ikony chmurowe i szablony draw.io",
+    "uk": "Хмарні іконки та трафарети draw.io",
+    "fr": "Icônes cloud et gabarits de draw.io",
+    "de": "Cloud-Symbole und draw.io-Schablonen"
+  },
+  "Writing a library": {
+    "pl": "Tworzenie biblioteki",
+    "uk": "Створення бібліотеки",
+    "fr": "Écrire une bibliothèque",
+    "de": "Eine Bibliothek schreiben"
+  },
+  "Kinds": {
+    "pl": "Rodzaje elementów",
+    "uk": "Види елементів",
+    "fr": "Types d’éléments",
+    "de": "Elementarten"
+  },
+  "Relationship kinds, facts and notations": {
+    "pl": "Rodzaje relacji, fakty i notacje",
+    "uk": "Види зв’язків, факти та нотації",
+    "fr": "Types de relations, faits et notations",
+    "de": "Beziehungsarten, Fakten und Notationen"
+  }
+}

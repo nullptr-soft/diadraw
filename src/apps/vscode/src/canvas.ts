@@ -8,12 +8,17 @@ import { mountCanvasMenu, type MenuCommand } from './canvas-menu';
 import type { ShapeCommand } from './clipboard';
 import type { PreviewState } from './preview';
 
-export interface CanvasState extends PreviewState, Pick<CanvasEdit, 'stepResult'> {
+/**
+ * What the canvas draws, with what the last edit left: the selection, the step row, the title to
+ * type and the renamed lines.
+ */
+export interface CanvasState extends PreviewState, Pick<CanvasEdit, 'stepResult' | 'editLabel'> {
   selection?: Selection;
   row?: number;
   renamedLines?: SourceUpdate['renamedLines'];
 }
 
+/** The canvas settings the webview keeps between visits. */
 interface Settings {
   grid: boolean;
   spacing: number;
@@ -21,6 +26,11 @@ interface Settings {
   guides?: boolean;
 }
 
+/**
+ * Puts the web app's canvas into the preview and connects it to the toolbar, the grid, zoom, the
+ * keyboard, the canvas menu and the drop hints. `send` posts a message to the extension; `saved`
+ * and `remember` read and keep the settings.
+ */
 export function mountCanvas(
   send: (type: string, data?: object) => void,
   saved: Settings | undefined,
@@ -250,9 +260,11 @@ export function mountCanvas(
     }
   });
   canvas.addEventListener('dd-rename-element', () => {
-    const { elements, relationships } = canvas.selection;
+    const { elements, relationships, groups } = canvas.selection;
     if (elements.length === 1 && !relationships.length) {
       send('identifier', { id: elements[0] });
+    } else if (groups?.length) {
+      canvas.editLabel(); // a group's title, when only it is selected
     }
   });
   function draw(state: CanvasState) {
@@ -283,6 +295,9 @@ export function mountCanvas(
     }
     menu.draw(state.interfaceLines);
     fit();
+    if (state.editLabel) {
+      canvas.editLabel();
+    }
   }
   return { draw, navigate, shapeCommand, receiveHint: hints.receive };
 }

@@ -54,8 +54,10 @@ interface. Confirmed by the owner in December 2026, against the alternative belo
   from. Mermaid's and PlantUML's lollipops (`()--`, PlantUML's half circle `))--`) and PlantUML's
   lines to a `() x` interface (plain, a socket `-(`, a dashed use `..>`) import the same way,
   instead of being dropped; PlantUML's one symbol per lollipop becomes one interface per name.
-  The draw.io importer still reads a `halfCircle` or hollow `oval` end as `requires` or
-  `provides` only on a line to an interface, so an imported plain ellipse draws no warning.
+  The draw.io importer reads a `halfCircle` or hollow `oval` end as `requires` or `provides` only
+  on a line to an interface, so an imported plain ellipse draws no warning. A small circle at such
+  an end on a page with components is an interface too: draw.io's component templates draw the
+  ball and socket that way, by the lines' ends on an unpainted circle.
 - **Layout cost:** when components require each other's interfaces in a cycle, the layered engine
   now breaks that cycle and lays out a deeper graph, which is measurably slower on large
   diagrams (3.7 times at 120 components in the review); acyclic designs and the corpus are not.

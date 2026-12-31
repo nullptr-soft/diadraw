@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -24,29 +25,35 @@
 #include "diadraw/base/text.hpp"
 #include "diadraw/dsl/names.hpp"
 #include "diadraw/dsl/print.hpp"
+#include "diadraw/library/builtin.hpp"
+#include "diadraw/render/svg.hpp"
 
+#include "error_lines.hpp"
+#include "lowering.hpp"
 #include "patching.hpp"
 
 namespace dd::dsl {
 
 namespace patching {
 
+    /// Where the line that `pos` is on starts.
     std::size_t line_start(std::string_view src, std::size_t pos)
     {
-        // src.lastIndexOf('\n', pos - 1) + 1; a negative fromIndex searches from 0 in JavaScript.
-        if (src.empty()) {
+        if (pos == 0) {
             return 0;
         }
-        auto i = src.rfind('\n', pos == 0 ? 0 : pos - 1);
+        const auto i = src.rfind('\n', pos - 1);
         return i == std::string_view::npos ? 0 : i + 1;
     }
 
+    /// Where the line that `pos` is on ends, before its line break.
     std::size_t line_end(std::string_view src, std::size_t pos)
     {
         auto i = src.find('\n', pos);
         return i == std::string_view::npos ? src.size() : i;
     }
 
+    /// The spaces and tabs at the start of the line that `pos` is on.
     std::string indent_of(std::string_view src, std::size_t pos)
     {
         std::size_t start = line_start(src, pos);
@@ -67,33 +74,28 @@ namespace patching {
         return i == s.size() || s.compare(i, 2, "//") == 0;
     }
 
-    namespace {
-
-        /// Whether `s` holds nothing but blanks, `// line` and `/* block */` comments.
-        bool blanks_and_comments(std::string_view s)
-        {
-            std::size_t i = 0;
-            std::size_t len = 0;
-            while (i < s.size()) {
-                if (is_js_space(s, i, &len)) {
-                    i += len;
-                } else if (s.compare(i, 2, "//") == 0) {
-                    const std::size_t eol = s.find('\n', i);
-                    i = eol == std::string_view::npos ? s.size() : eol + 1;
-                } else if (s.compare(i, 2, "/*") == 0) {
-                    const std::size_t end = s.find("*/", i + 2);
-                    if (end == std::string_view::npos) {
-                        return false;
-                    }
-                    i = end + 2;
-                } else {
+    bool blanks_and_comments(std::string_view s)
+    {
+        std::size_t i = 0;
+        std::size_t len = 0;
+        while (i < s.size()) {
+            if (is_js_space(s, i, &len)) {
+                i += len;
+            } else if (s.compare(i, 2, "//") == 0) {
+                const std::size_t eol = s.find('\n', i);
+                i = eol == std::string_view::npos ? s.size() : eol + 1;
+            } else if (s.compare(i, 2, "/*") == 0) {
+                const std::size_t end = s.find("*/", i + 2);
+                if (end == std::string_view::npos) {
                     return false;
                 }
+                i = end + 2;
+            } else {
+                return false;
             }
-            return true;
         }
-
-    } // namespace
+        return true;
+    }
 
     std::optional<std::string_view> after_on_its_line(std::string_view src, Span span)
     {
@@ -143,93 +145,105 @@ namespace patching {
         return out;
     }
 
+    std::optional<std::string> statement_indent(std::string_view src, Span body, std::size_t to)
+    {
+        const std::string_view slice = src.substr(body.from, to - body.from);
+        const Lexed lexed = lex_source(slice);
+        std::optional<std::string> out;
+        std::size_t least = 0;
+        for (const Lexeme& t : lexed.tokens) {
+            const std::string_view text = slice.substr(t.from, t.to - t.from);
+            if (t.from == 0 || text == "{" || text == "}"
+                || !starts_its_line(slice, lexed.comments, t.from)) {
+                continue;
+            }
+            const std::size_t at = body.from + t.from;
+            const std::size_t width = line_indentation(src, at);
+            if (!out || width < least) {
+                least = width;
+                out = std::string(line_blanks(src, at));
+            }
+        }
+        return out;
+    }
+
     namespace {
 
-        /// The blanks of the least indented line of a body that starts with a token, after the line
-        /// of its `{` and before `to`: no statement of the body starts shallower, so a new
-        /// statement there goes on with none of them (the line rules). The body is lexed as the
-        /// parser lexes it, so comments and strings are read as they are. Nothing when no line
-        /// starts with a token other than a brace.
-        std::optional<std::string> statement_indent(std::string_view src, Span body, std::size_t to)
+        /// Whether the `}` of a body on several lines has nothing before it on its line.
+        bool closes_on_its_own_line(std::string_view src, Span body)
         {
-            const std::string_view slice = src.substr(body.from, to - body.from);
-            const Lexed lexed = lex_source(slice);
-            std::optional<std::string> out;
-            std::size_t least = 0;
-            for (const Lexeme& t : lexed.tokens) {
-                const std::string_view text = slice.substr(t.from, t.to - t.from);
-                if (t.from == 0 || text == "{" || text == "}"
-                    || !starts_its_line(slice, lexed.comments, t.from)) {
-                    continue;
-                }
-                const std::size_t at = body.from + t.from;
-                const std::size_t width = line_indentation(src, at);
-                if (!out || width < least) {
-                    least = width;
-                    out = std::string(line_blanks(src, at));
-                }
-            }
-            return out;
+            const std::size_t close = body.to - 1;
+            const std::size_t ls = line_start(src, close);
+            return ls > body.from && trim(src.substr(ls, close - ls)).empty();
+        }
+
+        /// What is between the braces of a body, without the blanks next to them.
+        std::string_view inside_of(std::string_view src, Span body)
+        {
+            return trim(src.substr(body.from + 1, body.to - body.from - 2));
         }
 
     } // namespace
 
+    std::string inset_of(std::string_view src, Span body)
+    {
+        const std::size_t close = body.to - 1;
+        // At the indentation of the body's least indented statement, so that the new one does not
+        // read as a line of the statement above it (the line rules).
+        if (closes_on_its_own_line(src, body)) {
+            return statement_indent(src, body, line_start(src, close))
+                .value_or(indent_of(src, close) + std::string(kBodyIndent));
+        }
+        const bool spans_lines = inside_of(src, body).find('\n') != std::string_view::npos;
+        return (spans_lines ? statement_indent(src, body, close) : std::nullopt)
+            .value_or(indent_of(src, body.from) + std::string(kBodyIndent));
+    }
+
+    std::vector<TextEdit> insert_lines(std::string_view src, Span body, const std::string& lines)
+    {
+        const std::size_t close = body.to - 1;
+        if (closes_on_its_own_line(src, body)) {
+            const std::size_t ls = line_start(src, close);
+            return { { u32(ls), u32(ls), lines } };
+        }
+        const std::string last = indent_of(src, body.from); // the `}` gets a line of its own
+        const std::string_view inner = inside_of(src, body);
+        if (inner.empty()) {
+            return { { body.from, body.to, "{\n" + lines + last + "}" } };
+        }
+        // Before the `}`, over the blanks there; the body's own text stays where it is, so an
+        // edit inside it (a reference the insertion hides) does not overlap this one.
+        std::size_t keep = close;
+        while (keep > body.from + 1 && (src[keep - 1] == ' ' || src[keep - 1] == '\t')) {
+            --keep;
+        }
+        const TextEdit end { u32(keep), u32(close), "\n" + lines + last };
+        // A body over several lines whose `}` ends its last statement's line keeps its text.
+        if (inner.find('\n') != std::string_view::npos) {
+            return { end };
+        }
+        // Turn a one-line body into a multi-line one, a line holds one statement: its statement
+        // moves to a line of its own after the `{`, and the new one goes after it.
+        const auto first = u32(inner.data() - src.data());
+        return { { body.from + 1, first, "\n" + inset_of(src, body) }, end };
+    }
+
     std::vector<TextEdit> insert_into_body(
         std::string_view src, Span body, const std::string& statement, Entries entries)
     {
-        std::size_t close = body.to - 1;
-        std::size_t ls = line_start(src, close);
-        if (trim(src.substr(ls, close - ls)).empty() && ls > body.from) {
-            // At the indentation of the body's least indented statement, so that the new one does
-            // not read as a line of the statement above it (the line rules); one step in from the
-            // `}` in an empty body.
-            const std::string indent
-                = statement_indent(src, body, ls)
-                      .value_or(indent_of(src, close) + std::string(kBodyIndent));
+        const bool holds_some = !inside_of(src, body).empty();
+        if (closes_on_its_own_line(src, body) || statement.find('\n') != std::string::npos
+            || (holds_some && entries == Entries::OnePerLine)) {
+            const std::string indent = inset_of(src, body);
             auto lines = split_lines(statement);
             for (auto& l : lines) {
                 if (!l.empty()) {
                     l = indent + l;
                 }
             }
-            return { { u32(ls), u32(ls), join(lines, "\n") + "\n" } };
+            return insert_lines(src, body, join(lines, "\n") + "\n");
         }
-        const bool holds_some = !trim(src.substr(body.from + 1, close - body.from - 1)).empty();
-        if (statement.find('\n') != std::string::npos
-            || (holds_some && entries == Entries::OnePerLine)) {
-            std::string indent = indent_of(src, body.from);
-            auto inner = trim(src.substr(body.from + 1, close - body.from - 1));
-            // A body over several lines whose `}` ends its last statement's line keeps its text:
-            // the new statement goes on a line of its own before the `}`, which moves to a line of
-            // its own, at the indentation of the body's least indented statement.
-            const bool spans_lines = inner.find('\n') != std::string_view::npos;
-            const std::string inset
-                = (spans_lines ? statement_indent(src, body, close) : std::nullopt)
-                      .value_or(indent + std::string(kBodyIndent));
-            std::vector<std::string> lines = split_lines(statement);
-            for (auto& l : lines) {
-                if (!l.empty()) {
-                    l = inset + l;
-                }
-            }
-            // Before the `}`, over the blanks there; the body's own text stays where it is, so an
-            // edit inside it (a reference the insertion hides) does not overlap this one.
-            std::size_t keep = close;
-            while (keep > body.from + 1 && (src[keep - 1] == ' ' || src[keep - 1] == '\t')) {
-                --keep;
-            }
-            if (spans_lines) {
-                return { { u32(keep), u32(close), "\n" + join(lines, "\n") + "\n" + indent } };
-            }
-            if (inner.empty()) {
-                return { { body.from, body.to, "{\n" + join(lines, "\n") + "\n" + indent + "}" } };
-            }
-            // Turn a one-line body into a multi-line one, a line holds one statement: its
-            // statement moves to a line of its own after the `{`, and the new one goes after it.
-            const auto first = u32(inner.data() - src.data());
-            return { { body.from + 1, first, "\n" + inset },
-                { u32(keep), u32(close), "\n" + join(lines, "\n") + "\n" + indent } };
-        }
+        const std::size_t close = body.to - 1;
         std::string pad = close > 0 && src[close - 1] == ' ' ? "" : " ";
         return { { u32(close), u32(close), pad + statement + " " } };
     }
@@ -250,24 +264,63 @@ namespace patching {
             "model {\n" + join(lines, "\n") + "\n}\n" + (trim(src).empty() ? "" : "\n") } };
     }
 
-    TextEdit statement_deletion(std::string_view src, Span span)
+    bool is_left_open(const Node& block)
     {
-        TextEdit e = deletion(src, span);
-        bool whole_lines = (e.from == 0 || src[e.from - 1] == '\n')
-            && (e.to == src.size() || src[e.to - 1] == '\n');
-        if (!whole_lines || e.from == e.to) {
-            return e;
+        const Node* body = block.child(NodeType::ViewBody);
+        body = body ? body : block.child(NodeType::ThemeBody);
+        body = body ? body : block.child(NodeType::KindBody);
+        return body && !body->children.empty() && body->children.front().type == NodeType::Punct
+            && body->children.back().type != NodeType::Punct;
+    }
+
+    namespace {
+
+        /// The first view of `scenario` that lacks its `}`; nothing when there is none.
+        std::optional<Span> open_view_of(const ParseResult& parsed, const std::string& scenario)
+        {
+            const std::vector<Node>& blocks = parsed.tree.root.children;
+            for (const auto& v : parsed.model.views) {
+                const auto written = parsed.source_map.views.find(v.id);
+                if (v.scenario != scenario || written == parsed.source_map.views.end()) {
+                    continue;
+                }
+                const Span& decl = written->second.decl;
+                const auto block = std::ranges::lower_bound(blocks, decl.from, { }, &Node::from);
+                if (block == blocks.end() || block->from != decl.from || is_left_open(*block)) {
+                    return decl;
+                }
+            }
+            return std::nullopt;
         }
-        bool blank_before = e.from == 0 || (e.from >= 2 && src[e.from - 2] == '\n');
-        bool blank_after = e.to == src.size() || src[e.to] == '\n';
-        if (blank_before && blank_after) {
-            if (e.to < src.size()) {
-                ++e.to;
-            } else if (e.from > 0) {
-                --e.from;
+
+    } // namespace
+
+    std::vector<TextEdit> cut_statements(std::string_view src, const std::vector<Span>& decls)
+    {
+        const auto whole_lines = [&](const TextEdit& e) {
+            return e.from != e.to && (e.from == 0 || src[e.from - 1] == '\n')
+                && (e.to == src.size() || src[e.to - 1] == '\n');
+        };
+        std::vector<TextEdit> each;
+        each.reserve(decls.size());
+        for (const Span& decl : decls) {
+            each.push_back(deletion(src, decl));
+        }
+        std::vector<TextEdit> out;
+        for (TextEdit& e : merge_edits(std::move(each))) {
+            if (!out.empty() && whole_lines(out.back()) && whole_lines(e)
+                && trim(src.substr(out.back().to, e.from - out.back().to)).empty()) {
+                out.back().to = e.to;
+            } else {
+                out.push_back(std::move(e));
             }
         }
-        return e;
+        for (TextEdit& e : out) {
+            if (whole_lines(e)) {
+                e = cut(src, Lines { .from = e.from, .to = e.to });
+            }
+        }
+        return merge_edits(std::move(out));
     }
 
     std::size_t comments_above(std::string_view src, std::size_t ls)
@@ -307,6 +360,8 @@ namespace patching {
             return v ? v->names_from() : std::string_view();
         }
 
+        /// The edits that write `operation`, one case for each type, or nothing when only printing
+        /// the document again can. The caller parses the result and checks it.
         Plan plan(std::string_view src, const ParseResult& parsed, const Operation& operation)
         {
             const auto& map = parsed.source_map;
@@ -352,7 +407,7 @@ namespace patching {
                         return plan_add_element(src, parsed, o.element);
                     },
                     [&](const op::RemoveElement& o) -> Plan {
-                        return plan_remove_element(src, parsed, o.id);
+                        return plan_remove_elements(src, parsed, { o.id });
                     },
                     [&](const op::RenameElement& o) -> Plan {
                         auto el = map.elements.find(o.id);
@@ -459,7 +514,7 @@ namespace patching {
                         if (v == map.views.end()) {
                             return std::nullopt;
                         }
-                        return Edits { deletion(src, v->second.decl) };
+                        return cut_statements(src, { v->second.decl });
                     },
                     [&](const op::RenameView& o) -> Plan {
                         auto v = map.views.find(o.id);
@@ -468,9 +523,10 @@ namespace patching {
                         }
                         return Edits { { v->second.name.from, v->second.name.to, o.to } };
                     },
+                    [&](const op::MoveView& o) -> Plan { return plan_move_view(src, parsed, o); },
                     [&](const op::ReplaceView& o) -> Plan {
                         auto v = map.views.find(o.view.id);
-                        if (v == map.views.end()) {
+                        if (v == map.views.end() || error_in(src, parsed, v->second.decl)) {
                             return std::nullopt;
                         }
                         return Edits { { v->second.decl.from, v->second.decl.to,
@@ -490,41 +546,26 @@ namespace patching {
                     },
                     [&](const op::RemoveScenario& o) -> Plan {
                         auto s = map.scenarios.find(o.id);
-                        if (s == map.scenarios.end()) {
+                        // One with an error can hold lines the model does not: when its `}` is
+                        // missing, those of the statements after it. So can a view without its `}`.
+                        if (s == map.scenarios.end() || error_in(src, parsed, s->second.decl)
+                            || open_view_of(parsed, o.id)) {
                             return std::nullopt;
                         }
-                        std::vector<TextEdit> edits { deletion(src, s->second.decl) };
+                        std::vector<Span> gone { s->second.decl };
                         for (const auto& v : parsed.model.views) {
                             if (v.scenario && *v.scenario == o.id) {
                                 auto vs = map.views.find(v.id);
                                 if (vs == map.views.end()) {
                                     return std::nullopt;
                                 }
-                                edits.push_back(deletion(src, vs->second.decl));
+                                gone.push_back(vs->second.decl);
                             }
                         }
-                        return merge_edits(std::move(edits));
+                        return cut_statements(src, gone);
                     },
                     [&](const op::ReplaceScenario& o) -> Plan {
-                        auto s = map.scenarios.find(o.scenario.id);
-                        if (s == map.scenarios.end()) {
-                            return std::nullopt;
-                        }
-                        // The steps of a frame nested too deep are only in the text.
-                        if (parsed.tree.nested_too_deep) {
-                            return std::nullopt;
-                        }
-                        // Printed flush left, then each further line at the declaration's own
-                        // indent.
-                        std::string indent = indent_of(src, s->second.decl.from);
-                        auto lines = split_lines(Printer(parsed.model).scenario(o.scenario, 0));
-                        for (std::size_t i = 1; i < lines.size(); ++i) {
-                            if (!lines[i].empty()) {
-                                lines[i] = indent + lines[i];
-                            }
-                        }
-                        return Edits { { s->second.decl.from, s->second.decl.to,
-                            join(lines, "\n") } };
+                        return plan_replace_scenario(src, parsed, o.scenario);
                     },
                     [&](const op::SetLayout& o) -> Plan { return plan_set_layout(src, parsed, o); },
                     [&](const op::SetSelectors& o) -> Plan {
@@ -619,106 +660,28 @@ namespace patching {
                         return Edits { deletion(src, v->second.decorations[o.index]) };
                     },
                     [&](const op::ReplaceDecoration& o) -> Plan {
-                        auto v = map.views.find(o.view);
+                        auto edits = plan_replace_decoration(src, parsed, o);
                         const View* view = parsed.model.views.find(o.view);
-                        if (v == map.views.end() || !view || o.index >= v->second.decorations.size()
-                            || o.index >= view->decorations.size()) {
-                            return std::nullopt;
+                        if (edits && view && view->decorations[o.index].name != o.decoration.name) {
+                            unhide_arrow_ends(o.view, o.decoration, o.index, *edits);
                         }
-                        const Span& span = v->second.decorations[o.index];
-                        const Decoration& before = view->decorations[o.index];
-                        const Decoration& after = o.decoration;
-                        Edits edits;
-                        if (before.name != after.name) {
-                            unhide_arrow_ends(o.view, after, o.index, edits);
-                        }
-                        auto with = [&](TextEdit e) {
-                            edits.push_back(std::move(e));
-                            return std::move(edits);
-                        };
-                        const Span* look = nullptr;
-                        for (const Span& l : v->second.decoration_looks) {
-                            if (l.from >= span.from && l.to <= span.to) {
-                                look = &l;
-                            }
-                        }
-                        Decoration bare = after;
-                        bare.style.reset();
-                        const std::function<std::string(const std::string&)> name
-                            = view_names(o.view);
-                        const std::string bare_text
-                            = print_decoration(bare, name, view_decorations(o.view));
-                        std::string head = bare_text;
-                        // An anchor that stays is kept as written (`below db` in a view of `shop`
-                        // is not rewritten `below shop.db`): the part after the name and text,
-                        // which print as before.
-                        auto anchorless = [](Decoration d) {
-                            d.placement.reset();
-                            d.reference.reset();
-                            d.around.clear();
-                            d.at.reset();
-                            d.width.reset();
-                            d.height.reset();
-                            d.style.reset();
-                            return d;
-                        };
-                        const bool same_anchor = before.placement == after.placement
-                            && before.reference == after.reference && before.around == after.around
-                            && before.at == after.at && before.width == after.width
-                            && before.height == after.height;
-                        if (same_anchor && (before.reference || !before.around.empty())) {
-                            const std::string_view written = trim(
-                                src.substr(span.from, (look ? look->from : span.to) - span.from));
-                            const std::string prefix = print_decoration(
-                                anchorless(before), name, view_decorations(o.view));
-                            if (written.starts_with(prefix) && written.size() > prefix.size()
-                                && written[prefix.size()] == ' ') {
-                                head = print_decoration(
-                                           anchorless(after), name, view_decorations(o.view))
-                                    + std::string(written.substr(prefix.size()));
-                            }
-                        }
-                        // With the same look, only the part before it is rewritten, so the look
-                        // stays as written (its layout and its comments).
-                        if (look && before.style == after.style) {
-                            return with({ span.from, look->from, head + " " });
-                        }
-                        // The printer writes a decoration's head, then its look: the look is what
-                        // follows the look-less print. (Were that ever not so, the decoration is
-                        // printed whole.)
-                        const std::string whole
-                            = print_decoration(after, name, view_decorations(o.view));
-                        if (!whole.starts_with(bare_text)) {
-                            return with({ span.from, span.to, whole });
-                        }
-                        return with({ span.from, span.to, head + whole.substr(bare_text.size()) });
+                        return edits;
                     },
                     [&](const op::UseLibrary& o) -> Plan {
-                        // After the last `import`, or at the top of the file.
-                        std::vector<Span> spans;
-                        for (const auto& [_, s] : map.libraries) {
-                            spans.push_back(s);
-                        }
-                        std::stable_sort(spans.begin(), spans.end(),
-                            [](const Span& a, const Span& b) { return a.from < b.from; });
-                        std::size_t index = o.index.value_or(spans.size());
-                        std::string line = print_use(o.use);
-                        if (index < spans.size()) {
-                            auto at = u32(line_start(src, spans[index].from));
-                            return Edits { { at, at, line + "\n" } };
-                        }
-                        if (!spans.empty()) {
-                            return Edits { { spans.back().to, spans.back().to, "\n" + line } };
-                        }
-                        return Edits { { 0, 0, line + "\n\n" } };
+                        return plan_use_library(src, parsed, o);
                     },
                     [&](const op::UnuseLibrary& o) -> Plan {
-                        auto use = map.libraries.find(o.alias);
-                        if (use == map.libraries.end()) {
-                            return std::nullopt;
-                        }
-                        return Edits { deletion(src, use->second) };
+                        return plan_unuse_library(src, parsed, o.alias);
                     },
+                    [&](const op::RenameLibrary& o) -> Plan {
+                        return plan_rename_library(src, parsed, o);
+                    },
+                    [&](const op::SetLibraryRange& o) -> Plan {
+                        return plan_set_library_range(src, parsed, o);
+                    },
+                    // update_source writes these on their own (update_import).
+                    [&](const op::AddImport&) -> Plan { return std::nullopt; },
+                    [&](const op::RemoveImport&) -> Plan { return std::nullopt; },
                     [&](const op::AddStyleRule& o) -> Plan {
                         return plan_add_style(src, parsed, o.rule, o.index);
                     },
@@ -727,7 +690,7 @@ namespace patching {
                             || o.index >= map.styles.size()) {
                             return std::nullopt;
                         }
-                        return Edits { statement_deletion(src, map.styles[o.index].decl) };
+                        return cut_statements(src, { map.styles[o.index].decl });
                     },
                     [&](const op::UpdateStyleRule& o) -> Plan {
                         return plan_update_style(src, parsed, o.index, o.rule);
@@ -743,14 +706,25 @@ namespace patching {
                         return plan_add_theme(src, parsed, o.theme, o.index);
                     },
                     [&](const op::RemoveTheme& o) -> Plan {
-                        auto index = theme_index(parsed, o.name);
-                        if (!index) {
-                            return std::nullopt;
-                        }
-                        return Edits { statement_deletion(src, map.themes[*index].decl) };
+                        return plan_remove_theme(src, parsed, o.name);
+                    },
+                    [&](const op::RenameTheme& o) -> Plan {
+                        return plan_rename_theme(src, parsed, o);
                     },
                     [&](const op::UpdateTheme& o) -> Plan {
                         return plan_update_theme(src, parsed, o.theme);
+                    },
+                    [&](const op::AddKind& o) -> Plan {
+                        return plan_add_kind(src, parsed, o.kind, o.index);
+                    },
+                    [&](const op::RemoveKind& o) -> Plan {
+                        return plan_remove_kind(src, parsed, o.name);
+                    },
+                    [&](const op::RenameKind& o) -> Plan {
+                        return plan_rename_kind(src, parsed, o);
+                    },
+                    [&](const op::UpdateKind& o) -> Plan {
+                        return plan_update_kind(src, parsed, o.kind);
                     },
                     [&](const op::AddGroup&) -> Plan { return std::nullopt; },
                     [&](const op::RemoveGroup& o) -> Plan {
@@ -768,39 +742,14 @@ namespace patching {
                         }
                         return Edits { deletion(src, g->second.decl) };
                     },
+                    [&](const op::GroupElements& o) -> Plan {
+                        return plan_group_elements(src, parsed, o);
+                    },
+                    [&](const op::Ungroup& o) -> Plan { return plan_ungroup(src, parsed, o); },
+                    [&](const op::RenameGroup& o) -> Plan { return plan_rename_group(parsed, o); },
                     [&](const op::Batch&) -> Plan { return std::nullopt; },
                 },
                 static_cast<const Operation::variant&>(operation));
-        }
-
-        std::size_t error_count(const ParseResult& r)
-        {
-            return static_cast<std::size_t>(
-                std::count_if(r.diagnostics.begin(), r.diagnostics.end(),
-                    [](const Diagnostic& d) { return d.severity == Severity::Error; }));
-        }
-
-        /// The first error of `after` that `before` does not have, or has fewer times.
-        const Diagnostic* new_error(const ParseResult& before, const ParseResult& after)
-        {
-            std::map<std::string_view, std::size_t> known;
-            for (const Diagnostic& d : before.diagnostics) {
-                if (d.severity == Severity::Error) {
-                    ++known[d.message];
-                }
-            }
-            auto found = std::ranges::find_if(after.diagnostics, [&](const Diagnostic& d) {
-                if (d.severity != Severity::Error) {
-                    return false;
-                }
-                const auto had = known.find(d.message);
-                if (had == known.end() || had->second == 0) {
-                    return true;
-                }
-                --had->second;
-                return false;
-            });
-            return found == after.diagnostics.end() ? nullptr : &*found;
         }
 
         /// The first line of `text` that `other` does not have in its place, or of `other` where
@@ -877,8 +826,8 @@ namespace patching {
         /// Where the run of steps from `i` that can be planned against one parse ends (a group move
         /// or a delete makes such runs): rewrites of different hints (every hint keeps its place),
         /// removals of hints, or of decorations, in falling order in each view (each index still
-        /// names what it named before the run), and hints appended to one view. Any other step is a
-        /// run of its own.
+        /// names what it named before the run), removals of elements, and hints appended to one
+        /// view. Any other step is a run of its own.
         std::size_t run_end(const std::vector<Operation>& steps, std::size_t i)
         {
             std::size_t end = i + 1;
@@ -895,6 +844,11 @@ namespace patching {
                 end = falling_removals(steps, i, *removal);
             } else if (const auto* gone = std::get_if<op::RemoveDecoration>(&steps[i])) {
                 end = falling_removals(steps, i, *gone);
+            } else if (std::holds_alternative<op::RemoveElement>(steps[i])) {
+                while (
+                    end < steps.size() && std::holds_alternative<op::RemoveElement>(steps[end])) {
+                    ++end;
+                }
             } else if (const auto* add = std::get_if<op::AddHint>(&steps[i]); add && !add->index) {
                 for (; end < steps.size(); ++end) {
                     const auto* next = std::get_if<op::AddHint>(&steps[end]);
@@ -906,9 +860,101 @@ namespace patching {
             return end;
         }
 
+        /// Whether `op` says what it is about by a name the text gives, not by an index among the
+        /// view's hints or decorations or by a line's id (`a->b#2`), which move when a statement
+        /// that had an error is read before them.
+        bool by_name(const Operation& op)
+        {
+            if (const auto* hint = std::get_if<op::AddHint>(&op)) {
+                return !hint->index;
+            }
+            return std::holds_alternative<op::AddElement>(op)
+                || std::holds_alternative<op::RemoveElement>(op)
+                || std::holds_alternative<op::AddRelationship>(op)
+                || std::holds_alternative<op::SetSelectors>(op);
+        }
+
+        /// Whether `op` rewrites lines that it is not about, which name what it is about: those
+        /// keep their errors, while an edit can replace what is wrong on its own lines.
+        ErrorLines::Rewrites rewrites(const Operation& op)
+        {
+            return std::visit(
+                [](const auto& o) {
+                    using T = std::decay_t<decltype(o)>;
+                    constexpr bool removes = std::is_same_v<T, op::RemoveElement>
+                        || std::is_same_v<T, op::RemoveRelationship>
+                        || std::is_same_v<T, op::RemoveGroup> || std::is_same_v<T, op::RemoveView>
+                        || std::is_same_v<T, op::RemoveScenario>
+                        || std::is_same_v<T, op::RemoveHint>
+                        || std::is_same_v<T, op::RemoveDecoration>
+                        || std::is_same_v<T, op::RemoveStyleRule>
+                        || std::is_same_v<T, op::RemoveTheme> || std::is_same_v<T, op::RemoveKind>
+                        || std::is_same_v<T, op::UnuseLibrary>;
+                    return removes || std::is_same_v<T, op::SetSelectors>
+                            || std::is_same_v<T, op::MoveElement> || std::is_same_v<T, op::MoveView>
+                            || std::is_same_v<T, op::ChangeElementId>
+                            || std::is_same_v<T, op::RenameTheme>
+                            || std::is_same_v<T, op::RenameKind>
+                            || std::is_same_v<T, op::RenameLibrary>
+                            || std::is_same_v<T, op::GroupElements>
+                            || std::is_same_v<T, op::Ungroup>
+                        ? ErrorLines::Rewrites::OtherLines
+                        : ErrorLines::Rewrites::TheLinesItIsAbout;
+                },
+                static_cast<const Operation::variant&>(op));
+        }
+
+        /// Why an edit is refused whose text has `error`, which it had not before.
+        Error would_add(const Diagnostic& error)
+        {
+            return Error { "The text could not keep this edit, which would add an error to it: "
+                + error.message };
+        }
+
+        /// The first error of the text, which has one, or of `span` when one is there.
+        const Diagnostic& error_near(
+            std::string_view src, const ParseResult& parsed, std::optional<Span> span)
+        {
+            const Diagnostic* there = span ? error_in(src, parsed, *span) : nullptr;
+            return there ? *there : *errors_of(src, parsed).front().error;
+        }
+
+        /// The block that `op` writes anew or takes out whole, which it cannot when the block has
+        /// an error.
+        std::optional<Span> written_anew(
+            std::string_view src, const ParseResult& parsed, const Operation& op)
+        {
+            const SourceMap& map = parsed.source_map;
+            if (const auto* o = std::get_if<op::ReplaceView>(&op)) {
+                const auto v = map.views.find(o->view.id);
+                return v == map.views.end() ? std::nullopt : std::optional(v->second.decl);
+            }
+            if (const auto* o = std::get_if<op::ReplaceScenario>(&op)) {
+                const auto s = map.scenarios.find(o->scenario.id);
+                return s == map.scenarios.end() ? std::nullopt : std::optional(s->second.decl);
+            }
+            if (const auto* o = std::get_if<op::RemoveScenario>(&op)) {
+                const auto s = map.scenarios.find(o->id);
+                if (s == map.scenarios.end()) {
+                    return std::nullopt;
+                }
+                return error_in(src, parsed, s->second.decl) ? s->second.decl
+                                                             : open_view_of(parsed, o->id);
+            }
+            if (const auto* o = std::get_if<op::RemoveTheme>(&op)) {
+                const auto t = theme_index(parsed, o->name);
+                return t ? std::optional(map.themes[*t].decl) : std::nullopt;
+            }
+            if (const auto* o = std::get_if<op::RemoveKind>(&op)) {
+                const auto k = kind_index(parsed, o->name);
+                return k ? std::optional(map.kinds[*k].decl) : std::nullopt;
+            }
+            return std::nullopt;
+        }
+
         /// The edits of steps [i, end), a run `run_end` found, planned against one parse. A run of
         /// more than one step is all rewrites, all removals (of hints or of decorations) in falling
-        /// order in each view, or all appends without an index.
+        /// order in each view, all removals of elements, or all appends without an index.
         Plan plan_run(std::string_view src, const ParseResult& parsed,
             const std::vector<Operation>& steps, std::size_t i, std::size_t end)
         {
@@ -922,6 +968,14 @@ namespace patching {
             if (std::holds_alternative<op::RemoveDecoration>(steps[i])) {
                 return plan_removals<op::RemoveDecoration>(
                     src, parsed, steps, i, end, &ViewSource::decorations);
+            }
+            if (std::holds_alternative<op::RemoveElement>(steps[i])) {
+                std::vector<ElementId> picked;
+                picked.reserve(end - i);
+                for (std::size_t s = i; s < end; ++s) {
+                    picked.push_back(std::get<op::RemoveElement>(steps[s]).id);
+                }
+                return plan_remove_elements(src, parsed, picked);
             }
             if (const auto* add = std::get_if<op::AddHint>(&steps[i])) {
                 auto v = parsed.source_map.views.find(add->view);
@@ -960,7 +1014,7 @@ namespace patching {
 
         /// `spans` (in source order) where they stand once `edits` (non-overlapping, against the
         /// same text) are applied; a span an edit touches is gone.
-        std::vector<Span> shifted(std::vector<Span> spans, std::vector<TextEdit> edits)
+        std::vector<Span> shifted(const std::vector<Span>& spans, std::vector<TextEdit> edits)
         {
             std::sort(edits.begin(), edits.end(),
                 [](const TextEdit& a, const TextEdit& b) { return a.from < b.from; });
@@ -990,27 +1044,25 @@ namespace patching {
             return out;
         }
 
+        /// Whether `c` is a byte of a UTF-8 character after its first.
         bool is_continuation(char c) { return (static_cast<unsigned char>(c) & 0xC0) == 0x80; }
 
     } // namespace
 
 } // namespace patching
 
-std::string apply_edits(std::string_view source, std::vector<TextEdit> edits)
+std::string apply_edits(std::string_view source, const std::vector<TextEdit>& edits)
 {
     // In one pass, so that many edits cost no more than the text they are in.
     std::string out;
     out.reserve(source.size());
     std::size_t at = 0;
-    // Of two at one place, the one listed last is written first.
-    std::stable_sort(edits.begin(), edits.end(),
-        [](const TextEdit& a, const TextEdit& b) { return b.from < a.from; });
-    for (const auto& e : std::views::reverse(edits)) {
-        if (at < e.from) {
-            out += source.substr(at, e.from - at);
+    for (const TextEdit* e : patching::as_written(edits)) {
+        if (at < e->from) {
+            out += source.substr(at, e->from - at);
         }
-        out += e.insert;
-        at = std::max<std::size_t>(at, e.to);
+        out += e->insert;
+        at = std::max<std::size_t>(at, e->to);
     }
     out += source.substr(std::min(at, source.size()));
     return out;
@@ -1047,6 +1099,242 @@ std::vector<TextEdit> diff_edit(std::string_view before, std::string_view after)
 }
 
 namespace {
+
+    /// The number of the line that `at` is on.
+    std::string line_number(std::string_view source, std::size_t at)
+    {
+        return std::to_string(1 + std::ranges::count(source.substr(0, at), '\n'));
+    }
+
+    /// Why `op` cannot rename a theme, a kind or a library: the text names one by the new name
+    /// already, which nothing declares, so what names it would be drawn another way or show
+    /// something else.
+    std::optional<std::string> name_in_use(
+        std::string_view source, const ParseResult& parsed, const Operation& op)
+    {
+        if (const auto* batch = std::get_if<op::Batch>(&op)) {
+            for (const Operation& step : batch->operations) {
+                if (auto why = name_in_use(source, parsed, step)) {
+                    return why;
+                }
+            }
+            return std::nullopt;
+        }
+        // One that is declared, or built in, is refused as such, unless a step before frees it.
+        std::optional<std::size_t> at;
+        std::string_view what = "theme";
+        std::string to;
+        if (const auto* theme = std::get_if<op::RenameTheme>(&op)) {
+            to = theme->to;
+            if (!find_theme(to) && !patching::theme_index(parsed, to)) {
+                at = patching::theme_named_at(source, parsed, to);
+            }
+        } else if (const auto* kind = std::get_if<op::RenameKind>(&op)) {
+            to = kind->to;
+            what = "kind";
+            if (!find_kind(parsed.model.kinds, to)) {
+                at = patching::kind_named_at(source, parsed, to);
+            }
+        } else if (const auto* library = std::get_if<op::RenameLibrary>(&op)) {
+            to = library->to;
+            const bool imported = parsed.model.libraries
+                && std::ranges::find(*parsed.model.libraries, to, &LibraryUse::alias)
+                    != parsed.model.libraries->end();
+            const auto named = imported ? std::nullopt // in an imported file
+                                        : patching::library_named_at(source, parsed, to);
+            if (named && library->alias != to) {
+                return "Line " + line_number(source, named->from)
+                    + " names something of a library \"" + to
+                    + "\" already, which is not imported: give this one another alias";
+            }
+        }
+        if (!at) {
+            return std::nullopt;
+        }
+        return "Line " + line_number(source, *at) + " names a " + std::string(what) + " \"" + to
+            + "\" already, which is not declared: give this one another name";
+    }
+
+    /// Whether `op` holds one of these operations, in a batch too.
+    template <class... Ops> bool holds(const Operation& op)
+    {
+        if (const auto* batch = std::get_if<op::Batch>(&op)) {
+            return std::ranges::any_of(batch->operations, holds<Ops...>);
+        }
+        return (std::holds_alternative<Ops>(op) || ...);
+    }
+
+    /// Why a library cannot be imported as `op` says: its name or its range is none.
+    std::optional<std::string> library_problem(const Operation& op)
+    {
+        if (const auto* batch = std::get_if<op::Batch>(&op)) {
+            for (const Operation& step : batch->operations) {
+                if (auto why = library_problem(step)) {
+                    return why;
+                }
+            }
+            return std::nullopt;
+        }
+        const std::string* range = nullptr;
+        if (const auto* use = std::get_if<op::UseLibrary>(&op)) {
+            if (names_file(use->use.name) || !library::is_library_name(use->use.name)) {
+                return quote(use->use.name) + " is not a library's name";
+            }
+            range = &use->use.range;
+        } else if (const auto* set = std::get_if<op::SetLibraryRange>(&op)) {
+            range = &set->range;
+        }
+        if (range && *range != "*" && !library::is_valid_range(*range)) {
+            return quote(*range) + " is not a version range, such as ^1.2";
+        }
+        return std::nullopt;
+    }
+
+    /// Calls `f` with the alias of each library that `op`, or a step of it, stops importing.
+    template <class F> void each_unused_library(const Operation& op, const F& f)
+    {
+        if (const auto* batch = std::get_if<op::Batch>(&op)) {
+            for (const Operation& step : batch->operations) {
+                each_unused_library(step, f);
+            }
+        } else if (const auto* unuse = std::get_if<op::UnuseLibrary>(&op)) {
+            f(unuse->alias);
+        }
+    }
+
+    /// Whether what is named under `alias` lost its library between two models: none has the alias
+    /// now, or another library does.
+    bool library_lost(const Model& before, const Model& after, std::string_view alias)
+    {
+        const auto named = [&](const Model& model) -> const LibraryUse* {
+            if (!model.libraries) {
+                return nullptr;
+            }
+            const auto it = std::ranges::find(*model.libraries, alias, &LibraryUse::alias);
+            return it == model.libraries->end() ? nullptr : &*it;
+        };
+        const LibraryUse* was = named(before);
+        const LibraryUse* now = named(after);
+        return !now || (was && was->name != now->name);
+    }
+
+    /// What the text writes at `at`, a library's name (`uml:class`), without its quotes.
+    std::string library_item(std::string_view source, Span at)
+    {
+        const std::string_view written = source.substr(at.from, at.to - at.from);
+        return written.starts_with('"') ? unquote(written) : std::string(written);
+    }
+
+    /// Why the libraries that `op` stopped importing have to stay: the text it left still names
+    /// something of one, which no imported file imports either. A new alias needs no check: each
+    /// name follows it.
+    std::optional<std::string> library_needed(std::string_view source, const ParseResult& before,
+        const Operation& op, std::string_view written, const ParseResult& after)
+    {
+        const auto named = patching::libraries_named(written, after);
+        std::optional<std::string> why;
+        each_unused_library(op, [&](const std::string& alias) {
+            const auto still = named.find(alias);
+            if (why || still == named.end() || !library_lost(before.model, after.model, alias)) {
+                return;
+            }
+            // Its line in the text the person sees, unless other steps changed that text.
+            std::string_view text = written;
+            Span at = still->second;
+            if (std::holds_alternative<op::UnuseLibrary>(op)) {
+                if (const auto was = patching::library_named_at(source, before, alias)) {
+                    text = source;
+                    at = *was;
+                }
+            }
+            why = "Line " + line_number(text, at.from) + " needs this library for "
+                + library_item(text, at) + ": change what names it first";
+        });
+        return why;
+    }
+
+    /// Why the file at `path` has to stay imported in `source`: the text names something of a
+    /// library that only this file imports. Not each such name has a diagnostic without it.
+    std::optional<std::string> file_needed(std::string_view source, const ParseResult& before,
+        const std::string& path, const ParseResult& after)
+    {
+        const auto& uses = before.model.libraries;
+        std::optional<Span> first;
+        for (const auto& [alias, at] : patching::libraries_named(source, before)) {
+            if (uses && std::ranges::find(*uses, alias, &LibraryUse::alias) != uses->end()
+                && library_lost(before.model, after.model, alias)
+                && (!first || at.from < first->from)) {
+                first = at;
+            }
+        }
+        if (!first) {
+            return std::nullopt;
+        }
+        return "Line " + line_number(source, first->from) + " needs " + quote(path) + " for "
+            + library_item(source, *first) + ": change what names it first";
+    }
+
+    /// The update of an AddImport or a RemoveImport. The model it gives is the one read from the
+    /// new text, since only reading the text says what the files bring.
+    Result<SourceUpdate> update_import(std::string_view source, const ParseResult& parsed,
+        const Operation& op, const ParseOptions& options)
+    {
+        const auto* gone = std::get_if<op::RemoveImport>(&op);
+        auto edits = patching::plan_import(source, parsed, op, options.file);
+        if (!edits) {
+            return edits.error();
+        }
+        SourceUpdate out;
+        out.edits = std::move(*edits);
+        out.source = apply_edits(source, out.edits);
+        out.result = parse(out.source, options);
+        // What the text says about something that a removed file brought is a warning at times (a
+        // kind, a theme), and it would be drawn another way.
+        if (const Diagnostic* problem = patching::added_problem(
+                parsed, out.result, out.edits, gone ? Severity::Warning : Severity::Error)) {
+            // The edit adds or takes out whole lines, so what follows them was at another line.
+            const TextEdit& edit = out.edits.front();
+            const auto lines = [](std::string_view text) { return std::ranges::count(text, '\n'); };
+            const auto below
+                = problem->span.from >= edit.from ? lines(source) - lines(out.source) : 0;
+            const std::string line = "Line " + std::to_string(problem->line + below);
+            if (gone) {
+                return Error { line + " needs " + quote(gone->path) + ": " + problem->message };
+            }
+            const bool in_import = problem->span.from >= edit.from
+                && problem->span.from < edit.from + edit.insert.size();
+            return Error { in_import ? problem->message : line + ": " + problem->message };
+        }
+        if (gone) {
+            if (auto why = file_needed(source, parsed, gone->path, out.result)) {
+                return Error { std::move(*why) };
+            }
+        }
+        out.model = out.result.model;
+        out.minimal = true;
+        return out;
+    }
+
+    /// Whether `op` declares a kind, or changes one.
+    bool declares_a_kind(const Operation& op) { return holds<op::AddKind, op::UpdateKind>(op); }
+
+    /// line_kind_problem with the kinds of the built-in libraries that the document uses, which the
+    /// model does not know.
+    std::optional<std::string> library_kind_problem(const Model& before, const Model& after)
+    {
+        return line_kind_problem(
+            after, before.kinds, after.kinds, [&](const std::string& kind) -> std::optional<bool> {
+                const std::string library = lowering::builtin_library_of(after, kind);
+                if (library.empty()) {
+                    return std::nullopt;
+                }
+                const std::string_view id = std::string_view(kind).substr(kind.find(':') + 1);
+                const bool line = library::builtin_relationship_kind_ids(library).contains(id);
+                const bool element = library::builtin_kind_ids(library).contains(id)
+                    || library::builtin_shape_ids(library).contains(id);
+                return line == element ? std::nullopt : std::optional(line);
+            });
+    }
 
     /// Why `op` cannot be written in this text: it changes something an import brought, which is
     /// written in another file. Nothing when it changes only what this text declares.
@@ -1087,6 +1375,13 @@ namespace {
                 return std::nullopt;
             }
             return refuse("Theme", name, *t->imported_from);
+        };
+        auto kind = [&](std::string_view name) -> std::optional<std::string> {
+            const KindDef* k = find_kind(model.kinds, name);
+            if (!k || !k->imported_from) {
+                return std::nullopt;
+            }
+            return refuse("Kind", name, *k->imported_from);
         };
         // Putting something into an imported group changes what that file's group holds.
         auto group = [&](const std::optional<GroupId>& id) -> std::optional<std::string> {
@@ -1147,9 +1442,31 @@ namespace {
                         }
                     }
                     return std::nullopt;
-                } else if constexpr (std::is_same_v<T, op::RemoveGroup>) {
+                } else if constexpr (std::is_same_v<T, op::GroupElements>) {
+                    for (const ElementId& id : o.elements) {
+                        if (auto why = element(id)) {
+                            return why;
+                        }
+                    }
+                    for (const GroupId& id : o.nested) {
+                        if (auto why = group(id)) {
+                            return why;
+                        }
+                    }
+                    return std::nullopt;
+                } else if constexpr (std::is_same_v<T, op::Ungroup>) {
+                    for (const GroupId& id : o.ids) {
+                        if (auto why = group(id)) {
+                            return why;
+                        }
+                    }
+                    return std::nullopt;
+                } else if constexpr (std::is_same_v<T, op::RemoveGroup>
+                    || std::is_same_v<T, op::RenameGroup>) {
                     return group(o.id);
-                } else if constexpr (std::is_same_v<T, op::UnuseLibrary>) {
+                } else if constexpr (std::is_same_v<T, op::UnuseLibrary>
+                    || std::is_same_v<T, op::RenameLibrary>
+                    || std::is_same_v<T, op::SetLibraryRange>) {
                     if (!model.libraries) {
                         return std::nullopt;
                     }
@@ -1157,14 +1474,21 @@ namespace {
                     if (u == model.libraries->end() || !u->imported_from) {
                         return std::nullopt;
                     }
-                    return refuse("Library", o.alias, *u->imported_from);
+                    return open_imported_file(
+                        "Library \"" + o.alias + "\" is imported", file, *u->imported_from);
                 } else if constexpr (std::is_same_v<T, op::RemoveStyleRule>
                     || std::is_same_v<T, op::UpdateStyleRule>) {
                     return rule(o.index);
-                } else if constexpr (std::is_same_v<T, op::RemoveTheme>) {
+                } else if constexpr (std::is_same_v<T, op::RemoveTheme>
+                    || std::is_same_v<T, op::RenameTheme>) {
                     return theme(o.name);
                 } else if constexpr (std::is_same_v<T, op::UpdateTheme>) {
                     return theme(o.theme.name);
+                } else if constexpr (std::is_same_v<T, op::RemoveKind>
+                    || std::is_same_v<T, op::RenameKind>) {
+                    return kind(o.name);
+                } else if constexpr (std::is_same_v<T, op::UpdateKind>) {
+                    return kind(o.kind.name);
                 } else if constexpr (std::is_same_v<T, op::RemoveScenario>) {
                     return scenario(o.id);
                 } else if constexpr (std::is_same_v<T, op::ReplaceScenario>) {
@@ -1193,25 +1517,52 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
         return Error { std::move(*why) };
     }
 
+    if (std::holds_alternative<op::AddImport>(op) || std::holds_alternative<op::RemoveImport>(op)) {
+        return update_import(source, parsed, op, options);
+    }
+    if (holds<op::AddImport, op::RemoveImport>(op)) {
+        return Error { "A file is imported, or no longer, by an edit of its own" };
+    }
+    if (std::holds_alternative<op::Batch>(op) && holds<op::RenameLibrary>(op)) {
+        return Error { "A library gets another alias by an edit of its own" };
+    }
+
     auto applied = apply_operation(parsed.model, op);
     if (!applied) {
         return applied.error();
     }
-    Model expected = std::move(applied->model);
+    if (auto why = library_problem(op)) {
+        return Error { std::move(*why) };
+    }
+    if (auto why = name_in_use(source, parsed, op)) {
+        return Error { std::move(*why) };
+    }
+    if (declares_a_kind(op)) {
+        if (auto why = library_kind_problem(parsed.model, *applied)) {
+            return Error { std::move(*why) };
+        }
+    }
+    Model expected = std::move(*applied);
     // A route or a connector that names a line among others between the same ends names it by its
     // name: the lines take one, in the model and, after the steps, in the text.
     op::RenameRelationships names = LineNamer(expected).name_routed_lines();
-    if (!names.renames.empty() && !apply_in_place(expected, names, Inverse::Discarded)) {
+    if (!names.renames.empty()) {
+        if (NameSet others = names_on_error_lines(source, parsed); !others.empty()) {
+            names = LineNamer(expected, std::move(others)).name_routed_lines();
+        }
+    }
+    if (!names.renames.empty() && !apply_in_place(expected, names)) {
         names.renames.clear();
     }
     std::vector<Operation> steps;
     if (const auto* batch = std::get_if<op::Batch>(&op)) {
         // A removal in a batch is written in steps too, worked out against the model as it is
-        // there, after the steps before it. One scan first: when the model has no line on a line
-        // and nothing on one (most), and no step puts one there, no step has steps, and no model is
-        // kept.
-        if (!parsed.model.named_by([](std::string_view) { return true; })
-            && !patching::puts_on_a_line(op)) {
+        // there, after the steps before it. Two scans first: when no step removes anything, or the
+        // model has no line on a line and nothing on one (most) and no step puts one there, no step
+        // has steps, and no model is kept.
+        if (std::ranges::none_of(batch->operations, patching::removes)
+            || (!parsed.model.named_by([](std::string_view) { return true; })
+                && !patching::puts_on_a_line(op))) {
             steps = batch->operations;
         } else {
             Model at
@@ -1221,7 +1572,7 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
                 auto cascade = patching::cascade_steps(at, step);
                 // The whole batch applied above, and a batch applies step by step: so does each
                 // step here.
-                [[maybe_unused]] auto applied_step = apply_in_place(at, step, Inverse::Discarded);
+                [[maybe_unused]] auto applied_step = apply_in_place(at, step);
                 if (cascade) {
                     steps.insert(steps.end(), std::make_move_iterator(cascade->begin()),
                         std::make_move_iterator(cascade->end()));
@@ -1250,22 +1601,34 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
     std::sort(own_refs.begin(), own_refs.end(), [](const Span& a, const Span& b) {
         return a.from != b.from ? a.from < b.from : a.to < b.to;
     });
+    patching::ErrorLines error_lines(source, parsed);
+    const bool has_errors = !error_lines.none();
+    patching::ErrorLines::Outcome errors; // after the steps so far
     for (std::size_t i = 0; i < steps.size() && minimal;) {
         const ParseResult& base = current_parse ? *current_parse : parsed;
         // A group move's steps come in runs planned against one parse, so the text is parsed once
         // per run, not once per element.
         std::size_t end = patching::run_end(steps, i);
-        auto run_edits = patching::plan_run(current, base, steps, i, end);
+        const bool moved = errors.mended || errors.added || errors.in_the_way;
+        auto run_edits = moved && !patching::by_name(steps[i])
+            ? std::nullopt
+            : patching::plan_run(current, base, steps, i, end);
         if (!run_edits) {
             minimal = false;
             break;
         }
         std::vector<TextEdit> run = std::move(*run_edits);
         if (!own_refs.empty()) {
-            own_refs = patching::shifted(std::move(own_refs), run);
+            own_refs = patching::shifted(own_refs, run);
         }
-        current = apply_edits(current, run);
+        std::string written = apply_edits(current, run);
+        error_lines.follow(current, written, run, patching::rewrites(steps[i]));
+        current = std::move(written);
+        errors = { }; // they are in the parse before
         current_parse = parse(current, options);
+        if (has_errors && end < steps.size()) {
+            errors = error_lines.compare(current, *current_parse);
+        }
         if (steps.size() == 1) {
             edits = std::move(run);
         }
@@ -1293,7 +1656,12 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
         if (!patching::SourcePatcher(stepped, naming).name_lines_by_ends(names, routed, own_refs)) {
             minimal = false;
         } else if (!naming.empty()) {
-            current = apply_edits(current, patching::merge_edits(std::move(naming)));
+            naming = patching::merge_edits(std::move(naming));
+            std::string written = apply_edits(current, naming);
+            error_lines.follow(
+                current, written, naming, patching::ErrorLines::Rewrites::TheLinesItIsAbout);
+            current = std::move(written);
+            errors = { };
             current_parse = parse(current, options);
             named = true;
         }
@@ -1305,29 +1673,45 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
         const ParseResult& final_parse = current_parse ? *current_parse : parsed;
         // The printer writes an `on` relative to its block, so its text cannot tell a line from an
         // element of that name: what each element is on is compared too.
-        if (patching::error_count(final_parse) > patching::error_count(parsed)) {
+        errors = error_lines.compare(current, final_parse);
+        if (errors.added || errors.in_the_way) {
             minimal = false;
         } else if (const std::string wanted = print(expected); print(final_parse.model) != wanted
             || !patching::same_attachments(final_parse.model, expected)
             || patching::other_memberships(final_parse.model, expected)) {
-            const auto* of = std::get_if<op::SetViewOf>(&op);
-            const auto view
-                = of ? parsed.source_map.views.find(of->view) : parsed.source_map.views.end();
-            if (view != parsed.source_map.views.end()
-                && patching::only_adds_to_view(
-                    final_parse.model, expected, wanted, of->view, view->second)) {
+            const ViewId* grown = patching::view_that_can_grow(op);
+            if ((grown
+                    && patching::only_adds_to_view(
+                        final_parse.model, expected, wanted, *grown, parsed))
+                || (errors.mended
+                    && patching::only_adds(final_parse.model, expected, wanted, parsed))) {
                 expected = final_parse.model;
             } else {
                 minimal = false;
             }
         }
     }
-    if (!minimal) {
-        if (parsed.tree.nested_too_deep) {
-            // The model does not hold what is in that block, so printing it would delete the text.
-            return Error { "The text could not keep this edit: a block in it is nested more than "
-                + std::to_string(kMaxNesting) + " levels deep; move that block in the text first" };
+    // A text with errors holds lines that the model does not, and printing the model would delete
+    // them: an edit that is not written where it stands is refused.
+    if (!minimal && has_errors) {
+        if (auto why = patching::hidden_line(source, parsed, expected)) {
+            return Error { "The text could not keep this edit: " + *why };
         }
+        const Diagnostic* error = errors.in_the_way;
+        if (!error && errors.added) {
+            return patching::would_add(*errors.added);
+        }
+        // The error that the edit would have mended, or that its plan stopped at, is in its way.
+        error = error ? error : errors.mended;
+        if (!error) {
+            error
+                = &patching::error_near(source, parsed, patching::written_anew(source, parsed, op));
+        }
+        return Error { "The text could not keep this edit while line "
+            + std::to_string(patching::line_of(source, parsed, *error))
+            + " has an error: " + error->message };
+    }
+    if (!minimal) {
         current = print(expected);
         current_parse = parse(current, options);
         if (current_parse->tree.nested_too_deep) {
@@ -1345,18 +1729,33 @@ Result<SourceUpdate> update_source(std::string_view source, const Operation& op,
         }
         // A name the printer has no other spelling for can be hidden by the edit too, as a line's
         // name is by an element nearer to its view.
-        if (const std::string back = print(current_parse->model); back != current) {
-            auto why = patching::hidden_line(source, parsed, expected);
-            if (const Diagnostic* error
-                = why ? nullptr : patching::new_error(parsed, *current_parse)) {
-                why = error->message;
+        const std::string back = print(current_parse->model);
+        if (back != current) {
+            if (auto why = patching::hidden_line(source, parsed, expected)) {
+                return Error { "The text could not keep this edit: " + *why };
             }
-            return Error { "The text could not keep this edit: "
-                + (why ? *why
-                       : "\"" + patching::first_other_line(current, back)
-                            + "\" would not read the same") };
+        }
+        // The text had no error, so any it has now comes from the edit, such as another kind for an
+        // element whose compartments that kind does not have.
+        if (const Diagnostic* error = error_lines.compare(current, *current_parse).added) {
+            return patching::would_add(*error);
+        }
+        if (back != current) {
+            return Error { "The text could not keep this edit: \""
+                + patching::first_other_line(current, back) + "\" would not read the same" };
         }
         edits = diff_edit(source, current);
+    }
+    if (holds<op::UseLibrary, op::UnuseLibrary, op::RenameLibrary, op::SetLibraryRange>(op)) {
+        const ParseResult& last = current_parse ? *current_parse : parsed;
+        if (auto why = library_needed(source, parsed, op, current, last)) {
+            return Error { std::move(*why) };
+        }
+        // An imported file can import the same library, which the model only shows once the text
+        // is read.
+        if (!last.model.imports.empty()) {
+            expected = last.model;
+        }
     }
     SourceUpdate out;
     out.source = std::move(current);

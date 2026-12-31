@@ -1,0 +1,10 @@
+# A new line dropped on a line ends on it: a line without a name takes one from its label, and the
+# other line between the same two elements moves up to the id it leaves. So does the end of a line.
+connect audit shop->pay
+reconnect desk->shop target shop->pay
+undo
+redo
+# Not on a line that ends on it: the text stays.
+reconnect takes_money source audit->takes_money
+# Back on an element.
+reconnect desk->shop_pay target audit

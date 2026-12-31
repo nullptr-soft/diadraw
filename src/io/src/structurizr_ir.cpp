@@ -72,6 +72,7 @@ namespace structurizr {
             const char* tag;
         };
 
+        /// What each type of Structurizr element becomes, and the tag Structurizr gives it.
         Kind kind_of(ElementType type)
         {
             switch (type) {
@@ -128,6 +129,7 @@ namespace structurizr {
         }
 
         using Counts = std::vector<std::pair<std::string, int>>;
+        /// Adds one to the count of a key.
         void count(Counts& counts, const std::string& key)
         {
             for (auto& [k, n] : counts) {
@@ -139,6 +141,7 @@ namespace structurizr {
             counts.emplace_back(key, 1);
         }
 
+        /// Whether a line style is dashed or dotted.
         bool dash_or_dot(std::string_view v)
         {
             std::string l = ascii_lowered(v);
@@ -196,6 +199,8 @@ namespace structurizr {
             return out;
         }
 
+        /// A relationship style's properties as DiaDraw's style keys. Those that have none are
+        /// counted in `unknown`.
         Style map_relationship_style(const Record& props, Counts& unknown)
         {
             Style style;
@@ -225,6 +230,7 @@ namespace structurizr {
             return style;
         }
 
+        /// Adds a value, unless the list has it.
         template <class T> void push_unique(std::vector<T>& out, const T& v)
         {
             if (std::find(out.begin(), out.end(), v) == out.end()) {
@@ -340,7 +346,7 @@ namespace structurizr {
                 for (const auto& [k, v] : props.items) {
                     o.emplace_back(k, Json(v));
                 }
-                properties.set("structurizr.style", Json(std::move(o)).dump());
+                properties.set(std::string(kStructurizrStyleProperty), Json(std::move(o)).dump());
             }
             std::optional<std::string> shape = mapped.shape;
             if (!shape && spec.shape) {

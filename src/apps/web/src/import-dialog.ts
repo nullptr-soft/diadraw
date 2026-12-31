@@ -12,6 +12,7 @@ import { LightElement } from './lit-field';
 
 export { formats } from './import-formats';
 
+/** A format that can be imported. */
 type Format = keyof typeof formats;
 
 const KEY = 'diadraw.import.drawioProperties';
@@ -19,6 +20,7 @@ const KEY = 'diadraw.import.drawioProperties';
 /** Storage that may be missing or throw (private windows, blocked site data). */
 type Store = Pick<Storage, 'getItem' | 'setItem'> | undefined;
 
+/** The browser's storage, or undefined where it is blocked. */
 function store(): Store {
   try {
     return globalThis.localStorage;
@@ -65,6 +67,10 @@ export class ImportDialog extends LightElement {
     this.keep = readKeepDrawio();
   }
 
+  /**
+   * Draws the dialog: the formats, the choice for draw.io's properties, and the button that asks
+   * for the file.
+   */
   protected override render() {
     return html`<dialog
       ${ref(this.#dialog)}
@@ -130,6 +136,7 @@ export class ImportDialog extends LightElement {
     }
   }
 
+  /** Closes the dialog and asks the app for a file of the chosen format. */
   #choose(): void {
     if (!this.format) {
       return;

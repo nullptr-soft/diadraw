@@ -1,0 +1,8 @@
+# In a fixed view a selected line's end let go on the border of its box is fixed there (`from`,
+# `to`), on the slope of a diamond too, and let go again well inside the box.
+drag-end web->api source 2 12
+drag-end web->api target 80 -33
+drag-end web->api source -80 -20
+drag-end exact target -40 -20
+drag-end exact source -80 -40
+undo

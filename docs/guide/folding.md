@@ -1,27 +1,53 @@
 # Folding blocks in the text
 
-Long diagrams are easier to find your way around with some of their blocks folded away. The
-text pane shows a small triangle in the margin, left of the text, on every block that spans
-lines: the `model` block, each `view`, every element with children (a system with its
-containers, a container with its ports, a group) and other `{` … `}` blocks such as `style` and
-`theme`. Click the triangle (▾) to fold the block: the lines between its `{` and its `}` are
-hidden, the `}` follows right under the `{` line, and the triangle turns (▸). Click it again to
-show them. The web app puts a `…` after the folded `{` (click it to unfold too); the macOS and
-Linux apps shade the folded `{` line instead.
+A long diagram is easier to find your way around with some of its blocks folded away. Folding
+hides the lines of a block in the text pane, and changes nothing else.
+
+## Folding and unfolding
+
+Every block that spans several lines has a small arrow in the margin, between the line numbers
+and the text: `⌄` while the block is open, `›` while it is folded.
+
+| To                 | Do this                                                                   |
+| ------------------ | ------------------------------------------------------------------------- |
+| Fold a block       | Click its `⌄`, or press Ctrl+Shift+[ with the caret on its first line     |
+| Unfold it          | Click its `›` or the `…` after its `{`, or press Ctrl+Shift+] on its line |
+| Fold every block   | Press Ctrl+Alt+[                                                          |
+| Unfold every block | Press Ctrl+Alt+]                                                          |
+
+On a Mac, the keys for one block are ⌘⌥[ and ⌘⌥].
+
+A folded block keeps its first line, with `…` after the `{`, and its `}` moves up under it:
 
 ```
-▾ model {
-▸   shop = system "Shop" {
+⌄ model {
+›   shop = system "Shop" {…
     }
     customer -> shop "buys"
   }
 ```
 
-Folding only changes what the text pane shows: the file, the canvas and undo are not affected,
-and copying or saving keeps every line. A folded block stays folded while you edit around it,
-and opens again when its braces go, or when the caret moves into it, for example when you
-select one of its elements on the canvas.
+## What can be folded
 
-In the web app the usual CodeMirror keys work too: Ctrl+Shift+[ folds the block at the caret
-and Ctrl+Shift+] unfolds it (⌘⌥[ and ⌘⌥] on macOS). In VS Code, DiaDraw's language server
-gives the same blocks to the editor's own folding.
+- the `model` block and each `view`;
+- an element with children, such as a system with its containers or a group;
+- a scenario and each frame in it, such as `alt` and its `else`;
+- a `style` or `theme` block.
+
+A block written on one line has no arrow.
+
+## What folding leaves alone
+
+Folding only changes what the text pane shows. The file, the canvas and undo are not affected,
+and copying or saving keeps every line.
+
+| When you                                 | The folded block                  |
+| ---------------------------------------- | --------------------------------- |
+| Edit the text around it                  | Stays folded                      |
+| Undo or redo an edit                     | Stays folded                      |
+| Select one of its elements on the canvas | Opens, to show the element's line |
+
+## In the other editors
+
+The desktop app and the Confluence macro's editor fold as the web app does. In VS Code,
+DiaDraw's language server gives the same blocks to the editor's own folding.

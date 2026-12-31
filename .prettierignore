@@ -11,9 +11,11 @@ corpus
 # clang-format's style, kept as written (clang-format --dump-config's layout).
 .clang-format
 
-# The C++ tree (its own style, generated tables, build output) and the core as WebAssembly.
+# The C++ tree (its own style, generated tables, build output) but for its guide in src/docs, and
+# the core as WebAssembly.
 src/*
 !src/apps/
+!src/docs/
 !src/wasm/
 !src/markdown/
 src/wasm/src/core/diadraw.mjs
@@ -26,8 +28,5 @@ bindings/*
 
 # The website's generated pages (site/scripts/sync-docs.mjs, render-tutorial.mjs) and Astro's types.
 site/.astro/
-site/src/content/docs/reference/dsl/
-site/src/content/docs/reference/grammar.md
-site/src/content/docs/reference/libraries.md
-site/src/content/docs/reference/guide/
+site/src/content/docs/**/*.md
 site/public/tutorial/

@@ -34,16 +34,22 @@ struct SourceUpdate {
     Model model;
     /// False when the operation could not be patched in place and the file was reprinted.
     bool minimal = true;
-    /// Lines that took a name so that a route or a connector could refer to them, and the derived
-    /// ids that moved with it (LineNamer::name_routed_lines): old id → new, all at once. What holds
-    /// a line by its id (a selection, a layout) follows these; the operation's own ids are those
-    /// before.
+    /// Lines that took a name so that a route, a connector or another line's end could refer to
+    /// them, and the derived ids that moved with it (LineNamer): old id → new, all at once. What
+    /// holds a line by its id (a selection, a layout) follows these; the operation's own ids are
+    /// those before.
     std::vector<op::RenameRelationships::Rename> renamed_lines;
 };
 
 /// `source` with `edits`, which do not overlap, in any order. Of two at one place, the one listed
 /// last is written first.
-std::string apply_edits(std::string_view source, std::vector<TextEdit> edits);
+std::string apply_edits(std::string_view source, const std::vector<TextEdit>& edits);
+
+/// The first error about what stands in `span` of `source`, which `parsed` is the parse of, or
+/// null. The model does not say all of that then, so it cannot be printed anew. An error about a
+/// statement cut short (`a ->`) starts where the text goes on, after it, and is not about that.
+[[nodiscard]] const Diagnostic* error_in(
+    std::string_view source, const ParseResult& parsed, Span span);
 
 /// One edit covering everything that differs between two texts (never splitting a character).
 std::vector<TextEdit> diff_edit(std::string_view before, std::string_view after);

@@ -9,6 +9,7 @@
 // Text is not laid out here: hosts measure it with their own fonts and place it by its anchor and
 // baseline, so a host's typeface never ends up clipped or misplaced.
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,6 +23,9 @@ struct Rgb {
     double r = 0, g = 0, b = 0;
 };
 
+/// `color` as `#rrggbb`, to write in an SVG.
+[[nodiscard]] std::string svg_color(const Rgb& color);
+
 /// An affine transform `[a c e; b d f]`, as SVG and PDF write it.
 struct Matrix {
     double a = 1, b = 0, c = 0, d = 1, e = 0, f = 0;
@@ -31,16 +35,21 @@ struct Matrix {
         return { a * m.a + c * m.b, b * m.a + d * m.b, a * m.c + c * m.d, b * m.c + d * m.d,
             a * m.e + c * m.f + e, b * m.e + d * m.f + f };
     }
+    /// Whether it leaves every point where it is.
     [[nodiscard]] bool identity() const
     {
         return a == 1 && b == 0 && c == 0 && d == 1 && e == 0 && f == 0;
     }
+    /// Where it takes the point.
     [[nodiscard]] Point apply(Point p) const
     {
         return { a * p.x + c * p.y + e, b * p.x + d * p.y + f };
     }
+    /// A move.
     static Matrix translate(double x, double y) { return { 1, 0, 0, 1, x, y }; }
+    /// A scaling from the origin.
     static Matrix scale(double x, double y) { return { x, 0, 0, y, 0, 0 }; }
+    /// A turn about the origin: clockwise on screen, where y grows down.
     static Matrix rotate(double degrees);
 };
 
@@ -118,12 +127,18 @@ struct Item {
         Clip, ///< intersect the clip with `rect` (x, y, width, height)
         Path, ///< paint `path` with `paint`
         Label, ///< draw `text`
+        Picture, ///< draw `pictures[picture]` in `rect`, or the `replaces` items that follow
+                 ///< instead
     } kind = Save;
     Matrix matrix;
     double rect[4] = { 0, 0, 0, 0 };
     std::vector<Segment> path;
     Paint paint;
     Text text;
+    /// An index into DisplayList::pictures.
+    std::size_t picture = 0;
+    /// How many items after a Picture draw the same art as nearly as items can.
+    std::size_t replaces = 0;
     /// The diagram item this belongs to (`data-id`), and what it is: `node`, `edge` or `group`.
     std::string owner;
     std::string owner_kind;
@@ -135,11 +150,15 @@ struct DisplayList {
     /// From user space (where items are) to the page: the root view box.
     Matrix root;
     std::vector<Item> items;
+    /// Library art that items cannot draw as it looks (a gradient, a filter, an image): SVG
+    /// documents the size of their items' `rect`, for a host that has a renderer of its own.
+    std::vector<std::string> pictures;
 };
 
 /// Reads the SVG the renderer writes (and the library art inside it) into a display list. Shapes,
 /// all path commands, nested `<svg>` with view boxes, transforms, colours and opacities, dashes,
-/// joins and caps, end markers and text are kept; gradients, filters and images are not.
+/// joins and caps, end markers and text are kept. Art that needs more (gradients, filters, images,
+/// clip paths, a group's opacity) is also given whole, as a Picture before its items.
 std::optional<DisplayList> display_list_from_svg(std::string_view svg);
 
 /// Parses SVG path data into absolute segments (arcs and quadratics as cubics).

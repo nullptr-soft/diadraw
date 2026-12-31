@@ -1,5 +1,7 @@
-import type { Element, Model } from '@diadraw/wasm';
+import type { Element, Model, Session, Style } from '@diadraw/wasm';
+import { DiaDrawError, loadDiaDraw } from '@diadraw/wasm';
 import { describe, expect, it } from 'vitest';
+import type { RelationshipEdits } from './style-fields';
 import {
   documentFields,
   documentOperation,
@@ -8,13 +10,17 @@ import {
   ownStyleOperation,
   parseStyleLines,
   printSelector,
+  restyled,
   sharedStyles,
   sharedStylesOperation,
   styleOperation,
   stylesFor,
   wantedLook,
   withOwnLook,
+  writeRelationship,
 } from './style-fields';
+
+const dd = await loadDiaDraw();
 
 const web: Element = {
   id: 'shop.web',
@@ -241,6 +247,8 @@ describe('document fields', () => {
       styles:
         'container: fill=#438dd5\ntag "external": fill=#999999;dashed=1\nrelationship: dashed=1',
       declared: 'brand',
+      themeName: 'brand',
+      declaredIn: '',
       extends: 'dark',
       themeKeys: 'background=#101418',
       themeRules: 'person: fill=#08427b',
@@ -348,6 +356,44 @@ describe('document fields', () => {
   });
 });
 
+describe("the declared theme's name", () => {
+  const f = documentFields(model, 'checkout');
+
+  it('renames the theme, after an edit of what it holds', () => {
+    expect(documentOperation(model, 'checkout', { ...f, themeName: ' house ' })).toEqual({
+      type: 'renameTheme',
+      name: 'brand',
+      to: 'house',
+    });
+    expect(
+      documentOperation(model, 'checkout', { ...f, extends: 'mono', themeName: 'house' }),
+    ).toMatchObject({
+      type: 'batch',
+      operations: [{ type: 'updateTheme', theme: { name: 'brand' } }, { type: 'renameTheme' }],
+    });
+  });
+
+  it('is one free word', () => {
+    for (const themeName of ['', 'two words', 'acme:house', '1st']) {
+      expect(() => documentOperation(model, 'checkout', { ...f, themeName })).toThrow(/one word/);
+    }
+    expect(() => documentOperation(model, 'checkout', { ...f, themeName: 'dark' })).toThrow(
+      'There is a theme “dark” already',
+    );
+  });
+
+  it('says which file declares an imported one, which is no key of the theme', () => {
+    const imported = {
+      ...model,
+      themes: model.themes!.map((t) => ({ ...t, importedFrom: '/w/house.draw' })),
+    };
+    expect(documentFields(imported, 'checkout')).toMatchObject({
+      declaredIn: '/w/house.draw',
+      themeKeys: 'background=#101418',
+    });
+  });
+});
+
 describe('kind text', () => {
   const every = (style: Record<string, string>) => ({ target: 'elements' as const, style });
 
@@ -390,5 +436,157 @@ describe('kind text', () => {
       index: 0,
       rule: every({ fill: '#ffffff' }),
     });
+  });
+});
+
+describe('a line written as the properties panel edited it', () => {
+  const WIRED = `model {
+  a = process "A"
+  b = process "B"
+
+  a -> b "uses"
+  calls = b -> a "calls"
+}
+
+view main {
+  include *
+}
+`;
+
+  /**
+   * A session on `text`, each change `writeRelationship` makes in it with the text it left, and
+   * what it told. A change the core refuses is told, as the app tells it.
+   */
+  const editing = (text = WIRED) => {
+    const session: Session = dd.createSession(text);
+    const made: string[] = [];
+    const texts: string[] = [];
+    const told: string[] = [];
+    const edits: RelationshipEdits = {
+      model: () => session.state().model,
+      lineName: (id) => session.lineName(id),
+      apply: (operation) => {
+        session.apply(operation);
+        made.push(operation.type);
+        texts.push(session.source);
+      },
+      update: (relationship, name) => {
+        const was = session.source;
+        try {
+          const { id } = session.updateRelationship(relationship, name);
+          made.push(session.source === was ? 'update, nothing written' : `update as ${id}`);
+          texts.push(session.source);
+          return id;
+        } catch (error) {
+          if (!(error instanceof DiaDrawError)) {
+            throw error;
+          }
+          told.push(error.message);
+          return undefined;
+        }
+      },
+      tell: (message) => told.push(message),
+    };
+    /** Line `id` with the look `style` picked in the panel. */
+    const pick = (id: string, style: Style): string | undefined => {
+      const asked = restyled(session.state().model, id, style);
+      return asked && writeRelationship(edits, asked.relationship, asked.name);
+    };
+    return { session, edits, made, texts, told, pick };
+  };
+
+  it('names a line without a name, then writes the block of that name: two changes', () => {
+    const { session, made, texts, told, pick } = editing();
+    expect(pick('a->b', { dashed: '1', dashPattern: '1 3' })).toBe('uses');
+    expect(made).toEqual(['update as uses', 'addStyleRule']);
+    expect(told).toEqual([]);
+    // The name first, as a text of its own that undo comes back to; then the block.
+    expect(texts[0]).toBe(WIRED.replace('a -> b "uses"', 'uses = a -> b "uses"'));
+    expect(texts[1]).toBe(`style uses {\n  dashed true\n  dashPattern "1 3"\n}\n\n${texts[0]}`);
+    expect(session.source).toBe(texts[1]);
+    session.dispose();
+  });
+
+  it('writes only the block for a line that has a name', () => {
+    const { session, made, told, pick } = editing();
+    expect(pick('calls', { dashed: '1' })).toBe('calls');
+    expect(made).toEqual(['update, nothing written', 'addStyleRule']);
+    expect(told).toEqual([]);
+    expect(session.source).toContain('style calls {');
+    // Another key beside it changes the same block.
+    made.length = 0;
+    expect(pick('calls', { dashed: '1', endArrow: 'open' })).toBe('calls');
+    expect(made).toEqual(['update, nothing written', 'updateStyleRule']);
+    expect(session.source.match(/style calls/g)).toHaveLength(1);
+    expect(session.source).toContain('endArrow open');
+    session.dispose();
+  });
+
+  it('takes the block away first when the look is cleared, and writes nothing for no change', () => {
+    const { session, made, told, pick } = editing();
+    pick('calls', { dashed: '1' });
+    made.length = 0;
+    expect(pick('calls', {})).toBe('calls');
+    expect(made).toEqual(['removeStyleRule', 'update, nothing written']);
+    expect(session.source).toBe(WIRED);
+    // The look it has, picked again: the line is written as it is and no block is touched.
+    made.length = 0;
+    expect(pick('a->b', {})).toBe('a->b');
+    expect(made).toEqual(['update, nothing written']);
+    expect(told).toEqual([]);
+    session.dispose();
+  });
+
+  it('refuses to take the name off a line while it is given a look, and says why', () => {
+    const { session, edits, made, told } = editing();
+    const asked = restyled(session.state().model, 'calls', { dashed: '1' })!;
+    expect(asked.name).toBe('calls');
+    // The Name field emptied and a look picked in one edit.
+    expect(writeRelationship(edits, asked.relationship, '  ')).toBeUndefined();
+    expect(made).toEqual([]);
+    expect(told).toEqual([
+      'A styled line keeps its name: its look is the style block that names it',
+    ]);
+    expect(session.source).toBe(WIRED);
+    session.dispose();
+  });
+
+  it('says why a line named like a kind in use gets no look of its own', () => {
+    // The text may name a line as a kind in use is named: the block of that name styles the kind.
+    const { session, made, told, pick } = editing(
+      WIRED.replace('a -> b "uses"', 'process = a -> b "uses"'),
+    );
+    expect(pick('process', { dashed: '1' })).toBe('process');
+    expect(made).toEqual(['update, nothing written']);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('"process" is also a kind');
+    expect(session.source).not.toContain('style process');
+    session.dispose();
+  });
+
+  it('writes nothing when the core refuses the name typed for the line', () => {
+    const { session, edits, made, told } = editing();
+    // A kind in use has this name, and the core does not give it to a line.
+    const asked = restyled(session.state().model, 'a->b', { dashed: '1' })!;
+    expect(writeRelationship(edits, asked.relationship, 'process')).toBeUndefined();
+    expect(made).toEqual([]);
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain('process');
+    expect(session.source).toBe(WIRED);
+    session.dispose();
+  });
+
+  it('has nothing to send for a line the model lacks', () => {
+    const { session, made, pick } = editing();
+    expect(pick('a->c', { dashed: '1' })).toBeUndefined();
+    // A name every object has is no line.
+    expect(pick('constructor', { dashed: '1' })).toBeUndefined();
+    expect(restyled(session.state().model, 'toString', {})).toBeUndefined();
+    expect(restyled(session.state().model, 'a->b', { dashed: '1' })).toMatchObject({
+      relationship: { id: 'a->b', label: 'uses', style: { dashed: '1' } },
+      name: undefined,
+    });
+    expect(made).toEqual([]);
+    session.dispose();
   });
 });

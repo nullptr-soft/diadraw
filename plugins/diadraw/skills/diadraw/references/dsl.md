@@ -1,7 +1,7 @@
 # DiaDraw DSL cheat sheet
 
 A summary of the language. The full reference is `docs/dsl/` in the DiaDraw repository, published
-at <https://nullptr-soft.github.io/diadraw/reference/dsl/>.
+at <https://nullptr-soft.github.io/diadraw/language/>.
 
 ## A file
 
@@ -55,7 +55,7 @@ The language is line-oriented. Where a statement ends is told by its line, not b
 - A string is in double quotes on one line, with `\n` for a line break. A block string, between
   `"""` and `"""`, spans lines, and works wherever a string does.
 - A kind's name is never an element's name: `queue = queue "Jobs"` is an error. The same goes for
-  `relationship`, `async`, `tag` and the alias of an imported library.
+  `relationship`, `async`, `tag`, `note` and the alias of an imported library.
 
 ## Elements
 
@@ -134,7 +134,8 @@ The flowchart rows are written for `import "flowchart" as fc`.
 - A library's name is written `alias:name` (`uml:class`, `-[uml:inherits]->`, `shape c4:database`,
   `notation er:chen`). A dot only joins an element's id (`shop.web`).
 - The flowchart's `process decision start end` stay built in. A loop's children are its body. A
-  predefined process's children are its definition, drawn only in a `view … of` it.
+  predefined process's children are its definition, drawn only in a `view … of` it or
+  in a view that names them.
 - An AWS or Google Cloud kind draws the vendor's icon and its kind's label (`[AWS Lambda]`) under
   the name. `fn = aws:lambda` without a label shows `AWS Lambda`.
 - An `er:entity` draws its `er:attribute` children as rows under its name.
@@ -168,10 +169,17 @@ model {
 | `uml:object`                   | `slot`                       |
 | `uml:usecase`                  | `extension`                  |
 | `uml:state`                    | `behavior`                   |
+| `uml:component`                | `provided required`          |
 
 A word the kind does not declare is an error. The built-in kinds and the `er` kinds have none: an
 entity's attributes are elements inside it. A kind of your own declares one with `compartment name`
 in its block.
+
+- `provided "IOrders"` and `required "IPayment"` list a component's interfaces by name, as text.
+  To show which components they join, write `uml:interface` elements with `uml:provides` and
+  `uml:requires` lines, and leave the names out. A name that is also an interface's, without such a
+  line, is a warning.
+- An element with compartment lines and children draws the lines above its children.
 
 ### Facts
 
@@ -260,21 +268,23 @@ view name [of parent] {
   layout layered|tree|grid|radial|force|fixed|sequence [direction down|right|up|left] [spacing N]
   layout of a direction right          // a container's children, in a layered view
   pin a below|above|left of|right of b
-  pin a at X, Y [size W, H]            // fixed views
-  align a b … [horizontally|vertically]
+  pin a at X, Y [size W, H]            // mostly for fixed views; not in a sequence
+  pin a b … first|last                 // the first or the last layer, in a layered view
+  align a b … [horizontally|vertically]    // without an axis: across the flow, in one layer
   order a b c …
   size a W, H
   rotate a DEG
   route a -> b [via X, Y …] [from EX, EY] [to NX, NY]    // fixed views; or route name
   connector "label" a -> b             // or connector "label" name
   theme dark
-  notation er:chen                     // er:chen, er:idef1x, er:barker
-  note [name] "text" [anchor] [{ key value … }]
-  text [name] "text" [anchor] [{ key value … }]
+  notation er:chen                     // er:chen, er:idef1x, er:barker, uml:interfacelists
+  note [name] "text" [anchor] [size W, H] [{ key value … }]
+  text [name] "text" [anchor] [size W, H] [{ key value … }]
   box [name] ["label"] around a b … [{ key value … }]
-  legend [name] [anchor] [{ key value … }]
-  name -> a                            // a line from a named note to an element
-  autonumber                           // in a view of a scenario: number the messages
+  box [name] ["label"] at X, Y size W, H [{ key value … }]
+  legend [name] [anchor] [size W, H] [{ key value … }]
+  name -> a                            // a named note, text, box or legend, to an element or to another
+  autonumber                           // in a sequence view: number the messages
 }
 ```
 
@@ -282,7 +292,15 @@ view name [of parent] {
 - `include **` in a view `of shop` adds the shop itself as an outline, and the elements outside it
   with a line to or from anything inside it.
 - `exclude` wins over `include`, and takes everything inside the element it picks.
-- An anchor is `below`, `above`, `left of` or `right of` an element, or `at X, Y [size W, H]`.
+- An `align` and a `pin … first` or `last` also take a tag, or a kind and a tag:
+  `align tag "db"`, `pin database tag "db" last`. A kind alone is an error there.
+- A name just before `tag` is read as a kind. Write the tag before the names
+  (`align tag "db" web`), and in `include` or `exclude` on a line of its own.
+- `pin shop.web at 40, 60` counts from the top-left corner of `shop`'s box when the view draws
+  `shop`, and from the page's corner when it does not. The points of a `route`, and a note's, a
+  text's or a box's `at X, Y`, always count from the page's corner.
+- `uml:interfacelists` lists a component's interfaces in its box in place of balls and sockets.
+- An anchor is `below`, `above`, `left of` or `right of` an element, or `at X, Y`.
 - Notes, text, boxes and legends belong to the view, not the model.
 
 ### Picking a layout
@@ -351,7 +369,8 @@ view login of login {
 - The scenario's name is an element name: `include login` or `a -> login` is an error.
 - A scenario no view draws gets a view of its own.
 - A view of a scenario with a box layout (`layout layered direction right`) draws it on the boxes,
-  as a C4 dynamic diagram: each message is a numbered line between the elements' boxes.
+  as a C4 dynamic diagram: each message is a numbered line between the elements' boxes. Leave
+  `autonumber` out there.
 
 ## Styles
 
@@ -381,15 +400,17 @@ model {
 
 A block keeps the theme's look and changes only what it sets. Each entry is `key value`.
 
-| Keys for      | Names                                                                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| elements      | `shape fill stroke strokeWidth dashed dashPattern rounded double opacity fontColor fontSize fontFamily fontStyle align verticalAlign bodyFill kindText` |
-| relationships | `stroke strokeWidth dashed dashPattern double curved rounded edgeStyle startArrow endArrow startFill endFill labelAt fontColor fontSize fontFamily`     |
-| a port        | `side` (`north south east west`)                                                                                                                        |
+| Keys for            | Names                                                                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| elements            | `shape fill stroke strokeWidth dashed dashPattern rounded double opacity fontColor fontSize fontFamily bold italic fontStyle align verticalAlign bodyFill kindText` |
+| relationships       | `stroke strokeWidth dashed dashPattern double curved rounded edgeStyle startArrow endArrow startFill endFill labelAt fontColor fontSize fontFamily`                 |
+| a note, text or box | `fill stroke strokeWidth dashed dashPattern rounded opacity fontColor fontSize bold italic align verticalAlign`                                                     |
+| a port              | `side` (`north south east west`)                                                                                                                                    |
 
 - A colour is hex in quotes (`"#dae8fc"`) or a web colour name in lower case (`fill aliceblue`).
   A number has no quotes (`strokeWidth 2`).
-- `fontStyle` adds up: bold 1, italic 2, underline 4, strike-through 8.
+- `bold true` makes text bold and `italic true` slants it. `fontStyle` adds up numbers for the rest:
+  underline 4, strike-through 8.
 - `bodyFill` colours a swimlane's or a frame's body. `kindText false` leaves out a kind's label.
 - `labelAt` is `start`, `middle` or `end` on a line. `edgeStyle` is `none` (straight),
   `perpendicular` or `orthogonalEdgeStyle` (right angles).
@@ -398,17 +419,21 @@ A block keeps the theme's look and changes only what it sets. Each entry is `key
 - Line ends: `classic block open async diamond oval box cross none ERone ERmandOne ERzeroToOne
 ERmany ERoneToMany ERzeroToMany` and more. `endFill false` makes an end hollow.
 - Every built-in theme styles the tags `grey red orange yellow green teal blue purple pink`, so
-  `tag "blue"` is all an element or a line needs. `tag "external"` gets a grey look.
+  `tag "blue"` is all an element or a line needs. `tag "external"` gets a grey look, except
+  in the theme `drawio`.
 
 Base shapes for `shape`: `rect rounded ellipse circle rhombus triangle hexagon octagon cylinder
 parallelogram trapezoid document cloud actor person note card step arrow process stadium cube
 swimlane folder queue interface text image invisible bar frame module lifeline port delay display
 stored internal tape drum documents papertape manualinput manual merge extract collate sort
-offline parallel bracket cardfile looplimit table row category arc`. A library's shape is
+offline parallel bracket cardfile looplimit table row category arc pushpin`. A library's shape is
 `alias:shape` (`shape c4:database`).
 
 A kind of your own is built on another kind, or on `relationship` for a kind of line. Its block
-takes a style block's keys, and `compartment name` for a compartment of its own:
+takes a style block's keys, and `compartment name` for a compartment of its own. A title in quotes
+is drawn over the lines (`compartment risk "Risks"`). `{ keepEmpty true }` draws the compartment
+without lines too, and `{ placement corner }` puts its lines in a box in the top right corner,
+where it takes no title:
 
 ```diadraw
 kind phase = process {
@@ -447,7 +472,7 @@ model {
 ## Libraries
 
 Each built-in library is read only when a document imports it. `diadraw lib` installs others;
-see `docs/libraries.md`, published at <https://nullptr-soft.github.io/diadraw/reference/libraries/>.
+see `docs/libraries.md`, published at <https://nullptr-soft.github.io/diadraw/libraries/>.
 
 - `plantuml-aws` and `plantuml-gcp` are retired for `aws` and `gcp`.
 - draw.io's stencil sets (`drawio-<set>`) are not shipped. Point `$DIADRAW_DRAWIO` (or

@@ -1,0 +1,18 @@
+model {
+  customer = person "Customer"
+  web = container "Web app"
+  api = container "API"
+  db = database "Orders"
+  cache = database "Cache"
+  payments = system "Payments"
+
+  customer -> web "orders"
+  web -> api "calls"
+  api -> db "saves"
+  api -> cache "reads"
+  api -> payments "charges"
+}
+
+view main {
+  include *
+}

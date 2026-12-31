@@ -86,8 +86,9 @@ namespace {
     /// name it was written with (a classifier that repeats it goes), `alias` the aws library's; a
     /// built-in kind keeps the element's own kind when `keep_kind` (a Structurizr element, whose c4
     /// kind says more than `person`).
+    template <class OptionalString> // an element's shape (Rare) or a new one's (std::optional)
     void make_kind(const AwsName& name, std::string_view macro, std::string_view alias,
-        bool keep_kind, std::string& kind, std::optional<std::string>& shape,
+        bool keep_kind, std::string& kind, OptionalString& shape,
         std::vector<std::string>& classifiers, Facts& facts)
     {
         if (!(name.flags & kAwsBuiltin)) {

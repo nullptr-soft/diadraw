@@ -5,6 +5,7 @@
 // (host/mcp.hpp), the C ABI, the Python package (bindings/python) and the Node.js addon
 // (bindings/node). Libraries resolve offline, as in host/libraries.hpp.
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -71,9 +72,10 @@ struct LaidOut {
 /// Resolves and lays out view `view_id` of `model` with the libraries' measure and theme. An
 /// unknown view's error lists the views there are. Without `in_notation`, the view is drawn in
 /// its libraries' own drawing, whatever its `notation` (the draw.io export of a notation that
-/// changes which elements and lines there are).
-[[nodiscard]] Result<LaidOut> layout_view(
-    const Model& model, std::string_view view_id, const LibraryArt& art, bool in_notation = true);
+/// changes which elements and lines there are). Without `turned`, its elements are upright,
+/// whatever it rotates (drop_turns).
+[[nodiscard]] Result<LaidOut> layout_view(const Model& model, std::string_view view_id,
+    const LibraryArt& art, bool in_notation = true, bool turned = true);
 
 /// One view laid out and drawn as SVG.
 struct RenderedView {
@@ -163,5 +165,9 @@ struct ExportError {
 /// An import's model as DiaDraw text: the printer's canonical order, with the style blocks
 /// written last, after the model and its views (dsl::PrintOptions::styles_last).
 [[nodiscard]] std::string print_imported(const Model& model);
+
+/// What removing the import properties did (dsl::remove_import_properties), as the command line
+/// and the MCP server say it: `removed 3 import properties`.
+[[nodiscard]] std::string removed_properties_text(std::size_t removed);
 
 } // namespace dd::host

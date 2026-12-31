@@ -63,20 +63,14 @@ to copy and compare. Across the WebAssembly boundary they travel as JSON, in the
 
 ## Typed operations and undo
 
-Every change, whether from the text pane or the canvas, is a typed `Operation`:
-
-| Operation            | Inverse                                                                              |
-| -------------------- | ------------------------------------------------------------------------------------ |
-| `addElement`         | `removeElement`                                                                      |
-| `removeElement`      | `batch` re-adding the element, its descendants, and every relationship touching them |
-| `renameElement`      | `renameElement` with the old name                                                    |
-| `addRelationship`    | `removeRelationship`                                                                 |
-| `removeRelationship` | `addRelationship`                                                                    |
-| `batch`              | `batch` of the inverses in reverse order (applied atomically)                        |
+Every change, whether from the text pane or the canvas, is a typed `Operation`, such as
+`addElement`, `reconnectRelationship` or `replaceHint`. A `batch` applies several atomically.
+Removing an element also removes its descendants and every relationship touching them.
 
 `apply_operation(model, op)` validates the operation (ids exist, no duplicates, ports exist) and
-returns the new model plus the inverse. `History` keeps the done/undone stacks. The same
-operations will later carry real-time collaboration.
+returns the new model. `History` keeps the operations and a model once in 32 steps; undo goes back
+to the last model it kept and applies the operations after it again. The same operations will later
+carry real-time collaboration.
 
 View hints that reference a removed element are left in place; layout reports them as unmet.
 
@@ -107,8 +101,8 @@ nodes; the renderer supplies a `Measure` that matches its theme.
 `layered` views use DiaDraw's own layered engine (`src/layout/src/layered.cpp`, see
 [src/README.md](../src/README.md)); `fixed` views place nodes where `pin … at` puts them, and
 `sequence` views lay out lifelines and messages. A **constraint pass** then applies hints the
-engine could not (`pin … at`, `align`, pins across layers), pushes overlapped nodes aside, refits
-containers and reroutes the touched edges with the orthogonal router. Lines whose straight runs
+engine could not (`pin … at`, a nested one from its container's corner, `align`, pins across
+layers), pushes overlapped nodes aside, refits containers and reroutes the touched edges with the orthogonal router. Lines whose straight runs
 share a track are then drawn side by side, 4 px apart and closer where they do not fit
 (`separate_parallel_lines`, every layout but
 `sequence` and `tree`; see [the decision](decisions/lines-on-one-track-are-drawn-side-by-side.md)).
@@ -140,7 +134,8 @@ The editor module of the C++ core (`src/editor/src`) turns gestures into operati
 `hint_for_drop` (order, align or pin from a drop position), `ViewEdit::place` (replace the hints that
 placed a node), `connect_operation`, `create_operation`, `delete_operation`. `update_source`
 (`dd::dsl`) applies the operation to the text as a minimal patch, keeping comments and
-formatting, and falls back to a reprint only when a patch cannot express the change (see
+formatting. When a patch cannot express the change it falls back to a reprint, or refuses the
+edit when the text has an error (see
 [M2 · WYSIWYG and round-trip](decisions/m2-wysiwyg-and-round-trip.md)).
 
 `dd::editor::Session` holds a document's text, its parse and the last layout of each view, and
@@ -181,7 +176,9 @@ built-in libraries and the ones the app loads with `addLibrary`.
   what was not carried over (with line numbers where the source has them); nothing is dropped
   silently. `tools/import-coverage.mjs` summarises those reports over a corpus.
 - **Export** (`src/export/include/diadraw/export`): PNG through lunasvg and a vector PDF writer, from
-  the same SVG, used by the CLI and the bindings. The web app exports PNG with a canvas.
+  the same SVG, used by the CLI and the bindings. The web app uses the PDF writer through
+  WebAssembly, gives it Inter to embed and draws the pictures it asks for, and exports PNG with a
+  canvas.
   `export_drawio` and `export_bpmn` write views as draw.io pages or BPMN diagrams, giving
   imported cells their original styles and data back.
 - **Language server** (`dd::lsp::Server`): diagnostics, outline, go to definition, hover and
@@ -196,7 +193,7 @@ lsp` frames it over stdio, and the VS Code extension runs it inside the WebAssem
   (`@diadraw/wasm`). CodeMirror 6 with the grammar (highlighting, live diagnostics) beside an
   editable canvas: select, drag to place, connect, rename, delete, add, with undo/redo across
   both panes. Also a view picker, the corpus as examples, import, the shape palette, share links
-  (the document in the URL hash) and SVG, PNG, draw.io and BPMN export.
+  (the document in the URL hash) and SVG, PNG, PDF, draw.io and BPMN export.
 - The native macOS, GTK and WinUI apps are retired for the desktop app (see `src/README.md`).
 - Every app's menu commands are described once, in `src/host/data/commands.txt` (label, shortcuts,
   when enabled, which apps have it), and the apps draw their menus from it (see

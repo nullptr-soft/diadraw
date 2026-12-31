@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <set>
 
+#include "../src/drawio_uml.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/print.hpp"
 #include "diadraw/io/drawio.hpp"
@@ -384,6 +385,146 @@ view v {
     EXPECT_EQ(lines_in(named("Other"), "attribute"), (std::vector<std::string> { "x: List<int>" }));
 }
 
+TEST(DrawioUml, ExportsAComponentsInterfaceListsAndReadsThemBack)
+{
+    auto doc = dsl::parse(R"(import "uml"
+kind service = uml:component {}
+model {
+  shop = uml:component "Shop" classifier "Go"
+    provided "IOrders"
+    provided "required interfaces"
+    required "IPayment"
+    required "IStock" {
+    http = port "http"
+  }
+  till = service "Till" required "IOrders"
+  bank = uml:component "Bank" provided "IPayment"
+  plain = uml:component "Plain"
+  outer = uml:component "Outer" provided "IOuter" {
+    inner = uml:component "Inner"
+  }
+  till -> shop.http
+}
+view v {
+  include *
+}
+)");
+    ASSERT_TRUE(doc.diagnostics.empty()) << doc.diagnostics.front().message;
+    auto view = dd::test::ok(resolve_view(doc.model, "v"));
+    auto g = dd::test::ok(layout(view, create_measure()));
+    std::vector<std::string> notes;
+    const std::string drawio
+        = export_drawio(doc.model, { DrawioPage { "v", g.nodes, g.edges } }, { }, &notes);
+    ImportResult again = import_drawio(drawio);
+    auto named = [&](const std::string& name) -> const Element& {
+        for (const auto& e : again.model.elements) {
+            if (e.name == name) {
+                return e;
+            }
+        }
+        ADD_FAILURE() << "no " << name << "\n" << drawio;
+        return *again.model.elements.begin();
+    };
+    const Element& shop = named("Shop");
+    EXPECT_EQ(shop.kind, "uml:component") << drawio;
+    EXPECT_EQ(shop.classifiers, (std::vector<std::string> { "Go" }));
+    EXPECT_EQ(lines_in(shop, "provided"),
+        (std::vector<std::string> { "IOrders", "required interfaces" }));
+    EXPECT_EQ(lines_in(shop, "required"), (std::vector<std::string> { "IPayment", "IStock" }));
+    EXPECT_EQ(named("Till").kind, "uml:component");
+    EXPECT_TRUE(lines_in(named("Till"), "provided").empty());
+    EXPECT_EQ(lines_in(named("Till"), "required"), (std::vector<std::string> { "IOrders" }));
+    EXPECT_EQ(lines_in(named("Bank"), "provided"), (std::vector<std::string> { "IPayment" }));
+    // A port beside its component's class box is still the component's.
+    EXPECT_EQ(named("http").kind, "port") << drawio;
+    EXPECT_EQ(named("http").parent, shop.id) << drawio;
+    ASSERT_EQ(again.model.relationships.size(), 1U);
+    EXPECT_EQ(again.model.relationships.begin()->target.element, named("http").id);
+    // One that holds another stays the box around it, without its list, which the export says.
+    EXPECT_EQ(named("Inner").parent, named("Outer").id) << drawio;
+    EXPECT_EQ(drawio.find("IOuter"), std::string::npos) << drawio;
+    ASSERT_EQ(notes.size(), 1U);
+    EXPECT_NE(notes[0].find("view \"v\""), std::string::npos) << notes[0];
+    EXPECT_NE(notes[0].find("\"Outer\""), std::string::npos) << notes[0];
+    // The file read back is written the same way: the lists keep their headings.
+    auto view2 = dd::test::ok(resolve_view(again.model, again.model.views.keys().front()));
+    auto g2 = dd::test::ok(layout(view2, create_measure()));
+    const ImportResult third = import_drawio(export_drawio(
+        again.model, { DrawioPage { again.model.views.keys().front(), g2.nodes, g2.edges } }));
+    const auto back = std::ranges::find(third.model.elements, "Shop", &Element::name);
+    ASSERT_NE(back, third.model.elements.end());
+    EXPECT_EQ(back->kind, "uml:component");
+    EXPECT_EQ(back->compartments, shop.compartments);
+}
+
+TEST(DrawioUml, TheInterfaceListsAreTheManifests)
+{
+    const Json* component = library::builtin_bundle("uml")->get("kinds")->get("component");
+    const auto& lists = component->get("compartments")->as_array();
+    ASSERT_EQ(lists.size(), 2U);
+    EXPECT_EQ(lists[0].get("name")->as_string(), drawio_uml::kInterfaceLists.attributes);
+    EXPECT_EQ(lists[0].get("title")->as_string(), drawio_uml::kProvidedHeading);
+    EXPECT_EQ(lists[1].get("name")->as_string(), drawio_uml::kInterfaceLists.operations);
+    EXPECT_EQ(lists[1].get("title")->as_string(), drawio_uml::kRequiredHeading);
+}
+
+// Lists written on a component imported from draw.io's component shape, which has no room for them.
+TEST(DrawioUml, ExportsTheListsOfAnImportedComponentShape)
+{
+    const ImportResult shape = import_drawio(drawio_page(
+        vertex("b", "«component»&lt;br&gt;Billing", "shape=component;html=1;", 0, 0, 120, 60)));
+    Model model = shape.model;
+    Element billing = *model.elements.begin();
+    ASSERT_EQ(billing.kind, "uml:component");
+    ASSERT_TRUE(billing.properties.find("drawio.style"));
+    billing.set_compartment_lines("provided", { "IBilling" });
+    model.elements.set(billing.id, billing);
+    const std::string view_id = model.views.keys().front();
+    auto view = dd::test::ok(resolve_view(model, view_id));
+    auto g = dd::test::ok(layout(view, create_measure()));
+    const ImportResult again
+        = import_drawio(export_drawio(model, { DrawioPage { view_id, g.nodes, g.edges } }));
+    ASSERT_EQ(again.model.elements.size(), 1U);
+    EXPECT_EQ(again.model.elements.begin()->name, "Billing");
+    EXPECT_EQ(again.model.elements.begin()->kind, "uml:component");
+    EXPECT_EQ(lines_in(*again.model.elements.begin(), "provided"),
+        (std::vector<std::string> { "IBilling" }));
+}
+
+// A named square is a port on a component's edge, and a badge on any other shape's.
+TEST(DrawioUml, ReadsANamedSquareAsAPortOfAComponentOnly)
+{
+    const ImportResult r = import_drawio(
+        drawio_page(vertex("shop", "«component»&lt;br&gt;Shop", "html=1;", 0, 0, 120, 60)
+            + vertex("api", "api", "rounded=0;", 113, 20, 14, 14)
+            + vertex("till", "«component»&lt;br&gt;Till", kClassBox + "html=1;", 0, 200, 120, 60)
+            + vertex("till1", "+ id: UUID", kClassRow, 0, 26, 120, 26, "till")
+            + vertex("out", "out", "rounded=0;", 113, 220, 14, 14)
+            + vertex("box", "Box", "rounded=0;", 300, 0, 120, 60)
+            + vertex("badge", "1", "rounded=0;", 292, -8, 16, 16)));
+    const Element* api = cell(r.model, "api");
+    const Element* badge = cell(r.model, "badge");
+    ASSERT_TRUE(api && badge);
+    EXPECT_EQ(api->kind, "port");
+    EXPECT_EQ(api->name, "api");
+    EXPECT_EQ(api->parent, cell(r.model, "shop")->id);
+    EXPECT_EQ(cell(r.model, "out")->kind, "port"); // on a class box headed «component»
+    EXPECT_EQ(cell(r.model, "out")->parent, cell(r.model, "till")->id);
+    EXPECT_NE(badge->kind, "port");
+    EXPECT_FALSE(badge->parent);
+}
+
+// draw.io's own class box headed «component» holds attributes, so it stays a class.
+TEST(DrawioUml, LeavesAComponentClassBoxOfMembersAClass)
+{
+    const auto box = drawio_uml::class_box(
+        "«component»\nShop", { { "+ id: UUID" }, { "", true }, { "provided interfaces" } }, 0);
+    ASSERT_TRUE(box);
+    EXPECT_EQ(box->kind.kind, "class");
+    EXPECT_EQ(box->attributes, (std::vector<std::string> { "+ id: UUID" }));
+    EXPECT_EQ(box->methods, (std::vector<std::string> { "provided interfaces" }));
+}
+
 TEST(DrawioUml, ReadsBallsAndSocketsAsInterfacesProvidedAndRequired)
 {
     // A ball in a socket turned to face down (south): its ball is on top. Lines drawn either way.
@@ -646,6 +787,94 @@ TEST(DrawioUml, PortsInTheirShapesCellAndPointsOnAState)
             ADD_FAILURE() << d.message;
         }
     }
+}
+
+TEST(DrawioUml, ReadsComponentTemplatePortsAndJointsAsPortsAndInterfaces)
+{
+    // draw.io's component templates draw a port as an empty square beside its component, and a ball
+    // and socket by the ends of two lines at an unpainted circle.
+    const char* const kJoint = "ellipse;fillColor=none;strokeColor=none;perimeter=centerPerimeter;"
+                               "verticalLabelPosition=top;verticalAlign=bottom;";
+    const std::string cells
+        = vertex("o", "«component»&lt;br&gt;Order", "html=1;", 100, 100, 140, 60)
+        + vertex("c", "«component»&lt;br&gt;Customer", "html=1;", 400, 100, 140, 60)
+        + vertex("po", "", "html=1;rounded=0;", 232.5, 120, 15, 15)
+        + vertex("pc", "", "html=1;rounded=0;", 385, 120, 15, 15)
+        + vertex("ps", "", "html=1;rounded=0;", 85, 120, 15, 15)
+        + vertex("person", "Person", kJoint, 320, 122.5, 10, 10)
+        + vertex("ball", "Orders", "ellipse;fillColor=none;", 20, 123.5, 8, 8)
+        + vertex("away", "", "html=1;rounded=0;", 300, 300, 15, 15)
+        + vertex("wide", "", "html=1;rounded=0;", 240, 145, 20, 8)
+        + vertex("icon", "", "shape=module;jettyWidth=8;jettyHeight=4;", 217, 107, 20, 20)
+        + vertex("hidden", "", kJoint, 300, 400, 10, 10)
+        + edge("req", "", "endArrow=halfCircle;endFill=0;", "po", "person")
+        + edge("prov", "", "endArrow=oval;endFill=0;", "pc", "person")
+        + edge("stick", "", "endArrow=none;", "ps", "ball")
+        + edge("dash", "", "endArrow=none;dashed=1;", "away", "hidden");
+    const ImportResult r = import_drawio(drawio_page(cells));
+    const std::string text = dsl::print(r.model);
+    for (const auto& [id, owner] :
+        { std::pair { "po", "Order" }, std::pair { "pc", "Customer" }, { "ps", "Order" } }) {
+        EXPECT_EQ(cell(r.model, id)->kind, "port") << text;
+        EXPECT_EQ(cell(r.model, id)->parent, owner) << text;
+        EXPECT_EQ(cell(r.model, id)->name, "") << text;
+    }
+    for (const char* id : { "person", "ball" }) {
+        EXPECT_EQ(cell(r.model, id)->kind, "uml:interface") << text;
+        EXPECT_FALSE(cell(r.model, id)->shape) << text; // its kind draws it
+    }
+    // On no edge, not square, or an invisible circle that no ball or socket ends at.
+    for (const char* id : { "away", "wide", "hidden" }) {
+        EXPECT_EQ(cell(r.model, id)->kind, "process") << id << text;
+    }
+    EXPECT_EQ(line(r.model, "req")->kind, "uml:requires") << text;
+    EXPECT_EQ(line(r.model, "prov")->kind, "uml:provides") << text;
+    EXPECT_EQ(line(r.model, "stick")->kind, "uml:provides") << text;
+    for (const auto& d : dsl::parse(text).diagnostics) {
+        ADD_FAILURE() << d.message;
+    }
+    // draw.io draws the ball and the socket by the lines' ends, so they go back with them.
+    const std::string page = r.model.views.begin()->id;
+    const Geometry g = test::layout_with_libraries(r.model, page);
+    const std::string back = export_drawio(r.model, { DrawioPage { page, g.nodes, g.edges } });
+    EXPECT_NE(back.find("endArrow=halfCircle"), std::string::npos) << back;
+    EXPECT_NE(back.find("endArrow=oval"), std::string::npos) << back;
+    // Drawn, the joint is one ball in a socket, whatever draw.io's circle was painted.
+    const std::string svg = test::render_with_libraries(r.model, page);
+    EXPECT_NE(svg.find("dd-socket"), std::string::npos) << svg;
+    EXPECT_EQ(svg.find("marker-end"), std::string::npos) << svg;
+
+    // Each line looks its interface up once, however long the style it kept (Cost).
+    std::string many
+        = "import \"uml\"\nmodel {\n  x = uml:interface \"X\" prop \"drawio.style\" \"ellipse;";
+    for (int i = 0; i < 4000; ++i) {
+        many += "k" + std::to_string(i) + "=1;";
+    }
+    many += "\"\n";
+    for (int i = 0; i < 300; ++i) {
+        many += "  a" + std::to_string(i) + " = system\n";
+    }
+    for (int i = 0; i < 300; ++i) {
+        many += "  a" + std::to_string(i) + " -[uml:requires]-> x\n";
+    }
+    const Model fan = dsl::parse(many + "}\nview v {\n  include *\n}\n").model;
+    const Geometry laid = test::layout_with_libraries(fan, "v");
+    const std::string exported = export_drawio(fan, { DrawioPage { "v", laid.nodes, laid.edges } });
+    std::size_t sockets = 0;
+    for (auto at = exported.find("endArrow=halfCircle"); at != std::string::npos;
+        at = exported.find("endArrow=halfCircle", at + 1)) {
+        ++sockets;
+    }
+    EXPECT_EQ(sockets, 300u);
+
+    // Without a component the same small shapes are plain ones.
+    const ImportResult plain = import_drawio(
+        drawio_page(vertex("o", "«interface»&lt;br&gt;Order", "html=1;", 100, 100, 140, 60)
+            + vertex("po", "", "html=1;rounded=0;", 240, 120, 15, 15)
+            + vertex("ball", "Orders", "ellipse;fillColor=none;", 320, 123.5, 8, 8)
+            + edge("stick", "", "endArrow=none;", "po", "ball")));
+    EXPECT_EQ(cell(plain.model, "po")->kind, "process") << dsl::print(plain.model);
+    EXPECT_NE(cell(plain.model, "ball")->kind, "uml:interface") << dsl::print(plain.model);
 }
 
 } // namespace drawio_uml_test

@@ -14,6 +14,7 @@
 #include <set>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 #include "diadraw/base/text.hpp"
@@ -50,7 +51,7 @@ namespace {
                 continue;
             }
             if (js_truthy(k.get("attached")) || js_truthy(k.get("hidden"))
-                || js_truthy(k.get("keyArea"))) {
+                || js_truthy(k.get("listed")) || js_truthy(k.get("keyArea"))) {
                 return true;
             }
             for (const auto& [fact, look] : members(k.get("factStyles"))) {
@@ -95,6 +96,8 @@ namespace {
     public:
         using Key = std::pair<std::string_view, std::string_view>; ///< prefix, source
 
+        /// The drawing kept for a key, or nothing. One found in the old generation moves to the
+        /// young.
         std::optional<std::string> find(Key key)
         {
             std::lock_guard lock(mutex_);
@@ -112,6 +115,7 @@ namespace {
             young_.insert(std::move(node));
             return clean;
         }
+        /// Keeps a cleaned drawing under its key.
         void add(Key key, const std::string& clean)
         {
             std::lock_guard lock(mutex_);
@@ -137,6 +141,7 @@ namespace {
         using Stored = std::optional<std::string>;
         struct Hash {
             using is_transparent = void;
+            /// The hash of the two texts together.
             std::size_t operator()(Key k) const
             {
                 std::size_t h = std::hash<std::string_view> { }(k.first);
@@ -144,12 +149,16 @@ namespace {
                 return h
                     ^ (g + static_cast<std::size_t>(0x9e3779b97f4a7c15ull) + (h << 6) + (h >> 2));
             }
+            /// The same for a key that the cache owns.
             std::size_t operator()(const Owned& k) const { return (*this)(Key(k.first, k.second)); }
         };
         struct Equal {
             using is_transparent = void;
+            /// A key that the cache owns, as views.
             static Key view(const Owned& k) { return { k.first, k.second }; }
+            /// The key as it is.
             static Key view(Key k) { return k; }
+            /// Whether two keys are equal, owned or not, so that a lookup copies nothing.
             template <class A, class B> bool operator()(const A& a, const B& b) const
             {
                 return view(a) == view(b);
@@ -157,14 +166,18 @@ namespace {
         };
         using Map = std::unordered_map<Owned, Stored, Hash, Equal>;
 
+        /// The clean text of an entry. One that cleaning did not change is kept only as its key.
         static std::string value(const Owned& key, const Stored& stored)
         {
             return stored ? *stored : key.second;
         }
+        /// The bytes an entry takes in the budget.
         static std::size_t cost(const Owned& key, const Stored& stored)
         {
             return key.first.size() + key.second.size() + (stored ? stored->size() : 0);
         }
+        /// Makes the young generation the old one when `size` more bytes would not fit in it. The
+        /// old one's drawings are dropped.
         void make_room(std::size_t size)
         {
             if (bytes_ + size <= kBudget) {
@@ -321,6 +334,8 @@ const Json* LibrarySet::library(std::string_view alias) const
     return nullptr;
 }
 
+/// A reference written inside a library, with the alias the document uses for the library it means.
+/// Inside a library the alias is always the default one.
 std::string LibrarySet::dependency_ref(const Json& lib, std::string_view ref) const
 {
     auto dot = ref.find(':');
@@ -359,7 +374,7 @@ std::optional<Art> LibrarySet::art(std::string_view ref, int depth) const
         return std::nullopt;
     }
     const Json* shapes = lib->get("shapes");
-    if (const Json* shape = shapes ? shapes->get(id) : nullptr; js_truthy(shape)) {
+    if (const Json* shape = shapes ? shapes->get(id) : nullptr; shape && js_truthy(shape)) {
         Art art;
         if (js_truthy(shape->get("svg"))) {
             const std::string* svg = string_of(shape->get("svg"));
@@ -403,7 +418,8 @@ std::optional<Art> LibrarySet::art(std::string_view ref, int depth) const
         return art;
     }
     const Json* composites = lib->get("composites");
-    if (const Json* composite = composites ? composites->get(id) : nullptr; js_truthy(composite)) {
+    if (const Json* composite = composites ? composites->get(id) : nullptr;
+        composite && js_truthy(composite)) {
         std::string body;
         const Json* parts = composite->get("parts");
         if (parts && parts->is_array()) {
@@ -532,7 +548,7 @@ std::optional<std::string> LibrarySet::kind_base(std::string_view ref) const
     }
     const std::string id(ref.substr(dot + 1));
     const Json* kinds = lib->get("kinds");
-    if (const Json* k = kinds ? kinds->get(id) : nullptr; js_truthy(k) && k->is_object()) {
+    if (const Json* k = kinds ? kinds->get(id) : nullptr; k && js_truthy(k) && k->is_object()) {
         auto base = kind_ref(*lib, alias, k->get("kind"));
         if (base && *base == ref) {
             return std::nullopt; // built on itself, as kind_entry reads it
@@ -682,34 +698,9 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
     out.attached = attached && attached->is_bool() && attached->as_bool();
     const Json* hidden = k->get("hidden");
     out.hidden = hidden && hidden->is_bool() && hidden->as_bool();
+    const Json* listed = k->get("listed");
+    out.listed = listed && listed->is_bool() && listed->as_bool();
     out.key_area = text("keyArea");
-    // The compartments a manifest kind declares, in order.
-    auto compartments_of = [](const Json& of) {
-        std::vector<KindCompartment> list;
-        if (const Json* entries = of.get("compartments"); entries && entries->is_array()) {
-            for (const Json& entry : entries->as_array()) {
-                const std::string* name = compartment_entry_name(entry);
-                if (!name || !is_compartment_name(*name)) {
-                    continue;
-                }
-                KindCompartment c;
-                c.name = *name;
-                if (entry.is_object()) {
-                    if (const std::string* title = string_of(entry.get("title"));
-                        title && !title->empty()) {
-                        c.title = *title;
-                    }
-                    const Json* keep = entry.get("keepEmpty");
-                    c.keep_empty = keep && keep->is_bool() && keep->as_bool();
-                    const std::string* placement = string_of(entry.get("placement"));
-                    c.corner = placement && *placement == "corner";
-                }
-                list.push_back(std::move(c));
-            }
-        }
-        return list;
-    };
-    out.compartments = compartments_of(*k);
     for (const auto& [key, v] : members(k->get("style"))) {
         // Not `kindText`: hiding the kind's text is the document's, as `lib build` says, and the
         // layout sizes a box by the document's blocks and kinds alone, so a library's would leave
@@ -734,16 +725,21 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
     }
     if (!out.outline && out.base) {
         // The nearest look up the kinds it is built on: the first of this library's own (which win,
-        // as in kind_ref) with a `shape` or a `base`, else a built-in kind's outline. At most as
-        // many steps as the library has kinds, so a cycle ends.
+        // as in kind_ref) with a `shape` or a `base`, else a built-in kind's outline. Up to a
+        // kind met already, so a cycle ends.
         std::optional<std::string> inherited_shape;
         const Json* at = k;
-        for (std::size_t steps = kinds->as_object().size(); steps > 0; --steps) {
+        std::unordered_set<const Json*> seen { own_entry };
+        while (true) {
             const std::string* up = string_of(at->get("kind"));
             if (!up || up->empty()) {
                 break;
             }
-            const Json* parent = drawn(kinds->get(*up), *up);
+            const Json* own_parent = kinds->get(*up);
+            if (own_parent && !seen.insert(own_parent).second) {
+                break;
+            }
+            const Json* parent = drawn(own_parent, *up);
             if (!parent || !parent->is_object()) {
                 out.outline = kind_shape(*up);
                 break;
@@ -767,23 +763,23 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
             out.shape = inherited_shape ? inherited_shape : out.outline;
         }
     }
+    std::vector<const Json*> line { k }; // it and those kinds, as drawn
     if (out.base) {
         // What else it takes from this library's kinds it is built on, as a document's kind does
         // from its base: the nearest size (width and height together) and hideName, and their
-        // compartments before its own (one it repeats keeps the base's place, which
-        // validate_manifest warns about). Bounded by the number of kinds, so a cycle ends.
+        // compartments (manifest_compartments).
         bool hide_set = hide && hide->is_bool();
         bool kind_label_set = kind_label && kind_label->is_bool();
         const Json* at = own_entry; // the manifest's own entries, compared to stop at a cycle
-        for (std::size_t steps = kinds->as_object().size(); steps > 0; --steps) {
+        std::unordered_set<const Json*> seen { own_entry };
+        while (true) {
             const std::string* up = string_of(at->get("kind"));
             if (!up || up->empty()) {
                 break;
             }
             const Json* own_parent = kinds->get(*up);
-            // A kind built on its own name, which validate_manifest rejects, or a cycle: stop.
-            if (!own_parent || !own_parent->is_object() || own_parent == own_entry
-                || own_parent == at) {
+            // A kind met already, which validate_manifest rejects: stop.
+            if (!own_parent || !own_parent->is_object() || !seen.insert(own_parent).second) {
                 break;
             }
             const Json* parent = drawn(own_parent, *up);
@@ -799,16 +795,11 @@ std::optional<KindArt> LibrarySet::kind_entry(std::string_view ref, std::string_
                 out.kind_label = l->as_bool();
                 kind_label_set = true;
             }
-            std::vector<KindCompartment> theirs = compartments_of(*parent);
-            std::erase_if(out.compartments, [&](const KindCompartment& o) {
-                return std::ranges::any_of(
-                    theirs, [&](const KindCompartment& c) { return o.name == c.name; });
-            });
-            out.compartments.insert(out.compartments.begin(),
-                std::make_move_iterator(theirs.begin()), std::make_move_iterator(theirs.end()));
+            line.push_back(parent);
             at = own_parent;
         }
     }
+    out.compartments = manifest_compartments(line);
     const Json* abstract = k->get("abstract");
     out.abstract = abstract && abstract->is_bool() && abstract->as_bool();
     const Json* on = k->get("on");
@@ -1211,6 +1202,9 @@ std::optional<LineNotation> LibrarySet::line_notation(
     };
     out.participation = flag(*entry, "participation");
     out.nest = flag(*entry, "nest");
+    if (const std::string* row = string_of(entry->get("row")); row && !row->empty()) {
+        out.row = *row;
+    }
     for (const auto& [fact, target] : members(entry->get("targetFacts"))) {
         if (const std::string* t = string_of(&target); t && !t->empty()) {
             out.target_facts.emplace_back(fact, *t);

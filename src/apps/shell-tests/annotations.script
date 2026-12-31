@@ -1,0 +1,42 @@
+# The properties of what annotates a view: a note's name, which its arrow follows, where it is and
+# what it is attached to, what a box goes around, and the look of each.
+select-decoration 0
+set name cache
+# An element has the name, and an arrow needs one: the text stays.
+set name db
+set name
+set place below
+set reference db
+# Where it is drawn, in place of its element, and where it fits.
+set place at
+set place
+undo
+undo
+undo
+undo
+select-decoration 1
+set around api, db, web
+set around web
+# Around nothing it stays where it is.
+set around
+set around db
+set style.lineStyle solid
+set style.rounded 0
+set style.textStyle 6
+select-decoration 2
+set place left-of
+set style.align right
+set style.textStyle 4
+set style.opacity 50
+select-decoration 3
+set name key
+set place right-of
+set reference web
+set style.textStyle 2
+select-decoration 4
+set style.lineStyle 1 3
+set style.startArrow open
+set style.endArrow none
+set name link
+undo
+redo

@@ -49,8 +49,9 @@ KindBase { "=" ElementKind }
 
 KindBody { "{" (Shape | Compartment | StyleDecl)* "}" }
 
-// `compartment risk`: a compartment its elements draw, whose word adds a line to it.
-Compartment [@dynamicPrecedence=1] { kw<"compartment"> Name }
+// `compartment risk "risks" { keepEmpty true }`: a compartment its elements draw, whose word adds a
+// line to it, with its title and the options `keepEmpty` and `placement`.
+Compartment [@dynamicPrecedence=1] { kw<"compartment"> Name Label? StyleBody? }
 
 StyleBlock { kw<"style"> StyleSelector StyleBody }
 
@@ -211,8 +212,16 @@ Direction [@dynamicPrecedence=1] { kw<"right"> | kw<"left"> | kw<"down"> | kw<"u
 SpacingOption [@dynamicPrecedence=1] { kw<"spacing"> Number }
 
 Pin [@dynamicPrecedence=1] {
-  kw<"pin"> QualifiedName (Placement QualifiedName | kw<"at"> Coord Size?)
+  kw<"pin"> (QualifiedName (Placement QualifiedName | kw<"at"> Coord Size?) | listed+ FlowEnd)
 }
+
+// What an `align` or a `pin … first` lists: names, and `tag "db"` or `database tag "db"`, which pick
+// among what the view draws.
+listed { QualifiedName | ViewSelector }
+
+// `pin a b c first`: the elements in the first (or last) layer of a layered view. The word ends
+// its line; anywhere else `first` and `last` are names.
+FlowEnd [@dynamicPrecedence=1] { kw<"first"> | kw<"last"> }
 
 Size [@dynamicPrecedence=1] { kw<"size"> Coord }
 
@@ -241,7 +250,7 @@ Entry [@dynamicPrecedence=1] { kw<"to"> Coord }
 
 Placement [@dynamicPrecedence=1] { kw<"below"> | kw<"above"> | kw<"left"> kw<"of"> | kw<"right"> kw<"of"> }
 
-Align [@dynamicPrecedence=1] { kw<"align"> QualifiedName QualifiedName+ Axis? }
+Align [@dynamicPrecedence=1] { kw<"align"> (ViewSelector | listed listed+) Axis? }
 
 Axis [@dynamicPrecedence=1] { kw<"horizontally"> | kw<"vertically"> }
 
@@ -252,18 +261,26 @@ Order [@dynamicPrecedence=1] { kw<"order"> QualifiedName QualifiedName+ }
 decoration { ViewNote | ViewText | ViewBox | ViewLegend | ViewArrow }
 
 // The StyleProp (`style "…"`) is read only to report the StyleBody to write instead.
-ViewNote [@dynamicPrecedence=1] { kw<"note"> Name? Label decorationAnchor? StyleProp? StyleBody? }
-
-ViewText [@dynamicPrecedence=1] { kw<"text"> Name? Label decorationAnchor? StyleProp? StyleBody? }
-
-ViewBox [@dynamicPrecedence=1] {
-  kw<"box"> Name? Label? (Around | kw<"at"> Coord Size) StyleProp? StyleBody?
+ViewNote [@dynamicPrecedence=1] {
+  kw<"note"> Name? Label decorationAnchor? Size? StyleProp? StyleBody?
 }
 
-// A legend has no text: it lists what the view draws.
-ViewLegend [@dynamicPrecedence=1] { kw<"legend"> Name? decorationAnchor? StyleProp? StyleBody? }
+ViewText [@dynamicPrecedence=1] {
+  kw<"text"> Name? Label decorationAnchor? Size? StyleProp? StyleBody?
+}
 
-decorationAnchor { Placement QualifiedName | kw<"at"> Coord Size? }
+// A Size after Around is read only to report that such a box takes none.
+ViewBox [@dynamicPrecedence=1] {
+  kw<"box"> Name? Label? (Around Size? | kw<"at"> Coord Size) StyleProp? StyleBody?
+}
+
+// A legend has no text: it lists what the view draws. Its Name is no word that starts one of the
+// parts after it.
+ViewLegend [@dynamicPrecedence=1] {
+  kw<"legend"> Name? decorationAnchor? Size? StyleProp? StyleBody?
+}
+
+decorationAnchor { Placement QualifiedName | kw<"at"> Coord }
 
 // A line between two decorations, or a decoration and an element, written as a relationship is:
 // each end a decoration's name or an element. It is read where a statement starts its line (or

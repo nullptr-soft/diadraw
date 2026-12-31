@@ -44,6 +44,7 @@ const { values, positionals } = parseArgs({
   },
 });
 
+/** The adapter for a platform named on the command line. Throws for a name there is none for. */
 function adapterFor(platform: string): Adapter {
   if (platform === 'web' || platform === 'web-in-process') {
     const inProcess = platform === 'web-in-process';
@@ -100,6 +101,7 @@ try {
   await adapter.close();
 }
 
+/** How many scenarios ended this way. */
 const count = (outcome: ScenarioResult['outcome']) =>
   results.filter((r) => r.outcome === outcome).length;
 console.log(

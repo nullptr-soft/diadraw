@@ -18,6 +18,9 @@ const PATHS: Record<string, string> = {
   undo: 'M7 5 3 9l4 4M3 9h9a5 5 0 0 1 0 10h-3',
   redo: 'm13 5 4 4-4 4m4-4H8a5 5 0 0 0 0 10h3',
   fit: 'M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4M7 8h6v4H7z',
+  group:
+    'M3 6V3h3M9 3h2M14 3h3v3M17 9v2M17 14v3h-3M11 17H9M6 17H3v-3M3 11V9M6 6h4v3H6zM10 11h4v3h-4z',
+  ungroup: 'M3 3h6v5H3zM11 12h6v5h-6zM12 8l4-4M4 16l4-4',
   connectors: 'M3 6h5v4H3zM12 10h5v4h-5zM8 8h2v4h2',
   inside: 'M3 3h14v14H3zM7 7h6v6H7z',
   grid: 'M3 3h14v14H3zM3 8h14M3 12.5h14M8 3v14M12.5 3v14',
@@ -58,7 +61,8 @@ const PATHS: Record<string, string> = {
   'source-pane': 'M3 5h14M3 9h9M3 13h6M3 17h9M15.5 11v7M14 11h3M14 18h3',
   // The properties panel: sliders.
   'properties-pane': 'M3 5h4M11 5h6M7 3v4M3 10h9M16 10h1M12 8v4M3 15h2M9 15h8M5 13v4',
-  // Help's pages (help-pages.ts) and Mouse and keyboard.
+  // Help's tour (a flag), its pages (help-pages.ts) and Mouse and keyboard.
+  tour: 'M5 17.5V3M5 4h10.5l-2.5 3.5 2.5 3.5H5',
   concepts:
     'M7.5 14.5h5M8 17h4M10 2.5a5 5 0 0 0-3 9c.6.5 1 1.2 1 2v1h4v-1c0-.8.4-1.5 1-2a5 5 0 0 0-3-9z',
   tutorial: 'M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM8 6.5v7l5.5-3.5z',
@@ -91,6 +95,10 @@ const LIBRARY_LABELS: Record<string, string> = {
   aws: 'AWS',
 };
 
+/**
+ * The names of libraries, each once, in the order the Add shape palette lists them: the known ones
+ * first, then the others by name.
+ */
 export function libraryOrder(names: Iterable<string>): string[] {
   const rank = (n: string) => {
     const i = LIBRARY_ORDER.indexOf(n);

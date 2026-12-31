@@ -7,6 +7,7 @@ namespace dd {
 template <class... F> struct overloaded : F... {
     using F::operator()...;
 };
+/// Lets the compiler work out the lambdas' types from `overloaded { … }`.
 template <class... F> overloaded(F...) -> overloaded<F...>;
 
 } // namespace dd

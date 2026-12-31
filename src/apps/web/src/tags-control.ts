@@ -17,10 +17,12 @@ export class TagsControl extends ChipsControl {
     this.suggestions = [];
   }
 
+  /** A chip for each tag. */
   protected chips(): readonly string[] {
     return splitTags(this.text);
   }
 
+  /** Writes the tags. */
   protected keep(tags: readonly string[]): void {
     this.commit(joinTags([...tags]));
   }
@@ -34,18 +36,22 @@ export class TagsControl extends ChipsControl {
     }
   }
 
+  /** Whether the text is a tag used elsewhere in the document. */
   protected suggests(text: string): boolean {
     return this.suggestions.includes(text);
   }
 
+  /** The tags used in the document. */
   protected options() {
     return this.suggestions.map((tag) => html`<option value=${tag}></option>`);
   }
 
+  /** What the empty line says. */
   protected hint(): string {
     return this.getAttribute('placeholder') ?? 'add a tag';
   }
 
+  /** Enter and a comma add what is typed. */
   protected override ends(key: string): boolean {
     return super.ends(key) || key === ',';
   }

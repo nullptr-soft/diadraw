@@ -36,6 +36,9 @@ namespace {
     /// `value || fallback` for numbers: NaN and 0 take the fallback.
     double or_else(double v, double fallback) { return std::isnan(v) || v == 0 ? fallback : v; }
 
+    /// A shape's name as an id: lowercase, with one underscore for each run of other characters and
+    /// none at either end. An underscore goes before a digit at the start, and `shape` is used when
+    /// nothing is left.
     std::string shape_id(const std::string& name)
     {
         // name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
@@ -64,7 +67,7 @@ namespace {
         return id.empty() ? "shape" : id;
     }
 
-    /// `s.replace(/\s+/g, '_')` with JavaScript's whitespace.
+    /// ``s.replace(/\s+/g, '_')`` with JavaScript's whitespace.
     std::string underscore_spaces(std::string_view s)
     {
         std::string out;
@@ -105,6 +108,8 @@ namespace {
         std::optional<double> miter;
     };
 
+    /// Draws a draw.io stencil as SVG, by running its drawing commands one after another. A stencil
+    /// that draws nothing gives an error text.
     Drawn stencil_to_svg(const XmlNode& shape)
     {
         double width = number(shape.attr("w")), height = number(shape.attr("h"));
@@ -280,6 +285,8 @@ namespace {
         return { out, width, height, "" };
     }
 
+    /// Reads a file of stencils as a set, named as the file says or, when it does not, after the
+    /// file.
     StencilSet convert_document(const XmlNode& doc, std::string_view file)
     {
         const XmlNode* root = doc.child("shapes");
@@ -327,6 +334,7 @@ namespace {
         return set;
     }
 
+    /// Sets an attribute of a node, in place of the one it has.
     void set_attr(XmlNode& node, const std::string& key, std::string value)
     {
         for (auto& [k, v] : node.attrs) {
@@ -338,6 +346,8 @@ namespace {
         node.attrs.emplace_back(key, std::move(value));
     }
 
+    /// Whether a stencil's command adds something to the drawing, rather than changing how it is
+    /// drawn.
     bool is_draw_op(const std::string& name)
     {
         for (const char* d : { "move", "line", "quad", "curve", "arc", "rect", "roundrect",

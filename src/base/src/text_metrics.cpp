@@ -98,6 +98,7 @@ namespace {
         return a[1] >= b[0];
     }) == kWide.end());
 
+    /// Whether `cp` takes the width of two letters, as Chinese, Japanese and Korean characters do.
     bool is_wide(std::uint32_t cp)
     {
         // The first range that ends at or after cp.
@@ -172,6 +173,8 @@ namespace {
         return std::nullopt;
     }
 
+    /// The width of `cp` in Inter, in ems: measured where the table has it, and estimated
+    /// elsewhere.
     double inter_ems(std::uint32_t cp, bool bold)
     {
         const auto& widths = bold ? kInterSemiBold : kInterRegular;

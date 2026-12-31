@@ -57,6 +57,7 @@ namespace {
     // links on one line). The rest of a line is passed on as a view into it, so the matches and
     // views below point into `line`.
 
+    /// A match of the pattern at the start of the text only.
     std::optional<js::Match> match_start(std::string_view text, const js::Regex& re)
     {
         return re.match_at(text, 0);
@@ -64,6 +65,7 @@ namespace {
     // A match points into its text: matching a temporary string would leave it dangling.
     std::optional<js::Match> match_start(std::string&&, const js::Regex&) = delete;
 
+    /// The text without the spaces before it.
     std::string_view trim_start(std::string_view s)
     {
         std::string_view t = js_trim(s);
@@ -71,6 +73,7 @@ namespace {
         return s.substr(static_cast<std::size_t>(t.data() - s.data()));
     }
 
+    /// The text without a class (`:::name`) at its start.
     std::string_view strip_class(std::string_view rest)
     {
         static const js::Regex re(":::[\\w-]+");
@@ -113,6 +116,7 @@ namespace {
             strip_class(rest) };
     }
 
+    /// Whether an operator draws an arrowhead: an arrow, a circle or a cross.
     bool arrowish(std::string_view op) { return op.find_first_of(">ox") != std::string_view::npos; }
 
     /// Reads a link operator such as `-->`, `-.->`, `==>`, `-- text -->` or `-->|text|`.

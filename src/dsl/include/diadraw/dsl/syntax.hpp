@@ -134,6 +134,7 @@ enum class NodeType : std::uint8_t {
     ViewLegend, ///< `legend [name] [anchor] [{ look }]` in a view: a key to what it draws
     ImportDecl, ///< `import "uml" [as u]`: a library; `import "people.draw"`: another file's model
     ViewArrow, ///< `[name =] memo -> db [{ look }]` in a view: a line between decorations
+    FlowEnd, ///< `first` or `last` ending a `pin a b first`: the layer its elements go in
 };
 
 /// The grammar's name for a node type, such as "ElementDecl".
@@ -149,10 +150,12 @@ struct Node {
     [[nodiscard]] const Node* child(NodeType t) const;
     /// All direct children of the type (Lezer's `getChildren`).
     [[nodiscard]] std::vector<const Node*> all(NodeType t) const;
+    /// The first child, or nullptr.
     [[nodiscard]] const Node* first_child() const
     {
         return children.empty() ? nullptr : &children.front();
     }
+    /// The last child, or nullptr.
     [[nodiscard]] const Node* last_child() const
     {
         return children.empty() ? nullptr : &children.back();
@@ -230,6 +233,7 @@ struct Lexed {
     /// As in Tree.
     std::optional<std::uint32_t> unclosed_block_string;
 };
+/// The lexer alone, for the formatter and others that work on tokens and not on the tree.
 Lexed lex_source(std::string_view source);
 
 /// Opens and closes a block string, which spans lines (see docs/dsl/syntax.md).

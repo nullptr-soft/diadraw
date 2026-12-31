@@ -10,6 +10,7 @@ import { downloadPng, downloadSvg, fileNameFor } from './download.js';
 
 const root = document.getElementById('root')!;
 
+/** A paragraph with this text and class. */
 function message(text: string, className: string): HTMLElement {
   const p = document.createElement('p');
   p.className = className;
@@ -17,6 +18,7 @@ function message(text: string, className: string): HTMLElement {
   return p;
 }
 
+/** A button of the row under the diagram. */
 function button(label: string, title: string, onClick: () => void): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
@@ -26,6 +28,10 @@ function button(label: string, title: string, onClick: () => void): HTMLButtonEl
   return b;
 }
 
+/**
+ * Draws the macro on the page: the diagram with its download buttons, or a message when it is empty
+ * or has errors.
+ */
 async function main(): Promise<void> {
   // Lets the page's light or dark theme reach this frame's CSS (the --ds-* tokens).
   await view.theme.enable().catch(() => undefined);

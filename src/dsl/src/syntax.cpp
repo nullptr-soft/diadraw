@@ -14,7 +14,7 @@ namespace dd::dsl {
 
 std::string_view node_name(NodeType type)
 {
-    static constexpr std::array<std::string_view, static_cast<std::size_t>(NodeType::ViewArrow) + 1>
+    static constexpr std::array<std::string_view, static_cast<std::size_t>(NodeType::FlowEnd) + 1>
         kNames {
             "Identifier",
             "String",
@@ -119,6 +119,7 @@ std::string_view node_name(NodeType type)
             "ViewLegend",
             "ImportDecl",
             "ViewArrow",
+            "FlowEnd",
         };
     return kNames[static_cast<std::size_t>(type)];
 }
@@ -157,15 +158,19 @@ namespace {
         std::uint32_t to = 0;
     };
 
+    /// Whether `c` is white space, line ends included.
     bool is_space(char c)
     {
         return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v';
     }
+    /// Whether `c` is an ASCII digit.
     bool is_digit(char c) { return c >= '0' && c <= '9'; }
+    /// Whether a name may start with `c`.
     bool is_ident_start(char c)
     {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
     }
+    /// Whether a name may go on with `c`.
     bool is_ident_char(char c) { return is_ident_start(c) || is_digit(c); }
 
     /// Length of the UTF-8 sequence starting with `c` (1 for stray continuation bytes).
@@ -208,6 +213,8 @@ std::size_t block_string_close(std::string_view text, std::size_t from)
 
 namespace {
 
+    /// Cuts `s` into tokens in one pass, with comments in a list of their own. A character that
+    /// starts no token becomes one by itself, so lexing never fails. The last token is the end.
     void lex(std::string_view s, std::vector<LexToken>& tokens, std::vector<Comment>& comments,
         std::optional<std::uint32_t>& unclosed_block_string)
     {
@@ -334,6 +341,7 @@ namespace {
 
     class Parser {
     public:
+        /// Lexes the source and finds its lines, ready for run().
         explicit Parser(std::string_view source)
             : s_(source)
         {
@@ -342,6 +350,8 @@ namespace {
             set_limit(toks_.size() - 1);
         }
 
+        /// Reads the whole document, statement by statement. What fits no statement is skipped into
+        /// error nodes, up to the next line that starts one.
         Tree run()
         {
             Node& doc = tree_.root;
@@ -462,12 +472,14 @@ namespace {
             return i;
         }
 
+        /// Whether the token `i` is this brace.
         [[nodiscard]] bool at_brace(std::size_t i, char brace) const
         {
             const LexToken& t = toks_[i];
             return t.kind == Tok::Punct && t.to - t.from == 1 && s_[t.from] == brace;
         }
 
+        /// Sets the fence: from the token `limit` on, every token reads as the end.
         void set_limit(std::size_t limit)
         {
             limit_ = limit;
@@ -478,6 +490,7 @@ namespace {
         /// Reads one statement behind its fence, and puts the outer fence back after it.
         class StatementScope {
         public:
+            /// Puts the fence after the statement that starts at the current token.
             explicit StatementScope(Parser& p)
                 : p_(p)
                 , outer_(p.limit_)
@@ -486,6 +499,7 @@ namespace {
             }
             StatementScope(const StatementScope&) = delete;
             StatementScope& operator=(const StatementScope&) = delete;
+            /// Puts the outer fence back.
             ~StatementScope() { p_.set_limit(outer_); }
 
         private:
@@ -543,23 +557,29 @@ namespace {
             std::size_t i = pos_ + ahead;
             return i < limit_ ? toks_[i] : fence_;
         }
+        /// The token's text.
         [[nodiscard]] std::string_view text(const LexToken& t) const
         {
             return s_.substr(t.from, t.to - t.from);
         }
+        /// Whether the current token is the end, or the fence.
         [[nodiscard]] bool at_end() const { return tok().kind == Tok::End; }
+        /// Whether the token `ahead` of the current one is a word.
         [[nodiscard]] bool at_ident(std::size_t ahead = 0) const
         {
             return tok(ahead).kind == Tok::Ident;
         }
+        /// Whether the token `ahead` of the current one is a string.
         [[nodiscard]] bool at_string(std::size_t ahead = 0) const
         {
             return tok(ahead).kind == Tok::String;
         }
+        /// Whether the token `ahead` of the current one is a number.
         [[nodiscard]] bool at_number(std::size_t ahead = 0) const
         {
             return tok(ahead).kind == Tok::Number;
         }
+        /// Whether the token `ahead` of the current one is the word `word`.
         [[nodiscard]] bool at_kw(std::string_view word, std::size_t ahead = 0) const
         {
             return at_ident(ahead) && text(tok(ahead)) == word;
@@ -579,6 +599,7 @@ namespace {
             }
             return true;
         }
+        /// Whether the token `ahead` of the current one is the punctuation `p`.
         [[nodiscard]] bool at_punct(std::string_view p, std::size_t ahead = 0) const
         {
             return tok(ahead).kind == Tok::Punct && text(tok(ahead)) == p;
@@ -597,7 +618,7 @@ namespace {
             return at_library_colon(ahead) && at_ident(ahead + 1)
                 && tok(ahead + 1).from == tok(ahead).to;
         }
-        /// A `.` that anchors a name at the top level (`.db`): the name follows it with no space,
+        /// A dot that anchors a name at the top level (`.db`): the name follows it with no space,
         /// and no name comes right before it (`a.b` is one name).
         [[nodiscard]] bool at_root_anchor(std::size_t ahead = 0) const
         {
@@ -614,7 +635,7 @@ namespace {
         {
             return at_ident(ahead) || at_root_anchor(ahead);
         }
-        /// The index past a name that starts with a word (or a root anchor's `.`) at `i`: `a`,
+        /// The index past a name that starts with a word (or a root anchor's dot) at `i`: `a`,
         /// `a.b.c`, `.a.b` or `alias:name`.
         [[nodiscard]] std::size_t past_name(std::size_t i) const
         {
@@ -629,6 +650,7 @@ namespace {
             }
             return i;
         }
+        /// Whether the current token is one of `words`.
         [[nodiscard]] bool at_any_kw(std::initializer_list<std::string_view> words) const
         {
             if (!at_ident()) {
@@ -645,6 +667,7 @@ namespace {
 
         // ── Building nodes ──
 
+        /// A node that starts at `from`, empty so far.
         static Node open(NodeType type, std::uint32_t from)
         {
             Node n;
@@ -653,8 +676,11 @@ namespace {
             n.to = from;
             return n;
         }
+        /// A node that starts at the current token.
         Node open(NodeType type) const { return open(type, tok().from); }
 
+        /// Ends `n` where its last child ends, and adds it to `parent`. An empty error node does
+        /// not count.
         static void close(Node& parent, Node&& n)
         {
             for (auto it = n.children.rbegin(); it != n.children.rend(); ++it) {
@@ -669,6 +695,7 @@ namespace {
             parent.children.push_back(std::move(n));
         }
 
+        /// Adds the current token to `parent` as a node, and goes on to the next.
         void leaf(Node& parent, NodeType type)
         {
             const LexToken& t = tok();
@@ -698,6 +725,7 @@ namespace {
             return false;
         }
 
+        /// Reads the punctuation `p`, or fails.
         bool punct(Node& n, std::string_view p)
         {
             if (!at_punct(p)) {
@@ -706,6 +734,7 @@ namespace {
             leaf(n, NodeType::Punct);
             return true;
         }
+        /// Reads the word `word`, or fails.
         bool keyword(Node& n, std::string_view word)
         {
             if (!at_kw(word)) {
@@ -714,6 +743,7 @@ namespace {
             leaf(n, NodeType::Keyword);
             return true;
         }
+        /// Reads a string, or fails. With `wrap` the string goes into a node of that type.
         bool string_leaf(Node& n, NodeType wrap = NodeType::String)
         {
             if (!at_string()) {
@@ -784,6 +814,7 @@ namespace {
             return false;
         }
 
+        /// Takes the current token as an error.
         void skip_one(Node& parent)
         {
             if (at_end()) {
@@ -831,6 +862,8 @@ namespace {
             }
             return break_between(toks_[pos_ - 1], tok());
         }
+        /// Whether the current word starts a top-level statement, in the language of today or
+        /// before.
         [[nodiscard]] bool at_top_level_keyword() const
         {
             return at_ident()
@@ -873,6 +906,8 @@ namespace {
             return ok;
         }
 
+        /// Whether a whole top-level statement can be read here, tried by reading it. The answer is
+        /// remembered (starts_top_level).
         bool starts_top_level_uncached()
         {
             if (at_kw("use")) {
@@ -899,6 +934,7 @@ namespace {
             return false;
         }
 
+        /// `use "uml" as u`, the old spelling of an import.
         bool use_decl(Node& parent)
         {
             Node n = open(NodeType::UseDecl);
@@ -911,6 +947,7 @@ namespace {
             return ok;
         }
 
+        /// `import "uml" as u` or `import "./other.draw"`.
         bool import_decl(Node& parent)
         {
             Node n = open(NodeType::ImportDecl);
@@ -923,6 +960,7 @@ namespace {
             return ok;
         }
 
+        /// `model "Shop" description "…" { … }`.
         bool model_block(Node& parent)
         {
             Node n = open(NodeType::ModelBlock);
@@ -943,6 +981,7 @@ namespace {
             return ok;
         }
 
+        /// `view main of shop { … }`.
         bool view_block(Node& parent)
         {
             Node n = open(NodeType::ViewBlock);
@@ -958,6 +997,7 @@ namespace {
 
         // ── Styles and themes ──
 
+        /// `theme dark`, which picks a theme.
         bool theme_decl(Node& parent)
         {
             Node n = open(NodeType::ThemeDecl);
@@ -966,6 +1006,7 @@ namespace {
             return ok;
         }
 
+        /// `notation er:chen`, which picks a library's notation for a view.
         bool notation_decl(Node& parent)
         {
             Node n = open(NodeType::NotationDecl);
@@ -984,6 +1025,7 @@ namespace {
             return at_punct("{", i) || at_kw("extends", i);
         }
 
+        /// `theme brand extends dark { … }`, which declares a theme.
         bool theme_def(Node& parent)
         {
             Node n = open(NodeType::ThemeDef);
@@ -1000,6 +1042,7 @@ namespace {
             return ok;
         }
 
+        /// Whether a statement of a theme's body may start here.
         bool starts_theme_item()
         {
             return at_kw("style") || starts_style_decl() || (at_kw("node") && at_ident(1));
@@ -1043,16 +1086,21 @@ namespace {
             return ok;
         }
 
+        /// Whether a statement of a kind's body may start here.
         bool starts_kind_item() { return (at_kw("shape") && at_ident(1)) || starts_style_decl(); }
 
-        /// `shape name` (a base shape or `alias:shape`), `compartment name`, or a style's `key
-        /// value`.
+        /// `shape name` (a base shape or `alias:shape`), `compartment name "title" { options }`, or
+        /// a style's `key value`.
         bool kind_item(Node& parent)
         {
             if (at_kw("compartment") && at_ident(1) && past_name(1) == 2) {
                 Node n = open(NodeType::Compartment);
                 leaf(n, NodeType::Keyword);
-                bool ok = name(n);
+                bool ok = name(n) && label_opt(n);
+                if (ok && at_punct("{")) {
+                    ok = body(
+                        n, NodeType::StyleBody, &Parser::style_decl, &Parser::starts_style_decl);
+                }
                 close(parent, std::move(n));
                 return ok;
             }
@@ -1066,6 +1114,7 @@ namespace {
             return style_decl(parent);
         }
 
+        /// `style container tag "old" { … }`.
         bool style_block(Node& parent)
         {
             Node n = open(NodeType::StyleBlock);
@@ -1108,6 +1157,7 @@ namespace {
             return ok;
         }
 
+        /// Whether a `key value` entry may start here.
         bool starts_style_decl()
         {
             return at_ident() && (at_ident(1) || at_string(1) || at_number(1));
@@ -1148,6 +1198,7 @@ namespace {
 
         // ── Shared pieces ──
 
+        /// A name of one word.
         bool name(Node& parent)
         {
             if (!at_ident()) {
@@ -1166,16 +1217,16 @@ namespace {
             return at_line_start() ? missing(parent) : qualified_name(parent);
         }
 
-        /// `name`, `a.b.c` or a library's `alias:name`, as a node of `type`: a QualifiedName, or
-        /// the ElementKind a style selector names a kind or an element's id with (told apart once
-        /// the model is known).
-        /// The same where no element is named (a theme, a notation, a shape, a line's kind): no
-        /// `.` before it, which lowering explains (habit_hint).
+        /// A name where no element is named, such as a theme, a notation, a shape or a line's kind:
+        /// `name`, `a.b` or `alias:name`, never with a dot before it, which lowering explains
+        /// (habit_hint).
         bool library_name(Node& parent)
         {
             return qualified_name(parent, NodeType::QualifiedName, false);
         }
 
+        /// `name`, `a.b.c` or a library's `alias:name`, as a node of `type`. When it names an
+        /// element (`element`) it may start with a dot: from the top level.
         bool qualified_name(
             Node& parent, NodeType type = NodeType::QualifiedName, bool element = true)
         {
@@ -1207,6 +1258,7 @@ namespace {
             return ok;
         }
 
+        /// A string as a label, if there is one. Always succeeds.
         bool label_opt(Node& parent)
         {
             if (at_string()) {
@@ -1215,6 +1267,7 @@ namespace {
             return true;
         }
 
+        /// A coordinate, `120, 80`.
         bool coord(Node& parent)
         {
             Node n = open(NodeType::Coord);
@@ -1303,12 +1356,14 @@ namespace {
 
         // ── Model ──
 
+        /// The body of a model, a group or an element.
         bool model_body(Node& parent)
         {
             return body(
                 parent, NodeType::ModelBody, &Parser::model_item, &Parser::starts_model_item);
         }
 
+        /// Whether a statement of a model's body can be read here, tried by reading it.
         bool starts_model_item()
         {
             Node scratch;
@@ -1322,7 +1377,7 @@ namespace {
             return ok;
         }
 
-        /// Whether a statement may start at the `.` of an anchored name: at a line's start or
+        /// Whether a statement may start at the dot of an anchored name: at a line's start or
         /// right after a body's `{`. Mid-line, `web -> g .db` is a name split by a space, and
         /// reading `.db` as a statement of its own would hide that.
         [[nodiscard]] bool starts_an_anchored_statement() const
@@ -1331,6 +1386,8 @@ namespace {
                 || (pos_ > 0 && toks_[pos_ - 1].kind == Tok::Punct && text(toks_[pos_ - 1]) == "{");
         }
 
+        /// One statement of a model's body: a group, a line, a scenario, an element or an old
+        /// `port`, told apart by its first tokens.
         bool model_item(Node& parent)
         {
             if (at_root_anchor()) { // `.db -> web`
@@ -1363,6 +1420,7 @@ namespace {
             return statement(parent, { &Parser::relationship, &Parser::element_decl });
         }
 
+        /// `web = container "Web app" …`, with its clauses and its body.
         bool element_decl(Node& parent)
         {
             Node n = open(NodeType::ElementDecl);
@@ -1474,6 +1532,7 @@ namespace {
             return ok;
         }
 
+        /// The clauses after a declaration, as many as there are.
         void properties(Node& n)
         {
             for (;;) {
@@ -1571,6 +1630,7 @@ namespace {
                 || break_between(tok(ahead - 1), tok(ahead));
         }
 
+        /// A fact's clause: a word the kind declares and its value, such as `trigger timer`.
         bool fact(Node& parent)
         {
             const bool bare = at_bare_fact();
@@ -1611,6 +1671,8 @@ namespace {
             return at_ident() && at_string(1) && is_compartment_name(text(tok()));
         }
 
+        /// One clause, by its word: a `tag`, a `description`, an `in` and so on. Some old ones are
+        /// read only to be reported.
         bool property(Node& parent)
         {
             auto word = text(tok());
@@ -1669,6 +1731,7 @@ namespace {
             return ok;
         }
 
+        /// `group "Edge" { … }`.
         bool group(Node& parent)
         {
             Node n = open(NodeType::Group);
@@ -1677,6 +1740,7 @@ namespace {
             return ok;
         }
 
+        /// `port p`, the old spelling of `p = port`, read so that lowering can say what to write.
         bool port(Node& parent)
         {
             Node n = open(NodeType::Port);
@@ -1691,11 +1755,13 @@ namespace {
 
         // ── Views ──
 
+        /// The body of a view.
         bool view_body(Node& parent)
         {
             return body(parent, NodeType::ViewBody, &Parser::view_item, &Parser::starts_view_item);
         }
 
+        /// Whether a statement of a view's body can be read here, tried by reading it.
         bool starts_view_item()
         {
             // Not memoised: lists no longer ask it at each of their words (a list ends with its
@@ -1729,6 +1795,7 @@ namespace {
                 || (line_start_[pos_] && line_start_[arrow] && indent_[arrow] > indent_[pos_]);
         }
 
+        /// One statement of a view's body, by its first word.
         bool view_item(Node& parent)
         {
             if (at_view_arrow()) { // may start with `.`, an end read from the top level
@@ -1795,45 +1862,10 @@ namespace {
                 }
                 if (at_punct("*") || at_punct("**")) {
                     wrapped(n, NodeType::Wildcard, NodeType::Punct);
-                } else if (at_kw("tag")) {
-                    // `tag` is a keyword here as in a style rule: nothing can be called `tag`.
-                    Node sel = open(NodeType::ViewSelector);
-                    bool tagged = selector_tag(sel);
-                    close(n, std::move(sel));
-                    if (!tagged) {
+                } else if (at_kw("tag") || list_continues()) {
+                    if (!name_or_selector(n)) {
                         ok = false;
                         break;
-                    }
-                } else if (list_continues()) {
-                    // A `tag` on the next line starts a statement: the list ends with its line.
-                    if (!(at_kw("tag", 1) && same_line(1)) && past_name(0) == 1) {
-                        if (!qualified_name(n)) {
-                            ok = false;
-                            break;
-                        }
-                    } else {
-                        // A name followed by `tag "…"` is a kind; a library's (`c4:container tag
-                        // "x"`) too.
-                        std::size_t i = past_name(0);
-                        if (!(at_kw("tag", i) && same_line(i))) {
-                            if (!qualified_name(n)) {
-                                ok = false;
-                                break;
-                            }
-                        } else {
-                            Node sel = open(NodeType::ViewSelector);
-                            if (!qualified_name(sel)) {
-                                close(n, std::move(sel));
-                                ok = false;
-                                break;
-                            }
-                            bool tagged = selector_tag(sel);
-                            close(n, std::move(sel));
-                            if (!tagged) {
-                                ok = false;
-                                break;
-                            }
-                        }
                     }
                 } else {
                     break;
@@ -1847,6 +1879,22 @@ namespace {
             return ok;
         }
 
+        /// An element's name, or what picks elements by kind and tag: `tag "x"`, `container tag
+        /// "x"`, a library's kind (`c4:container tag "x"`) too. `tag` is a keyword here as in a
+        /// style rule: nothing can be called `tag`. One on the next line starts a statement.
+        bool name_or_selector(Node& n)
+        {
+            const bool tag = at_kw("tag");
+            const std::size_t after = tag ? 0 : past_name(0);
+            if (!tag && !(at_kw("tag", after) && same_line(after))) {
+                return qualified_name(n);
+            }
+            Node sel = open(NodeType::ViewSelector);
+            const bool ok = (tag || qualified_name(sel)) && selector_tag(sel);
+            close(n, std::move(sel));
+            return ok;
+        }
+
         /// `tag "…"` into a selector, at `tag`; false when the text in quotes is missing.
         bool selector_tag(Node& sel)
         {
@@ -1857,6 +1905,7 @@ namespace {
             return ok;
         }
 
+        /// `layout layered direction right spacing 60`, or `layout of shop …` for one container.
         bool layout_stmt(Node& parent)
         {
             Node n = open(NodeType::LayoutStmt);
@@ -1913,13 +1962,57 @@ namespace {
             return ok;
         }
 
+        /// Whether the size of a pin or a decoration starts here, finished or not. On an indented
+        /// line of its own, `size a 200, 80` is an element's, indented by mistake.
+        [[nodiscard]] bool at_size() const
+        {
+            return at_kw("size") && !(at_line_start() && at_reference(1) && same_line(1));
+        }
+
+        /// `size 200, 80` in the line of a pin or a decoration. Without numbers it is its word
+        /// alone, so that what replaces or removes it stays on its line.
+        bool own_size(Node& parent)
+        {
+            Node n = open(NodeType::Size);
+            leaf(n, NodeType::Keyword);
+            const bool ok = at_number() ? coord(n) : missing(n);
+            close(parent, std::move(n));
+            return ok;
+        }
+
+        /// `first` or `last` ending a `pin`'s line (or followed by the block's `}`): the end of the
+        /// flow its names go to. Anywhere else it is a name, so an element may be called `first`.
+        [[nodiscard]] bool at_flow_end() const
+        {
+            if (!(at_kw("first") || at_kw("last")) || at_line_start()) {
+                return false;
+            }
+            return tok(1).kind == Tok::End || !same_line(1) || at_punct("}", 1);
+        }
+
+        /// `pin web below api`, `pin web left of api`, `pin web at 40, 80`, or `pin a b c
+        /// first|last`, whose list also takes selectors (`pin tag "db" last`).
         bool pin(Node& parent)
         {
             Node n = open(NodeType::Pin);
             leaf(n, NodeType::Keyword);
-            bool ok = qualified_name(n);
+            bool ok = name_or_selector(n);
             if (ok) {
-                if (at_kw("below") || at_kw("above")) {
+                // `pin a b c first`: more names, then the end of the flow; the other forms take one
+                // name.
+                while (ok && at_ident() && !at_line_start() && !at_flow_end() && !at_kw("below")
+                    && !at_kw("above") && !((at_kw("left") || at_kw("right")) && at_kw("of", 1))
+                    && !at_kw("at")) {
+                    ok = name_or_selector(n);
+                }
+                const bool listed = n.child(NodeType::ViewSelector)
+                    || std::ranges::count(n.children, NodeType::QualifiedName, &Node::type) > 1;
+                if (!ok) {
+                } else if (at_flow_end()) {
+                    wrapped(n, NodeType::FlowEnd, NodeType::Keyword);
+                } else if (listed) {
+                    ok = missing(n);
+                } else if (at_kw("below") || at_kw("above")) {
                     Node p = open(NodeType::Placement);
                     leaf(p, NodeType::Keyword);
                     close(n, std::move(p));
@@ -1932,13 +2025,7 @@ namespace {
                     ok = qualified_name(n);
                 } else if (at_kw("at")) {
                     leaf(n, NodeType::Keyword);
-                    ok = coord(n);
-                    if (ok && at_kw("size") && at_number(1)) {
-                        Node size = open(NodeType::Size);
-                        leaf(size, NodeType::Keyword);
-                        ok = coord(size);
-                        close(n, std::move(size));
-                    }
+                    ok = coord(n) && (!at_size() || own_size(n));
                 } else {
                     ok = missing(n);
                 }
@@ -1947,7 +2034,7 @@ namespace {
             return ok;
         }
 
-        /// `size a 160, 80`
+        /// `size a 200, 80`
         bool resize(Node& parent)
         {
             Node n = open(NodeType::Resize);
@@ -2032,26 +2119,29 @@ namespace {
             return ok;
         }
 
-        /// `align a b c [horizontally|vertically]` and `order a b c`: two names or more.
-        bool name_list(Node& n, std::initializer_list<std::string_view> stop_words)
+        /// `align a b c [horizontally|vertically]` and `order a b c`: two names or more. With
+        /// `selectors`, one selector is enough (`align tag "db"`).
+        bool name_list(Node& n, std::initializer_list<std::string_view> stop_words, bool selectors)
         {
-            bool ok = at_line_start() ? missing(n) : qualified_name(n); // a list ends with its line
+            auto item = [&] { return selectors ? name_or_selector(n) : qualified_name(n); };
+            bool ok = at_line_start() ? missing(n) : item(); // a list ends with its line
             int count = ok ? 1 : 0;
             while (ok && list_continues(stop_words)) {
-                ok = qualified_name(n);
+                ok = item();
                 ++count;
             }
-            if (ok && count < 2) {
+            if (ok && count < 2 && !n.child(NodeType::ViewSelector)) {
                 ok = missing(n);
             }
             return ok;
         }
 
+        /// `align web api horizontally`, `align tag "db"`.
         bool align(Node& parent)
         {
             Node n = open(NodeType::Align);
             leaf(n, NodeType::Keyword);
-            bool ok = name_list(n, { "horizontally", "vertically" });
+            bool ok = name_list(n, { "horizontally", "vertically" }, true);
             if (ok && at_any_kw({ "horizontally", "vertically" })) {
                 wrapped(n, NodeType::Axis, NodeType::Keyword);
             }
@@ -2059,28 +2149,29 @@ namespace {
             return ok;
         }
 
+        /// `order web api db`.
         bool order(Node& parent)
         {
             Node n = open(NodeType::Order);
             leaf(n, NodeType::Keyword);
-            bool ok = name_list(n, { });
+            bool ok = name_list(n, { }, false);
             close(parent, std::move(n));
             return ok;
         }
 
-        /// Whether a legend's anchor or its look string starts here, finished or not: `below`,
-        /// `left`, `at`, `style "…"`. Such a word is not its name, so an unfinished anchor says
-        /// what it lacks.
+        /// Whether a legend's anchor, its size or its look string starts here, finished or not:
+        /// `below`, `left`, `at`, `size`, `style "…"`. Such a word is not its name, so an
+        /// unfinished anchor says what it lacks.
         bool at_legend_part()
         {
             return at_kw("below") || at_kw("above") || at_kw("left") || at_kw("right")
-                || at_kw("at") || (at_kw("style") && at_string(1));
+                || at_kw("at") || at_kw("size") || (at_kw("style") && at_string(1));
         }
 
-        /// `note [name] "text" [anchor] [{ look }]`, `text …` the same,
+        /// `note [name] "text" [anchor] [size w, h] [{ look }]`, `text …` the same,
         /// `box [name] ["label"] (around a b … | at x, y size w, h) [{ look }]` and
-        /// `legend [name] [anchor] [{ look }]`, where an anchor is `below|above|left of|right of
-        /// <element>` or `at x, y [size w, h]` and the look is a style block's `key value` entries.
+        /// `legend [name] [anchor] [size w, h] [{ look }]`, where an anchor is `below|above|left
+        /// of|right of <element>` or `at x, y` and the look is a style block's `key value` entries.
         bool decoration(Node& parent)
         {
             auto w = text(tok());
@@ -2092,8 +2183,7 @@ namespace {
                                       : NodeType::ViewBox);
             leaf(n, NodeType::Keyword);
             // A name only when a label or the box's anchor follows it: `box around …` has none. A
-            // legend has no label, so a word on its line that does not start its anchor or look is
-            // its name.
+            // legend has no label, so a word on its line that starts no other part is its name.
             if (is_legend) {
                 if (at_ident() && !at_line_start() && !at_legend_part()) {
                     name(n);
@@ -2115,22 +2205,21 @@ namespace {
                     ok = missing(n);
                 }
             }
-            bool anchored = false;
-            if (ok && is_box && at_kw("around")) {
+            const bool around = ok && is_box && at_kw("around");
+            if (around) {
                 Node a = open(NodeType::Around);
                 leaf(a, NodeType::Keyword);
                 ok = at_line_start() ? missing(a) : qualified_name(a); // a list ends with its line
-                while (ok && list_continues({ "style" })) {
+                // Its `size 200, 80` is read so that the lowering can say it takes none.
+                while (ok && list_continues({ "style" }) && !(at_kw("size") && at_number(1))) {
                     ok = qualified_name(a);
                 }
                 close(n, std::move(a));
-                anchored = true;
             } else if (ok && !is_box && (at_kw("below") || at_kw("above"))) {
                 Node p = open(NodeType::Placement);
                 leaf(p, NodeType::Keyword);
                 close(n, std::move(p));
                 ok = qualified_name(n);
-                anchored = true;
             } else if (ok && !is_box && (at_kw("left") || at_kw("right"))
                 && (at_kw("of", 1) || is_legend)) {
                 Node p = open(NodeType::Placement);
@@ -2144,21 +2233,15 @@ namespace {
                 if (ok) {
                     ok = qualified_name(n);
                 }
-                anchored = true;
             } else if (ok && at_kw("at") && (at_number(1) || is_legend)) {
                 leaf(n, NodeType::Keyword);
                 ok = coord(n);
-                if (ok && at_kw("size") && at_number(1)) {
-                    Node size = open(NodeType::Size);
-                    leaf(size, NodeType::Keyword);
-                    ok = coord(size);
-                    close(n, std::move(size));
-                } else if (ok && is_box) {
-                    ok = missing(n);
-                }
-                anchored = true;
+            } else if (ok && is_box) {
+                ok = missing(n);
             }
-            if (ok && is_box && !anchored) {
+            if (ok && at_size()) {
+                ok = own_size(n);
+            } else if (ok && is_box && !around) {
                 ok = missing(n);
             }
             if (ok) {
@@ -2214,6 +2297,7 @@ namespace {
             return ok;
         }
 
+        /// `login = scenario "Log in" { … }`.
         bool scenario(Node& parent)
         {
             Node n = open(NodeType::Scenario);
@@ -2230,11 +2314,13 @@ namespace {
 
         // ── Sequences ──
 
+        /// The body of a scenario, a frame's section or a coregion.
         bool seq_body(Node& parent)
         {
             return body(parent, NodeType::SeqBody, &Parser::seq_item, &Parser::starts_seq_item);
         }
 
+        /// Whether a step can be read here, tried by reading it.
         bool starts_seq_item()
         {
             Node scratch;
@@ -2248,8 +2334,10 @@ namespace {
             return ok;
         }
 
+        /// Whether the word names a frame, such as `alt` or `loop`.
         static bool is_frame_kind(std::string_view w) { return is_frame_kind_name(w); }
 
+        /// One step of a scenario: by its first word, or else a message.
         bool seq_item(Node& parent)
         {
             // `[ -> web "call"`: a message through the scenario's frame. A `]` that starts one is
@@ -2302,6 +2390,7 @@ namespace {
             return statement(parent, { &Parser::message });
         }
 
+        /// `user -> web "Log in"`, with a name before it or not.
         bool message(Node& parent)
         {
             Node n = open(NodeType::Message);
@@ -2340,6 +2429,7 @@ namespace {
             return qualified_name(n);
         }
 
+        /// `destroy web`.
         bool destroy(Node& parent)
         {
             Node n = open(NodeType::Destroy);
@@ -2400,6 +2490,7 @@ namespace {
             return ok;
         }
 
+        /// `activate web` or `deactivate web`.
         bool activation(Node& parent)
         {
             Node n = open(at_kw("activate") ? NodeType::Activate : NodeType::Deactivate);
@@ -2446,6 +2537,7 @@ namespace {
             return ok;
         }
 
+        /// `divider "Later"` or `delay "an hour"`; the text may be missing.
         bool marker(Node& parent)
         {
             Node n = open(at_kw("divider") ? NodeType::Divider : NodeType::Delay);
@@ -2455,6 +2547,7 @@ namespace {
             return true;
         }
 
+        /// `ref "Pay" over web api`.
         bool ref(Node& parent)
         {
             Node n = open(NodeType::Ref);
@@ -2470,6 +2563,7 @@ namespace {
             return ok;
         }
 
+        /// `autonumber`.
         bool autonumber(Node& parent)
         {
             Node n = open(NodeType::Autonumber);
@@ -2478,6 +2572,7 @@ namespace {
             return true;
         }
 
+        /// A frame with its sections: `alt "paid" { … } else "failed" { … }`.
         bool frame(Node& parent)
         {
             Node n = open(NodeType::Frame);

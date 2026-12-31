@@ -1,0 +1,14 @@
+model {
+  user = person "User"
+  // Takes the orders.
+  api = container "API"
+  mail = container "Mail"   // a queue, one day
+  db = database "Orders"
+  api -> db "stores"
+  user -> api
+}
+
+view main {
+  include *
+  pin mail right of api   // beside it
+}

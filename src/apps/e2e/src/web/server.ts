@@ -21,6 +21,7 @@ const TYPES: Readonly<Record<string, string>> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+/** A running server. */
 export interface StaticServer {
   readonly url: string;
   close(): Promise<void>;

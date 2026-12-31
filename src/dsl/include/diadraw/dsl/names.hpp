@@ -10,7 +10,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
+#include "diadraw/dsl/parse.hpp"
 #include "diadraw/model/model.hpp"
 #include "diadraw/model/operations.hpp"
 
@@ -20,6 +22,15 @@ namespace dd::dsl {
 /// characters one `_`, no `_` at either end, `n` before a leading digit, and `_` after a keyword;
 /// `fallback` when nothing is left (empty when that is empty too).
 std::string to_identifier(std::string_view text, std::string_view fallback = "node");
+
+/// Whether `name`, an identifier, reads as the name of a `kind` in a view's text: not a word that
+/// starts what follows a name there (a box's `around`, a legend's `below`).
+[[nodiscard]] bool names_decoration(DecorationKind kind, std::string_view name);
+
+/// Every name on the lines of `text`, which `parsed` was read from, that have an error, each part
+/// of `shop.db` on its own. What is new does not take one of them: a line that has an error
+/// because nothing has the name (`zed -> b`) would then be about it.
+[[nodiscard]] NameSet names_on_error_lines(std::string_view text, const ParseResult& parsed);
 
 /// `a_b`: the last names of a line's ends (a line's own name for an end on a line), for a name
 /// made from them.
@@ -34,12 +45,14 @@ class LineNamer {
 public:
     /// `model` outlives the namer. `unique`, `lines_between`, `rederive_ids` and
     /// `name_routed_lines` read it afresh, so it may change between them; `routed` keeps the names
-    /// it had taken when it first ran, so after that it must not change.
-    explicit LineNamer(const Model& model)
+    /// it had taken when it first ran, so after that it must not change. No name it makes is one of
+    /// `others` (names_on_error_lines).
+    explicit LineNamer(const Model& model, NameSet others = { })
         : model_(model)
+        , others_(std::move(others))
     {
     }
-    explicit LineNamer(Model&&) = delete; // a temporary would dangle
+    explicit LineNamer(Model&&, NameSet = { }) = delete; // a temporary would dangle
 
     /// A line's name from `text` (to_identifier, else `fallback`, an identifier), with `2`, `3`,
     /// … after it while a line, an element, a kind (`kinds_in_use` when the caller worked them
@@ -79,6 +92,7 @@ private:
     NameSet& reserved();
 
     const Model& model_;
+    NameSet others_;
     std::optional<NameSet> reserved_;
 };
 

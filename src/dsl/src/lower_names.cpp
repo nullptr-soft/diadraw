@@ -111,6 +111,8 @@ std::string Lowering::not_an_element(const Node& node) const
         + ", and a colon follows a library's alias";
 }
 
+/// The element the name in `node` stands for, seen from `scope`, or nothing once it has reported
+/// why there is none. With `lines` the message says that a line could be named here too.
 std::optional<ElementId> Lowering::resolve_element(
     const Node& node, const std::vector<std::string>& scope, bool lines)
 {
@@ -216,7 +218,10 @@ bool Lowering::attached_to(const ElementId& host, const ElementId& element, cons
             return true;
         }
         const Element* next = model().elements.find(*at);
-        at = next ? next->on : std::nullopt;
+        if (!next) {
+            return false;
+        }
+        at = next->on;
     }
     return false;
 }
@@ -306,6 +311,8 @@ void Lowering::report_after_in(
         { span(c), std::string(text(*c.first_child())), severity, std::move(otherwise) });
 }
 
+/// Says what a word after an `in` list means now that every name is known: a group whose name is
+/// also a clause's word, which must be spelled longer, or the mistake noted before.
 void Lowering::resolve_cut_short(const PendingCutShort& pending)
 {
     bool top_level = false;

@@ -48,6 +48,7 @@ public:
     /// The keys an open list takes from the editor.
     enum class Key { Up, Down, PageUp, PageDown, Close };
 
+    /// A closed list that asks `source` for its items.
     explicit Completer(Source source)
         : source_(std::move(source))
     {
@@ -74,11 +75,14 @@ public:
     /// makes, and the list closes. Nullopt when the list is closed, so the key goes to the editor.
     [[nodiscard]] std::optional<Accepted> accept();
     [[nodiscard]] std::optional<Accepted> accept(std::size_t index);
+    /// Closes the list and forgets its items.
     void close();
 
+    /// Whether the list is open.
     [[nodiscard]] bool is_open() const { return open_; }
     /// The items, best first, as the list shows them.
     [[nodiscard]] const std::vector<Item>& items() const { return result_.items; }
+    /// The index of the selected item in items().
     [[nodiscard]] std::size_t selected() const { return selected_; }
     /// The text the selected item replaces, where the list is drawn: at `replaced().from`.
     [[nodiscard]] dsl::Span replaced() const { return result_.replace; }

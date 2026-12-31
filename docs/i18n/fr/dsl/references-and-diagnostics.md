@@ -1,48 +1,99 @@
-# Références, diagnostics et aller-retour
+# Les références
 
-## Références
+Une ligne est désignée par ses extrémités ou par son propre nom. Un élément est désigné par un chemin de noms séparés par des points, cherché à partir de l’endroit où il est écrit vers l’extérieur, ou depuis le niveau supérieur s’il commence par `.` :
 
-À moins qu’elle ne soit nommée, une relation tire son identifiant de ses extrémités. Les identifiants dérivés suivent l’arête : déplacer une extrémité change l’identifiant et supprimer la première de deux arêtes parallèles transforme `a->b#2` en `a->b`. Une route désigne une ligne par ses extrémités, `route a -> b #2`, jamais par son identifiant dérivé : renommer un élément renomme aussi ses extrémités dans la route, et reconnecter une ligne sur le canevas réécrit les extrémités de sa route. Nommer l’arête, `pay = a -> b`, lui attribue définitivement l’identifiant `pay` : il survit aux changements d’extrémités et d’ordre et `route pay …` continue de s’appliquer (voir [Identifiants des relations](../guide/relationships.md#identifiants-des-relations) dans le guide pour savoir quand nommer une arête). Le nom est utilisé tel quel, quel que soit le lieu de déclaration (le chemin de l’élément englobant n’est pas ajouté en préfixe). Il doit être unique parmi les relations, mais peut reprendre le nom d’un élément. Nommer une arête ne décale pas les identifiants dérivés des autres. `print` écrit un identifiant qui est un nom sous la forme `name = …` ; les identifiants qui ne sont pas des noms (issus de JSON, par exemple) ne peuvent pas être écrits et redeviennent des identifiants dérivés.
+```
+model {
+  db = database "Top DB"
+  shop = system "Shop" {
+    web = container "Web"
+    db = database "Shop DB"
+    web -> db "inner"          // shop.db, the nearest db
+    web -> .db "top"           // the top-level db
+    pay = web -> .shop.db      // a named relationship
+  }
+}
+```
 
-Une référence à points est résolue de la portée la plus interne vers l’extérieur : dans `shop { … }`, `web` signifie `shop.web`, et `shop.web` fonctionne partout. Les sélecteurs et indications d’une vue sont résolus de même, relativement à la portée de la vue : `view checkout of shop { pin db below web }` et `view checkout of shop { route web -> db … }` sont donc valables. Un port est un enfant : `api.http` désigne le port `http` de `api` comme n’importe quel enfant.
+Ce que l’outil signale est dans [Diagnostics](diagnostics.md) et [Avertissements](warnings.md), et la façon dont une modification sur le canevas change le texte dans [Règles de réécriture](round-trip-rules.md).
 
-## Diagnostics
+## L’identifiant d’une relation
 
-L’analyse ne lève jamais d’exception. L’analyseur se remet seul des erreurs de syntaxe : il marque l’instruction non reconnue, puis saute jusqu’à la fin de son bloc ou jusqu’à la prochaine ligne qui y commence une instruction valide. Le reste du fichier est donc toujours traduit en modèle. Une ligne qui commence une instruction de premier niveau (`view v {`, `style …`) à l’intérieur d’un bloc termine ce bloc : une `}` manquante ne coûte donc qu’un message, et le bloc suivant est toujours analysé.
+L’identifiant d’une relation vient de ses extrémités, sauf si elle a un nom. Les identifiants dérivés suivent la relation : déplacer une extrémité change l’identifiant, et supprimer la première de deux relations parallèles transforme `a->b#2` en `a->b`.
 
-Chaque erreur de syntaxe dit ce que l’analyseur attendait et ce qu’il a trouvé (`Expected an element kind after =, such as container, found "}"`), et cite le texte sauté une seule fois et en entier (`Unexpected text "Handles orders"`). Une ligne reçoit une seule erreur de syntaxe, pour sa première faute. Les habitudes venues d’autres langages reçoivent une indication : deux-points avant un libellé, commentaires `#`, `fill #fff` et `fill:` dans les blocs de style, virgules dans les listes, `person a "A"` au lieu de `a = person "A"`, `technology` au lieu de `classifier`, trait d’union dans un nom, flèches `<-` et `--`, `a -> b -> c`, `a -> b` hors de `model`, titre de vue, `layout layered right` et cadres terminés par `end`.
+### Une ligne désignée par ses extrémités
 
-Les erreurs de modèle proviennent des opérations du noyau et de la résolution des références. Elles sont signalées sur le passage en cause : éléments inconnus (avec l’élément qu’un nom déforme probablement, ou la façon de le déclarer), relations inconnues dans `route` et `connector`, identifiants en double, un port hors d’un élément ou doté d’enfants, l’ancienne clause `port http north` (l’erreur montre l’enfant à écrire et son bloc de style), noms `use` invalides, alias répétés ou alias `tag` ou `relationship`.
+Un tracé désigne une ligne sans nom par ses extrémités, `route a -> b`, jamais par son identifiant dérivé, et seulement quand aucune autre ligne ne joint ces extrémités. Les extrémités suivent les éléments :
 
-Avertissements, pour les lignes qui sans cela ne feraient rien ou feraient autre chose que ce qu’elles disent :
+- Renommer un élément y renomme aussi les extrémités.
+- Déplacer un élément dans un autre conteneur les renomme comme change son identifiant.
+- Rebrancher une ligne sur le canevas réécrit les extrémités de son tracé.
 
-- un type d’élément inconnu (avec le type probablement voulu, ou celui qui dessine une forme employée comme type), un type de bibliothèque dont aucun `use` ne déclare l’alias, et une `shape` qui contredit son type ;
-- une clé de style proche d’une clé connue, un mot là où une clé de style attend un nombre, un bloc de style pour un type qu’aucun élément ne porte, un `side` de port qui n’est pas `north`, `south`, `east` ou `west`, et un `side` dans un bloc pour un élément ou un type qui n’est pas un port ;
-- `classifier`, `description`, `shape` ou `style` écrits deux fois sur une même déclaration, et `layout`, `theme` ou `notation` deux fois dans une vue (le dernier l’emporte) ;
-- la `notation` d’une vue dont aucun `use` ne déclare l’alias, ou une notation que sa bibliothèque n’a pas ;
-- un participant qu’une vue de séquence exclut, `autonumber` dans une vue qui ne dessine aucun scénario et, dans une vue qui dessine son scénario sur les blocs, `autonumber` (toujours numéroté là), un `connector` ou une `route`, et chaque message dont une extrémité n’est pas dessinée par la vue ;
-- une vue avec portée qui ne peut rien montrer ;
-- un élément fermé avec des enfants (un processus prédéfini) dont aucune vue ne dessine l’intérieur (aucune `view … of` lui, ni aucune vue qui nomme une de ses étapes), et une ligne entre une `fc:loop` et une étape à l’intérieur ;
-- un second `connector` pour une ligne dans une vue (le dernier l’emporte), une `route` pour une ligne que la vue dessine en connecteurs, un connecteur à l’étiquette vide ou dont l’étiquette sert déjà à des lignes vers d’autres éléments, un connecteur que la vue ne peut pas dessiner, et un connecteur sur une ligne qui aboutit à une ligne (voir [Connecteurs](decorations-and-connectors.md#connecteurs)) ;
-- `shape` ou `description` sur une relation (ignorés).
+On ne désigne une ligne parmi plusieurs entre les mêmes extrémités que par son nom. Ainsi, supprimer ou réordonner les autres ne déplace jamais un tracé ou un connecteur vers une autre ligne.
 
-Les lignes et colonnes sont numérotées à partir de 1 ; les colonnes comptent les unités de code UTF-16, comme dans les éditeurs. `diadraw check file.draw` affiche les diagnostics sous la forme `file:line:column: error|warning: message`.
+Un `route` qui désigne une telle ligne par ses extrémités est une erreur qui demande le nom de la ligne, tout comme un nombre après les extrémités (`route a -> b #2`). Un identifiant dérivé entre guillemets (`route "a->b#2"`) est une erreur qui montre le tracé à écrire.
 
-## Règles de l’aller-retour
+### Une relation qui a un nom
 
-1. **Analyse sans perte.** L’arbre conserve les commentaires et les espaces.
-2. **Les modifications sémantiques deviennent des retouches du texte.** Un ajout, un renommage ou une reconnexion sur le canevas modifie la plus petite portion de texte nécessaire, au bon endroit. Une reconnexion ne réécrit que l’extrémité déplacée, avec la référence la plus courte qui désigne le nouvel élément depuis la déclaration de la relation, ainsi que chaque `route` de la ligne, écrite avec ses nouvelles extrémités (une relation nommée garde son identifiant et sa `route nom` ; les identifiants dérivés sont recalculés, ce qui peut renuméroter des arêtes parallèles ; voir le [guide d’utilisation](../guide/relationships.md#reconnecter-une-ligne)). Modifier les propriétés d’un élément dans l’inspecteur (type, nom, `classifier`, `shape`, `tag`, `description`, `style`, `prop`) ne réécrit que les clauses concernées : une valeur modifiée est remplacée sur place, une valeur effacée est supprimée et une nouvelle valeur est ajoutée après la dernière clause de la déclaration. Ainsi, les commentaires, l’ordre des clauses et le corps de l’élément sont préservés (voir le [guide d’utilisation](../guide/element-properties.md)). Le libellé, `classifier`, la flèche, `tag`, `style` et `prop` d’une relation se modifient de la même manière. Un nouveau nom s’inscrit sous la forme `name = ` devant la ligne (le préfixe est supprimé avec le nom) ; chaque `route` de la ligne suit : un nouveau nom devient celui de la route, et une route par un nom retiré est réécrite avec les extrémités de la ligne. Les blocs de style et les thèmes modifiés depuis le canevas suivent la même règle, entrée par entrée : une valeur modifiée est réécrite sur place, l’entrée d’une clé retirée est supprimée, une nouvelle clé est ajoutée à la fin de son bloc, et les nouveaux blocs et instructions de thème sont placés près des déclarations du même type (voir le [guide](../guide/styles-and-themes.md)). Les étapes d’un scénario modifiées depuis le panneau Étapes ne changent que les lignes des étapes concernées : une étape modifiée est réécrite sur sa ligne, avec son indentation et son commentaire de fin de ligne ; une nouvelle étape occupe sa propre ligne, et une étape déplacée emporte les commentaires placés au-dessus d’elle. Si le bloc ne met pas chaque étape sur sa propre ligne (par exemple un cadre sur une ligne ou un commentaire de bloc), il est réécrit en entier, sans les commentaires qu’il contient, et l’application le signale (voir le [guide](../guide/scenario-steps.md)).
-3. **Les modifications géométriques deviennent des indications, pas des coordonnées.** Un déplacement écrit `pin`, `align` ou `order`.
-4. **Les annotations libres restent dans le texte.** Notes, textes, cadres et légendes appartiennent à la vue (`note`, `text`, `box`, `legend` ; voir [Notes et décorations](decorations-and-connectors.md#notes-et-décorations)).
-5. **Des importateurs, pas une couche de compatibilité.** PlantUML, Mermaid, Structurizr et draw.io sont importés dans le modèle ; leur syntaxe n’est pas analysée nativement.
+Donner un nom à la relation, `pay = a -> b`, lui donne pour de bon l’identifiant `pay` : il survit aux changements d’extrémités et d’ordre, et `route pay …` continue de s’appliquer. [Identifiants des relations](../guide/relationships.md#les-identifiants-des-relations), dans le guide de l’éditeur, dit quand en nommer une.
 
-## Pièges pour les utilisateurs de Structurizr
+- Le nom est utilisé tel quel, où que la relation soit déclarée. Le chemin de l’élément qui la contient n’est pas placé devant.
+- Il doit être unique parmi les relations.
+- Il ne peut pas répéter l’identifiant d’un élément ni le nom d’un type, car un bloc de style désigne la ligne par ce nom.
+- Nommer une relation ne décale pas les identifiants dérivés des autres.
+- `print` écrit un identifiant qui est un nom sous la forme `name = …`. Les identifiants qui ne sont pas des noms (venus de JSON, par exemple) ne peuvent pas être écrits et reviennent sous forme dérivée.
 
-- **`*` et `**`.** Dans une `view … of shop`, `include *` ne prend que les enfants de la boutique. `include **` ajoute la boutique comme contour autour d’eux et les éléments hors d’elle qui ont une ligne vers ou depuis n’importe quoi à l’intérieur. La seconde étoile désigne les voisins, pas un niveau plus profond.
-- **Un système voisin n’est pas un seul bloc.** Structurizr dessine un système voisin d’une vue de conteneurs comme un seul bloc. DiaDraw dessine le voisin qu’atteint la ligne, un conteneur par exemple, dans un contour de son système.
-- **`softwareSystem` est `system`.** Les types intégrés sont `person`, `system`, `container` et `component`, avec `database` et `queue` à côté ; la [bibliothèque c4](../libraries.md) en ajoute d’autres.
-- **`technology` est un classificateur.** `container "API" classifier "Go"` écrit ce que Structurizr appelle la technologie, sur les éléments comme sur les lignes, et un élément peut en avoir plusieurs.
-- **Les formes sont des types.** Les styles `cylinder` et `pipe` de Structurizr sont les types `database` et `queue` : `db = database "Orders"` plutôt qu’un style sur un conteneur étiqueté.
-- **Les instances héritent de leurs lignes dans la vue.** Une `c4:instance` prend les lignes de ce dont elle est `of`, tracées entre les instances d’un même `c4:environment` ; il n’y a rien à copier, et une ligne écrite entre deux instances est dessinée à la place des lignes reprises.
+### Une ligne nommée pour vous
 
-L’import Structurizr (voir [Architecture](../architecture.md#integrations)) écrit tout cela pour vous, avec `include *` et les voisins nommés un par un.
+Là où un tracé ou un connecteur aurait besoin d’une ligne sans nom, `print` (et donc une importation) et les modifications sur le canevas lui donnent un nom. Le panneau Properties nomme de la même façon une ligne sans nom quand il lui donne un style.
+
+| Le nom                                                                                                                                                                           | Par exemple                              |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Vient de quatre mots au plus du libellé de la ligne, sans leurs accents                                                                                                          | `authenticate`, `Prufen` pour « Prüfen » |
+| Vient des extrémités de la ligne quand son libellé ne donne pas de nom                                                                                                           | `a_b`                                    |
+| Est suivi de `_` quand c’est un mot-clé                                                                                                                                          | `via_`                                   |
+| Est suivi de `2`, `3`, … quand une ligne, un élément, un type ou un bloc de style porte déjà ce nom, ou quand on le lirait comme le mot d’une instruction ou une valeur (`true`) | `true2`                                  |
+
+Effacer le nom d’une telle ligne dans le panneau Properties est refusé.
+
+## Désigner un élément
+
+Une référence à points se résout de la portée la plus proche vers l’extérieur : dans `shop { … }`, `web` signifie `shop.web`, et `shop.web` fonctionne partout où aucun élément plus proche ne prend ce chemin.
+
+Un port est un enfant : `api.http` désigne donc le port `http` de `api` comme n’importe quel enfant.
+
+### Depuis le niveau supérieur
+
+Une référence qui commence par `.` est l’identifiant entier d’un élément, lu depuis le niveau supérieur, où qu’elle soit écrite. Dans `shop { … }`, où `db` signifie `shop.db`, `.db` est le `db` du niveau supérieur, et `.shop.db` est `shop.db` depuis n’importe où.
+
+- Le `.` touche le nom, et aucun nom ne vient juste devant lui : `g.db` est un seul nom et `g .db` en est deux, comme dans `in g .db`.
+- Une instruction ne commence par une telle référence qu’au début d’une ligne ou juste après le `{` d’un bloc : `web -> g .db` est une erreur qui montre `g.db`.
+
+Elle fonctionne partout où l’on désigne un élément : les extrémités d’une ligne, `on`, `in`, l’élément d’un fait, les étapes d’un scénario, et les sélecteurs, indications, tracés et décorations d’une vue.
+
+### Écrites par les outils
+
+`print`, les importations et les modifications sur le canevas n’écrivent une référence depuis le niveau supérieur que là où aucun nom plus court n’atteint l’élément.
+
+Une modification sur le canevas après laquelle une référence désignerait un autre élément écrit cette référence de cette façon, sur place, au lieu de réimprimer le fichier. C’est le cas quand on rebranche une ligne, renomme un élément, le déplace dans un conteneur, ou quand un nouvel élément prend le nom.
+
+### Dans une vue
+
+Les sélecteurs et les indications d’une vue se résolvent de la même façon par rapport à la portée de la vue ; ces deux écritures sont donc valides :
+
+```
+model {
+  shop = system "Shop" {
+    web = container "Web"
+    db = database "DB"
+    web -> db
+  }
+}
+view checkout of shop {
+  pin db below web
+}
+view routed of shop {
+  layout fixed
+  route web -> db via 10, 10
+}
+```

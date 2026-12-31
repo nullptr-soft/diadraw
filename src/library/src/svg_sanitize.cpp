@@ -259,11 +259,13 @@ namespace {
         "limitingConeAngle",
     };
 
+    /// Whether the name is in the list.
     template <std::size_t N> bool listed(const std::string_view (&list)[N], std::string_view name)
     {
         return std::find(std::begin(list), std::end(list), name) != std::end(list);
     }
 
+    /// Whether a drawing may keep this attribute. The values of some are checked further.
     bool allowed_attribute(std::string_view name)
     {
         return listed(kPresentation, name) || listed(kAttributes, name)
@@ -271,10 +273,13 @@ namespace {
             || name == "xlink:href";
     }
 
+    /// Whether the character is a space as SVG and CSS see it.
     bool is_space(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
 
+    /// An ASCII letter in lower case, whatever the locale.
     char lower(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 
+    /// Whether `s` starts with `prefix`, which must be in lower case, in any case of letters.
     bool starts_with_nocase(std::string_view s, std::string_view prefix)
     {
         if (s.size() < prefix.size()) {
@@ -288,6 +293,7 @@ namespace {
         return true;
     }
 
+    /// The text without the spaces around it.
     std::string_view trim_space(std::string_view s)
     {
         while (!s.empty() && is_space(s.front())) {
@@ -387,6 +393,7 @@ namespace {
         return out;
     }
 
+    /// Adds text to `out`, escaped for XML. `attribute` escapes double quotes too.
     void escape_into(std::string& out, std::string_view s, bool attribute)
     {
         for (char c : s) {
@@ -437,6 +444,7 @@ namespace {
         bool found = false;
     };
 
+    /// Whether the character ends the name of a tag.
     bool is_tag_end(char c) { return is_space(c) || c == '/' || c == '>'; }
 
     struct Tag {
@@ -446,9 +454,9 @@ namespace {
         bool self_closing = false;
     };
 
-    /// A start or end tag at `s[i] == '<'`, read the way an HTML tokenizer would (quoted, unquoted
-    /// and valueless attributes; the first of a repeated name wins). Returns the position after
-    /// `>`, or npos when the tag never ends.
+    /// A start or end tag at `i`, where `s` has a `<`, read the way an HTML tokenizer would
+    /// (quoted, unquoted and valueless attributes; the first of a repeated name wins). Returns the
+    /// position after `>`, or npos when the tag never ends.
     std::size_t read_tag(std::string_view s, std::size_t i, Tag& tag)
     {
         ++i;
@@ -517,6 +525,7 @@ namespace {
         return std::string_view::npos;
     }
 
+    /// Whether `s` has `prefix` at `at`, which must not be past the end of `s`.
     bool starts_at(std::string_view s, std::size_t at, std::string_view prefix)
     {
         return s.size() - at >= prefix.size() && s.compare(at, prefix.size(), prefix) == 0;
@@ -810,6 +819,7 @@ namespace {
         return out;
     }
 
+    /// Whether a URL holds a picture itself, of a kind that cannot run code (so not an SVG).
     bool is_embedded_image(std::string_view url)
     {
         if (!starts_with_nocase(url, "data:image/")) {
@@ -920,6 +930,8 @@ namespace {
         }
     }
 
+    /// Writes what is inside the root, with `prefix` before the ids it defines, so that two
+    /// drawings on one page do not share an id.
     std::string write_body(const Node& root, std::string_view prefix)
     {
         std::unordered_set<std::string> ids;

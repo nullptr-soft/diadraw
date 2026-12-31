@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <concepts>
 #include <cstdlib>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 
 #include "diadraw/base/text.hpp"
 
@@ -15,6 +17,7 @@ namespace {
 
 #include "unicode_tables.inc"
 
+    /// Whether `cp` is in one of the sorted ranges `{ first, last }` of `table`, by binary search.
     template <std::size_t N> bool in_ranges(const std::uint32_t (&table)[N][2], std::uint32_t cp)
     {
         std::size_t lo = 0, hi = N;
@@ -31,6 +34,8 @@ namespace {
         return false;
     }
 
+    /// What the sorted table of pairs `{ from, to }` maps `cp` to, or `cp` itself, by binary
+    /// search.
     template <std::size_t N>
     std::uint32_t lookup(const std::uint32_t (&table)[N][2], std::uint32_t cp)
     {
@@ -77,10 +82,12 @@ namespace {
         return 0xFFFD;
     }
 
+    /// Whether `cp` ends a line in JavaScript: what a dot does not match without the flag `s`.
     bool is_line_terminator(std::uint32_t cp)
     {
         return cp == '\n' || cp == '\r' || cp == 0x2028 || cp == 0x2029;
     }
+    /// Whether `cp` is a word character to JavaScript: an ASCII letter, a digit or `_`.
     bool is_word_char(std::uint32_t cp)
     {
         return (cp >= 'a' && cp <= 'z') || (cp >= 'A' && cp <= 'Z') || (cp >= '0' && cp <= '9')
@@ -91,7 +98,9 @@ namespace {
     template <class Sig> class FunctionRef;
     template <class R, class... A> class FunctionRef<R(A...)> {
     public:
+        /// Refers to `f`, which must outlive this: nothing is copied or allocated.
         template <class F>
+            requires(!std::same_as<std::remove_cvref_t<F>, FunctionRef>)
         FunctionRef(F&& f) // NOLINT(google-explicit-constructor)
             : obj_(const_cast<void*>(static_cast<const void*>(&f)))
             , call_([](void* o, A... a) -> R {
@@ -99,6 +108,7 @@ namespace {
             })
         {
         }
+        /// Calls the function.
         R operator()(A... a) const { return call_(obj_, std::forward<A>(a)...); }
 
     private:
@@ -232,6 +242,7 @@ namespace {
 
     using Node = Regex::Node;
 
+    /// Whether the node matches exactly one character, so that a repeat of it needs no recursion.
     bool is_single(const Node& n)
     {
         return n.kind == Kind::Char || n.kind == Kind::Any || n.kind == Kind::Class;
@@ -270,6 +281,7 @@ namespace {
 
     class Parser {
     public:
+        /// Prepares to parse `p` into `prog`, and counts its capture groups.
         Parser(std::string_view p, Program& prog)
             : p_(p)
             , prog_(prog)
@@ -289,6 +301,7 @@ namespace {
             }
         }
 
+        /// The tree of the whole pattern. Throws when something is left over.
         Node parse()
         {
             Node n = alternation();
@@ -299,15 +312,20 @@ namespace {
         }
 
     private:
+        /// Throws std::invalid_argument with `what` and the pattern.
         [[noreturn]] void fail(const char* what) const
         {
             throw std::invalid_argument(
                 std::string("Invalid regular expression: ") + what + ": " + std::string(p_));
         }
+        /// Whether the whole pattern has been read.
         bool at_end() const { return pos_ >= p_.size(); }
+        /// The byte `k` places on from the current one, or `\0` past the end.
         char peek(std::size_t k = 0) const { return pos_ + k < p_.size() ? p_[pos_ + k] : '\0'; }
+        /// Reads one code point.
         std::uint32_t next_cp() { return decode(p_, pos_); }
 
+        /// Reads branches separated by `|`.
         Node alternation()
         {
             int first = prog_.groups;
@@ -328,6 +346,7 @@ namespace {
             return n;
         }
 
+        /// Reads terms up to a `|`, a `)` or the end.
         Node sequence()
         {
             int first = prog_.groups;
@@ -382,6 +401,7 @@ namespace {
             return true;
         }
 
+        /// Reads an atom and the quantifiers after it, such as `*`, `+?` and `{2,5}`.
         Node term()
         {
             int first = prog_.groups;
@@ -418,6 +438,7 @@ namespace {
             return atom_node;
         }
 
+        /// A node that matches the character `cp`.
         static Node char_node(std::uint32_t cp)
         {
             Node n;
@@ -425,6 +446,8 @@ namespace {
             n.cp = cp;
             return n;
         }
+        /// A node that matches a character that is in one of `items` (when `negated`: in none of
+        /// them).
         static Node class_node(std::vector<ClassItem> items, bool negated)
         {
             Node n;
@@ -434,6 +457,7 @@ namespace {
             return n;
         }
 
+        /// Reads `count` hexadecimal digits, or returns 0xFFFFFFFF when there are fewer.
         std::uint32_t hex(std::size_t count)
         {
             std::uint32_t v = 0;
@@ -579,6 +603,7 @@ namespace {
             }
         }
 
+        /// Reads one atom: a character, an escape, a class, a group or an assertion.
         Node atom()
         {
             char c = peek();
@@ -648,6 +673,7 @@ namespace {
             }
         }
 
+        /// Reads a group, from its `(` to its `)`: capturing, `(?:…)`, or a look ahead or behind.
         Node group()
         {
             ++pos_; // (
@@ -682,6 +708,7 @@ namespace {
             return n;
         }
 
+        /// Reads a character class, from its `[` to its `]`.
         Node char_class()
         {
             ++pos_; // [
@@ -757,6 +784,8 @@ namespace {
         int total_groups_ = 0;
     };
 
+    /// Whether `cp` is in one item of a class, in exactly this case: single_matches deals with the
+    /// flag `i`.
     bool item_matches(const ClassItem& item, std::uint32_t cp)
     {
         switch (item.type) {
@@ -1041,6 +1070,7 @@ namespace {
         return best.size() >= 2 ? best : std::string();
     }
 
+    /// Whether two bytes are equal, or the same ASCII letter in different cases.
     bool ascii_equal_ignoring_case(char a, char b)
     {
         auto lower
@@ -1068,6 +1098,7 @@ namespace {
 
     class Matcher {
     public:
+        /// A matcher of `p` over `s`; both must outlive it.
         Matcher(const Program& p, std::string_view s)
             : p_(p)
             , s_(s)
@@ -1077,6 +1108,7 @@ namespace {
 
         using K = FunctionRef<bool(std::size_t)>;
 
+        /// Tries to match at byte `start` only. On success `end` is where the match stops.
         bool run(std::size_t start, std::size_t& end)
         {
             std::fill(caps_.begin(), caps_.end(),
@@ -1086,9 +1118,11 @@ namespace {
                 return true;
             });
         }
+        /// The groups of the last successful run() as byte ranges, -1 for those that took no part.
         const std::vector<std::pair<std::ptrdiff_t, std::ptrdiff_t>>& caps() const { return caps_; }
 
     private:
+        /// The code point at `pos`, and in `len` its bytes.
         std::uint32_t cp_at(std::size_t pos, std::size_t& len) const
         {
             std::size_t i = pos;
@@ -1122,11 +1156,15 @@ namespace {
             return i > pos;
         }
 
+        /// Whether the one-character node `n` matches `cp`; for ASCII it looks the answer up in a
+        /// bitmap.
         bool single(const Node& n, std::uint32_t cp) const
         {
             return cp < 0x80 ? ((n.ascii[cp >> 6] >> (cp & 63)) & 1) != 0
                              : single_matches(p_, n, cp);
         }
+        /// Matches `nodes` from the `i`-th on, one after another, and then the rest of the pattern,
+        /// `k`.
         bool seq(const std::vector<Node>& nodes, std::size_t i, std::size_t pos, K k)
         {
             if (i == nodes.size()) {
@@ -1179,7 +1217,7 @@ namespace {
             const std::span<const Node> alts = known_run_alternatives(atom);
             const int capture = atom.kind == Kind::Group ? atom.group : -1;
             const auto saved = capture >= 0 ? caps_[static_cast<std::size_t>(capture)]
-                                            : std::pair<std::ptrdiff_t, std::ptrdiff_t> { };
+                                            : decltype(caps_)::value_type { };
             struct Frame {
                 std::size_t pos;
                 std::uint32_t alt = 0; // a handful of alternatives; keeps a frame at 16 bytes
@@ -1288,6 +1326,8 @@ namespace {
             return false;
         }
 
+        /// Matches a repeat that has matched `count` times so far: once more, or on with `k`, the
+        /// greedy way first or last as the pattern asks.
         bool repeat(const Node& n, int count, std::size_t pos, K k)
         {
             const Node& child = n.children[0];
@@ -1321,6 +1361,8 @@ namespace {
             return k(pos) || iterate();
         }
 
+        /// Matches `n` at `pos` and calls `k` with where it stopped. When `k` says no, the next way
+        /// to match `n` is tried: this is the backtracking.
         bool match(const Node& n, std::size_t pos, K k)
         {
             switch (n.kind) {
@@ -1470,6 +1512,8 @@ namespace {
         std::vector<std::pair<std::ptrdiff_t, std::ptrdiff_t>> caps_;
     };
 
+    /// The byte after the character at `i`, or `i + 1` at the end: where a search goes on after an
+    /// empty match.
     std::size_t advance(std::string_view s, std::size_t i)
     {
         if (i >= s.size()) {

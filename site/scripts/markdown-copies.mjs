@@ -6,7 +6,7 @@
 //   llms.txt          the index: what DiaDraw is (src/llms.md), then every English page with its
 //                     description, in the sidebar's sections and order.
 //   llms-full.txt     every English page in one file, in the same order, but those it leaves out
-//                     (`notInFull`: the credits, a list of components no agent needs).
+//                     (`notInFull`: the credits and DiaDraw's code, which no agent draws with).
 //   llms-small.txt    the few pages an agent needs to draw a diagram (`small`), in one file that
 //                     fits in its context in one fetch.
 //
@@ -27,10 +27,12 @@ import { unified } from 'unified';
 const COPY = 'index.md';
 /** What a Markdown copy leaves out, with comments: scripts, styles, icons, buttons, the footer. */
 // .page-actions holds Copy page and View as Markdown (src/components/PageTitle.astro).
-// An example's diagram and its link into the app go too: the copy keeps the example's text, which
-// says the same (scripts/example-blocks.mjs).
+// An example's diagram, its link into the app and the line that unfolds its text go too: the copy
+// keeps the text, which says the same (scripts/example-blocks.mjs).
+// .written-with-ai is the note under the footer (src/components/Footer.astro): it is for a reader
+// of the site, and llms-full.txt would repeat it once for every page.
 const DROPPED =
-  'script, style, link, svg, button, footer, .sl-anchor-link, .sr-only, .page-actions, figure.dd-example';
+  'script, style, link, svg, button, footer, .written-with-ai, .sl-anchor-link, .sr-only, .page-actions, figure.dd-example, .dd-example-summary, .dd-kind';
 
 const parser = unified().use(rehypeParse);
 const writer = unified()
@@ -216,48 +218,31 @@ export function sidebarOf(html) {
 }
 
 /**
- * The sidebar as llms.txt sections, `{ title, links }`: a group is a section, a group inside it
- * a section named "Group: Inner", and links outside any group form the sections `loose` names,
- * the first run and then the rest. A page listed twice keeps its first place.
+ * The sidebar as llms.txt sections, `{ title, links }`: a group is a section, and a group inside
+ * it a section named "Group: Inner". A page listed twice keeps its first place. A link outside
+ * every group stops the build, since no section would list it.
  */
-export function sectionsOf(sidebar, loose) {
+export function sectionsOf(sidebar) {
   const sections = [];
   const seen = new Set();
-  const add = (title, entries) => {
-    const links = entries.filter(({ href }) => !seen.has(href));
+  const group = (title, items) => {
+    const links = items.filter(({ href }) => href && !seen.has(href));
     for (const { href } of links) {
       seen.add(href);
     }
     if (links.length > 0) {
       sections.push({ title, links });
     }
-  };
-  const group = (title, items) => {
-    add(
-      title,
-      items.filter((item) => item.href),
-    );
     for (const inner of items.filter((item) => item.items)) {
       group(`${title}: ${inner.label}`, inner.items);
     }
   };
-  let run = [];
-  let runs = 0;
-  const flush = () => {
-    if (run.length > 0) {
-      add(runs++ === 0 ? loose.first : loose.rest, run);
-      run = [];
+  for (const { label, items, href } of sidebar) {
+    if (!items) {
+      throw new Error(`markdown-copies: the sidebar has ${href} outside every section`);
     }
-  };
-  for (const entry of sidebar) {
-    if (entry.items) {
-      flush();
-      group(entry.label, entry.items);
-    } else {
-      run.push(entry);
-    }
+    group(label, items);
   }
-  flush();
   return sections;
 }
 
@@ -308,13 +293,12 @@ export function bundles(ordered, english, rootPath, { small, notInFull }) {
 
 /**
  * The Astro integration. `locales` are the folders of the other languages, `intro` the Markdown
- * file llms.txt opens with (its first lines are the `# title` and the `> summary`), and `loose`
- * names the sections of the sidebar's links that are in no group. `small` lists the English pages
- * of llms-small.txt, in its order, and `notInFull` the English pages llms-full.txt leaves out,
- * both as paths under the site's base such as `agents/dsl/` (see `bundles`). `src/llms.md` links
- * llms-small.txt, so `small` names at least one page.
+ * file llms.txt opens with (its first lines are the `# title` and the `> summary`). `small` lists
+ * the English pages of llms-small.txt, in its order, and `notInFull` the English pages
+ * llms-full.txt leaves out, both as paths under the site's base such as `agents/dsl/` (see
+ * `bundles`). `src/llms.md` links llms-small.txt, so `small` names at least one page.
  */
-export default function markdownCopies({ locales, intro, loose, small, notInFull = [] }) {
+export default function markdownCopies({ locales, intro, small, notInFull = [] }) {
   if (!small?.length) {
     throw new Error('markdown-copies: `small` names no page for llms-small.txt');
   }
@@ -362,7 +346,7 @@ export default function markdownCopies({ locales, intro, loose, small, notInFull
           throw new Error('markdown-copies: no English page has a sidebar to order llms.txt by');
         }
 
-        const sections = sectionsOf(sidebar, loose);
+        const sections = sectionsOf(sidebar);
         const inSidebar = sections.flatMap(({ links }) => links.map(({ href }) => href));
         // A sidebar link into the site is a page; any other address is listed as it is.
         const missing = inSidebar.filter(

@@ -1,0 +1,69 @@
+---
+title: Premiers pas
+description: Ouvrez DiaDraw, dessinez votre premier diagramme et repérez-vous dans l’application.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+import AppLink from '../../../../components/AppLink.astro';
+
+DiaDraw fonctionne dans votre navigateur. Il n’y a rien à installer et pas d’inscription : vos diagrammes restent sur votre ordinateur tant que vous ne les partagez pas.
+
+<AppLink>Ouvrir DiaDraw</AppLink>
+
+## Votre premier diagramme
+
+<Steps>
+
+1. Ouvrez l’application. Le texte est à gauche et le canevas à côté ; les deux montrent le même document.
+
+   ![L’application à sa première ouverture : le document de bienvenue comme texte à gauche et comme diagramme sur le canevas](../../../../assets/docs/guide/images/first-open.png)
+
+2. Remplacez le texte par celui-ci :
+
+   ```diadraw example
+   model {
+     customer = person "Customer"
+     shop = system "Shop"
+     customer -> shop "buys from"
+   }
+
+   view context {
+     include *
+   }
+   ```
+
+   Le canevas dessine le diagramme pendant que vous écrivez.
+
+3. Faites glisser le bloc **Shop**. Une ligne `pin shop at …` apparaît dans la vue : le canevas modifie le texte, et c’est le texte que DiaDraw enregistre.
+
+4. Double-cliquez sur un bloc pour changer son libellé. Entrée termine, et Maj+Entrée commence une nouvelle ligne.
+
+</Steps>
+
+Chaque changement sur le canevas ne réécrit que la partie du texte concernée.
+
+Une erreur est soulignée dans le texte, et une ligne au-dessus du canevas dit en quoi elle consiste et à quelle ligne elle se trouve. Le reste du document continue de se dessiner.
+
+## Se repérer dans l’application
+
+[Un tour de l’application](../tour/) nomme les parties de la fenêtre sur une image et dit où ouvrir, enregistrer, importer, exporter et partager un diagramme.
+
+<Aside type="tip">
+  Le [tutoriel](../../learn/tutorial/) construit un diagramme complet étape par étape, et la
+  [référence du langage](../../language/) contient toutes les instructions.
+</Aside>
+
+## Autres façons d’utiliser DiaDraw
+
+Le même moteur fonctionne partout, un fichier `.draw` a donc le même aspect dans chacun de ces endroits :
+
+| Où                      | Ce que vous obtenez                                                                                                                                                                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| L’application de bureau | L’application pour macOS, Windows et Linux, avec les menus, les fenêtres et les fichiers du système                                                                                                         |
+| VS Code                 | Une extension avec coloration, le serveur de langage du moteur et un aperçu en direct. Voir [DiaDraw dans VS Code](../../integrations/vscode/)                                                              |
+| Markdown                | Des blocs ` ```diadraw ` dessinés sur des sites de documentation. Voir [Diagrammes dans Markdown](../../integrations/markdown/)                                                                             |
+| Confluence              | Des diagrammes dans les pages Confluence. Voir [Diagrammes dans Confluence](../../integrations/confluence/)                                                                                                 |
+| La ligne de commande    | `diadraw render`, `check`, `format`, `strip` et `import`, pour les scripts et la CI. Voir [La ligne de commande](../../integrations/command-line/)                                                          |
+| Agents IA               | `diadraw mcp` permet à Claude Code, Claude Desktop et d’autres agents de vérifier et de dessiner des diagrammes, et de regarder le résultat. Voir [Dessiner avec des agents IA](../../integrations/agents/) |
+
+[Installer DiaDraw](../install/) dit comment obtenir l’application de bureau et la ligne de commande, et comment compiler le reste à partir des sources.

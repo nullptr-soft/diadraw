@@ -6,6 +6,7 @@ import { isName } from './relationship-fields';
 // is one `selector: key=value;…` line:
 // `container: fill=#438dd5`, `tag "external": dashed=1`, `relationship tag "async": dashed=1`.
 
+/** A style's keys and values. */
 type Style = Readonly<Record<string, string>>;
 
 /** The themes the core draws without a declaration. */
@@ -42,6 +43,7 @@ export function printSelector(rule: StyleRule): string {
   return out;
 }
 
+/** Reads the selector of a style rule. Throws with what a selector can be when it is not one. */
 function parseSelector(text: string): StyleRule {
   const bad = new Error(
     `"${text.trim()}" is not a selector: write *, a kind or an element, tag "…", one of those and a tag, or relationship and an optional relationship kind`,
@@ -134,6 +136,10 @@ function colonOf(line: string): number {
   return colon;
 }
 
+/**
+ * The rules at the indices in `shown` as text, one for each line: a selector and its style. Indices
+ * past the end are skipped.
+ */
 export function styleLines(rules: readonly StyleRule[], shown: readonly number[]): string {
   return shown
     .filter((i) => i < rules.length)
@@ -173,7 +179,7 @@ export function parseStyleLines(text: string): StyleRule[] {
 }
 
 /** `after` with the keys `before` has first, in `before`'s order. */
-function ordered(before: Style, after: Style): Record<string, string> {
+export function ordered(before: Style, after: Style): Record<string, string> {
   const out: Record<string, string> = {};
   for (const k of Object.keys(before)) {
     if (k in after) {
@@ -188,6 +194,7 @@ function ordered(before: Style, after: Style): Record<string, string> {
   return out;
 }
 
+/** One operation that does all of these. */
 const one = (ops: Operation[]): Operation =>
   ops.length === 1 ? ops[0]! : { type: 'batch', operations: ops };
 
@@ -293,6 +300,7 @@ export function styleOperation(
   return ops.length ? one(ops) : undefined;
 }
 
+/** Whether a style rule applies to this element. */
 export function styleApplies(rule: StyleRule, element: Element): boolean {
   return (
     rule.target === 'elements' &&
@@ -396,6 +404,104 @@ export function ownStyleOperation(model: Model, id: string, wanted: Style): Oper
   return { type: 'updateStyleRule', index: own, rule: { ...rule, style } };
 }
 
+/** Line `id` of `model`, if it has one: an id may be a name every object has. */
+const ownLine = (model: Model, id: string): Relationship | undefined =>
+  Object.hasOwn(model.relationships, id) ? model.relationships[id] : undefined;
+
+/** What `writeRelationship` changes the document through: the app's session, with its undo. */
+export interface RelationshipEdits {
+  /** The model as it is, after every change made so far. */
+  readonly model: () => Model | undefined;
+
+  /** The name a route would give line `id`, from its label or else its ends; empty for none. */
+  readonly lineName: (id: string) => string;
+
+  /** Makes one change that undo takes back. */
+  readonly apply: (operation: Operation) => void;
+
+  /**
+   * Writes the line as `relationship` says, under `name` when one is given, as one change: the
+   * id the line then has, or nothing when the change was refused.
+   */
+  readonly update: (relationship: Relationship, name: string | undefined) => string | undefined;
+
+  /** Tells the person why something was not done. */
+  readonly tell: (message: string) => void;
+}
+
+/**
+ * Writes a line as the properties panel edited it: `relationship` with its own look as its
+ * `style`, and `name` as the Name field has it. The id the line then has, or nothing when it was
+ * not written.
+ *
+ * A look is the `style` block that names the line, so a line given one without a name is named
+ * first, and the block is a second change. Clearing a look goes the other way round.
+ */
+export function writeRelationship(
+  edits: RelationshipEdits,
+  relationship: Relationship,
+  name: string | undefined,
+): string | undefined {
+  const model = edits.model();
+  const before = model && ownLine(model, relationship.id);
+  let typed = relationship;
+  let look: Style | undefined;
+  if (model && before) {
+    if (
+      JSON.stringify(relationship.style ?? {}) !==
+      JSON.stringify(withOwnLook(model, before).style ?? {})
+    ) {
+      look = wantedLook(undefined, relationship.style);
+    }
+    // A line with no name, and none typed, gets the name a route would give it (from its
+    // label, else its ends). A name typed is checked as typed.
+    if (look && Object.keys(look).length > 0 && !name?.trim()) {
+      if (isName(relationship.id)) {
+        edits.tell('A styled line keeps its name: its look is the style block that names it');
+        return undefined;
+      }
+      name = edits.lineName(relationship.id) || undefined;
+    }
+    const { style: _style, ...rest } = relationship;
+    typed = { ...rest, ...(before.style !== undefined && { style: before.style }) };
+  }
+  // Clearing the style goes first, so that the name it needed may go with it.
+  const clearing = look !== undefined && Object.keys(look).length === 0;
+  if (clearing && model) {
+    const own = ownStyleOperation(model, relationship.id, {});
+    if (own) {
+      edits.apply(own);
+    }
+  }
+  const id = edits.update(typed, name);
+  const now = edits.model();
+  if (look && !clearing && id !== undefined && now && ownLine(now, id)) {
+    try {
+      const own = ownStyleOperation(now, id, look);
+      if (own) {
+        edits.apply(own);
+      }
+    } catch (error) {
+      edits.tell((error as Error).message);
+    }
+  }
+  return id;
+}
+
+/**
+ * Line `id` of `model` as the properties panel would send it with the look `style` picked: the
+ * line with that look as its own, and its name as the Name field has it, which is none for an id
+ * derived from its ends. Nothing when the model has no such line.
+ */
+export function restyled(
+  model: Model,
+  id: string,
+  style: Style,
+): { readonly relationship: Relationship; readonly name: string | undefined } | undefined {
+  const line = ownLine(model, id);
+  return line ? { relationship: { ...line, style }, name: isName(id) ? id : undefined } : undefined;
+}
+
 /** The blocks that apply to an element, but for its own block (the Shape and Style fields). */
 export function stylesFor(model: Model, element: Element): number[] {
   const own = ownStyle(model, element.id);
@@ -460,6 +566,10 @@ export interface DocumentFields {
   readonly styles: string;
   /** The declared theme the view is drawn with (not editable); empty for built-in ones. */
   readonly declared: string;
+  /** Its name as the panel's field has it; another one than `declared` renames the theme. */
+  readonly themeName: string;
+  /** The file that declares it, when an `import` brought it: it is changed there. */
+  readonly declaredIn: string;
   readonly extends: string;
   /** Theme-wide keys, one `key=value` per line. */
   readonly themeKeys: string;
@@ -467,7 +577,7 @@ export interface DocumentFields {
   readonly themeRules: string;
 }
 
-const THEME_META = new Set(['name', 'extends', 'rules']);
+const THEME_META = new Set(['name', 'extends', 'rules', 'importedFrom']);
 
 /** A theme's own keys (`background`, `fontFamily`, …), without its name, base and rules. */
 function themeValues(theme: ThemeDef): Record<string, string> {
@@ -485,6 +595,7 @@ export function viewTheme(model: Model, view: string | undefined): string | unde
   return (view !== undefined ? model.views[view]?.theme : undefined) ?? model.theme;
 }
 
+/** What the diagram's properties show for a document and one of its views. */
 export function documentFields(model: Model, view: string | undefined): DocumentFields {
   const styles = model.styles ?? [];
   const name = viewTheme(model, view);
@@ -500,6 +611,8 @@ export function documentFields(model: Model, view: string | undefined): Document
       styles.map((_, i) => i),
     ),
     declared: declared?.name ?? '',
+    themeName: declared?.name ?? '',
+    declaredIn: declared?.importedFrom ?? '',
     extends: declared?.extends ?? '',
     themeKeys: declared
       ? Object.entries(themeValues(declared))
@@ -515,6 +628,10 @@ export function documentFields(model: Model, view: string | undefined): Document
   };
 }
 
+/**
+ * Whether there is a theme by this name. One of a library that the document imports counts, whether
+ * or not the library has it.
+ */
 function knownTheme(model: Model, name: string): boolean {
   if ((BUILT_IN_THEMES as readonly string[]).includes(name)) {
     return true;
@@ -529,7 +646,8 @@ function knownTheme(model: Model, name: string): boolean {
 /**
  * The operation for typed document fields (compared with the model's). A title or description
  * typed empty, or with blanks only, clears it. A theme name that is neither built in, declared nor
- * a library's declares a new theme extending the one it replaces.
+ * a library's declares a new theme extending the one it replaces. Another name for the declared theme
+ * renames it, wherever it is named.
  */
 export function documentOperation(
   model: Model,
@@ -663,6 +781,16 @@ export function documentOperation(
     if (JSON.stringify(theme) !== JSON.stringify(declared)) {
       ops.push({ type: 'updateTheme', theme });
     }
+  }
+  const themeName = typed.themeName.trim();
+  if (declared && themeName !== declared.name) {
+    if (!isName(themeName)) {
+      throw new Error("A theme's name is one word: letters, digits and _, such as night");
+    }
+    if (knownTheme(model, themeName)) {
+      throw new Error(`There is a theme “${themeName}” already: give this one another name`);
+    }
+    ops.push({ type: 'renameTheme', name: declared.name, to: themeName });
   }
   return ops.length ? one(ops) : undefined;
 }

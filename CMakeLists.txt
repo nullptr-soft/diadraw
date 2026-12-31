@@ -26,7 +26,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 option(DIADRAW_BUILD_TESTS "Build unit tests" ON)
 option(DIADRAW_BUILD_CLI "Build the diadraw command-line tool" ON)
 option(DIADRAW_BUILD_BENCH "Build the layout benchmark, diadraw-bench (docs/benchmarks.md)" ${DIADRAW_BUILD_TESTS})
-# The C++ API reference (cmake/Doxygen.cmake); the `docs` preset turns it on.
+# The C++ documentation (cmake/Doxygen.cmake); the `docs` preset turns it on.
 option(DIADRAW_BUILD_DOCS "Add the diadraw_docs target; needs Doxygen" OFF)
 option(DIADRAW_SANITIZE "Build with address and undefined-behaviour sanitizers" OFF)
 # The Python extension module (bindings/python); built by scikit-build-core from pyproject.toml.
@@ -37,7 +37,7 @@ if(DIADRAW_BUILD_PYTHON OR DIADRAW_BUILD_NODE)
   # The static libraries end up inside a shared extension module or addon.
   set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 endif()
-# PNG and PDF export backends (native builds). Each is one source file behind the interfaces in
+# PNG and PDF export backends (the WebAssembly module takes PDF only). Each is one source file behind the interfaces in
 # src/export/include/diadraw/export/export.hpp, so it can be swapped for another implementation.
 set(DIADRAW_PNG_BACKEND "lunasvg" CACHE STRING "PNG rasteriser: lunasvg or none")
 set_property(CACHE DIADRAW_PNG_BACKEND PROPERTY STRINGS lunasvg none)
@@ -48,6 +48,8 @@ if(EMSCRIPTEN)
   set(DIADRAW_BUILD_TESTS OFF)
   set(DIADRAW_BUILD_CLI OFF)
   set(DIADRAW_BUILD_BENCH OFF)
+  # A browser draws the PNG itself; a build folder may have the native default cached.
+  set(DIADRAW_PNG_BACKEND none)
   # Native WebAssembly exceptions: the core reports malformed input (e.g. a regular expression
   # built from a PlantUML macro) by throwing, and the bindings catch it.
   add_compile_options(-fwasm-exceptions)
@@ -59,9 +61,18 @@ if(MSVC)
   # Sources are UTF-8; the generated tables make large objects.
   add_compile_options(/utf-8 /bigobj /Zc:__cplusplus)
   target_compile_options(diadraw_warnings INTERFACE /W4 /permissive-)
+  # No warnings that the standard getenv and sscanf should be the _s versions only MSVC has.
+  target_compile_definitions(diadraw_warnings INTERFACE _CRT_SECURE_NO_WARNINGS)
 else()
   target_compile_options(diadraw_warnings INTERFACE -Wall -Wextra -Wpedantic -Wshadow -Wconversion
                                                     -Wno-sign-conversion)
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 12)
+    # GCC 13 does not follow the check before a std::optional or std::variant is read and, in release
+    # builds without LTO, warns about code that is right: message_route (drawio.cpp),
+    # relationship_from_json (json.cpp), init_library (libraries.cpp) and decoration_svg (svg.cpp).
+    # Off for every build type; clang-tidy still looks for reads of uninitialised memory.
+    target_compile_options(diadraw_warnings INTERFACE -Wno-maybe-uninitialized)
+  endif()
 endif()
 
 if(DIADRAW_SANITIZE AND NOT MSVC)
@@ -78,11 +89,23 @@ target_include_directories(diadraw PUBLIC $<INSTALL_INTERFACE:include>)
 target_compile_definitions(diadraw PRIVATE DIADRAW_VERSION="${PROJECT_VERSION}")
 target_link_libraries(diadraw PRIVATE diadraw_warnings miniz_inflate)
 
+# ── PNG and PDF export ──────────────────────────────────────────────────────────────────────────
+add_library(diadraw_export STATIC src/export/src/export.cpp
+                                  src/export/src/png_${DIADRAW_PNG_BACKEND}.cpp
+                                  src/export/src/pdf_${DIADRAW_PDF_BACKEND}.cpp)
+target_link_libraries(diadraw_export PUBLIC diadraw PRIVATE diadraw_warnings miniz_inflate)
+if(DIADRAW_PDF_BACKEND STREQUAL "builtin")
+  target_sources(diadraw_export PRIVATE src/export/src/truetype.cpp)
+endif()
+if(DIADRAW_PNG_BACKEND STREQUAL "lunasvg")
+  target_link_libraries(diadraw_export PRIVATE lunasvg::lunasvg)
+endif()
+
 # ── WASM module ─────────────────────────────────────────────────────────────────────────────────
 if(EMSCRIPTEN)
   add_executable(diadraw_wasm src/wasm/src/bindings.cpp src/wasm/src/session_bindings.cpp src/wasm/src/script.cpp)
   set_target_properties(diadraw_wasm PROPERTIES OUTPUT_NAME diadraw SUFFIX ".mjs")
-  target_link_libraries(diadraw_wasm PRIVATE diadraw diadraw_warnings)
+  target_link_libraries(diadraw_wasm PRIVATE diadraw diadraw_export diadraw_warnings)
   target_link_options(diadraw_wasm PRIVATE
     -lembind
     -sMODULARIZE=1
@@ -98,16 +121,6 @@ if(EMSCRIPTEN)
     --emit-tsd=diadraw.d.ts)
 endif()
 
-# ── PNG and PDF export (native) ─────────────────────────────────────────────────────────────────
-if(NOT EMSCRIPTEN)
-  add_library(diadraw_export STATIC src/export/src/export.cpp
-                                    src/export/src/png_${DIADRAW_PNG_BACKEND}.cpp
-                                    src/export/src/pdf_${DIADRAW_PDF_BACKEND}.cpp)
-  target_link_libraries(diadraw_export PUBLIC diadraw PRIVATE diadraw_warnings miniz_inflate)
-  if(DIADRAW_PNG_BACKEND STREQUAL "lunasvg")
-    target_link_libraries(diadraw_export PRIVATE lunasvg::lunasvg)
-  endif()
-endif()
 
 # ── CLI ─────────────────────────────────────────────────────────────────────────────────────────
 if(DIADRAW_BUILD_CLI)
@@ -163,7 +176,7 @@ if(DIADRAW_BUILD_PYTHON AND NOT EMSCRIPTEN)
   add_subdirectory(bindings/python "${CMAKE_BINARY_DIR}/python")
 endif()
 
-# ── C++ API reference ───────────────────────────────────────────────────────────────────────────
+# ── C++ documentation ───────────────────────────────────────────────────────────────────────────
 if(DIADRAW_BUILD_DOCS)
   include("${CMAKE_CURRENT_LIST_DIR}/cmake/Doxygen.cmake")
 endif()

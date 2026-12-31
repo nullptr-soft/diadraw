@@ -1,26 +1,10 @@
 # Linienenden und Linienstile
 
-Der Pfeil einer Beziehung (`->`, `->>`, `<->`) bestimmt ihr übliches Aussehen: eine durchgezogene oder gestrichelte Linie mit gefüllter Pfeilspitze. In Notationen wie UML, einem Entity-Relationship-Modell oder einem Datenflussdiagramm haben die Enden und die Linie selbst eine Bedeutung. Eine Beziehungsart bringt ihre Notation mit (`book -[uml:inherits]-> item`, siehe [Beziehungsarten](../dsl/styles-and-themes.md#beziehungsarten)); für alles andere wählst du sie mit einem Beziehungsstil, für eine einzelne Linie oder für alle Linien einer Art oder mit einem bestimmten Tag.
+Der Pfeil einer Beziehung (`->`, `->>`, `<->`) gibt ihr das übliche Aussehen: eine durchgezogene oder gestrichelte Linie mit gefüllter Pfeilspitze. In einer Notation wie UML oder einem Entity-Relationship-Modell haben die Enden und die Linie selbst eine Bedeutung, und ein Stil wählt sie aus.
 
-## Auswahl in der App
-
-Wähle eine Linie aus. Der Abschnitt **Style** im Eigenschaftenbereich bietet folgende Einstellungen:
-
-- **Start** und **End** wählen die Enden aus. Unter macOS und Linux zeigt jeder Eintrag ein kleines Bild der Linie. Unter macOS und im Web sind die Einträge nach Pfeilen, Formen, Linien und Krähenfüßen gruppiert.
-- **Filled start** und **Filled end**: Ohne Häkchen bleiben Dreieck, Halbpfeil, Raute, Kreis oder Quadrat ungefüllt.
-- **Line style** wählt, wie die Linie gezeichnet wird: durchgezogen, gestrichelt, gepunktet, mit kurzen oder langen Strichen, Strich-Punkt oder Strich-Punkt-Punkt. Unter macOS und Linux zeigt jeder Eintrag ein kleines Bild der Linie.
-- **Double line** zeichnet zwei dünne Linien statt einer; **Line width** macht die Linie dicker.
-- **Routing** führt die Linie rechtwinklig, **Curved** zeichnet glatte Kurven durch ihre Knickpunkte, und **Rounded corners** rundet ihre Ecken ab.
-
-Jede Einstellung schreibt einen Schlüssel in den Stilblock, der die Linie benennt (`style places { … }`); die Linie braucht dafür einen Namen. Der übrige Text bleibt unverändert. Setzt du die Einstellung auf den Standardwert zurück, entfällt der Schlüssel wieder.
-
-## Angabe im Text
-
-Dieselben Schlüssel stehen in einem Stilblock, der die Linie benennt (eine aus draw.io importierte Linie behält stattdessen `style "key=value;…"`):
-
-```
+```diadraw example
 style places { startArrow ERmandOne endArrow ERzeroToMany }
-style notifies { dashed true dashPattern "1 3" endArrow open curved true }
+style notifies { dashed true dashPattern "1 3" endArrow open }
 
 model {
   customer = process "Customer"
@@ -30,54 +14,136 @@ model {
 }
 ```
 
-Für alle Linien mit einem Tag verwende stattdessen einen Stilblock (siehe [Stile und Designs](styles-and-themes.md)):
+Eine Beziehungsart bringt ihre Notation mit, wie in `book -[uml:inherits]-> item` (siehe [Beziehungsarten](../dsl/relationship-kinds.md)). Diese Seite ist für jede andere Linie.
+
+## In der App auswählen
+
+Wähle eine Linie aus. Der Bereich Properties zeigt ihr Aussehen unter **Connection style**, und jedes Feld dort schreibt einen oder zwei Schlüssel des Linienstils.
+
+| Feld                             | Was es auswählt                                                                                              | Schlüssel, den es schreibt |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| **Line**                         | Die Farbe                                                                                                    | `stroke`                   |
+| **Line width**                   | Wie dick die Linie ist                                                                                       | `strokeWidth`              |
+| **Line pattern**                 | Durchgezogen, gestrichelt, gepunktet, kurze oder lange Striche, Strich und Punkt oder Strich und zwei Punkte | `dashed`, `dashPattern`    |
+| **Double line**                  | Zwei dünne Linien statt einer                                                                                | `double`                   |
+| **Routing**                      | Wie die Linie zwischen ihren Enden verläuft (siehe [Linienführung](#linienführung))                          | `edgeStyle`                |
+| **Corners**                      | Spitz, abgerundet oder als weicher Bogen durch die Knickpunkte                                               | `rounded`, `curved`        |
+| **Source**, **Target**           | Das Ende auf jeder Seite, aus vier Gruppen: Arrows, Shapes, Lines und Crow's foot                            | `startArrow`, `endArrow`   |
+| **Filled start**, **Filled end** | Ohne Häkchen sind Dreieck, Raute, Kreis oder Quadrat leer. Erscheint, sobald dieses Ende gewählt ist         | `startFill`, `endFill`     |
+
+Ein Feld schreibt seinen Schlüssel in den Stilblock, der die Linie nennt (`style places { … }`), und lässt den Rest deines Textes, wie er war. Stellst du es auf den Standard zurück, verschwindet der Schlüssel wieder.
+
+Dafür braucht eine Linie einen Namen. Eine ohne Namen bekommt ihn, wenn du sie zum ersten Mal gestaltest, aus ihrer Beschriftung oder sonst aus ihren Enden (`customer_order`), und ihr `route` folgt dem neuen Namen. Um den Namen selbst zu wählen, tippe ihn vorher in das Feld **Name** unter **Advanced**.
+
+## Im Text schreiben
+
+Dieselben Schlüssel stehen in einem Stilblock, der die Linie nennt, wie im Beispiel oben. Um jede Linie einer Art oder mit einem Tag zu gestalten, nenne stattdessen die Art oder den Tag (siehe [Stile und Designs](styles-and-themes.md)):
 
 ```
-style relationship async { dashPattern "1 3" endArrow open }
+style relationship async { dashed true dashPattern "1 3" endArrow open }
 style relationship tag "legacy" { stroke "#999999" }
 ```
 
+Eine aus draw.io importierte Linie nimmt ihr Aussehen aus dem Block ihres Tags, etwa `style relationship tag "black line" { … }`.
+
 ### Enden
 
-`startArrow` und `endArrow` akzeptieren die folgenden Werte. Es sind die Namen von draw.io, damit importierte Diagramme ihre Linienenden behalten.
+`startArrow` und `endArrow` nehmen diese Werte an. Es sind die Namen von draw.io, ein von dort importiertes Diagramm behält also seine Enden.
 
-| Wert                                    | Darstellung                  | Typische Verwendung                                |
-| --------------------------------------- | ---------------------------- | -------------------------------------------------- |
-| `classic`                               | Pfeil                        | Aufruf oder Abhängigkeit (Standardende)            |
-| `block`                                 | Dreieck                      | UML-Vererbung (ungefüllt, `endFill=0`)             |
-| `open`                                  | offener Pfeil                | UML-Abhängigkeit, Nachricht                        |
-| `async`, `openAsync`                    | Halbpfeil, offener Halbpfeil | asynchrone Nachricht                               |
-| `doubleBlock`                           | Doppeldreieck                | schneller oder priorisierter Fluss                 |
-| `diamond`                               | Raute                        | UML-Komposition (gefüllt), Aggregation (ungefüllt) |
-| `oval`                                  | Kreis                        | Verbindungspunkt                                   |
-| `box`                                   | Quadrat                      | Port oder Qualifizierer                            |
-| `circlePlus`                            | Kreis mit Plus               | UML-Einschluss                                     |
-| `halfCircle`                            | Buchse                       | benötigte Schnittstelle                            |
-| `baseDash`, `dash`, `cross`             | Balken, Schrägstrich, Kreuz  | Stopp, Unterbrechung, verbotener Fluss             |
-| `ERone`, `ERmandOne`, `ERzeroToOne`     | Krähenfußnotation: eins      | eins, genau eins, null oder eins                   |
-| `ERmany`, `ERoneToMany`, `ERzeroToMany` | Krähenfußnotation: viele     | viele, eins oder viele, null oder viele            |
-| `none`                                  | nichts                       | ungerichtete Linie                                 |
+| Wert                                    | Gezeichnet als                     | Üblicher Zweck                                               |
+| --------------------------------------- | ---------------------------------- | ------------------------------------------------------------ |
+| `classic`                               | Pfeil                              | Ein Aufruf oder eine Abhängigkeit (das voreingestellte Ende) |
+| `block`                                 | Dreieck                            | UML-Vererbung (leer, `endFill false`)                        |
+| `open`                                  | Offener Pfeil                      | UML-Abhängigkeit, eine Nachricht                             |
+| `async`, `openAsync`                    | Halber Pfeil, offener halber Pfeil | Eine asynchrone Nachricht                                    |
+| `doubleBlock`                           | Doppeltes Dreieck                  | Ein schneller oder vorrangiger Ablauf                        |
+| `diamond`                               | Raute                              | UML-Komposition (gefüllt), Aggregation (leer)                |
+| `oval`                                  | Kreis                              | Ein Verbindungspunkt                                         |
+| `box`                                   | Quadrat                            | Ein Port oder ein Qualifizierer                              |
+| `circlePlus`                            | Kreis mit einem Plus               | Enthaltensein in UML                                         |
+| `halfCircle`                            | Buchse                             | Eine benötigte Schnittstelle                                 |
+| `baseDash`, `dash`, `cross`             | Querstrich, Schrägstrich, Kreuz    | Ein Halt, eine Unterbrechung, ein verbotener Ablauf          |
+| `ERone`, `ERmandOne`, `ERzeroToOne`     | Krähenfuß: eins                    | Eins, genau eins, null oder eins                             |
+| `ERmany`, `ERoneToMany`, `ERzeroToMany` | Krähenfuß: viele                   | Viele, eins oder viele, null oder viele                      |
+| `none`                                  | Nichts                             | Eine ungerichtete Linie                                      |
 
-Ohne `startArrow` hat eine Linie keine Markierung am Anfang, außer sie ist mit `<->` geschrieben. Ohne `endArrow` endet sie mit einem Pfeil. `startFill=0` und `endFill=0` lassen die Formen ungefüllt.
+Ohne `endArrow` endet eine Linie mit einem Pfeil. Ohne `startArrow` hat sie am Anfang nichts, außer sie ist mit `<->` geschrieben. `startFill false` und `endFill false` machen eine Form leer.
 
 ### Die Linie
 
-| Schlüssel                       | Wirkung                                                                        |
-| ------------------------------- | ------------------------------------------------------------------------------ |
-| `dashed=1`                      | strichelt die Linie (wie `->>`)                                                |
-| `dashPattern=…`                 | Strichmuster: `1 3` gepunktet, `3 3` kurz, `12 6` lang, `8 3 1 3` Strich-Punkt |
-| `double=1`                      | zwei Linien mit dem Hintergrund dazwischen                                     |
-| `strokeWidth=…`                 | Breite, standardmäßig 1,25                                                     |
-| `stroke=#…`                     | Farbe                                                                          |
-| `edgeStyle=orthogonalEdgeStyle` | rechtwinklige Linienführung                                                    |
-| `curved=1`                      | glatte Kurven durch die Knickpunkte                                            |
-| `rounded=1`                     | abgerundete Ecken                                                              |
+| Schlüssel           | Wirkung                                                                                  |
+| ------------------- | ---------------------------------------------------------------------------------------- |
+| `dashed true`       | Strichelt die Linie, wie es `->>` tut                                                    |
+| `dashPattern "1 3"` | Die Striche: `1 3` ist gepunktet, `3 3` kurz, `12 6` lang und `8 3 1 3` Strich und Punkt |
+| `double true`       | Zwei Linien mit der Hintergrundfarbe der Seite dazwischen                                |
+| `strokeWidth 2`     | Die Breite, als Standard 1.25                                                            |
+| `stroke "#999999"`  | Die Farbe                                                                                |
+| `rounded true`      | Abgerundete Ecken                                                                        |
+| `curved true`       | Weiche Bögen durch die Knickpunkte                                                       |
 
-Ein `dashPattern` erscheint nur auf einer gestrichelten Linie. Die Einstellung „Line style“ in der App setzt beides.
+Drei davon hängen von etwas anderem ab:
 
-## Gut zu wissen
+- Ein `dashPattern` zeigt sich nur an einer gestrichelten Linie. **Line pattern** in der App setzt beide Schlüssel.
+- `rounded` und `curved` zeigen sich nur dort, wo eine Linie knickt: an rechten Winkeln, um Kästen herum, entlang eines `route` oder an den kurzen Stücken einer Straight+-Linie.
+- Die Lücke in einer doppelten Linie zeigt die Farbe der Seite, auch wo die Linie eine gefüllte Gruppe oder einen Container kreuzt.
 
-- Eine gerade Linie hat keine Ecken, deshalb ändern `curved` und `rounded` dort nichts. Sie werden sichtbar, sobald die Linie abknickt: in einem Layout, das sie um Kästen führt, bei rechtwinkliger Führung oder entlang der Knickpunkte einer `route`.
-- Die Lücke in einer Doppellinie hat die Hintergrundfarbe der Seite. Überquert sie eine gefüllte Gruppe oder einen Container, bleibt zwischen den Linien die Seitenfarbe sichtbar.
-- Beim Export nach draw.io werden die Enden, `dashPattern`, `curved` und `rounded` übernommen, `double` jedoch nicht: draw.io zeichnet Doppellinien als einen anderen Kantentyp.
-- Beim Import aus draw.io werden die Enden übernommen, Kurven, abgerundete Ecken und Strichmuster einer Kante jedoch noch nicht. Importierte Seiten sehen also so aus wie vor Einführung dieser Funktion.
+### Linienführung
+
+`edgeStyle` legt fest, wie die Linie verläuft. Ohne ihn führt das Layout die Linie.
+
+| `edgeStyle`           | In der App                      | Wie die Linie verläuft                                                                |
+| --------------------- | ------------------------------- | ------------------------------------------------------------------------------------- |
+| nicht gesetzt         | Standard                        | So, wie das Layout sie führt                                                          |
+| `none`                | Straight                        | In einer geraden Linie, durch ihre Knickpunkte                                        |
+| `perpendicular`       | Straight+ (rechtwinklige Enden) | Gerade, zwischen zwei kurzen Stücken, die senkrecht auf den Seiten ihrer Enden stehen |
+| `orthogonalEdgeStyle` | Right angles                    | Rechtwinklig                                                                          |
+
+```diadraw example
+style direct { edgeStyle none }
+style square { edgeStyle perpendicular }
+style angled { edgeStyle orthogonalEdgeStyle }
+
+model {
+  order = process "Order"
+  stock = process "Stock"
+  invoice = process "Invoice"
+  parcel = process "Parcel"
+  direct = order -> stock "Straight"
+  square = order -> invoice "Straight+"
+  angled = order -> parcel "Right angles"
+}
+
+view routing {
+  include *
+  layout fixed
+  pin order at 0, 120
+  pin stock at 320, 0
+  pin invoice at 320, 190
+  pin parcel at 320, 340
+}
+```
+
+Eine Straight+-Linie läuft an jedem Ende 16 Pixel gerade heraus und verbindet die beiden Stücke dann mit einem geraden Abschnitt, durch etwaige Knickpunkte. Wo ein Stück ansetzt, hängt vom Ende ab:
+
+| Das Ende sitzt an                           | Wo sein Stück ansetzt                                                                    |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| Einem Kasten                                | In der Mitte der Seite, die eine Linie von der Mitte des Kastens zum anderen Ende kreuzt |
+| Einer festen Stelle (`route … from … to …`) | Senkrecht zur nächstgelegenen Seite                                                      |
+| Einem Port                                  | Senkrecht zur Seite des Ports                                                            |
+
+Manche Linien werden anders gezeichnet:
+
+- In einer automatisch angeordneten Ansicht wird eine Straight- oder Straight+-Linie von dort gezeichnet, wo ihre Enden platziert wurden, und führt nicht um andere Kästen herum.
+- Eine Linie zu sich selbst oder zu einer Tabellenzeile behält ihren eigenen Verlauf.
+- Würde das kurze Stück an einem Port durch den Besitzer des Ports schneiden, führt die Linie zwischen ihren Stücken um den Besitzer herum, sofern du ihr keine Knickpunkte gegeben hast.
+- Das andere Ende dieser Linie, an einem Kasten, nimmt die Seite, die der kürzeste Weg außen herum erreicht, außer ein `route` setzt dieses Ende fest oder der Kasten ist gedreht.
+
+## Nach draw.io und zurück
+
+| Was                                       | Export nach draw.io                                                                                   | Import aus draw.io                                                                          |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Enden, `dashPattern`, `curved`, `rounded` | Gehen mit der Linie mit                                                                               | Kommen herüber                                                                              |
+| `double`                                  | Wird weggelassen: Die doppelte Linie von draw.io ist eine andere Sorte Linie, ohne Pfeilspitzen       | Die doppelte Linie von draw.io (`shape=link`) kommt als `double` herüber, ohne Pfeilspitzen |
+| Straight+                                 | Die Enden der kurzen Stücke werden als Wegpunkte geschrieben, draw.io zeichnet die Linie also genauso | Die Wegpunkte werden wieder entfernt                                                        |
+
+Eine aus draw.io importierte doppelte Linie geht so zurück, wie sie kam, sofern sie nicht ohne ihre draw.io-Eigenschaften importiert wurde. An einer ER-Linie bedeutet die doppelte Linie von draw.io totale Teilnahme, die die ER-Notation zeichnet.

@@ -5,12 +5,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <optional>
-#include <set>
 #include <span>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -23,6 +22,7 @@ namespace {
 
     enum class Side { North, South, East, West };
 
+    /// The middle of a side of the box.
     Point port_of(const Box& b, Side side)
     {
         switch (side) {
@@ -37,6 +37,7 @@ namespace {
         }
     }
 
+    /// The point `d` straight out from `p`, which is on that side of a box.
     Point stub(Point p, Side side, double d = kRouteMargin)
     {
         switch (side) {
@@ -55,7 +56,13 @@ namespace {
     /// TypeScript.
     template <class T> class MinHeap {
     public:
+        /// How many items are in the heap.
         [[nodiscard]] std::size_t size() const { return items_.size(); }
+        /// Empties the heap, and keeps its storage.
+        void clear() { items_.clear(); }
+        /// How many items the heap's storage has room for.
+        [[nodiscard]] std::size_t capacity() const { return items_.capacity(); }
+        /// Adds a value, which pop returns in the order of the keys.
         void push(double key, T value)
         {
             items_.push_back({ key, value });
@@ -68,6 +75,7 @@ namespace {
                 i = parent;
             }
         }
+        /// Takes out the value with the least key. The heap must not be empty.
         T pop()
         {
             T top = items_.front().value;
@@ -179,14 +187,22 @@ namespace {
     /// bit a step, since a search round thousands of shapes may ask about most of its grid.
     class BlockedSteps {
     public:
+        /// Whether each step of a grid line is blocked; empty until it is worked out (a grid line
+        /// has a point at least: the search's ends are on the grid).
+        using Line = std::vector<bool>;
+
+        /// `rows` and `columns` are where the lines are kept, whatever an earlier search left
+        /// there.
         BlockedSteps(const std::vector<Box>& blocks, const std::vector<double>& xs,
-            const std::vector<double>& ys)
+            const std::vector<double>& ys, std::vector<Line>& rows, std::vector<Line>& columns)
             : blocks_(blocks)
             , xs_(xs)
             , ys_(ys)
-            , rows_(ys.size())
-            , columns_(xs.size())
+            , rows_(rows)
+            , columns_(columns)
         {
+            start(rows_, ys.size());
+            start(columns_, xs.size());
         }
 
         /// The step from (xs[i], ys[j]) to (xs[i + 1], ys[j]).
@@ -220,9 +236,16 @@ namespace {
         }
 
     private:
-        /// Whether each step of a grid line is blocked; empty until it is worked out (a grid line
-        /// has a point at least: the search's ends are on the grid).
-        using Line = std::vector<bool>;
+        /// Makes the first `count` lines empty; those of an earlier search keep their storage.
+        static void start(std::vector<Line>& lines, std::size_t count)
+        {
+            if (lines.size() < count) {
+                lines.resize(count);
+            }
+            for (std::size_t k = 0; k < count; ++k) {
+                lines[k].clear();
+            }
+        }
 
         /// Marks the steps of a line that reach into the open interval from `low` to `high`: step k
         /// runs from at[k] to at[k + 1].
@@ -240,8 +263,109 @@ namespace {
         const std::vector<Box>& blocks_;
         const std::vector<double>& xs_;
         const std::vector<double>& ys_;
-        std::vector<Line> rows_;
-        std::vector<Line> columns_;
+        std::vector<Line>& rows_;
+        std::vector<Line>& columns_;
+    };
+
+    /// The best way found to a state of the search: its cost and the state it comes from.
+    struct Reached {
+        double cost = kInf;
+        long previous = -1;
+    };
+
+    /// The states a search has reached, by key: an open-addressing table that keeps its storage
+    /// from one search to the next (clear() is a new generation, not a sweep).
+    class ReachedMap {
+    public:
+        /// Forgets every state, in constant time but for once each time the generations run out.
+        void clear()
+        {
+            if (++generation_ == 0) {
+                for (auto& s : slots_) {
+                    s.generation = 0;
+                }
+                generation_ = 1;
+            }
+            count_ = 0;
+        }
+        /// The state at `key`, added as not reached when it is new. The reference holds until the
+        /// next call, which may grow the table even for a key it has.
+        Reached& operator[](long key)
+        {
+            if ((count_ + 1) * 4 > slots_.size() * 3) {
+                grow();
+            }
+            Slot& s = slots_[place(slots_, key, generation_)];
+            if (s.generation != generation_) {
+                s.generation = generation_;
+                s.key = key;
+                s.value = Reached { };
+                ++count_;
+            }
+            return s.value;
+        }
+        /// The state `key`, which has been reached.
+        [[nodiscard]] const Reached& at(long key) const
+        {
+            const Slot& s = slots_[place(slots_, key, generation_)];
+            assert(s.generation == generation_);
+            return s.value;
+        }
+        /// The slots of the table, taken or not.
+        [[nodiscard]] std::size_t capacity() const { return slots_.size(); }
+
+    private:
+        struct Slot {
+            long key = 0;
+            unsigned generation = 0; ///< beside the key: 24 bytes a slot where long has 4
+            Reached value;
+        };
+        /// Where `key` is, or would go: the table always has a free slot.
+        static std::size_t place(const std::vector<Slot>& slots, long key, unsigned generation)
+        {
+            const std::size_t mask = slots.size() - 1; // the size is a power of two
+            std::size_t i
+                = (static_cast<unsigned long long>(key) * 0x9E3779B97F4A7C15ULL >> 20) & mask;
+            while (slots[i].generation == generation && slots[i].key != key) {
+                i = (i + 1) & mask;
+            }
+            return i;
+        }
+        /// Doubles the table, which starts at 1,024 slots, and keeps this generation's states.
+        void grow()
+        {
+            std::vector<Slot> bigger(std::max<std::size_t>(1024, slots_.size() * 2));
+            for (const Slot& s : slots_) {
+                if (s.generation == generation_) {
+                    bigger[place(bigger, s.key, generation_)] = s;
+                }
+            }
+            slots_ = std::move(bigger);
+        }
+        std::vector<Slot> slots_;
+        unsigned generation_ = 0;
+        std::size_t count_ = 0;
+    };
+
+    /// What a search works in, kept from one search to the next so that a layout's thousands of
+    /// searches do not each allocate it again.
+    struct SearchScratch {
+        std::vector<Box> blocks;
+        std::vector<double> xs, ys;
+        std::vector<BlockedSteps::Line> rows, columns;
+        ReachedMap reached;
+        MinHeap<long> heap;
+
+        /// Gives the memory back after a rare large search. What is kept is 2 MB at most: the
+        /// table and the heap are most of it.
+        void trim()
+        {
+            if (reached.capacity() > 32768 || heap.capacity() > 32768
+                || rows.size() + columns.size() > 2048 || blocks.capacity() > 4096
+                || xs.capacity() + ys.capacity() > 16384) {
+                *this = { };
+            }
+        }
     };
 
     /// shortest_orthogonal, keeping `margin` clear of the obstacles and each of `ends` its own
@@ -249,7 +373,16 @@ namespace {
     std::optional<std::vector<Point>> shortest_orthogonal_by(Point from, Point to,
         const std::vector<Box>& obstacles, double margin, std::span<const EndBlock> ends = { })
     {
-        std::vector<Box> blocks;
+        thread_local SearchScratch scratch;
+        struct Trim {
+            SearchScratch& scratch;
+            ~Trim() { scratch.trim(); }
+        } const trim { scratch };
+        if (std::isnan(from.x) || std::isnan(from.y) || std::isnan(to.x) || std::isnan(to.y)) {
+            return std::nullopt;
+        }
+        std::vector<Box>& blocks = scratch.blocks;
+        blocks.clear();
         blocks.reserve(obstacles.size() + ends.size());
         for (const auto& o : obstacles) {
             blocks.push_back(o.inflated(margin - 1));
@@ -268,28 +401,41 @@ namespace {
             && std::any_of(blocks.begin(), blocks.end(), holds_goal)) {
             return std::nullopt;
         }
-        std::set<double> xs { from.x, to.x };
-        std::set<double> ys { from.y, to.y };
+        std::vector<double>& X = scratch.xs;
+        std::vector<double>& Y = scratch.ys;
+        X.clear();
+        Y.clear();
+        // A grid line at each side of what is in the way. A NaN would leave the lines unsorted, so
+        // it gives none; -0 is 0, as which of the two is kept would be the sort's choice.
+        auto add = [](std::vector<double>& lines, double at) {
+            if (!std::isnan(at)) {
+                lines.push_back(at + 0.0);
+            }
+        };
+        auto add_sides = [&](const Box& b) {
+            add(X, b.x);
+            add(X, b.x + b.width);
+            add(Y, b.y);
+            add(Y, b.y + b.height);
+        };
+        for (const Point p : { from, to }) {
+            add(X, p.x);
+            add(Y, p.y);
+        }
         for (const auto& o : obstacles) {
-            Box b = o.inflated(margin);
-            xs.insert(b.x);
-            xs.insert(b.x + b.width);
-            ys.insert(b.y);
-            ys.insert(b.y + b.height);
+            add_sides(o.inflated(margin));
         }
         for (const auto& e : ends) {
-            Box b = e.box.inflated(e.clearance);
-            xs.insert(b.x);
-            xs.insert(b.x + b.width);
-            ys.insert(b.y);
-            ys.insert(b.y + b.height);
+            add_sides(e.box.inflated(e.clearance));
         }
-        std::vector<double> X(xs.begin(), xs.end());
-        std::vector<double> Y(ys.begin(), ys.end());
+        for (auto* lines : { &X, &Y }) {
+            std::sort(lines->begin(), lines->end());
+            lines->erase(std::unique(lines->begin(), lines->end()), lines->end());
+        }
         auto index_of = [](const std::vector<double>& v, double value) {
             return static_cast<long>(std::lower_bound(v.begin(), v.end(), value) - v.begin());
         };
-        BlockedSteps blocked(blocks, X, Y);
+        BlockedSteps blocked(blocks, X, Y, scratch.rows, scratch.columns);
 
         // State: grid cell plus the direction we arrived in (0 = none, 1 = horizontal, 2 =
         // vertical).
@@ -298,12 +444,11 @@ namespace {
         long start = key(index_of(X, from.x), index_of(Y, from.y), 0);
         long goal_i = index_of(X, to.x), goal_j = index_of(Y, to.y);
         // The states reached: the cost of the best way to each and the state it comes from.
-        struct Reached {
-            double cost = kInf;
-            long previous = -1;
-        };
-        std::unordered_map<long, Reached> reached { { start, { 0, -1 } } };
-        MinHeap<long> heap;
+        ReachedMap& reached = scratch.reached;
+        reached.clear();
+        reached[start] = { 0, -1 };
+        MinHeap<long>& heap = scratch.heap;
+        heap.clear();
         auto h = [&](long i, long j) { return std::fabs(X[i] - to.x) + std::fabs(Y[j] - to.y); };
         heap.push(h(goal_i, goal_j), start);
 

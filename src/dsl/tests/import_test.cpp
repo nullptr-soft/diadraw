@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "diadraw/dsl/json.hpp"
 #include "diadraw/dsl/parse.hpp"
 #include "diadraw/dsl/patch.hpp"
 #include "diadraw/dsl/print.hpp"
@@ -122,6 +123,43 @@ view all { include * }
         EXPECT_FALSE(r.model.theme);
         EXPECT_EQ(r.model.imports, std::vector<std::string> { "people.draw" });
         EXPECT_EQ(r.imported_files, std::vector<std::string> { "/work/people.draw" });
+    }
+
+    TEST(ImportStatement, AnImportedStyleBlockKeepsItsPlaceInTheSourceMapsJsonWithEmptySpans)
+    {
+        const Disk disk = people_disk();
+        const std::string text = "import \"people.draw\"\nstyle person { fill teal }\n"
+                                 "model { shop = system \"Shop\" }\n";
+        auto r = parse(text, disk.options());
+        EXPECT_TRUE(errors(r).empty()) << ::testing::PrintToString(errors(r));
+        ASSERT_EQ(r.model.styles.size(), 2u);
+        const Json map = source_map_json(r.source_map, text);
+        ASSERT_TRUE(map.get("styles"));
+        const auto& styles = map.get("styles")->as_array();
+        // The rules of the model and the entries of the map pair by index, so the imported rule
+        // has an entry too: it is written in another file, and its spans cover nothing here.
+        ASSERT_EQ(styles.size(), 2u);
+        // The text a span of the JSON covers: this text is ASCII, so an offset is a byte.
+        auto covered = [&](const Json* span) { return test::span_text(text, span); };
+        // Whether a span of the JSON is the empty one, from 0 to 0.
+        auto empty = [](const Json* span) {
+            return span && span->get("from") && span->get("to")
+                && span->get("from")->as_number() == 0 && span->get("to")->as_number() == 0;
+        };
+        for (std::size_t i = 0; i < styles.size(); ++i) {
+            if (r.model.styles[i].imported_from.has_value()) {
+                EXPECT_TRUE(empty(styles[i].get("decl"))) << i;
+                EXPECT_TRUE(empty(styles[i].get("selector"))) << i;
+                EXPECT_TRUE(empty(styles[i].get("body"))) << i;
+            } else {
+                EXPECT_EQ(covered(styles[i].get("decl")), "style person { fill teal }") << i;
+                EXPECT_EQ(covered(styles[i].get("selector")), "person") << i;
+                EXPECT_EQ(covered(styles[i].get("body")), "{ fill teal }") << i;
+            }
+        }
+        EXPECT_EQ(std::ranges::count_if(r.model.styles,
+                      [](const StyleRule& rule) { return rule.imported_from.has_value(); }),
+            1);
     }
 
     TEST(ImportStatement, ThePrinterWritesTheImportNotWhatItBrings)
@@ -561,6 +599,54 @@ view all { include * }
         EXPECT_FALSE(update_source(text, op::RemoveStyleRule { 0 }, &parsed));
     }
 
+    TEST(ImportStatement, AnImportedThemeIsRenamedAndRemovedInItsFile)
+    {
+        Disk disk;
+        disk.files["/work/a.draw"] = "theme house {}\ntheme night extends house {}\nmodel {\n}\n";
+        const std::string text = "import \"a.draw\"\ntheme ours extends night {} // here\n\n"
+                                 "theme ours\n\nmodel {\n  a = person\n}\n";
+        auto parsed = parse(text, disk.options());
+        ASSERT_TRUE(errors(parsed).empty()) << ::testing::PrintToString(errors(parsed));
+        for (const Operation& op : std::vector<Operation> {
+                 op::RenameTheme { "house", "home" }, op::RemoveTheme { "house" } }) {
+            auto refused = update_source(text, op, &parsed, disk.options());
+            ASSERT_FALSE(refused);
+            EXPECT_EQ(refused.error().message,
+                "Theme \"house\" is declared in a.draw: open that file to change it");
+        }
+        // The file's own gives way to the imported one it extends.
+        auto removed = update_source(text, op::RemoveTheme { "ours" }, &parsed, disk.options());
+        ASSERT_TRUE(removed) << removed.error().message;
+        EXPECT_TRUE(removed->minimal);
+        EXPECT_EQ(
+            removed->source, "import \"a.draw\"\n\ntheme night\n\nmodel {\n  a = person\n}\n");
+    }
+
+    TEST(ImportStatement, AnImportedKindIsChangedInItsFile)
+    {
+        Disk disk;
+        disk.files["/work/a.draw"] = "kind phase = process {}\nmodel {\n}\n";
+        const std::string text = "import \"a.draw\"\nkind late = phase { dashed true } // here\n\n"
+                                 "model {\n  a = late\n}\n";
+        auto parsed = parse(text, disk.options());
+        ASSERT_TRUE(errors(parsed).empty()) << ::testing::PrintToString(errors(parsed));
+        KindDef phase;
+        phase.name = "phase";
+        phase.base = "system";
+        for (const Operation& op : std::vector<Operation> { op::RenameKind { "phase", "stage" },
+                 op::RemoveKind { "phase" }, op::UpdateKind { phase } }) {
+            auto refused = update_source(text, op, &parsed, disk.options());
+            ASSERT_FALSE(refused);
+            EXPECT_EQ(refused.error().message,
+                "Kind \"phase\" is declared in a.draw: open that file to change it");
+        }
+        // The file's own gives way to the imported one it is built on.
+        auto removed = update_source(text, op::RemoveKind { "late" }, &parsed, disk.options());
+        ASSERT_TRUE(removed) << removed.error().message;
+        EXPECT_TRUE(removed->minimal);
+        EXPECT_EQ(removed->source, "import \"a.draw\"\n\nmodel {\n  a = phase\n}\n");
+    }
+
     TEST(ImportStatement, ANewStyleBlockGoesAmongTheFilesOwn)
     {
         const Disk disk = people_disk();
@@ -623,6 +709,62 @@ view all { include * }
         ASSERT_TRUE(moved) << moved.error().message;
         EXPECT_TRUE(errors(session.parsed()).empty())
             << ::testing::PrintToString(errors(session.parsed()));
+    }
+
+    TEST(ImportStatement, ALineDrawnToAnImportedLineIsRefusedAndTheTextStays)
+    {
+        Disk disk = people_disk();
+        std::string& people = disk.files["/work/people.draw"];
+        people.insert(people.find("  customer -> bank.api"), "  asks = customer -> bank\n");
+        const std::string text
+            = "import \"people.draw\"\nmodel {\n  shop = system\n  shop -> bank\n}\n";
+        editor::Session session(text);
+        session.set_imports("/work/main.draw", disk.reader());
+        // With a name or without: the text names only this file's lines at an end.
+        for (const auto& [line, shown] :
+            { std::pair { "asks", "\"asks\"" }, { "customer->bank.api", "\"pays\"" } }) {
+            const Endpoint to { { }, line };
+            for (const std::string& why :
+                { session.connect(Endpoint { "shop" }, to).error().message,
+                    session.reconnect("shop->bank", editor::End::Target, to).error().message }) {
+                EXPECT_TRUE(test::contains(why, "A line ends only on a line of its own file"))
+                    << why;
+                EXPECT_TRUE(test::contains(why, shown)) << why;
+                EXPECT_TRUE(test::contains(why, "is declared in people.draw")) << why;
+            }
+        }
+        EXPECT_EQ(session.source(), text);
+    }
+
+    TEST(ImportStatement, AnImportedLineThatAViewWouldMisreadIsNotRouted)
+    {
+        Disk disk;
+        disk.files["/work/calls.draw"] = R"(model {
+  a = container {
+    enrol = process
+    x = process
+  }
+  b = container
+  enrol = a -> b
+  a.x -> enrol "says"
+}
+)";
+        // In a view of `a` the name `enrol` is the element's, and an import's line takes no name.
+        const std::string text = "import \"calls.draw\"\nview v of a {\n  include *\n  include b\n"
+                                 "  layout fixed\n}\n";
+        editor::Session session(text);
+        session.set_imports("/work/main.draw", disk.reader());
+        ASSERT_TRUE(errors(session.parsed()).empty())
+            << ::testing::PrintToString(errors(session.parsed()));
+        for (const auto& result : { session.reroute("v", "a.x->enrol", { { 300, 200 } }),
+                 session.set_connector("v", "a.x->enrol", "K") }) {
+            ASSERT_FALSE(result.ok());
+            EXPECT_EQ(result.error().message,
+                "This line needs a name to be routed or connected in view \"v\", where \"enrol\", "
+                "which it ends on, is the element \"a.enrol\"; the line is declared in calls.draw: "
+                "open that file to change it");
+        }
+        EXPECT_EQ(session.source(), text);
     }
 
     TEST(ImportStatement, TypingReadsImportsOnceAndAgainWhenTheyMayHaveChanged)

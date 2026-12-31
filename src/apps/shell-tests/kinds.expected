@@ -1,0 +1,45 @@
+ok   styles
+ok   set kind.phase.name stage
+ok   set kind.stage.name person
+ok   set kind.stage.name draft
+ok   set kind.stage.shape hexagon
+ok   set kind.stage.style.fill #ffffff
+ok   set kind.stage.compartment.0.title dangers
+ok   set kind.stage.new-compartment owner
+FAIL remove-kind stage
+ok   undo
+ok   add-kind late stage
+FAIL add-kind late
+ok   add-kind weak relationship
+FAIL set kind.weak.shape hexagon
+ok   set kind.weak.style.stroke #999999
+ok   remove-kind weak
+ok   remove-kind late
+FAIL remove-kind late
+--- text
+// The work, in phases.
+theme brand {
+  background "#fdf6e3"
+  style stage { stroke "#08427b" } // in the theme
+}
+
+// A phase of the work
+kind stage = process { // drawn large
+  fill "#ffffff" // pale
+  compartment risk "dangers"
+  shape hexagon
+}
+
+style stage { fontSize 14 }
+
+model {
+  draft = stage "Draft" risk "slips" // first
+  review = stage "Review"
+  draft -> review "then"
+}
+
+view main {
+  include *
+}
+--- status
+

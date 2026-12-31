@@ -200,11 +200,14 @@ TEST(RenameElement, TheModelOperationChecksAndUndoes)
     ParseResult parsed = parse(kShop);
     auto op = test::ok(editor::IdRename(parsed).change_element_id("shop", "store"));
     ASSERT_TRUE(op.has_value());
-    auto [renamed, inverse] = test::apply_ok(m, *op);
-    EXPECT_EQ(std::get<op::ChangeElementId>(inverse).id, "store");
-    auto back = test::apply_ok(renamed, inverse);
-    EXPECT_EQ(print(back.model), print(m));
-    EXPECT_TRUE(back.model == m);
+    auto renamed = test::apply_ok(m, *op);
+    // And back, by the operation the text of the renamed model gives.
+    ParseResult there = parse(print(renamed));
+    auto back_op = test::ok(editor::IdRename(there).change_element_id("store", "shop"));
+    ASSERT_TRUE(back_op.has_value());
+    auto back = test::apply_ok(renamed, *back_op);
+    EXPECT_EQ(print(back), print(m));
+    EXPECT_TRUE(back == m);
     // The operation reads back from JSON as it was written.
     auto json = to_json(*op);
     EXPECT_TRUE(test::ok(operation_from_json(json)) == *op);
@@ -307,7 +310,7 @@ TEST(RenameElement, ChildrenFollowWhereverTheModelListsThem)
     Model m;
     m.elements.set("p.c", make_element("p.c", "container", { }, ElementId("p")));
     m.elements.set("p", make_element("p", "system"));
-    auto [renamed, inverse] = test::apply_ok(m, op::ChangeElementId { "p", "q", { }, { }, { } });
+    auto renamed = test::apply_ok(m, op::ChangeElementId { "p", "q", { }, { }, { } });
     ASSERT_TRUE(renamed.elements.contains("q.c"));
     EXPECT_EQ(renamed.elements.find("q.c")->parent, std::optional<ElementId>("q"));
     EXPECT_FALSE(renamed.elements.contains("p"));
@@ -318,11 +321,11 @@ TEST(RenameElement, AParentCycleFromJsonDoesNotHang)
     Model m;
     m.elements.set("p", make_element("p", "system", { }, ElementId("q")));
     m.elements.set("q", make_element("q", "system", { }, ElementId("p")));
-    auto [renamed, inverse] = test::apply_ok(m, op::ChangeElementId { "p", "x", { }, { }, { } });
+    auto renamed = test::apply_ok(m, op::ChangeElementId { "p", "x", { }, { }, { } });
     EXPECT_TRUE(renamed.elements.contains("x"));
     EXPECT_EQ(renamed.elements.find("q")->parent, std::optional<ElementId>("x"));
     auto removed = test::apply_ok(m, op::RemoveElement { "p" });
-    EXPECT_TRUE(removed.model.elements.empty());
+    EXPECT_TRUE(removed.elements.empty());
 }
 
 TEST(RenameElement, TheOperationsJsonListsRenamesAsFromAndTo)

@@ -19,6 +19,7 @@ export interface Rendered {
   readonly svg: string;
 }
 
+/** A failure to publish, with a message to show as it is. */
 export class PublishError extends Error {
   override name = 'PublishError';
 }
@@ -73,6 +74,7 @@ export interface Site {
   readonly fetch?: typeof fetch;
 }
 
+/** What publishing did with one attachment. */
 export type Outcome = 'uploaded' | 'updated' | 'unchanged';
 
 /** The hash recorded in each attachment's comment, so an unchanged diagram is not uploaded again. */
@@ -82,6 +84,7 @@ export function hashOf(svg: string): string {
 
 const COMMENT_PREFIX = 'Published by DiaDraw';
 
+/** The part of the Confluence REST API that publishing uses, for one site and user. */
 export class Confluence {
   readonly #wiki: string;
   readonly #auth: string;
@@ -93,6 +96,7 @@ export class Confluence {
     this.#fetch = site.fetch ?? fetch;
   }
 
+  /** Sends one request and returns its JSON. Throws a PublishError when Confluence refuses it. */
   async #call(method: string, path: string, init: RequestInit = {}): Promise<unknown> {
     const response = await this.#fetch(this.#wiki + path, {
       ...init,
@@ -196,6 +200,7 @@ export class Confluence {
   }
 }
 
+/** Text for an XML attribute or element, with the special characters as character references. */
 function escapeXml(text: string): string {
   return text.replace(/[<>&"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

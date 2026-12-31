@@ -26,7 +26,6 @@ using namespace dd::io;
 using test::io_helpers::cell;
 using test::io_helpers::drawio_page;
 using test::io_helpers::edge_label;
-using test::io_helpers::line;
 
 // ── draw.io's Entity Relation palette, read as the er library ─────────────────────────────────
 
@@ -483,9 +482,10 @@ TEST(DrawioEr, ReadsRowsWithFewCellsAndDuplicateIds)
 
 TEST(DrawioEr, ReadsAChenEndByWhatItCounts)
 {
+    using M = std::optional<std::string>;
     // An end's multiplicity is how many of its element take part for one of the other end.
-    auto read = [](const std::string& style, std::vector<std::string> at_entity,
-                    std::vector<std::string> at_relation) {
+    auto read = [](const std::string& style, const std::vector<std::string>& at_entity,
+                    const std::vector<std::string>& at_relation) {
         const ErPage page(
             { { "e", "", "whiteSpace=wrap;", "E" }, { "r", "", "shape=rhombus;double=1;", "R" } },
             { { "l", "e", "r", style } });
@@ -493,10 +493,9 @@ TEST(DrawioEr, ReadsAChenEndByWhatItCounts)
         lines[0].source_labels = &at_entity;
         lines[0].target_labels = &at_relation;
         auto reading = drawio_er::read_page(page.vertices, lines);
-        return std::pair { reading.lines.at(0).source_end.multiplicity,
+        return std::pair<M, M> { reading.lines.at(0).source_end.multiplicity,
             reading.lines.at(0).target_end.multiplicity };
     };
-    using M = std::optional<std::string>;
     // Chen's ratio is the entity's, wherever it is written.
     EXPECT_EQ(read("endArrow=none;", { "N" }, { }), (std::pair { M("N"), M() }));
     EXPECT_EQ(read("endArrow=none;", { }, { "1" }), (std::pair { M("1"), M() }));

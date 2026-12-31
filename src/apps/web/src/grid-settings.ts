@@ -10,6 +10,7 @@ export const DEFAULT_GRID_SIZE = 10;
 const SHOW = 'diadraw.grid.show';
 const SIZE = 'diadraw.grid.size';
 
+/** Whether the grid shows, and its step in the drawing's units. */
 export interface GridSettings {
   readonly show: boolean;
   readonly size: number;
@@ -18,6 +19,7 @@ export interface GridSettings {
 /** Storage that may be missing or throw (private windows, blocked site data). */
 type Store = Pick<Storage, 'getItem' | 'setItem'> | undefined;
 
+/** The browser's storage, or undefined where it is blocked. */
 function store(): Store {
   try {
     return globalThis.localStorage;
@@ -26,6 +28,7 @@ function store(): Store {
   }
 }
 
+/** The grid as it was last set: hidden, with the default step, until then. */
 export function readGrid(from: Store = store()): GridSettings {
   try {
     const size = Number(from?.getItem(SIZE));
@@ -38,6 +41,7 @@ export function readGrid(from: Store = store()): GridSettings {
   }
 }
 
+/** Remembers the grid. */
 export function writeGrid(settings: GridSettings, to: Store = store()): void {
   try {
     to?.setItem(SHOW, String(settings.show));
@@ -66,6 +70,7 @@ export function readGuides(from: Store = store()): boolean {
   }
 }
 
+/** Remembers whether moves line up with the guides. */
 export function writeGuides(on: boolean, to: Store = store()): void {
   try {
     to?.setItem(GUIDES, String(on));

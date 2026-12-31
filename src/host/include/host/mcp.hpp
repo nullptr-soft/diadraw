@@ -27,6 +27,7 @@ struct McpOptions {
 
 class McpServer {
 public:
+    /// A server with these options.
     explicit McpServer(McpOptions options);
 
     /// Handles one message: the response to a request, or nothing for a notification or a
@@ -45,7 +46,10 @@ public:
     static constexpr std::string_view kProtocolVersions[] = { "2025-06-18", "2024-11-05" };
 
 private:
+    /// The answer to `initialize`: the protocol version the client asked for when it is one of
+    /// ours, else the newest, and what the server can do.
     [[nodiscard]] Json initialize(const Json& params) const;
+    /// Runs the tool that `params` name, which `handle` has checked to be there.
     [[nodiscard]] Json call_tool(const Json& params) const;
 
     McpOptions options_;

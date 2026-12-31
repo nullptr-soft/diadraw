@@ -14,6 +14,8 @@ const FIELDS: DocumentFields = {
   viewNotation: '',
   styles: 'container: fill=#438dd5',
   declared: '',
+  themeName: '',
+  declaredIn: '',
   extends: '',
   themeKeys: '',
   themeRules: '',
@@ -49,6 +51,28 @@ describe('<dd-style-panel>', () => {
     expect(field(el, 'themeKeys').value).toBe('background=#ffffff');
     el.fields = undefined;
     expect(el.hidden).toBe(true);
+  });
+
+  it('renames and removes the declared theme, unless another file declares it', async () => {
+    const mine = { ...FIELDS, declared: 'mine', themeName: 'mine', extends: 'dark' };
+    const { el, updates } = await panel(mine);
+    const removed: unknown[] = [];
+    el.addEventListener('dd-theme-remove', (e) => removed.push((e as CustomEvent).detail));
+    const name = field(el, 'themeName') as HTMLInputElement;
+    const remove = el.querySelector<HTMLButtonElement>('[data-action="remove-theme"]')!;
+    expect(remove.title).toBe('What uses it takes dark in its place');
+    name.value = 'house';
+    name.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(updates).toEqual([{ ...mine, themeName: 'house' }]);
+    remove.click();
+    expect(removed).toEqual([{ name: 'mine' }]);
+
+    el.fields = { ...mine, declaredIn: '/w/house.draw' };
+    await el.updateComplete;
+    expect(name.readOnly).toBe(true);
+    expect(name.title).toBe('Declared in house.draw: rename it there');
+    expect(remove.disabled).toBe(true);
+    expect(remove.title).toBe('Declared in house.draw: remove it there');
   });
 
   it('keeps file renaming and theme suggestions available in the browser', async () => {
@@ -104,6 +128,8 @@ describe('<dd-style-panel>', () => {
       'General',
       'Appearance',
       'Styles',
+      'Kinds',
+      'Imports',
       'Advanced',
     ]);
     expect(el.querySelector('.subject')!.textContent).toContain('Checkout');

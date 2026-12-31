@@ -161,8 +161,18 @@
     "component": {
       "label": "Component",
       "category": "Classifiers",
-      "description": "A replaceable part of a system: a box with the component icon in its corner.",
-      "base": "rect"
+      "description": "A replaceable part of a system: a box with the component icon in its corner, then the names of the interfaces it provides (`provided \"…\"`) and requires (`required \"…\"`) in compartments, when it lists any.",
+      "base": "rect",
+      "compartments": [
+        {
+          "name": "provided",
+          "title": "provided interfaces"
+        },
+        {
+          "name": "required",
+          "title": "required interfaces"
+        }
+      ]
     },
     "part": {
       "label": "Part",
@@ -595,6 +605,7 @@
     "requires": {
       "label": "Requires",
       "description": "A required interface: a plain line to its socket. To an interface drawn as a box, dashed, with an open arrowhead.",
+      "row": "required",
       "style": {
         "dashed": "1",
         "endArrow": "open"
@@ -603,6 +614,7 @@
     "provides": {
       "label": "Provides",
       "description": "A provided interface: a plain line to its ball. To an interface drawn as a box, a realization: dashed, with a hollow triangle.",
+      "row": "provided",
       "connects": [
         {
           "source": [
@@ -752,6 +764,17 @@
       "description": "An interrupting edge: leaves an interruptible region and stops it. An open arrowhead with a lightning bolt.",
       "style": {
         "endArrow": "open"
+      }
+    }
+  },
+  "notations": {
+    "interfacelists": {
+      "label": "Interface lists",
+      "description": "The interfaces a component provides and requires as two lists of names in its box, in place of balls and sockets. An interface that says more than its name, or that something other than a component provides or requires, keeps its ball or socket.",
+      "kinds": {
+        "interface": {
+          "listed": true
+        }
       }
     }
   }

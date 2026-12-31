@@ -133,6 +133,7 @@ void settle_edits(std::string_view src, const std::vector<Comment>& comments,
     std::erase_if(edits, [](const TextEdit& e) { return e.from == e.to && e.insert.empty(); });
 }
 
+/// What the clauses of an element say, in the form clause_edits compares.
 ClauseValues clause_values(const Element& e, const Model& model)
 {
     return { .classifiers = e.classifiers,
@@ -159,6 +160,7 @@ ClauseValues clause_values(const Element& e, const Model& model)
         .scope = e.parent.value_or("") };
 }
 
+/// The same for a line, which has fewer clauses.
 ClauseValues clause_values(const Relationship& r)
 {
     return { .classifiers = r.classifiers,

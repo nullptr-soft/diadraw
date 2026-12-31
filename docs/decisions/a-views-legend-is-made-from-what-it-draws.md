@@ -33,8 +33,8 @@ with the first new kind or style rule.
   do not take them for the model's.
 - **`legend` is a contextual keyword.** An element can still be named `legend`; in a list of names
   it is always a name, since a legend starts its own line. A word that starts an anchor (`left`,
-  `at`) or a look string is never its name, so an unfinished anchor is an error, not a legend named
-  `left`.
+  `at`), its size (`size`) or a look string is never its name, so an unfinished anchor is an error,
+  not a legend named `left`.
 - **Placed by an element, it goes with that element,** as a note does: one rule for every decoration
   placed by an element.
 

@@ -1,16 +1,21 @@
-import { html } from 'lit';
+import { html, nothing } from 'lit';
 import type { PropertyDeclarations, PropertyValues } from 'lit';
 import { live } from 'lit/directives/live.js';
 import type { DocumentFields } from './style-fields';
 import { BUILT_IN_THEMES } from './style-fields';
 import './controls';
-import { styleId } from './automation-ids';
+import { actionId, styleId } from './automation-ids';
 import { LightElement, typingIn } from './lit-field';
+import { fileName } from './view-removal';
 import { kindTextField, workspaceField } from './workspace-field';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { icon } from './menus';
 import { section } from './sections';
 import './selectors-control';
+import type { ImportFields } from './import-fields';
+import './imports-control';
+import './kinds-control';
+import type { KindChoices, KindFields } from './kind-fields';
 import type { ContentsField, Shows, ViewContents } from './view-contents';
 import type { LayoutField, ViewLayout } from './view-layout';
 import { DIRECTIONS, LAYOUTS, layoutChoice } from './view-layout';
@@ -56,6 +61,13 @@ const FIELDS: readonly {
     dsl: 'notation, in the view',
   },
   { key: 'styles', label: 'Style blocks', control: 'dd-style-blocks', dsl: 'style blocks' },
+  {
+    key: 'themeName',
+    label: 'Name',
+    control: 'text',
+    declared: true,
+    dsl: 'theme … { … }',
+  },
   { key: 'extends', label: 'Extends', hint: 'default', declared: true, dsl: 'extends' },
   {
     key: 'themeKeys',
@@ -81,11 +93,13 @@ const SECTIONS: readonly {
   keys: readonly (keyof DocumentFields)[];
 }[] = [
   { id: 'document.styles', title: 'Styles', open: false, keys: ['styles'] },
+  { id: 'document.kinds', title: 'Kinds', open: false, keys: [] },
+  { id: 'document.imports', title: 'Imports', open: false, keys: [] },
   {
     id: 'document.advanced',
     title: 'Advanced',
     open: false,
-    keys: ['viewTheme', 'viewNotation', 'extends', 'themeKeys', 'themeRules'],
+    keys: ['viewTheme', 'viewNotation', 'themeName', 'extends', 'themeKeys', 'themeRules'],
   },
 ];
 
@@ -100,6 +114,13 @@ const SECTIONS: readonly {
  * a change of one part fires `dd-contents-update` with the field and its new text. `layout` is how it
  * is laid out, and a change of its algorithm, direction or spacing fires `dd-layout-update` the same
  * way.
+ *
+ * The theme the view is drawn with, when the document declares it, has its name as a field and a
+ * button that fires `dd-theme-remove` with the name.
+ *
+ * The kinds the document declares are a list (kinds-control.ts), whose changes fire
+ * `dd-kind-update`, and so are the libraries and files it imports (imports-control.ts), whose
+ * changes fire `dd-import-update`.
  *
  * The themes are fields that suggest the themes there are; the style blocks are a list, each with
  * a selector and the visual style editor, as are a declared theme's rules; its keys are colour
@@ -116,6 +137,10 @@ export class StylePanel extends LightElement {
     notations: { attribute: false },
     selectors: { attribute: false },
     kindText: { attribute: false },
+    kinds: { attribute: false },
+    kindChoices: { attribute: false },
+    imports: { attribute: false },
+    importChoices: { attribute: false },
     layout: { attribute: false },
     contents: { attribute: false },
     listing: { state: true },
@@ -136,6 +161,14 @@ export class StylePanel extends LightElement {
   declare notations: readonly { readonly ref: string; readonly label: string }[];
   /** What the style blocks' selector pickers offer (field-editors.ts selectorChoices). */
   declare selectors: readonly string[];
+  /** The kinds the document declares (kind-fields.ts kindFields). */
+  declare kinds: readonly KindFields[];
+  /** What the fields of a kind suggest (kind-fields.ts kindChoices). */
+  declare kindChoices: KindChoices;
+  /** The libraries and files the document imports (import-fields.ts importFields). */
+  declare imports: readonly ImportFields[];
+  /** The libraries to suggest for a new import (import-fields.ts importChoices). */
+  declare importChoices: readonly string[];
   /** Whether the document shows a kind's text beside its elements' names (showsKindText); the
    * Show kind text box changes it through the app, as the Appearance dialog's does. */
   declare kindText: boolean;
@@ -156,6 +189,10 @@ export class StylePanel extends LightElement {
     this.themes = [];
     this.notations = [];
     this.selectors = [];
+    this.kinds = [];
+    this.kindChoices = { bases: [], lineBases: [], shapes: [] };
+    this.imports = [];
+    this.importChoices = [];
     this.externalFile = false;
     this.diagram = 'Untitled';
     this.backdrop = 'Follow editor';
@@ -178,6 +215,7 @@ export class StylePanel extends LightElement {
     this.hidden = this.shown === undefined;
   }
 
+  /** The fields shown; undefined hides them. */
   get fields(): DocumentFields | undefined {
     return this.shown;
   }
@@ -188,6 +226,7 @@ export class StylePanel extends LightElement {
     this.hidden = !fields;
   }
 
+  /** Stops waiting for a list of what to show, once the view has it or another view is shown. */
   protected override willUpdate(changed: PropertyValues<this>): void {
     // It has its list, or another view is shown.
     if (
@@ -198,6 +237,7 @@ export class StylePanel extends LightElement {
     }
   }
 
+  /** After each draw: sets the pickers to what the view has. */
   protected override updated(): void {
     this.#newTheme = false;
     const options = this.layout?.options;
@@ -217,6 +257,7 @@ export class StylePanel extends LightElement {
     }
   }
 
+  /** Draws the properties of the diagram and of its view. */
   protected override render() {
     const fields = this.shown;
     if (!fields) {
@@ -458,7 +499,32 @@ export class StylePanel extends LightElement {
               <strong class="theme-title">Theme ${fields.declared}</strong>
             </div>`
         : '',
+      s.id === 'document.kinds'
+        ? html`<dd-kinds .kinds=${this.kinds} .choices=${this.kindChoices}></dd-kinds>`
+        : '',
+      s.id === 'document.imports'
+        ? html`<dd-imports .imports=${this.imports} .choices=${this.importChoices}></dd-imports>`
+        : '',
       ...s.keys.map((key) => this.#field(key, fields, typed)),
+      s.id === 'document.advanced'
+        ? html`<button
+            type="button"
+            class="tool"
+            id=${actionId('remove-theme')}
+            data-action="remove-theme"
+            data-declared
+            ?hidden=${!declared}
+            ?disabled=${!!fields.declaredIn}
+            title=${
+              fields.declaredIn
+                ? `Declared in ${fileName(fields.declaredIn)}: remove it there`
+                : `What uses it takes ${fields.extends || 'the default theme'} in its place`
+            }
+            @click=${() => this.#removeTheme(fields.declared)}
+          >
+            Remove theme
+          </button>`
+        : '',
     ]);
   }
 
@@ -472,11 +538,14 @@ export class StylePanel extends LightElement {
     const declared = !!fields.declared;
     const label = html`<span title="In the text: ${f.dsl}">${f.label}</span>`;
     if (f.control === 'text') {
-      return html`<label
+      const readonly = f.key === 'themeName' && !!fields.declaredIn;
+      return html`<label ?data-declared=${f.declared} ?hidden=${f.declared && !declared}
         >${label}<input
           data-field=${f.key}
           id=${styleId(f.key)}
           placeholder=${f.hint ?? ''}
+          ?readonly=${readonly}
+          title=${readonly ? `Declared in ${fileName(fields.declaredIn)}: rename it there` : nothing}
           .value=${live(typed(f))}
       /></label>`;
     }
@@ -530,6 +599,12 @@ export class StylePanel extends LightElement {
           /></label>`;
   }
 
+  /** Asks the app to remove the declared theme `name`. */
+  #removeTheme(name: string): void {
+    this.dispatchEvent(new CustomEvent('dd-theme-remove', { detail: { name }, bubbles: true }));
+  }
+
+  /** Applies the field that was changed. */
   #changed(e: Event): void {
     const target = e.target as HTMLElement;
     if (this.#reverting) {
@@ -544,6 +619,7 @@ export class StylePanel extends LightElement {
     }
   }
 
+  /** The keys of a field: Escape puts back what it had, and Enter applies it. */
   #keydown(e: KeyboardEvent): void {
     const field = e.target as HTMLElement;
     if (!field.dataset.field && !field.dataset.layout) {
@@ -564,6 +640,7 @@ export class StylePanel extends LightElement {
     }
   }
 
+  /** Asks the app to write the fields, if they say something other than the document does. */
   #commit(): void {
     const fields = this.shown;
     if (!fields) {

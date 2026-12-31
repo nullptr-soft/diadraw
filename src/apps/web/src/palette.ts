@@ -30,6 +30,7 @@ export interface PaletteLibrary {
   readonly version: string;
 }
 
+/** The library item to insert, and its library. */
 export interface InsertDetail {
   readonly item: PaletteItem;
   readonly library: PaletteLibrary;
@@ -98,6 +99,7 @@ export class ShapePalette extends LightElement {
     search.select();
   }
 
+  /** Closes the palette. */
   #close(): void {
     this.querySelector('dialog')!.close();
   }
@@ -128,6 +130,7 @@ export class ShapePalette extends LightElement {
     this.classList.add('palette');
   }
 
+  /** Draws the Add shape button and the palette it opens. */
   protected override render() {
     return html`<button
         type="button"
@@ -267,6 +270,7 @@ export class ShapePalette extends LightElement {
     </button>`;
   }
 
+  /** The button that inserts an item. */
   #item(item: PaletteItem) {
     const what =
       item.type === 'fragment'
@@ -287,6 +291,10 @@ export class ShapePalette extends LightElement {
     </button>`;
   }
 
+  /**
+   * The picture on an item's button: a symbol for UML's kinds, the item's own artwork, or an
+   * example of it drawn. A sign stands in for one that has none.
+   */
   #picture(item: PaletteItem) {
     if (item.library === 'uml' && item.type === 'kind') {
       const symbol = umlIcon(item.id);
@@ -359,6 +367,7 @@ export class ShapePalette extends LightElement {
     )}`;
   }
 
+  /** Filters the gallery by what is typed, and scrolls it to the top. */
   #search(e: Event): void {
     this.query = (e.target as HTMLInputElement).value;
     void this.updateComplete.then(() =>
@@ -391,11 +400,13 @@ export class ShapePalette extends LightElement {
     });
   }
 
+  /** Asks the app for an element of a built-in kind. */
   #add(kind: string): void {
     this.#close();
     this.dispatchEvent(new CustomEvent<AddDetail>('dd-add', { bubbles: true, detail: { kind } }));
   }
 
+  /** Asks the app for a note, a text, a box or a legend. */
   #annotate(kind: AnnotateKind): void {
     this.#close();
     this.dispatchEvent(
@@ -403,6 +414,7 @@ export class ShapePalette extends LightElement {
     );
   }
 
+  /** Asks the app to insert a library's item. */
   #insert(item: PaletteItem): void {
     const owner = this.#libraries.get(item.alias);
     if (owner) {

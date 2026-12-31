@@ -6,6 +6,7 @@
 
 const PREFIX = 'v1:';
 
+/** The part of a share link after the `#` that holds this source. */
 export async function shareToken(source: string): Promise<string> {
   const packed = new Blob([new TextEncoder().encode(source)])
     .stream()

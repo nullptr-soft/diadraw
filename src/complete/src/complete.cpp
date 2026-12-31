@@ -197,8 +197,8 @@ namespace {
     constexpr int kLibraryTier = 2;
     constexpr int kSnippetTier = 3;
 
-    /// Where a part of a label starts: after `.`, `:`, `-`, `_` or a space, or at a capital after a
-    /// lower-case letter (`fontSize`).
+    /// Where a part of a label starts: after a dot, `:`, `-`, `_` or a space, or at a capital
+    /// after a lower-case letter (`fontSize`).
     bool segment_start(std::string_view s, std::size_t i)
     {
         if (i == 0) {
@@ -212,8 +212,8 @@ namespace {
     }
 
     struct Match {
-        /// 0 an exact prefix, 1 a prefix in another case, 2 a part's prefix, 3 letters in order
-        int score = 0;
+        int score = 0; ///< 0 an exact prefix, 1 a prefix in another case, 2 a part's prefix, 3
+                       ///< letters in order
         std::vector<dsl::Span> spans;
     };
 
@@ -282,6 +282,7 @@ namespace {
         return nullptr;
     }
 
+    /// Whether the node is one token, or an error, and so has nothing inside to go down to.
     bool is_leaf(NodeType t)
     {
         return t == NodeType::Identifier || t == NodeType::String || t == NodeType::Number
@@ -298,6 +299,7 @@ namespace {
             || t == NodeType::RouteIndex;
     }
 
+    /// Whether the node is a block in braces.
     bool is_body(NodeType t)
     {
         return t == NodeType::ModelBody || t == NodeType::ViewBody || t == NodeType::StyleBody
@@ -359,6 +361,7 @@ namespace {
     struct Common {
         std::size_t start = 0, end = 0;
     };
+    /// Counts from the start first; what is counted there is not counted again from the end.
     Common common_ends(std::string_view a, std::string_view b)
     {
         Common out;
@@ -402,6 +405,8 @@ namespace {
             Common shared;
         };
 
+        /// Prepares to complete at `offset` in `text`. `parsed` is the parse of this text, or of
+        /// the one `older` gives.
         Engine(std::string_view text, std::size_t offset, const dsl::ParseResult& parsed,
             std::optional<Older> older, const Libraries* libraries)
             : text_(text)
@@ -415,6 +420,8 @@ namespace {
         {
         }
 
+        /// Finds the word, reads the text before it, asks what may stand there, and ranks what
+        /// fits.
         Result run()
         {
             find_word();
@@ -446,6 +453,13 @@ namespace {
                     return result;
                 }
             }
+            // Right after a string's closing quote: nothing. The language reads a clause written
+            // against the quote, but nobody writes one there and the printer puts a space between;
+            // a line often ends at the quote, and a list there would take its Enter. (An opening
+            // quote went the way above, so a quote before the word closes its string.)
+            if (word_from_ > 0 && text_[word_from_ - 1] == '"') {
+                return result;
+            }
             locate();
             finish(result);
             return result;
@@ -454,6 +468,8 @@ namespace {
     private:
         // ── The word ──
 
+        /// Finds the word the cursor is in: from its start, dots and colons included, to the end of
+        /// the part the cursor is in, which the item replaces.
         void find_word()
         {
             std::size_t from = offset_;
@@ -493,8 +509,8 @@ namespace {
                 // The tree is good for the text both share: what comes before the first change.
                 limit_ = std::min(limit_, same_);
             } else if (root.to != text_.size()) {
-                // Not this text's tree (parse_syntax ends the root at its end): none of it is read.
-                limit_ = 0;
+                limit_ = 0; // not this text's tree (parse_syntax ends the root at its end): none of
+                            // it is read
                 return;
             }
             std::vector<dsl::Span> out;
@@ -513,6 +529,8 @@ namespace {
             prefix_ = reduced_;
         }
 
+        /// Adds to `out` the statements under `n` that leave_out_finished() leaves out. `body` says
+        /// whether `n` is a block.
         void finished_before_word(const Node& n, bool body, std::vector<dsl::Span>& out) const
         {
             constexpr std::size_t kKept
@@ -682,21 +700,39 @@ namespace {
                         std::move(insert));
                 }
             } else if (keyword == "tag") {
+                // The tags the other items use. Not those of the element or the line the string is
+                // a clause of, where the model holds that clause: an editor writes both quotes at
+                // the first, and the model then holds the tag between them, empty or half typed,
+                // on that item; and what the item has already is not offered again. The one being
+                // written is, where another item has it. The empty tag is never one. (A string
+                // with no closing quote is no clause yet: the item is not found, and every use
+                // counts.)
+                const std::string_view written = text_.substr(from, to - from);
+                const std::vector<std::string>* own = tags_declared_over(quote);
                 std::unordered_set<std::string_view> seen;
-                auto tag = [&](const std::string& t) {
-                    if (seen.insert(t).second) {
-                        add(t, ItemKind::Tag, "tag", kDocumentTier);
+                if (own) {
+                    const auto being_written = std::ranges::find(*own, written);
+                    for (auto it = own->begin(); it != own->end(); ++it) {
+                        if (it != being_written) {
+                            seen.insert(*it);
+                        }
+                    }
+                }
+                auto tags = [&](const std::vector<std::string>& of) {
+                    if (&of == own) {
+                        return;
+                    }
+                    for (const auto& t : of) {
+                        if (!t.empty() && seen.insert(t).second) {
+                            add(t, ItemKind::Tag, "tag", kDocumentTier);
+                        }
                     }
                 };
                 for (const auto& e : model_.elements) {
-                    for (const auto& t : e.tags) {
-                        tag(t);
-                    }
+                    tags(e.tags);
                 }
                 for (const auto& r : model_.relationships) {
-                    for (const auto& t : r.tags) {
-                        tag(t);
-                    }
+                    tags(r.tags);
                 }
                 // Then the predefined styles of the document's theme (`blue`), which a tag applies:
                 // where a tag is given (a declaration, a `style … tag`), not where one picks
@@ -713,18 +749,24 @@ namespace {
                         ? head.substr(words[k].from, words[k].to - words[k].from)
                         : std::string_view();
                 };
-                // The last of `include`, `exclude` and `style` on the line says what the tag is for
-                // (a one-line `view v { include tag "` too): picking items, or a block's selector.
+                // The last of `include`, `exclude`, `align`, `pin` and `style` on the line says
+                // what the tag is for (a one-line `view v { include tag "` too): picking items, or
+                // a block's selector.
                 std::string_view opener;
                 std::size_t opened = 0;
                 for (std::size_t k = 0; k < words.size(); ++k) {
-                    if (const auto w = head_word(k);
-                        w == "include" || w == "exclude" || w == "style") {
+                    // An item may have one of these names: `pin = container`, `a -> pin`.
+                    const auto after = head_word(k + 1);
+                    if (after == "=" || after == "->" || (k > 0 && head_word(k - 1) == "->")) {
+                        continue;
+                    }
+                    if (const auto w = head_word(k); w == "include" || w == "exclude"
+                        || w == "align" || w == "pin" || w == "style") {
                         opener = w;
                         opened = k;
                     }
                 }
-                if (opener == "include" || opener == "exclude") {
+                if (!opener.empty() && opener != "style") {
                     return finish(result);
                 }
                 // `style "…"` (a look on a declaration, an error) is no block's selector.
@@ -799,6 +841,7 @@ namespace {
 
         // ── Where the cursor is ──
 
+        /// The node's text. The tree is of the text before the word, so its offsets are of that.
         std::string_view node_text(const Node& n) const
         {
             return prefix_.substr(n.from, n.to - n.from);
@@ -828,6 +871,7 @@ namespace {
             return prefix_.substr(t.from, t.to - t.from);
         }
 
+        /// Finds the statement and the block the word is in, and offers what fits there.
         void locate()
         {
             // The chain of nodes the input ends in: from the document down to the innermost
@@ -864,6 +908,8 @@ namespace {
             return nl == std::string_view::npos ? 0 : nl + 1;
         }
 
+        /// The nodes the text before the word ends in, from the document inwards. Tokens, names and
+        /// values are left out.
         static std::vector<const Node*> chain_of(const dsl::Tree& tree)
         {
             std::vector<const Node*> chain { &tree.root };
@@ -878,6 +924,10 @@ namespace {
             return chain;
         }
 
+        /// Finds the innermost open block in `chain` and the statement being written in it, if any,
+        /// and hands over to the function for that kind of block. Each takes `current`, the
+        /// statement, or nullptr where a new one starts. Most take `inner` too, the nodes from it
+        /// inwards.
         void place(const std::vector<const Node*>& chain)
         {
             // The innermost open block: a body whose `}` has not come yet.
@@ -948,6 +998,7 @@ namespace {
 
         // ── The document's top level ──
 
+        /// What fits at the top level.
         void document(const Node* current, std::span<const Node* const> inner)
         {
             if (!current) {
@@ -1015,6 +1066,7 @@ namespace {
             }
         }
 
+        /// What a view may be of: an element or a scenario.
         void view_of()
         {
             elements(prefixes(), NameUse::Reference); // scope_ is empty at the top level
@@ -1028,11 +1080,7 @@ namespace {
         /// Whether `element` can't contain other elements, a port among them.
         bool holds_nothing(const Element& element)
         {
-            const auto [it, first] = holds_nothing_.try_emplace(element.kind, false);
-            if (first) {
-                it->second = !can_contain(model_.kinds, element.kind, kind_bases());
-            }
-            return it->second;
+            return !kind_table().can_contain(element.kind);
         }
 
         /// The id of the element whose body is chain[body], or empty for the model block.
@@ -1065,6 +1113,8 @@ namespace {
             return static_cast<std::uint32_t>(from - text_.size() + parsed_text_->size());
         }
 
+        /// The element whose declaration starts at `at`, or nullptr when the last parse has none
+        /// there.
         const Element* element_declared_at(std::uint32_t at) const
         {
             const auto from = parsed_offset(at);
@@ -1079,6 +1129,35 @@ namespace {
             return nullptr;
         }
 
+        /// The tags of the element or the line that the string opened at `quote` is a clause of,
+        /// when the model holds it: a statement the lowering dropped has none, nor has a string
+        /// not closed yet, nor a clause written since an older parse. With the parse of an older
+        /// text they are what the item had then, so a spelling the item had is left out even
+        /// where another item has it, until the text is parsed again.
+        const std::vector<std::string>* tags_declared_over(std::size_t quote) const
+        {
+            const auto at = parsed_offset(static_cast<std::uint32_t>(quote));
+            if (!at) {
+                return nullptr;
+            }
+            for (const auto& [id, src] : parsed_.source_map.relationships) {
+                if (src.decl.from <= *at && *at < src.decl.to) {
+                    const Relationship* r = model_.relationships.find(id);
+                    return r ? &r->tags : nullptr;
+                }
+            }
+            for (const auto& [id, src] : parsed_.source_map.elements) {
+                // Its head and its clauses: its body is its children's.
+                if (src.decl.from <= *at && *at < (src.body ? src.body->from : src.decl.to)) {
+                    const Element* e = model_.elements.find(id);
+                    return e ? &e->tags : nullptr;
+                }
+            }
+            return nullptr;
+        }
+
+        /// The line whose declaration starts at `at`, or nullptr when the last parse has none
+        /// there.
         const Relationship* relationship_declared_at(std::uint32_t at) const
         {
             const auto from = parsed_offset(at);
@@ -1093,6 +1172,7 @@ namespace {
             return nullptr;
         }
 
+        /// What fits in the model's body, or in an element's or a group's.
         void model(std::span<const Node* const> chain, std::size_t body, const Node* current,
             std::span<const Node* const> inner)
         {
@@ -1177,6 +1257,8 @@ namespace {
             return dsl::continues_statement(prefix_, tree_.comments, statement.from, word_from_);
         }
 
+        /// What fits in an element's declaration: a kind after the `=`, then clauses and their
+        /// values.
         void element_decl(const Node& decl, std::span<const Node* const> inner)
         {
             const Node* last = last_real(decl);
@@ -1189,14 +1271,13 @@ namespace {
                 // In an element that can't contain others, only a port, and nothing in a port.
                 const bool top = scope_.empty();
                 const Element* owner = top ? nullptr : model_.elements.find(scope_);
-                if (owner && is_port_kind(model_.kinds, owner->kind, kind_bases())) {
+                if (owner && kind_table().is_port(owner->kind)) {
                     return;
                 }
                 const bool ports_only = owner && holds_nothing(*owner);
                 return kinds(/*scenario=*/true, /*respell=*/true, [&](const std::string& k) {
                     return declares_elements(k, lines)
-                        && ((!top && !ports_only)
-                            || is_port_kind(model_.kinds, k, kind_bases()) == ports_only);
+                        && ((!top && !ports_only) || kind_table().is_port(k) == ports_only);
                 });
             }
             if (last->type == NodeType::Name) {
@@ -1209,6 +1290,7 @@ namespace {
             clauses(inner, element, nullptr, kElementClauses);
         }
 
+        /// What fits in a line's declaration: a kind in the arrow, the end after it, then clauses.
         void relationship(const Node& line, std::span<const Node* const> inner)
         {
             const Node* last = last_real(line);
@@ -1250,7 +1332,7 @@ namespace {
             const Node* last = last_real(innermost);
             // A clause written once is not offered again (`in`, `on`, `description`, `classifier`).
             // A port sits on its owner's edge, in no group.
-            const bool port = element && is_port_kind(model_.kinds, element->kind, kind_bases());
+            const bool port = element && kind_table().is_port(element->kind);
             auto unwritten = [&](const std::string& w) {
                 if (port && w == "in") {
                     return false;
@@ -1380,6 +1462,7 @@ namespace {
             }
         }
 
+        /// The facts the libraries' kinds give an element or a line, or none without libraries.
         std::vector<FactSpec> fact_specs(const Element* element, const Relationship* line) const
         {
             if (!libs_) {
@@ -1397,6 +1480,7 @@ namespace {
             return { };
         }
 
+        /// The values a fact takes, or elements for a fact that names one.
         void fact_value(const Element* element, const Relationship* line, std::string_view name,
             const std::vector<FactSpec>* known = nullptr)
         {
@@ -1435,6 +1519,7 @@ namespace {
 
         // ── Views ──
 
+        /// What fits in a view's body.
         void view(std::span<const Node* const> chain, std::size_t body, const Node* current,
             std::span<const Node* const> inner)
         {
@@ -1471,6 +1556,39 @@ namespace {
             const Node* last = last_real(*current);
             const Node& innermost = *inner.back();
             const auto use = NameUse::Reference;
+            // `tag` in a list, before its text in quotes.
+            auto unfinished_tag = [](const Node& entry) {
+                const Node* tag
+                    = entry.type == NodeType::ViewSelector ? entry.child(NodeType::Tag) : nullptr;
+                return tag && !tag->child(NodeType::String);
+            };
+            // The kinds that pick something: only those some element is of or is built on.
+            auto picking_kinds = [&] {
+                std::unordered_set<std::string> used;
+                for (const auto& e : model_.elements) {
+                    for (std::optional<std::string> k = e.kind; k && used.insert(*k).second;) {
+                        k = base_of(*k, kind_bases());
+                    }
+                }
+                kinds(/*scenario=*/false, /*respell=*/false,
+                    [&](const std::string& k) { return used.contains(k); }, /*note_base=*/true);
+            };
+            // Among the names of an `align` or a `pin … last`: a tag, or a kind before its tag. Not
+            // `tag` after an element's name, which it would turn into a kind.
+            const std::string_view word = last && last->type == NodeType::QualifiedName
+                ? node_text(*last)
+                : std::string_view();
+            const bool after_kind = !word.empty()
+                && (std::ranges::find(builtin_kinds(), word) != builtin_kinds().end()
+                    || find_kind(model_.kinds, word) || word.find(':') != std::string_view::npos);
+            auto selectors = [&] {
+                if (word.empty() || after_kind) {
+                    add("tag", ItemKind::Keyword, "every element with a tag", kLanguageTier);
+                }
+                if (!after_kind) { // only its tag follows a kind
+                    picking_kinds();
+                }
+            };
             switch (current->type) {
             case NodeType::Include:
             case NodeType::Exclude: {
@@ -1484,15 +1602,7 @@ namespace {
                         kLanguageTier);
                 }
                 add("tag", ItemKind::Keyword, "", kLanguageTier);
-                // Only kinds some element is of or is built on: another adds nothing.
-                std::unordered_set<std::string> used;
-                for (const auto& e : model_.elements) {
-                    for (std::optional<std::string> k = e.kind; k && used.insert(*k).second;) {
-                        k = base_of(*k, kind_bases());
-                    }
-                }
-                return kinds(/*scenario=*/false, /*respell=*/false,
-                    [&](const std::string& k) { return used.contains(k); }, /*note_base=*/true);
+                return picking_kinds();
             }
             case NodeType::LayoutStmt:
                 if (current->child(NodeType::QualifiedName)) {
@@ -1532,24 +1642,52 @@ namespace {
                 }
                 return;
             case NodeType::Pin:
+                // `first` and `last` end the line; the other placements take the element to place
+                // by.
+                if (last->type == NodeType::FlowEnd || unfinished_tag(*last)) {
+                    return;
+                }
+                if (last->type == NodeType::Keyword || after_kind) {
+                    selectors(); // `pin tag "db" last`: every element with the tag
+                }
+                if (after_kind) {
+                    return;
+                }
                 if (last->type == NodeType::Keyword || last->type == NodeType::Placement) {
                     return elements(prefixes(), use);
                 }
-                if (current->children.size() > 1 && last == &current->children[1]
-                    && last->type == NodeType::QualifiedName) {
-                    for (const auto& a : kAnchors) {
-                        add(a, ItemKind::Keyword, "", kLanguageTier);
+                if ((last->type == NodeType::QualifiedName || last->type == NodeType::ViewSelector)
+                    && !current->child(NodeType::Coord) && !current->child(NodeType::Placement)
+                    && !current->child(NodeType::FlowEnd)) {
+                    const bool one = current->all(NodeType::QualifiedName).size() == 1
+                        && !current->child(NodeType::ViewSelector);
+                    if (one) {
+                        for (const auto& a : kAnchors) {
+                            add(a, ItemKind::Keyword, "", kLanguageTier);
+                        }
                     }
+                    // `pin a b c first`: more elements, then the end of the flow they go to.
+                    elements(prefixes(), use);
+                    selectors();
+                    add("first", ItemKind::Keyword, "in the first layer", kLanguageTier);
+                    add("last", ItemKind::Keyword, "in the last layer", kLanguageTier);
                 }
                 return;
             case NodeType::Align:
             case NodeType::Order:
-                if (last->type == NodeType::Axis) {
+                if (last->type == NodeType::Axis || unfinished_tag(*last)) {
                     return;
+                }
+                if (current->type == NodeType::Align) {
+                    selectors();
+                    if (after_kind) {
+                        return;
+                    }
                 }
                 elements(prefixes(), use);
                 if (current->type == NodeType::Align
-                    && current->all(NodeType::QualifiedName).size() >= 2) {
+                    && (current->child(NodeType::ViewSelector)
+                        || current->all(NodeType::QualifiedName).size() >= 2)) {
                     add("horizontally", ItemKind::Keyword, "", kLanguageTier);
                     add("vertically", ItemKind::Keyword, "", kLanguageTier);
                 }
@@ -1592,6 +1730,9 @@ namespace {
                     for (const auto& a : kAnchors) {
                         add(a, ItemKind::Keyword, "", kLanguageTier);
                     }
+                    add("size", ItemKind::Keyword, "", kLanguageTier);
+                } else if (last->type == NodeType::QualifiedName || last->type == NodeType::Coord) {
+                    add("size", ItemKind::Keyword, "", kLanguageTier); // after its place
                 }
                 return;
             case NodeType::ViewArrow:
@@ -1616,6 +1757,8 @@ namespace {
                     || last->type == NodeType::Label) {
                     add("around", ItemKind::Keyword, "", kLanguageTier);
                     add("at", ItemKind::Keyword, "", kLanguageTier);
+                } else if (last->type == NodeType::Coord) {
+                    add("size", ItemKind::Keyword, "", kLanguageTier);
                 }
                 return;
             case NodeType::Error:
@@ -1655,6 +1798,8 @@ namespace {
 
         // ── Styles, kinds and themes ──
 
+        /// What fits in the selector of a `style` block: `*`, a kind, a tag, an element,
+        /// `relationship` with a kind or not, or a named line.
         void style_selector(const Node& block, bool in_theme)
         {
             const Node* selector = block.child(NodeType::StyleSelector);
@@ -1727,6 +1872,21 @@ namespace {
                 }
                 break;
             }
+            case NodeType::Compartment:
+                // As for a look: a key being given its value, else the next key.
+                if (const Node* key = current ? current->child(NodeType::Name) : nullptr;
+                    key && last_real(*current) == key) {
+                    if (node_text(*key) == "keepEmpty") {
+                        add("true", ItemKind::Value, "", kLanguageTier);
+                        add("false", ItemKind::Value, "", kLanguageTier);
+                    } else if (node_text(*key) == "placement") {
+                        add("corner", ItemKind::Value, "", kLanguageTier);
+                    }
+                    return;
+                }
+                add("keepEmpty", ItemKind::Keyword, "drawn even with no lines", kLanguageTier);
+                add("placement", ItemKind::Keyword, "in the top right corner", kLanguageTier);
+                return;
             case NodeType::ViewLegend:
                 keys = legend_style_keys();
                 break;
@@ -1775,9 +1935,9 @@ namespace {
             }
             const std::string name(node_text(first));
             if (const Element* e = model_.elements.find(name)) {
-                return is_port_kind(model_.kinds, e->kind, kind_bases());
+                return kind_table().is_port(e->kind);
             }
-            return is_port_kind(model_.kinds, name, kind_bases());
+            return kind_table().is_port(name);
         }
 
         /// The value of a style key being written: `shape |`, `endArrow |`.
@@ -1843,8 +2003,7 @@ namespace {
             add("shape", ItemKind::Keyword, "what its elements are drawn as", kLanguageTier);
             add("compartment", ItemKind::Keyword, "a compartment its elements draw", kLanguageTier);
             // `side` places a port on its owner's edge: a kind of port's.
-            const bool port
-                = name && is_port_kind(model_.kinds, std::string(node_text(*name)), kind_bases());
+            const bool port = name && kind_table().is_port(node_text(*name));
             for (const auto& k : kElementStyleKeys) {
                 if ((k != "side" && k != "labelAt") || port) {
                     add(k, ItemKind::StyleKey, "", kLanguageTier);
@@ -1852,6 +2011,7 @@ namespace {
             }
         }
 
+        /// What fits in a theme's body.
         void theme_body(const Node* current, std::span<const Node* const> inner)
         {
             if (!current) {
@@ -1872,6 +2032,7 @@ namespace {
 
         // ── Scenarios ──
 
+        /// What fits in the body of a scenario, a frame or a coregion.
         void steps(std::span<const Node* const> chain, std::size_t body, const Node* current)
         {
             scope_ = owner_id(chain, body - 1);
@@ -2028,6 +2189,7 @@ namespace {
 
         // ── Names ──
 
+        /// What names may leave out where the word is, from the innermost scope outwards.
         std::vector<std::string_view> prefixes() const { return scope_prefixes(scope_); }
 
         /// Whether the slot takes `e`: not what it skips or excludes.
@@ -2037,6 +2199,7 @@ namespace {
                 && !(excluded_ && excluded_->contains(e.id));
         }
 
+        /// Offers one element by the shortest name that reaches it from here.
         void element_item(const Element& e, const std::vector<std::string_view>& prefixes,
             NameUse use = NameUse::Reference)
         {
@@ -2060,8 +2223,8 @@ namespace {
                 distance);
         }
 
-        /// The elements, each by the shortest name that reaches it from the scope; after `shop.`,
-        /// shop's children, and after a leading `.`, the top-level elements.
+        /// The elements, each by the shortest name that reaches it from the scope; after `shop` and
+        /// a dot, shop's children, and after a leading dot, the top-level elements.
         void elements(const std::vector<std::string_view>& prefixes, NameUse use)
         {
             if (const auto dot = query_.rfind('.'); dot != std::string_view::npos) {
@@ -2127,7 +2290,7 @@ namespace {
                 }
             }
             for (const auto& e : model_.elements) {
-                if (is_port_kind(model_.kinds, e.kind, kind_bases()) || named.contains(e.id)
+                if (kind_table().is_port(e.kind) || named.contains(e.id)
                     || (element && holds_nothing(e))) {
                     continue;
                 }
@@ -2146,6 +2309,8 @@ namespace {
                 || (id.size() > outer.size() && id.starts_with(outer) && id[outer.size()] == '.');
         }
 
+        /// Offers the compartments of the element's kind, such as `attribute`. Each starts a
+        /// compartment's line among the clauses of the declaration.
         void compartment_words(const Element& owner)
         {
             // The document's libraries, or without them the built-in libraries it uses.
@@ -2204,6 +2369,8 @@ namespace {
             each();
         }
 
+        /// The kinds a line may have: the built-in one for async, the document's and the
+        /// libraries'.
         std::vector<std::string> relationship_kind_names() const
         {
             std::vector<std::string> out { std::string(kAsyncKind) };
@@ -2236,13 +2403,17 @@ namespace {
 
         /// What the lowering reads of a library's kind (its base, whether it can contain others):
         /// the host's libraries, then the built-in ones, read once.
-        const KindBaseResolver& kind_bases()
+        const KindBaseResolver& kind_bases() { return kind_table().library(); }
+
+        /// The document's kinds on those kind_bases() knows, each worked out once.
+        const KindTable& kind_table()
         {
-            if (!kind_bases_) {
-                kind_bases_ = first_of(libs_ ? libs_->set.kind_bases() : KindBaseResolver { },
-                    library::builtin_kind_bases(model_.libraries));
+            if (!kind_table_) {
+                kind_table_.emplace(model_.kinds,
+                    first_of(libs_ ? libs_->set.kind_bases() : KindBaseResolver { },
+                        library::builtin_kind_bases(model_.libraries)));
             }
-            return *kind_bases_;
+            return *kind_table_;
         }
 
         /// The kind `k` is built on: a document kind's base, or a library kind's. Like
@@ -2328,6 +2499,7 @@ namespace {
             }
         }
 
+        /// Offers the shapes, the core's and the libraries'.
         void shape_names()
         {
             read_old_spelling();
@@ -2352,6 +2524,7 @@ namespace {
             });
         }
 
+        /// Offers the themes: the built-in ones, the document's and the libraries'.
         void themes()
         {
             read_old_spelling();
@@ -2368,6 +2541,7 @@ namespace {
             }
         }
 
+        /// Offers the libraries' notations.
         void notations()
         {
             read_old_spelling();
@@ -2382,6 +2556,8 @@ namespace {
 
         // ── Collecting and ranking ──
 
+        /// Keeps an item if its label matches what is typed. `tier` and `distance` order the items
+        /// that match equally well, the lower first.
         void add(std::string label, ItemKind kind, std::string detail, int tier,
             std::string insert = { }, int distance = 0, bool snippet = false)
         {
@@ -2408,6 +2584,8 @@ namespace {
             candidates_.push_back(std::move(c));
         }
 
+        /// Ranks the items by how well they match, then by tier and distance, and keeps the best of
+        /// each label.
         void finish(Result& result)
         {
             // Sort the order, not the candidates: they are heavy to move.
@@ -2474,8 +2652,7 @@ namespace {
         /// The aliases the document writes names under (writes_names_under), gathered when first
         /// asked.
         std::optional<std::unordered_set<std::string_view>> written_aliases_;
-        std::optional<KindBaseResolver> kind_bases_;
-        std::map<std::string, bool, std::less<>> holds_nothing_; ///< by kind (holds_nothing)
+        std::optional<KindTable> kind_table_;
         std::vector<Candidate> candidates_;
     };
 

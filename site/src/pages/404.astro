@@ -1,0 +1,16 @@
+---
+// The page GitHub Pages serves for an address that leads nowhere. Starlight has one of its own, but
+// its build warns while no document of that name exists (astro.config.mjs turns it off).
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Page not found',
+    template: 'splash',
+    hero: {
+      title: '404',
+      tagline: 'Page not found. Check the address, or try the search bar.',
+    },
+  }}
+/>

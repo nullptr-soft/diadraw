@@ -16,6 +16,7 @@
 #include "diadraw/library/builtin.hpp"
 #include "diadraw/library/library.hpp"
 #include "diadraw/model/views.hpp"
+#include "diadraw/render/svg.hpp"
 #include "helpers.hpp"
 
 namespace er_notations_test {
@@ -493,7 +494,7 @@ TEST(ErNotations, TheEditorDrawsThemAndExportsTheLibrarysOwn)
     auto hint = session.drop_hint("chen", "~employs", Box { 0, 0, 80, 40 }, false);
     ASSERT_TRUE(hint.ok());
     EXPECT_FALSE(*hint);
-    // Nor does any other gesture on it or its halves; connecting to it says how to write that.
+    // Nor does any other gesture on it or its halves.
     for (const char* id : { "~employs", "~employs:source", "~employs:target" }) {
         SCOPED_TRACE(id);
         auto resized = session.resize("chen", id, Box { 0, 0, 200, 100 });
@@ -515,10 +516,32 @@ TEST(ErNotations, TheEditorDrawsThemAndExportsTheLibrarysOwn)
     auto to_diamond = session.reconnect("employs", editor::End::Target, Endpoint { "~employs" });
     ASSERT_TRUE(to_diamond.ok());
     EXPECT_FALSE(*to_diamond);
-    auto connected = session.connect("project", "~employs");
-    ASSERT_FALSE(connected.ok());
-    EXPECT_TRUE(test::contains(connected.error().message, "`x -> employs`"))
-        << connected.error().message;
+    EXPECT_EQ(session.source(), before);
+    // A line to the diamond, or to either half of the line it is drawn on, is a line to that line.
+    for (const Endpoint& drawn : { Endpoint { "~employs" }, Endpoint { { }, "~employs:source" },
+             Endpoint { { }, "~employs:target" } }) {
+        session.set_source(before);
+        auto connected = session.connect(Endpoint { "project" }, drawn);
+        ASSERT_TRUE(connected.ok()) << connected.error().message;
+        EXPECT_TRUE(test::contains(session.source(), "\n  project -> employs\n"))
+            << session.source();
+    }
+    session.set_source(before);
+    // The line to an attribute's oval is no line of the text, so none ends on it.
+    std::size_t joins = 0;
+    for (const Relationship& line : chen->view.relationships) {
+        if (!drawn_only(line.id) || editor::written_line(session.model(), line.id)) {
+            continue;
+        }
+        ++joins;
+        auto refused = session.connect(Endpoint { "project" }, Endpoint { { }, line.id });
+        ASSERT_FALSE(refused.ok()) << line.id;
+        EXPECT_TRUE(test::contains(refused.error().message, "the text has nothing there"))
+            << refused.error().message;
+    }
+    EXPECT_GT(joins, 0U);
+    EXPECT_EQ(editor::written_line(session.model(), "~employs:target"), "employs");
+    EXPECT_FALSE(editor::written_line(session.model(), "employs"));
     EXPECT_EQ(session.source(), before);
     auto plain = session.render("chen", false);
     ASSERT_TRUE(plain.ok());

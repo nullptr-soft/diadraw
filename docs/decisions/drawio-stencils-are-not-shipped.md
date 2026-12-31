@@ -15,8 +15,9 @@
   `tools/gen/drawio_stencils.mjs`, and tools and tests may read it.
 - **A user's own copy still works.** The loading code stays. `$DIADRAW_DRAWIO` (native hosts,
   the VS Code extension and the Python package) and `setFileSystem(fs, { drawio })` (WebAssembly)
-  point at a folder of converted sets, made with `tools/gen/drawio_stencils.mjs` or
-  `diadraw lib build --drawio`. The sets are then read as before.
+  point at a folder of converted sets, made with `tools/gen/drawio_stencils.mjs`. The sets are
+  then read as before. The separate libraries that `diadraw lib build --drawio` makes are installed
+  with `diadraw lib add`.
 - **Without them, draw.io imports keep their shapes as icon boxes**, in the stencil's colour with
   the label where draw.io puts it, as before the sets existed. A document that uses a
   `drawio-*` library reports it as not found.

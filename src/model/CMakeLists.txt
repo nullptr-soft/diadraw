@@ -1,5 +1,6 @@
 target_sources(diadraw PRIVATE
   src/model.cpp
+  src/kinds.cpp
   src/operations.cpp
   src/history.cpp
   src/views.cpp
